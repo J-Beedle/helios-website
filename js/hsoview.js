@@ -3358,9 +3358,13 @@
       clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
     }
     cv.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;                          // a right-click is the spacecraft card's, not a click or a turn
+      // a Shift-drag or a middle-button drag moves the view (o.leoZoom pages; not LEO, whose camera is Earth-fixed)
+      const pan = !!o.leoZoom && rung !== "leo" && (e.button === 1 || (e.button === 0 && e.shiftKey));
+      if (e.button !== 0 && !pan) return;                  // a right-click is the spacecraft card's, not a click or a turn
+      if (pan) e.preventDefault();                         // (no middle-click autoscroll)
       const r = cv.getBoundingClientRect();
-      drag = { x: e.clientX, y: e.clientY, az: view.az, tilt: view.tilt, lat: leoCam.lat, lon: leoCam.lon, moved: false, px: e.clientX - r.left, py: e.clientY - r.top };
+      drag = { x: e.clientX, y: e.clientY, az: view.az, tilt: view.tilt, lat: leoCam.lat, lon: leoCam.lon, moved: false, px: e.clientX - r.left, py: e.clientY - r.top,
+               pan, lx: e.clientX, ly: e.clientY };
       cv.setPointerCapture(e.pointerId);
     });
     cv.addEventListener("pointermove", (e) => {
@@ -3370,6 +3374,11 @@
         if (!drag.moved && Math.hypot(dx, dy) < 4) return;
         drag.moved = true; anim = null;
         cv.classList.add("grabbing"); card.hidden = true;
+        if (drag.pan) {                                     // the scene follows the pointer
+          panBy(drag.lx - e.clientX, drag.ly - e.clientY);
+          drag.lx = e.clientX; drag.ly = e.clientY;
+          return;
+        }
         if (rung === "leo") {                               // grab the globe: the ground follows the pointer
           const k = 1 / Math.max(P.scale, 1) / DEG;
           leoCam.lat = clamp(drag.lat + dy * k, -85, 85);
@@ -3559,12 +3568,12 @@
       setZoomOf(rung, f1);
       zoomSync(); request();
     }
-    /** A two-finger swipe moves a zoomed view as a page scrolls: the scene follows the fingers. */
+    /** Moves the view's center by (dx, dy) pixels on the figure (a Shift-drag moves it the other way, so the scene follows the pointer). */
     function panBy(dx, dy) {
-      if (!P || rung === "leo" || zoomIdentity(rung)) return false;
+      if (!P || rung === "leo") return false;
       const b = P.basis, d = zoomFocus[rung] || [0, 0, 0];
       zoomFocus[rung] = d.map((v, i) => v + (b.right[i] * dx + b.down[i] * dy) / (P.base * zoomOf(rung)));
-      request();
+      zoomSync(); request();
       return true;
     }
     function resetZoom() {
@@ -3573,19 +3582,27 @@
       zoomSync(); request();
     }
     if (o.leoZoom) {
+      // Scrolling zooms: a mouse wheel, a trackpad's two-finger scroll, a pinch (Chrome and Firefox send it as a wheel
+      // event with ctrlKey) or ⌘-scroll. (Helios leaves a trackpad's two-finger scroll to pan; on a web page that read as
+      // zoom not working, user report 2026-11-27, so here it zooms, as web maps do, and Shift-drag pans.)
+      let gesture = 0;                                      // Safari's pinch, as gesture events
       cv.addEventListener("wheel", (e) => {
-        const pinch = e.ctrlKey || e.metaKey;              // a trackpad pinch arrives as a wheel event with ctrlKey
+        const pinch = e.ctrlKey || e.metaKey;
         if (!(pinch || o.plainWheel)) return;              // (the demo pages keep their scrolling; the app's page has none)
-        const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-        // a mouse wheel's notches (lines, or ±120 in wheelDelta with no sideways part) zoom; a trackpad's two-finger
-        // swipe pans a zoomed view and otherwise passes through, as in Helios
-        const wheel = e.deltaMode !== 0 || (e.deltaX === 0 && e.wheelDeltaY && e.wheelDeltaY % 120 === 0);
-        if (pinch || wheel) {
-          e.preventDefault();
-          const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-          zoomAt(Math.exp(-dy * (pinch ? 0.01 : 0.002)), x, y);
-        } else if (panBy(e.deltaX, e.deltaY)) e.preventDefault();
+        e.preventDefault();
+        if (gesture && e.ctrlKey) return;                  // Safari may send both for one pinch
+        const r = cv.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+        zoomAt(Math.exp(-dy * (pinch ? 0.01 : 0.002)), e.clientX - r.left, e.clientY - r.top);
       }, { passive: false });
+      cv.addEventListener("gesturestart", (e) => { e.preventDefault(); gesture = 1; });
+      cv.addEventListener("gesturechange", (e) => {
+        e.preventDefault();
+        if (!(e.scale > 0)) return;
+        const r = cv.getBoundingClientRect();
+        zoomAt(e.scale / gesture, e.clientX - r.left, e.clientY - r.top);
+        gesture = e.scale;
+      });
+      cv.addEventListener("gestureend", (e) => { e.preventDefault(); gesture = 0; });
       // two fingers on a touch screen: pinch zooms about their midpoint
       const touches = new Map();
       let pinchD = 0;
@@ -3614,7 +3631,7 @@
         const f = zoomOf(rung), name = (rungBtns.find(b => b.dataset.rung === rung) || {}).textContent || "this";
         chip.hidden = zoomIdentity(rung);
         chip.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7 5 11 1M11 1H8M11 1v3M5 7 1 11M1 11h3M1 11V8"/></svg>${f >= 10 ? f.toFixed(0) : f.toFixed(1)}× · Reset view`;
-        chip.title = `Back to the ${name} view's own framing. Scroll or pinch to zoom; a two-finger swipe pans.`;
+        chip.title = `Back to the ${name} view's own framing. Scroll or pinch to zoom about the pointer; Shift-drag moves the view.`;
       };
       zoomSync();
     }
