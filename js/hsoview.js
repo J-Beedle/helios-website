@@ -229,7 +229,8 @@
     let winds = Winds(o.omni);                              // replaced as new solar wind arrives (app.html?t=now, setWind)
     const show = { topo: false, mp: true, bs: true, lines: true, ref: false, lightDay: true, hpModel: true, bodies: true,
                    jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
-                   mBS: true, mMPB: true, mMaven: true, mMoons: true };   // the Mars rung's layers
+                   mBS: true, mMPB: true, mMaven: true, mMoons: true,     // the Mars rung's layers
+                   hgMP: true, hgBS: true, hgEq: true, hgOrb: true };    // the Mercury rung's
 
     // ── the missions switched off in View's Missions list (Helios's HSOMissionFilter, 2026-11-23). A mission that is off
     //    has no icon, label, orbit, click target, field line or footpoint in any view; with MMS off the formation inset
@@ -439,6 +440,7 @@
       interstellar: { center: [AU, 0, 0], extent: [205 * AU, 205 * AU] },   // HeroZoom.interstellar: 205 AU to the frame's edge
       jupiter: { center: [0, 0, 0], extent: [30, 30] },     // HeroZoom.jupiterSystem: Jupiter radii, JSO; Callisto's orbit is 26.3
       mars: { center: [0, 0, 0], extent: [3.4, 3.4] },      // HeroZoom.mars: Mars radii, MSO; the shock's flanks, Phobos, MAVEN's apoapsis
+      mercury: { center: [0, 0, 0], extent: [4.2, 4.2] },   // HeroZoom.mercury: Mercury radii, MSO; the bow shock's flanks
     };
     let rung = "mag", zoomFrom = null;
     const leoCam = { lat: 57, lon: -102, zoom: 1 };      // LEOCamera.earthHome; zoom 1…8 (LEOCamera.zoomRange), live page only
@@ -451,7 +453,7 @@
     }
     function framing(W, fh) {
       const R = RUNGS[rung];
-      if (R) return { scale: Math.min(W * 0.92 / (2 * R.extent[0]), fh * 0.92 / (2 * R.extent[1])) * (rung === "leo" ? leoCam.zoom : rung === "interstellar" ? farZoom : rung === "jupiter" ? jupZoom : rung === "mars" ? marsZoom : 1), c: R.center };
+      if (R) return { scale: Math.min(W * 0.92 / (2 * R.extent[0]), fh * 0.92 / (2 * R.extent[1])) * (rung === "leo" ? leoCam.zoom : rung === "interstellar" ? farZoom : rung === "jupiter" ? jupZoom : rung === "mars" ? marsZoom : rung === "mercury" ? mercuryZoom : 1), c: R.center };
       const m = 0.14;
       const minX = Math.min(16, 0, -2, box.minX), maxX = Math.max(16, 0, -2, box.maxX);
       const minY = Math.min(-15, box.minY), maxY = Math.max(15, box.maxY);
@@ -483,7 +485,7 @@
       const pt = (p) => { const q = scr(p); return [ox + q[0] * scale, oy + q[1] * scale]; };
       const earth = pt([0, 0, 0]), skyC = rung === "sun" || rung === "interstellar" ? [ox, oy] : earth;
       return {
-        W, H, top, scale, c, pt, basis, earth, az: view.az, tilt: view.tilt, skyBasis: rung === "interstellar" ? farSkyBasis(basis) : rung === "jupiter" ? jupSkyBasis(basis) : rung === "mars" ? marsSkyBasis(basis) : basis,
+        W, H, top, scale, c, pt, basis, earth, az: view.az, tilt: view.tilt, skyBasis: rung === "interstellar" ? farSkyBasis(basis) : rung === "jupiter" ? jupSkyBasis(basis) : rung === "mars" ? marsSkyBasis(basis) : rung === "mercury" ? mercurySkyBasis(basis) : basis,
         depth: (p) => scr(p)[2],
         onEarthDisc: (q) => (q[0] - earth[0]) ** 2 + (q[1] - earth[1]) ** 2 < scale * scale,
         hidden(p) { return scr(p)[2] < scr([0, 0, 0])[2] && this.onEarthDisc(pt(p)); },
@@ -1894,6 +1896,300 @@
         `<p class="jc-d">No solar wind pressure is used. The boundaries are averages over many crossings. Helios draws them the same way.</p>`);
     }
 
+    // ── the Mercury rung (Helios's MercuryRung): Mercury at true size in MSO, +X to the Sun and to the left at rest, lengths
+    //    in R☿ = 2440 km. The magnetopause and bow shock about the dipole 479 km north of the center, turned into the wind
+    //    Mercury's orbital motion makes (KT14 with Winslow et al. 2013's shock, Helios's default), the magnetic equator,
+    //    MESSENGER and BepiColombo, and the Sun and Earth in the sky. The globe is MESSENGER's MDIS mosaic turned by the
+    //    IAU 2015 rotation model. The numbers are js/mercury.js's. ──
+    const HG = window.Mercury || null;
+    const HGC = { bs: 0x6fb0e0, mp: 0x9fd6ff, mpWire: 0x8fd0ff, messenger: 0xFFC857, bepi: 0x7FD3FF, equator: 0xff9e7a, earth: 0x5b9cff };
+    const MERCURY_KEY = "helios-live-mercury-model";
+    let mercuryZoom = 1, mercuryFailed = false, mercuryHits = [], mercuryCache = null, mercuryGlobeKey = "", mercuryModel = "kt14";
+    try { const k = localStorage.getItem(MERCURY_KEY); if (HG && HG.MODELS.some(m => m.id === k)) mercuryModel = k; } catch (e) { /* the default */ }
+    const mercuryGlobeCv = document.createElement("canvas");
+    // the card shares the Jupiter card's look (css/app.css .hso-jupbox, .hso-jup)
+    const mercuryBox = HG && o.epochMs ? Object.assign(document.createElement("div"), { className: "hso-jupbox hso-mercurybox", hidden: true }) : null;
+    if (mercuryBox) {
+      mercuryBox.innerHTML = `<div class="hso-jup hso-mercury"><p class="jc-h"><b>MERCURY · MSO</b><span class="jc-t"></span><button class="jb-min" aria-label="Show or minimize the Mercury card" title="Minimize">−</button></p>` +
+        `<div class="jc-a"></div><div class="jc-m"></div>` +
+        `<p class="jc-p"><select aria-label="Magnetopause and bow shock model" title="The published fits that draw the magnetopause and the bow shock">${HG.MODELS.map(m => `<option value="${m.id}"${m.id === mercuryModel ? " selected" : ""}>${m.name}</option>`).join("")}</select></p>` +
+        `<div class="jc-b"></div><p class="jc-z"><button data-hgzoom="1" title="Frame Mercury and its boundaries (±4.2 Mercury radii)">Mercury</button><button data-hgzoom="0.4" title="Frame MESSENGER's and BepiColombo's orbits (±10 Mercury radii)">Orbits</button></p>` +
+        `<p class="jc-n">The blue rim is the magnetopause. The dashed outline is the bow shock. The magnetosheath lies between them. ` +
+        `Both are drawn about the dipole, 479 km north of Mercury's center. Both are turned into the wind that Mercury's orbital motion makes. ` +
+        `The dotted line on the globe is the magnetic equator, 11.3° north. In orbit, MESSENGER's line is its measured path over one orbit. BepiColombo's line is its orbit at the moment. During a flyby, or while BepiColombo is being captured, a line is the path over two days.</p>` +
+        `<p class="jc-f">Globe: MESSENGER's MDIS mosaic (NASA/JHUAPL/Carnegie Institution of Washington, via USGS). MESSENGER in orbit: the PDS trajectory, via CDPP/AMDA. BepiColombo and MESSENGER's flybys: JPL Horizons, bundled with the page, because Horizons does not answer a web page directly.</p></div>`;
+      root.appendChild(mercuryBox);
+      mercuryBox.addEventListener("pointerdown", (e) => e.stopPropagation());
+      mercuryBox.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.classList.contains("jb-min")) {
+          const el = b.closest(".hso-mercury"), shut = !el.classList.contains("min");
+          el.classList.toggle("min", shut); b.textContent = shut ? "+" : "−"; b.title = shut ? "Show" : "Minimize";
+        } else if (b.dataset.hgzoom) mercuryZoom = +b.dataset.hgzoom;
+        request();
+      });
+      mercuryBox.querySelector("select").addEventListener("change", (e) => {
+        mercuryModel = e.target.value; mercuryCache = null;
+        try { localStorage.setItem(MERCURY_KEY, mercuryModel); } catch (er) { /* this visit only */ }
+        request();
+      });
+    }
+    function mercuryLoad() {
+      if (!HG || HG.ready || mercuryFailed) return;
+      HG.load(o.mercury || "assets/data/mercury.json").then(() => { mercuryCache = null; request(); }, () => { mercuryFailed = true; request(); });
+    }
+    /** The stars are kept in GSE at the page's moment; this rung's axes are MSO (as marsSkyBasis). */
+    function mercurySkyBasis(b) {
+      if (!HG || !o.epochMs) return b;
+      const F = HG.mso(o.epochMs(time)), e = HG.planet("earth", o.epochMs(S.epoch)), th = Math.atan2(-e[1], -e[0]), c = Math.cos(th), s = Math.sin(th);
+      const back = (v) => { const q = HG.vectorOf(F, v); return [q[0] * c + q[1] * s, -q[0] * s + q[1] * c, q[2]]; };
+      return { right: back(b.right), down: back(b.down), toward: back(b.toward) };
+    }
+    function mercurySceneAt(ms) {
+      const key = [Math.round(ms / 1000), mercuryModel, HG.ready, HG.messengerState].join("|");
+      if (!mercuryCache || mercuryCache.key !== key) mercuryCache = { key, sc: HG.scene(ms, { model: mercuryModel }) };
+      return mercuryCache.sc;
+    }
+    /** The globe (PlanetGlobeCPU.image with Helios's Mercury style): the MDIS map on the sphere at the IAU radius, Lambert-lit
+     *  from the Sun with a sharp terminator over a 0.10 night floor, and no limb glow (Mercury has no air). */
+    function mercuryGlobe(ctx, dpr, sc) {
+      const T = texOf("mercury", "assets/img/mercury-equirect.jpg"), c0 = P.earth, r = P.scale * HG.RM_IAU / HG.RM;
+      if (!T || r < 1.2) { circle(ctx, c0[0], c0[1], Math.max(r, 1.5), rgba(PLANET.Mercury[0])); return; }
+      const x0 = Math.max(0, Math.floor(c0[0] - r)), x1 = Math.min(P.W, Math.ceil(c0[0] + r)), y0 = Math.max(0, Math.floor(c0[1] - r)), y1 = Math.min(P.H, Math.ceil(c0[1] + r));
+      if (x1 <= x0 || y1 <= y0) return;
+      const k = Math.min(dpr, Math.sqrt(7e5 / ((x1 - x0) * (y1 - y0)))), w = Math.max(1, Math.round((x1 - x0) * k)), h = Math.max(1, Math.round((y1 - y0) * k));
+      // the camera's axes and the Sun in the Mercury-fixed frame: v_body[j] = Σᵢ m[i][j] v_MSO[i]
+      const Mt = HG.transpose(sc.bodyToMso), b = P.basis, R = HG.apply(Mt, b.right), D = HG.apply(Mt, b.down), Tw = HG.apply(Mt, b.toward), sun = HG.apply(Mt, [1, 0, 0]);
+      const key = [w, h, k, x0, y0, c0[0], c0[1], r, ...R, ...D, ...sun].map(v => (+v).toFixed(4)).join();
+      if (key !== mercuryGlobeKey) {
+        mercuryGlobeCv.width = w; mercuryGlobeCv.height = h;
+        const g = mercuryGlobeCv.getContext("2d"), img = g.createImageData(w, h), d = img.data, tw = T.w, th = T.h, td = T.d, rk = r * k;
+        for (let j = 0; j < h; j++) {
+          const dy = (y0 + (j + 0.5) / k - c0[1]) / r;
+          for (let i = 0; i < w; i++) {
+            const dx = (x0 + (i + 0.5) / k - c0[0]) / r, rr = dx * dx + dy * dy, cover = clamp((1 - Math.sqrt(rr)) * rk + 0.5, 0, 1);
+            if (!(cover > 0)) continue;
+            const depth = Math.sqrt(Math.max(0, 1 - rr));
+            let nx = R[0] * dx + D[0] * dy + Tw[0] * depth, ny = R[1] * dx + D[1] * dy + Tw[1] * depth, nz = R[2] * dx + D[2] * dy + Tw[2] * depth;
+            const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+            // planetocentric latitude, east longitude; the map's 0° meridian at its center (bilinear)
+            const fx = (Math.atan2(ny, nx) / TAU + 0.5) * tw - 0.5, fy = clamp((0.5 - Math.asin(clamp(nz, -1, 1)) / Math.PI) * th - 0.5, 0, th - 1.001);
+            const xi = Math.floor(fx), yi = Math.floor(fy), ax = fx - xi, ay = fy - yi, a0 = ((xi % tw) + tw) % tw, a1 = (a0 + 1) % tw;
+            const k00 = 4 * (yi * tw + a0), k10 = 4 * (yi * tw + a1), k01 = k00 + 4 * tw, k11 = k10 + 4 * tw;
+            const w00 = (1 - ax) * (1 - ay), w10 = ax * (1 - ay), w01 = (1 - ax) * ay, w11 = ax * ay;
+            const lit = clamp((nx * sun[0] + ny * sun[1] + nz * sun[2] + 0.02) / 0.10, 0, 1), f = 0.10 + 0.90 * lit, o2 = 4 * (j * w + i);
+            d[o2] = (w00 * td[k00] + w10 * td[k10] + w01 * td[k01] + w11 * td[k11]) * f;
+            d[o2 + 1] = (w00 * td[k00 + 1] + w10 * td[k10 + 1] + w01 * td[k01 + 1] + w11 * td[k11 + 1]) * f;
+            d[o2 + 2] = (w00 * td[k00 + 2] + w10 * td[k10 + 2] + w01 * td[k01 + 2] + w11 * td[k11 + 2]) * f;
+            d[o2 + 3] = cover * 255;
+          }
+        }
+        g.putImageData(img, 0, 0);
+        mercuryGlobeKey = key;
+      }
+      ctx.drawImage(mercuryGlobeCv, x0, y0, w / k, h / k);
+    }
+    /** The scene without MESSENGER or BepiColombo where the Missions list has them off. */
+    const mercuryShown = (sc) => {
+      if (!sc) return sc;
+      if (sc.messenger || sc.messengerPath.length) saw("messenger");
+      if (sc.bepi || sc.bepiOrbit.length) saw("bepi");
+      const out = Object.assign({}, sc);
+      if (!shows("messenger")) Object.assign(out, { messenger: null, messengerPath: [], messengerNote: sc.messenger ? "MESSENGER is off in View ▸ Missions." : sc.messengerNote });
+      if (!shows("bepi")) Object.assign(out, { bepi: null, bepiOrbit: [], bepiNote: sc.bepi ? "BepiColombo is off in View ▸ Missions." : sc.bepiNote });
+      return out;
+    };
+    function drawMercury(ctx, dpr) {
+      mercuryHits = [];
+      const ms = epochMs(time);
+      if (!HG || !isFinite(ms)) return;
+      mercuryLoad();
+      // MESSENGER's PDS positions in orbit for the page's hours and most of an orbit beyond them, through the page's queue
+      if (o.messengerTrack) { const at = epochMs(S.epoch); HG.loadMessenger(o.messengerTrack, at - 8 * 3600e3, at + 8 * 3600e3, () => { mercuryCache = null; request(); }); }
+      const sc = mercuryShown(mercurySceneAt(ms)), mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`, hidden = (p) => P.hidden(p);
+      const trail = (pts) => {
+        ctx.beginPath();
+        let pen = false;
+        for (const p of pts) { if (hidden(p)) { pen = false; continue; } const q = P.pt(p); if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; } }
+      };
+      const fadeA = (x) => clamp(1 - (x - sc.fade[0]) / (sc.fade[1] - sc.fade[0]), 0, 1);
+      /** A polyline stroked with the down-tail fade, a strength (in twelfths) to each run, cut where it passes behind Mercury. */
+      const fadedStroke = (pts, color, alpha, width, dash) => {
+        let level = -1, open = false;
+        const flush = () => { if (open && level > 0) stroke(ctx, rgba(color, alpha * level / 12), width, dash); open = false; };
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], b = pts[i];
+          if (hidden(a) || hidden(b)) { flush(); level = -1; continue; }
+          const lv = Math.round(fadeA((a[0] + b[0]) / 2) * 12);
+          if (lv !== level || !open) { flush(); level = lv; ctx.beginPath(); const q = P.pt(a); ctx.moveTo(q[0], q[1]); open = true; }
+          const q = P.pt(b); ctx.lineTo(q[0], q[1]);
+        }
+        flush();
+      };
+      /** The fills' nested passes (fillPasses): each fills everything sunward of `lo`; together they step down the tail. */
+      const passes = (opacity) => {
+        const n = 11, lo = Array.from({ length: n + 1 }, (_, k) => sc.fade[0] + (sc.fade[1] - sc.fade[0]) * k / n);
+        const target = lo.map((_, k) => (k === 0 ? opacity : opacity * fadeA((lo[k] + lo[k - 1]) / 2))), a = new Array(n + 1).fill(0);
+        a[n] = target[n];
+        for (let k = n - 1; k >= 0; k--) a[k] = 1 - (1 - target[k]) / (1 - target[k + 1]);
+        return lo.map((l, k) => ({ lo: l, alpha: a[k] }));
+      };
+      const sunward = (poly, lo) => {                       // a closed polygon clipped to x ≥ lo (Sutherland–Hodgman)
+        const out = [];
+        let prev = poly[poly.length - 1];
+        for (const p of poly) {
+          if ((p[0] >= lo) !== (prev[0] >= lo)) { const f = (lo - prev[0]) / (p[0] - prev[0]); out.push([0, 1, 2].map(i => prev[i] + (p[i] - prev[i]) * f)); }
+          if (p[0] >= lo) out.push(p);
+          prev = p;
+        }
+        return out;
+      };
+      const poly = (pts) => { pts.forEach((p, i) => { const q = P.pt(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.closePath(); };
+
+      // the Sun at its size from Mercury (959.63″ / r: 0.57° at aphelion, 0.87° at perihelion) and the Earth in the sky
+      const sunQ = P.sky([1, 0, 0]);
+      if (sunQ) {
+        const r = Math.max(2.5, P.focal * Math.tan(0.0046524 / Math.max(0.1, sc.sunDistance))), m = r * 8;
+        if (sunQ[0] > -m && sunQ[0] < P.W + m && sunQ[1] > -m && sunQ[1] < P.H + m && !P.onEarthDisc(sunQ)) {
+          drawSkySun(ctx, { q: sunQ, r });
+          text(ctx, "☀ Sun", sunQ[0], sunQ[1] + Math.max(12, 3 * r) + 6, mono(10, 600), "#FFE08A");
+        }
+      }
+      const eq = P.sky(sc.earthDir);
+      if (eq && eq[0] > -40 && eq[0] < P.W + 40 && eq[1] > -40 && eq[1] < P.H + 40 && !P.onEarthDisc(eq)) {
+        circle(ctx, eq[0], eq[1], 7, rgba(HGC.earth, 0.14)); circle(ctx, eq[0], eq[1], 2.4, rgba(HGC.earth));
+        text(ctx, "⊕ Earth", eq[0] + 10, eq[1] - 5, mono(10, 600), rgba(HGC.earth), "left");
+        text(ctx, `${sc.earthDistance.toFixed(2)} AU · ${(sc.earthDistance * HG.AU_KM / HG.C_KM_S / 60).toFixed(1)} light-min`, eq[0] + 10, eq[1] + 7, mono(9), rgba(HGC.earth, 0.6), "left");
+      }
+      // the magnetosheath and the magnetosphere, filled in the plane through the dipole and faded down the tail
+      if (show.hgBS && show.hgMP) for (const ps of passes(0.20)) {
+        if (!(ps.alpha > 0.002)) continue;
+        ctx.beginPath(); poly(sunward(sc.bs.loop, ps.lo)); poly(sunward(sc.mp.loop, ps.lo));
+        ctx.fillStyle = rgba(0x2a4a6e, ps.alpha); ctx.fill("evenodd");
+      }
+      if (show.hgMP) for (const ps of passes(0.20)) {
+        if (!(ps.alpha > 0.002)) continue;
+        ctx.beginPath(); poly(sunward(sc.mp.loop, ps.lo)); ctx.fillStyle = rgba(0x14365f, ps.alpha); ctx.fill();
+      }
+      mercuryGlobe(ctx, dpr, sc);
+      // the names placed so far: the card's box first (then the equator's, the craft's and the boundaries')
+      const taken = [], inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
+      if (mercuryBox && !mercuryBox.hidden) { const cr = cv.getBoundingClientRect(); for (const el of mercuryBox.children) { const rb = el.getBoundingClientRect(); if (rb.width) taken.push([rb.left - cr.left, rb.top - cr.top, rb.right - cr.left, rb.bottom - cr.top]); } }
+      taken.push([0, P.H - 84, 150, P.H]);                  // the axes and the ruler's corner
+      // the magnetic equator, dotted on the visible face. A circle at z = Z_d projects with an axis ratio of |toward.z|:
+      // seen down the spin axis (Top · XY) it lies on the limb and read as a dashed outline of the planet (a user's
+      // report to Helios, 2026-11-05), so it fades in as the view leaves the axis
+      const open = 1 - Math.abs(P.basis.toward[2]);
+      if (show.hgEq && open > 0.1) {
+        const a = 0.55 * Math.min(1, (open - 0.1) / 0.3), facing = (p) => dot(p, P.basis.toward) > 0.02;
+        ctx.beginPath();
+        let pen = false, tip = null;
+        for (const p of sc.magEquator) {
+          if (!facing(p)) { pen = false; continue; }
+          const q = P.pt(p);
+          if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; }
+          if (!tip || q[0] > tip[0]) tip = q;
+        }
+        stroke(ctx, rgba(HGC.equator, a), 0.9, [2, 3]);
+        const lab = tip && [tip[0] + 6, tip[1] - 7, tip[0] + 152, tip[1] + 7];
+        if (lab && lab[2] < P.W - 8 && !over(lab)) { text(ctx, "magnetic equator · 11.3° N", tip[0] + 6, tip[1], mono(9), rgba(HGC.equator, Math.min(1, a * 1.4)), "left"); taken.push(lab); }
+      }
+      // the outlines over the globe, then their meridians and rings as the view tilts
+      if (show.hgBS) fadedStroke(sc.bs.loop, HGC.bs, 0.5, 1, [5, 4]);
+      if (show.hgMP) for (const [wd, a] of [[6, 0.10], [3, 0.22], [1.2, 0.85]]) fadedStroke(sc.mp.loop, HGC.mp, a, wd);
+      const vis = Math.abs(Math.sin(P.tilt));
+      if (vis > 0.02) for (const [W_, col, a, dash, on] of [[sc.bs, HGC.bs, 0.24 * vis, [4, 4], show.hgBS], [sc.mp, HGC.mpWire, 0.30 * vis, null, show.hgMP]]) {
+        if (!on) continue;
+        for (const m of W_.meridians) fadedStroke(m, col, a, 0.7, dash);
+        for (const rg of W_.rings) { const f = fadeA(rg.x); if (f > 0.02) { trail(rg.pts); stroke(ctx, rgba(col, a * 0.7 * f), 0.7, dash); } }
+      }
+      if (show.hgOrb) {
+        for (const run of sc.messengerPath) { trail(run); stroke(ctx, rgba(HGC.messenger, 0.7), 1.2); }
+        for (const run of sc.bepiOrbit) { trail(run); stroke(ctx, rgba(HGC.bepi, 0.7), 1.1); }
+      }
+      // the craft and their names, then the boundaries'
+      const craft = [];
+      if (sc.bepi) craft.push({ c: sc.bepi, name: "BepiColombo", color: HGC.bepi,
+        what: `${Math.round(sc.bepi.alt).toLocaleString("en-US")} km above the surface · JPL Horizons${sc.bepi.predicted ? ", ESA's predicted trajectory" : ""}`,
+        act: () => say("BepiColombo's window is in the Helios app. ESA has not yet released BepiColombo's data from Mercury.") });
+      if (sc.messenger) craft.push({ c: sc.messenger, name: "MESSENGER", color: HGC.messenger,
+        what: `${Math.round(sc.messenger.alt).toLocaleString("en-US")} km above the surface · ${sc.messenger.source === "pds" ? "the PDS trajectory · open its MAG and FIPS data at this moment" : "JPL Horizons"}`,
+        act: () => { if (!(o.onOther && o.onOther("MESSENGER", time))) say("In Helios, this opens MESSENGER's MAG and FIPS data."); } });
+      for (const k of craft) {
+        const p = k.c.pos, q = P.pt(p), behind = hidden(p);
+        if (q[0] < -20 || q[0] > P.W + 20 || q[1] < -20 || q[1] > P.H + 20) continue;
+        const ring = { kind: "mercury", name: k.name, title: behind ? `${k.name} (behind Mercury) · ${k.what}` : `${k.name} · ${k.what}`, act: behind ? null : k.act };
+        if (behind) { ctx.beginPath(); ctx.arc(q[0], q[1], 5, 0, TAU); stroke(ctx, rgba(k.color, 0.55), 1, [2, 2]); }
+        else {
+          const lit = hover && hover.ring && hover.ring.name === k.name;
+          circle(ctx, q[0], q[1], 3.5, rgba(DS.screenAlt)); circle(ctx, q[0], q[1], 2.3, rgba(k.color));
+          ctx.beginPath(); ctx.arc(q[0], q[1], 7.5, 0, TAU); stroke(ctx, rgba(k.color, lit ? 1 : 0.85), lit ? 2 : 1.3);
+        }
+        mercuryHits.push({ q, r: 14, ring });
+        taken.push([q[0] - 9, q[1] - 9, q[0] + 9, q[1] + 9]);
+      }
+      for (const k of craft) {
+        const p = k.c.pos, q = P.pt(p), behind = hidden(p);
+        if (q[0] < -20 || q[0] > P.W + 20 || q[1] < -20 || q[1] > P.H + 20) continue;
+        const str = behind ? `${k.name} (behind Mercury)` : k.name, font = behind ? mono(9, 600) : mono(10, 700);
+        ctx.font = font;
+        const wd = ctx.measureText(str).width + 4, ht = 13;
+        const spots = [[12, 0, 1], [11, 11, 1], [11, -11, 1], [-12, 0, 0], [-11, 11, 0], [-11, -11, 0]];
+        const boxAt = (sp) => [sp[2] ? q[0] + sp[0] : q[0] + sp[0] - wd, q[1] + sp[1] - ht / 2, sp[2] ? q[0] + sp[0] + wd : q[0] + sp[0], q[1] + sp[1] + ht / 2];
+        const sp = spots.find(x => !over(boxAt(x))) || spots[1];
+        text(ctx, str, q[0] + sp[0], q[1] + sp[1], font, rgba(k.color, behind ? 0.7 : 1), sp[2] ? "left" : "right");
+        taken.push(boxAt(sp));
+      }
+      // the names along the outlines, each turned with its curve and kept clear of those already placed and of the globe
+      const boxOf = (p, ang, halfW) => { const w2 = 2 * halfW, h2 = 16, bw = Math.abs(Math.cos(ang)) * w2 + Math.abs(Math.sin(ang)) * h2, bh = Math.abs(Math.sin(ang)) * w2 + Math.abs(Math.cos(ang)) * h2; return [p[0] - bw / 2, p[1] - bh / 2, p[0] + bw / 2, p[1] + bh / 2]; };
+      const offGlobe = (x) => { const e = P.earth; return Math.hypot(clamp(e[0], x[0], x[2]) - e[0], clamp(e[1], x[1], x[3]) - e[1]) > P.scale; };
+      const labelAlong = (pts, str, color, frac) => {
+        const n = pts.length;
+        if (n <= 8) return;
+        const halfW = str.length * 2.9 + 6, want = clamp(Math.floor(frac * (n - 1)), 0, n - 1);
+        const angle = (k) => { const a = P.pt(pts[k]), e = P.pt(pts[Math.min(n - 1, k + 6)]); let g = Math.atan2(e[1] - a[1], e[0] - a[0]); if (g > Math.PI / 2) g -= Math.PI; if (g < -Math.PI / 2) g += Math.PI; return g; };
+        const ok = (k) => { const q = P.pt(pts[k]); if (!(q[0] > inset && q[0] < P.W - inset && q[1] > inset + 40 + (P.top || 0) && q[1] < P.H - inset) || hidden(pts[k])) return false; const x = boxOf(q, angle(k), halfW); return offGlobe(x) && !over(x); };
+        let i = ok(want) ? want : -1;
+        for (let dd = 1; i < 0 && dd < n; dd++) { if (want + dd < n && ok(want + dd)) i = want + dd; else if (want - dd >= 0 && ok(want - dd)) i = want - dd; }
+        if (i < 0) return;
+        const q = P.pt(pts[i]), g = angle(i);
+        ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(g); text(ctx, str, 0, -5, mono(9), color); ctx.restore();
+        taken.push(boxOf(q, g, halfW));
+      };
+      if (show.hgMP) labelAlong(sc.mp.loop, "MAGNETOPAUSE", rgba(HGC.mpWire, 0.9), 0.30);
+      if (show.hgBS) labelAlong(sc.bs.loop, "BOW SHOCK", rgba(0x34d27b, 0.85), 0.265);
+      if (show.hgBS && show.hgMP) labelAlong(sc.sheathMid, "magnetosheath", rgba(0x5b8cff, 0.6), 0.74);
+      const tail = [-2.6 * Math.cos(sc.chi), 2.6 * Math.sin(sc.chi), HG.ZD];
+      if (show.hgMP && !hidden(tail)) {
+        const q = P.pt(tail), x = [q[0] - 34, q[1] - 7, q[0] + 34, q[1] + 7];
+        if (offGlobe(x) && !over(x)) text(ctx, "magnetotail", q[0], q[1], mono(9), "rgba(255,255,255,0.32)");
+      }
+      const tableWait = /^Loading BepiColombo/.test(sc.bepiNote || "") || /^Loading MESSENGER's flyby/.test(sc.messengerNote || "");
+      if (!HG.ready && (mercuryFailed || tableWait)) text(ctx, mercuryFailed ? "The spacecraft table could not be loaded." : "Loading the spacecraft table…", P.W / 2, (P.top || 0) + 30, mono(10), "rgba(255,255,255,0.6)");
+      mercuryCardUpdate(sc);
+    }
+    function mercuryCardUpdate(sc) {
+      if (!mercuryBox) return;
+      const set = (sel, html) => { const el = mercuryBox.querySelector(sel); if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } };
+      const lightMin = sc.earthDistance * HG.AU_KM / HG.C_KM_S / 60, ss = sc.subsolar;
+      set(".jc-t", `${new Date(sc.ms).toISOString().slice(0, 16).replace("T", " ")} UTC`);
+      set(".jc-a", `<p>${sc.sunDistance.toFixed(3)} AU from the Sun. Earth is ${sc.earthDistance.toFixed(2)} AU away, ${lightMin.toFixed(1)} light-minutes.</p>` +
+        `<p title="TAA is Mercury's true anomaly: 0° at perihelion (0.31 AU) and 180° at aphelion (0.47 AU). The subsolar point is planetocentric, in east longitude.">TAA ${sc.taa.toFixed(0)}° · subsolar ${Math.abs(ss.lat).toFixed(1)}°${ss.lat >= 0 ? "N" : "S"} ${ss.lon.toFixed(1)}°E</p>`);
+      const line = (name, c, src) => `<p title="The altitude is the distance from Mercury's center less 2,440 km. Position: ${src}.">${name} ${Math.round(c.alt).toLocaleString("en-US")} km above the surface${c.predicted ? " (predicted)" : ""}</p>`;
+      let m = "";
+      if (sc.messenger) m += line("MESSENGER", sc.messenger, sc.messenger.source === "pds" ? "the PDS trajectory, through CDPP/AMDA" : "JPL Horizons, from the page's table");
+      else if (sc.messengerNote) m += `<p class="jc-d">${sc.messengerNote}</p>`;
+      if (sc.bepi) m += line("BepiColombo", sc.bepi, sc.bepi.predicted ? "JPL Horizons, from the page's table. After 2026-11-17 it is ESA's predicted trajectory" : "JPL Horizons, from the page's table");
+      else if (sc.bepiNote) m += `<p class="jc-d">${sc.bepiNote}</p>`;
+      if (mercuryFailed) m += `<p class="jc-d">The page's spacecraft table could not be loaded.</p>`;
+      set(".jc-m", m);
+      const md = sc.model, why = `Magnetopause: ${md.mpCite}. Bow shock: ${md.bsCite}. Both are surfaces of revolution about the dipole's axis, turned into the wind by Mercury's orbital motion.`;
+      set(".jc-b", `<p title="${why}">Magnetopause ${sc.standoff.mp.toFixed(2)} R☿ and bow shock ${sc.standoff.bs.toFixed(2)} R☿ from the dipole at the nose</p>` +
+        `<p title="The aberration is atan(v / 400 km/s), with v Mercury's speed across the Sun line (KT14's rule).">Aberration ${(sc.chi / DEG).toFixed(1)}° · Mercury moves ${sc.vt.toFixed(1)} km/s across the Sun line</p>` +
+        `<p class="jc-d">No solar wind measurement is used. ${md.id === "kt14" ? "KT14 sets the magnetopause by Mercury's distance from the Sun." : "The boundaries are averages over many crossings."} Helios draws them the same way.</p>`);
+    }
+
     // ── the LEO rung: the Earth at true size, Earth-fixed and north up, the all-sky imagers on it and the oval ──
     const STARKOV = [
       [[-0.07, -10.06, -4.44, -3.77, -6.61, 6.37, -4.48], [24.54, 19.83, 7.47, 7.90, 10.17, -1.10, 10.16],
@@ -2585,17 +2881,20 @@
       rings = [];
 
       drawStars(ctx, dpr);
-      root.classList.toggle("far", rung === "sun" || rung === "leo" || rung === "interstellar" || rung === "jupiter" || rung === "mars");
+      root.classList.toggle("far", rung === "sun" || rung === "leo" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury");
       if (jupBox) jupBox.hidden = rung !== "jupiter";
       root.classList.toggle("jup", rung === "jupiter");
       // every rung's card and class are set before any rung draws and returns (set after the Jupiter rung's return, the
       // Interstellar card stayed up on Jupiter, as the Mars card did)
       if (marsBox) marsBox.hidden = rung !== "mars";
       root.classList.toggle("mars", rung === "mars");
+      if (mercuryBox) mercuryBox.hidden = rung !== "mercury";
+      root.classList.toggle("mercury", rung === "mercury");
       if (farCard) farCard.hidden = rung !== "interstellar";
       root.classList.toggle("ism", rung === "interstellar");
       if (rung === "jupiter") { drawJupiter(ctx, dpr); drawAxes(ctx, AXES, "JSO"); drawJupPole(ctx); drawRulers(ctx, "R♃"); updateSW(); return; }
       if (rung === "mars") { drawMars(ctx, dpr); drawAxes(ctx, AXES, "MSO"); drawRulers(ctx, "Rₘ"); updateSW(); return; }
+      if (rung === "mercury") { drawMercury(ctx, dpr); drawAxes(ctx, AXES, "MSO"); drawRulers(ctx, "R☿"); updateSW(); return; }
       if (rung === "interstellar") { drawInterstellar(ctx); drawAxes(ctx, FAR_AXES, "ECLIPTIC"); updateSW(); return; }
       if (rung === "sun") { drawHelio(ctx, dpr); drawAxes(ctx); updateSW(); return; }
       const sun = skySun();
@@ -2734,9 +3033,9 @@
     // ── pointing: drag to turn the view (azimuth, tilt), click a spacecraft, hover the orbit ──
     const hit = (x, y) => {
       if (rung === "interstellar") return null;             // nothing opens from this rung; its markers name themselves on hover
-      if (rung === "jupiter" || rung === "mars") {
+      if (rung === "jupiter" || rung === "mars" || rung === "mercury") {
         let near = null;
-        for (const m of rung === "mars" ? marsHits : jupHits) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < m.r && (!near || d < near.d)) near = { ring: m.ring, d }; }
+        for (const m of rung === "mars" ? marsHits : rung === "mercury" ? mercuryHits : jupHits) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < m.r && (!near || d < near.d)) near = { ring: m.ring, d }; }
         return near ? { ring: near.ring } : null;
       }
       if (rung === "leo") {
@@ -2820,10 +3119,10 @@
         ? `${h.ring.name} · ${h.ring.m.s.nets.map(k => NET_NAME[k]).join(" + ")} · Sun ${h.ring.m.elev.toFixed(0)}° · ${h.ring.m.imaging ? "imaging" : "daylight"}`
         : h.ring.kind === "sun" ? "The Sun · open SDO's images" : `Open ${h.ring.name} data window`) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
-      if (rung === "jupiter" || rung === "mars") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
+      if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
       const prev = hover;
       hover = h && h.ring ? { ring: h.ring, station: h.ring.code } : null;
-      showCard(h || rung === "leo" || rung === "sun" || rung === "interstellar" || rung === "jupiter" || rung === "mars" ? null : nearestOrbit(x, y));
+      showCard(h || rung === "leo" || rung === "sun" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury" ? null : nearestOrbit(x, y));
       if ((prev && prev.ring) !== (hover && hover.ring)) request();
     });
     const end = (e) => {
@@ -2834,7 +3133,7 @@
       if (was.moved || e.type === "pointercancel") return;
       const h = hit(was.px, was.py);
       if (!h) return;
-      if (h.ring && (h.ring.kind === "jup" || h.ring.kind === "mars")) { if (h.ring.act) h.ring.act(); return; }
+      if (h.ring && (h.ring.kind === "jup" || h.ring.kind === "mars" || h.ring.kind === "mercury")) { if (h.ring.act) h.ring.act(); return; }
       if (h.earth) o.onEarth(time);
       else if (h.dot) o.onMMS(h.dot.n, time);
       else if (h.ring.kind === "mms") o.onMMS(1, time);
@@ -2933,7 +3232,7 @@
     const rungBtns = Array.from(root.querySelectorAll("[data-rung]"));
     let zoomSync = () => {};
     function setRung(key) {
-      if (key === rung || !Object.hasOwn(RUNGS, key) || (key === "interstellar" && !farCard) || (key === "jupiter" && !jupBox) || (key === "mars" && !marsBox)) return;
+      if (key === rung || !Object.hasOwn(RUNGS, key) || (key === "interstellar" && !farCard) || (key === "jupiter" && !jupBox) || (key === "mars" && !marsBox) || (key === "mercury" && !mercuryBox)) return;
       const near = (k) => k === "mag" || k === "moon" || k === "l1";
       if (P && near(key) && near(rung)) zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() };
       // The Interstellar rung opens tilted 62° (the app's): the Voyagers are 35° above and 39° below the ecliptic, and
@@ -2942,6 +3241,7 @@
       else if (rung === "interstellar" && tiltBefore) { turnTo(...tiltBefore); tiltBefore = null; }
       if (key === "jupiter") jupLoad();
       if (key === "mars") marsLoad();
+      if (key === "mercury") mercuryLoad();
       rung = key;
       for (const b of rungBtns) { const on = b.dataset.rung === key; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
       card.hidden = true; hover = null; cv.title = "";
@@ -2957,11 +3257,12 @@
     new ResizeObserver(() => { skyCache = null; request(); }).observe(root);
     // LEO zoom (live): pinch or ⌘/Ctrl-scroll over the globe, or the + / − buttons; plain scrolling still scrolls the page
     if (o.leoZoom) {
-      const zoomed = () => rung === "leo" || rung === "interstellar" || rung === "jupiter" || rung === "mars", zoomNow = () => (rung === "interstellar" ? farZoom : rung === "jupiter" ? jupZoom : rung === "mars" ? marsZoom : leoCam.zoom);
+      const zoomed = () => rung === "leo" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury", zoomNow = () => (rung === "interstellar" ? farZoom : rung === "jupiter" ? jupZoom : rung === "mars" ? marsZoom : rung === "mercury" ? mercuryZoom : leoCam.zoom);
       // LEO 1 to 8; the Interstellar rung out to twice the frame and in to where Jupiter's orbit fills it (the app's 0.5 to 40)
       // the Jupiter rung from ±300 R_J (the shock's flanks) in to ±1.1 R_J (the footprints): the app's 0.1 to 28
       // the Mars rung out to Deimos's orbit and in to MAVEN's periapsis (MarsRungLayer.zoomRange, 0.4 to 6)
-      const setZoom = (z) => { if (rung === "interstellar") farZoom = clamp(z, 0.5, 40); else if (rung === "jupiter") jupZoom = clamp(z, 0.1, 28); else if (rung === "mars") marsZoom = clamp(z, 0.4, 6); else { leoCam.zoom = clamp(z, 1, 8); leoCache = null; } request(); };
+      // the Mercury rung out to MESSENGER's apoapsis and in to its periapsis (MercuryRungLayer.zoomRange, 0.3 to 6)
+      const setZoom = (z) => { if (rung === "interstellar") farZoom = clamp(z, 0.5, 40); else if (rung === "jupiter") jupZoom = clamp(z, 0.1, 28); else if (rung === "mars") marsZoom = clamp(z, 0.4, 6); else if (rung === "mercury") mercuryZoom = clamp(z, 0.3, 6); else { leoCam.zoom = clamp(z, 1, 8); leoCache = null; } request(); };
       cv.addEventListener("wheel", (e) => {
         if (!zoomed() || !(o.plainWheel || e.ctrlKey || e.metaKey)) return;   // (the app's page does not scroll: its wheel zooms)
         e.preventDefault();

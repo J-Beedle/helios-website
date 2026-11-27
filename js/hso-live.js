@@ -233,6 +233,21 @@
     }
     return { t: Float64Array.from(t), cols, n: rows.length };
   }
+  /** One request to CDPP/AMDA's HAPI server (keyless; it answers a web page directly), as CSV through the queue and the
+   *  cache: hapi()'s { t, cols, n }. Name one parameter, or none for every column: naming two puts a comma in AMDA's
+   *  Content-Disposition file name, and Chromium then refuses the whole reply (js/jupiter.js). */
+  const AMDA_HAPI = "https://amda.irap.omp.eu/service/hapi";
+  async function amda(id, param, a, b) {
+    const url = `${AMDA_HAPI}/data?id=${encodeURIComponent(id)}${param ? `&parameters=${param}` : ""}&time.min=${iso(a)}&time.max=${iso(b)}`;
+    const u8 = await kept(url, () => slot(async () => {
+      const r = await get(url, undefined, 60000);
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
+      const body = await bodyOf(r); bytes += body.length; emit();
+      return body;
+    }, false), hapiKeep);
+    return parseCSV(id, u8 ? textOf(u8) : null, a, b);
+  }
   /** A long request cut into pieces fetched side by side, joined in order. */
   async function hapiChunked(id, params, a, b, k, first, P = null) {
     // whole-second edges, each piece ending where the next begins (HAPI's time.max is exclusive and to the second here)
@@ -1970,6 +1985,75 @@
       "The SPAN-e electron spectra are in the Helios app."].filter(Boolean).join(" ");
     return { sv, bu: null, kind: "psp", label, empty, banner, notes };
   }
+
+  // ───────────────────────── MESSENGER at Mercury (Helios's fetchMESSENGER), from the PDS through CDPP/AMDA ─────────────────────────
+  // Spans read from AMDA's HAPI info on 2026-11-27: the 1-s MAG average (MAG RDR, MSO, center-stamped) from 2011-03-23
+  // 15:36 to 2015-04-30 15:08, FIPS's proton moments and H⁺ spectra from 2011-03-23/26 to the last day, the PDS trajectory
+  // (MSO, R_M = 2440 km, 60 s) to 2015-04-29 23:59. MESSENGER struck Mercury on 2015-04-30 at 19:26 UTC.
+  const MES_DATA_FROM = Date.UTC(2011, 2, 23, 15, 36, 41), MES_IMPACT = Date.UTC(2015, 3, 30, 19, 26), MES_RM_KM = 2440;
+  const FIPS_NTP_HALF_S = 30;                                // NTP stamps mark the START of a 60-s accumulation (Helios); MK → eV is MK_EV
+  // FIPS's E/q steps as served (eV/e, 13.6 keV → 47 eV, geometric centers); the last four of the 64 are a repeated 46 eV and dropped
+  const FIPS_EQ = [13562.7, 12346.2, 11214.0, 10185.7, 9251.5, 8402.8, 7631.9, 6932.0, 6296.2, 5718.6, 5194.2, 4718.0, 4285.3, 3892.2, 3535.2,
+    3210.8, 2916.4, 2648.9, 2406.0, 2185.5, 1985.2, 1803.2, 1637.6, 1487.0, 1350.4, 1226.6, 1114.2, 1012.1, 919.2, 835.0, 758.6, 688.9, 625.8,
+    568.6, 516.4, 469.0, 426.0, 386.8, 351.4, 319.4, 290.2, 263.4, 239.2, 217.2, 197.3, 179.3, 163.1, 148.1, 134.3, 122.1, 110.9, 100.4, 91.2,
+    82.9, 75.2, 68.2, 61.9, 56.2, 50.9, 47.2];
+  /** MESSENGER in orbit, as Helios's fetchMESSENGER: MAG's 1-s field in MSO, FIPS's H⁺ spectrum, its proton density,
+   *  temperature and pressure (the team's NTP moments, quality 0 only, drawn at the middle of each 60-s accumulation) and
+   *  the altitude from the PDS trajectory. The flybys' 20-Hz field is in the Helios app. */
+  async function messengerWindow() {
+    const [a, b] = window_, nil = { t: new Float64Array(0), cols: [], n: 0 }, label = "MESSENGER";
+    if (a >= MES_IMPACT || b < MES_DATA_FROM) {
+      const ended = a >= MES_IMPACT ? "MESSENGER struck Mercury on 2015-04-30 at 19:26 UTC, ending its mission. Pick a moment between 2011-03-23 and 2015-04-30 for its MAG and FIPS data."
+        : "MESSENGER's data from Mercury orbit begin on 2011-03-23. Its three flybys (2008-01-14, 2008-10-06, 2009-09-29) carry MAG data at 20 Hz, which the Helios app reads.";
+      track(label, Promise.resolve({ empty: true }));
+      return { sv: {}, bu: null, kind: "messenger", label, empty: true, ended, banner: ended.split(". ")[0] + ".", notes: ended };
+    }
+    const [mag, pos, ntp, spec] = await Promise.all([
+      track("MESSENGER MAG (MSO, 1 s)", amda("mes-mag-orb01", "mes_b_orbmso1s", a, b)).catch(() => nil),
+      track("MESSENGER position (MSO)", amda("mes-orb-orb", "mes_xyz_orbmso", a, b)).catch(() => nil),
+      track("MESSENGER FIPS proton moments", amda("mess-fips-ntp", "", a, b)).catch(() => nil),
+      track("MESSENGER FIPS H⁺ spectra", amda("mess-fips-espec", "mes_fips_spec_h", a, b)).catch(() => nil),
+    ]);
+    const sv = {};
+    if (mag.n) {
+      const b4 = new Float32Array(mag.n * 4);
+      for (let i = 0; i < mag.n; i++) {
+        const v = [0, 1, 2].map(c => mag.cols[c][i]), ok = v.every(isFinite);
+        for (let c = 0; c < 3; c++) b4[i * 4 + c] = ok ? v[c] : NaN;
+        b4[i * 4 + 3] = ok ? Math.hypot(...v) : NaN;
+      }
+      if (b4.some(isFinite)) sv.fgm = set({ t: [f64(mag.t), 1], b: [b4, 4] });
+    }
+    // FIPS NTP: n, n_err, T (MK), T_err, P (nPa), P_err, quality; "0 = Good; non-0 = Bad" (the DDR label)
+    const T = [], N = [], TP = [], PP = [];
+    let bad = 0;
+    for (let i = 0; i < ntp.n; i++) {
+      const c = (k) => (ntp.cols[k] ? ntp.cols[k][i] : NaN);
+      if (c(6) !== 0) { bad++; continue; }
+      T.push(ntp.t[i] + FIPS_NTP_HALF_S); N.push(c(0) > 0 ? c(0) : NaN); TP.push(c(2) > 0 ? c(2) * MK_EV : NaN); PP.push(c(4) > 0 ? c(4) : NaN);
+    }
+    if (T.length && [N, TP, PP].some(x => x.some(isFinite))) sv.fipsm = set({ t: [f64(T), 1], n: [f32(N), 1], tp: [f32(TP), 1], p: [f32(PP), 1] });
+    // the H⁺ spectrum per keV as served, on an ascending eV axis; FIPS counts sparsely, so a zero is no counts, drawn blank
+    if (spec.n) {
+      const nc = FIPS_EQ.length, flux = new Float32Array(spec.n * nc);
+      for (let i = 0; i < spec.n; i++) for (let j = 0; j < nc; j++) { const col = spec.cols[nc - 1 - j], v = col ? col[i] : NaN; flux[i * nc + j] = isFinite(v) ? v : NaN; }
+      if (flux.some(v => v > 0)) sv.fips = set({ t: [f64(spec.t), 1], spec: [spec8(flux, spec.n, nc, "nflux", true), nc], etab: [Float32Array.from(FIPS_EQ.slice().reverse()), nc], eidx: [new Uint8Array(spec.n), 1] });
+    }
+    {
+      const t = [], km = [];
+      for (let i = 0; i < pos.n; i++) { const p = [0, 1, 2].map(c => pos.cols[c][i]); if (p.every(isFinite)) { t.push(pos.t[i]); km.push((Math.hypot(...p) - 1) * MES_RM_KM); } }
+      if (t.length) sv.alt = set({ t: [f64(t), 1], km: [f32(km), 1] });
+    }
+    const empty = !Object.keys(sv).length;
+    const banner = empty ? "No MESSENGER data for this window on AMDA (MAG, FIPS and the trajectory)." : !mag.n ? "No MAG data in this window: the PDS record has gaps where MAG was off." : null;
+    const notes = ["MESSENGER in orbit about Mercury, at the spacecraft's own time, from the NASA PDS (MAG doi:10.17189/1522383; FIPS derived products doi:10.17189/1523000) through CDPP/AMDA.",
+      sv.fgm ? "Magnetic field in MSO coordinates, the MAG team's 1-s average (MAG RDR). MSO: +X toward the Sun, +Z north of Mercury's orbit. MSM is MSO moved 479 km north." : "",
+      sv.fips ? "FIPS H⁺ spectrum: differential flux per keV, 46 eV to 13.6 keV per charge, one scan every 10 s or so in the magnetosphere and every 60 s outside. Blank is no counts." : "",
+      sv.fipsm ? `FIPS proton density, temperature and pressure: the team's NTP moments, quality 0 only${bad ? ` (${bad} of ${ntp.n} dropped in this window)` : ""}. Each is drawn at the middle of its 60-s accumulation. They hold only where the plasma is slow and nearly isotropic: inside the magnetosphere and near the subsolar magnetosheath. FIPS sees about 1.15π sr.` : "",
+      sv.alt ? "Altitude: the distance from Mercury's center less 2,440 km, from the PDS trajectory." : "",
+      "The flybys' 20-Hz field and FIPS's heavy ions are in the Helios app."].filter(Boolean).join(" ");
+    return { sv, bu: null, kind: "messenger", label, empty, banner, notes };
+  }
   // ── Parker Solar Probe on the Sun rung. Helios asks JPL Horizons for one state vector and draws the osculating orbit
   //    through it (ParkerClient); Horizons sends no CORS header, so a page reads CDAWeb's hourly heliocentric position
   //    (COHOWeb's HELIO1HR, as for STEREO-A) and works the velocity out from it. ──
@@ -3231,7 +3315,7 @@
     /** Drops a window's fetched data, so the next ask fetches again (the present's GOES windows, every few minutes). */
     forget: (key) => { delete craftCache[key]; },
     mission: (key) => (craftCache[key] = craftCache[key] || (/^th/.test(key) ? themis(key) : key === "omni" ? omniWindow() : key === "idx" ? indicesWindow() : /^(ace|wind|dscovr)$/.test(key) ? l1Window(key) : key === "solar1" ? solar1Window() : key === "imap" ? imapWindow() : key === "maven" ? mavenWindow() : key === "sta" ? stereoWindow() : /^g\d\d$/.test(key) ? goesWindow(key)
-      : /^rbsp[ab]$/.test(key) ? rbspWindow(key) : key === "arase" ? araseWindow() : key === "geotail" ? geotailWindow() : /^ts[12]$/.test(key) ? tracersWindow(key) : key === "psp" ? pspWindow() : cluster(key))
+      : /^rbsp[ab]$/.test(key) ? rbspWindow(key) : key === "arase" ? araseWindow() : key === "geotail" ? geotailWindow() : /^ts[12]$/.test(key) ? tracersWindow(key) : key === "psp" ? pspWindow() : key === "messenger" ? messengerWindow() : cluster(key))
       .catch((e) => { delete craftCache[key]; throw e; })),
     scene,
     vdf: (n, sp) => vdfStore(n, sp),
@@ -3246,6 +3330,8 @@
      *  queue, relay and cache — times in ms, rows back in s after T0 — and MMS1–4's MEC positions as the page holds
      *  them ({ n: { t, r: [[x, y, z] km GSE] } }; SSCWeb's where MEC has not reached the moment). */
     hapi: (id, params, a, b, label) => track(label || id, hapi(id, params, a, b, true)),
+    /** The same through CDPP/AMDA's HAPI server: one parameter, or "" for every column (the Mercury rung's MESSENGER). */
+    amda: (id, param, a, b, label) => track(label || id, amda(id, param, a, b)),
     positions: () => mec().then((got) => Object.fromEntries(got.map((g, k) => [k + 1, g && g.n ? { t: g.t, r: Array.from({ length: g.n }, (_, i) => [g.cols[0][i], g.cols[1][i], g.cols[2][i]]), computed: !!got[0].computed } : null]))),
   };
 })();

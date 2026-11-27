@@ -385,3 +385,5 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .jup .hso-zoom { right: 386px; }   /* beside the inset and the card */
 /* the Mars rung's card (hsoview.js marsBox) wears the Jupiter card's classes; its zoom buttons sit beside it */
 .mars .hso-zoom { right: 386px; }
+/* the Mercury rung's card (hsoview.js mercuryBox) wears the Jupiter card's classes too */
+.mercury .hso-zoom { right: 386px; }
