@@ -4229,8 +4229,12 @@
       window.addEventListener("hashchange", () => { const h = RUNG.exec(location.hash); if (h && h[1] !== scene.rung) scene.setRung(h[1]); });
       for (const k of (new URLSearchParams(location.search).get("open") || "").split(",").filter(Boolean).slice(0, 6)) {
         const key = /^\d$/.test(k) ? +k : k;
+        if (typeof key === "number" && D.m.event.noMMS) continue;   // before MMS: no MMS windows
         if (Object.hasOwn(CRAFT, key)) open(key);
       }
+    }
+    if (D.m.event.noMMS) {                                 // before MMS: no MMS to click or compare; the other missions answer
+      const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none";
     }
     if (NOWM) {                                            // the Now panel (hso-now.js) reads the view and steers its clock
       const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none";   // no MMS windows in real time
@@ -4262,8 +4266,10 @@
     const ms = SRC.now ? Date.now() - 20 * 60e3 : SRC.at, step = 27.2753 / 6 * 864e5, grid = Math.floor(ms / step) * step, times = [ms];
     for (let k = 0; k < 6; k++) if (ms - (grid - k * step) > 6 * 3600e3) times.push(grid - k * step);
     if (times.length < 7) times.push(grid - 6 * step);
-    const ch = SDO_BY["0193"];
-    return { frames: times.map(t => ({ ms: t, url: hvURL(ch, t, 512) })), url: hvURL(ch, ms, 512), ms, discPx: 959.63 / 4.8, sizePx: 512, label: "SDO 193 Å" };
+    // before SDO (AIA from 2010-05-13; a rotation's margin so the seven frames are one instrument's): SOHO EIT 195 Å,
+    // Helioviewer source 1, the same corona in its own green
+    const pre = ms < Date.UTC(2010, 5, 13), ch = pre ? { hv: 1 } : SDO_BY["0193"];
+    return { frames: times.map(t => ({ ms: t, url: hvURL(ch, t, 512) })), url: hvURL(ch, ms, 512), ms, discPx: 959.63 / 4.8, sizePx: 512, label: pre ? "SOHO EIT 195 Å" : "SDO 193 Å" };
   }
   function viewOpts() {
     const d = new Date(T0 + 7200e3);

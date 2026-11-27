@@ -1931,6 +1931,7 @@
 
   // ───────────────────────── Parker Solar Probe (Helios's fetchPSP) ─────────────────────────
   const PSP_LAUNCH = Date.UTC(2018, 7, 12, 7, 31);
+  const MMS_SINCE = Date.UTC(2015, 2, 13);                   // MMS launched 2015-03-13 02:44 UTC; before it the view opens without MMS
   /** Parker Solar Probe, as Helios's fetchPSP: FIELDS's 1-minute field in RTN (read in HAPI's binary format: its CSV
    *  carries three digits), SWEAP/SPAN-I's partial proton moments (density, the Sun-frame RTN velocity, the scalar
    *  temperature, the distance from the Sun) and the FIELDS quasi-thermal-noise electron density and core temperature.
@@ -2596,6 +2597,9 @@
     if (mecP) return mecP;
     const a = AT - 43 * 3600e3, b = AT + 43 * 3600e3, k0 = T0 + KEEP[0] * 1000, k1 = T0 + KEEP[1] * 1000;
     const none = { t: new Float64Array(0), cols: [], n: 0 };
+    // before MMS (Helios's pre-MMS epochs, 2026-10-15): nothing is asked of MMS's archives; the frames are worked out
+    // here, and the view opens with the other missions and the planets
+    if (AT < MMS_SINCE) return (mecP = Promise.resolve(framesOnly(a, b)));
     if (NOW) return (mecP = mecFromSSC(a, b, k0, k1));      // the present: MEC's files are weeks away, so not asked
     mecP = Promise.all([
       track("MMS ephemeris (MEC)", hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
@@ -2649,10 +2653,23 @@
     if (M[4] > M[8]) { const S = Math.sqrt(1 + M[4] - M[0] - M[8]) * 2; return [(M[1] + M[3]) / S, S / 4, (M[5] + M[7]) / S, (M[2] - M[6]) / S]; }
     const S = Math.sqrt(1 + M[8] - M[0] - M[4]) * 2; return [(M[2] + M[6]) / S, (M[5] + M[7]) / S, S / 4, (M[3] - M[1]) / S];
   }
+  /** No MMS at this moment (before its launch, or no positions anywhere): MEC's columns with the positions and Kp left
+   *  empty and the frames worked out here every 5 minutes over ±43 h. `noMMS` tells the scene to draw no MMS. */
+  function framesOnly(a, b) {
+    const t = [];                                           // every minute, so the scene's 5-minute frame grid finds one within 30 s
+    for (let ms = Math.ceil(a / 60e3) * 60e3; ms <= b; ms += 60e3) t.push((ms - T0) / 1000);
+    const n = t.length, cols = Array.from({ length: 17 }, () => new Float64Array(n).fill(NaN));
+    t.forEach((ti, i) => {
+      const F = framesAt(T0 + ti * 1000), Q = [quatOf(F.gse), quatOf(F.geo), quatOf(F.sm)];
+      cols[4][i] = F.tilt;
+      Q.forEach((q4, k) => { for (let c = 0; c < 4; c++) cols[5 + 4 * k + c][i] = q4[c]; });
+    });
+    return [{ t: Float64Array.from(t), cols, n, computed: true, noMMS: true }, null, null, null];
+  }
   async function mecFromSSC(a, b, k0, k1) {
     const pos = await track(NOW ? "MMS positions (SSCWeb, predicted) and computed frames" : "MMS positions (SSCWeb) and computed frames — MEC has not reached this moment", ssc(["mms1", "mms2", "mms3", "mms4"], a, b)).catch(() => ({}));
-    const o1 = pos.mms1, none = { t: new Float64Array(0), cols: [], n: 0 };
-    if (!o1 || !o1.t.length) return [none, null, null, null];
+    const o1 = pos.mms1;
+    if (!o1 || !o1.t.length) return framesOnly(a, b);     // no MMS positions anywhere: the view opens without MMS
     const n = o1.t.length, cols = Array.from({ length: 17 }, () => new Float64Array(n));
     for (let i = 0; i < n; i++) {
       const F = framesAt(T0 + o1.t[i] * 1000), Q = [quatOf(F.gse), quatOf(F.geo), quatOf(F.sm)];
@@ -2679,9 +2696,10 @@
       : track("OMNI solar wind", hapi("OMNI_HRO_1MIN",
       ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"], T0 - 3600e3, T0 + (SPAN + 3600) * 1000))]);
     if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC (from 2015-09-01) nor SSCWeb has any. MMS launched in March 2015.");
-    // MMS1's orbit, a point a minute across the overview, for the view's MMS1 marker
+    // MMS1's orbit, a point a minute across the overview, for the view's MMS1 marker (none before MMS)
     const ot = [], or = [];
     for (let i = 0; i < m1.n; i++) {
+      if (m1.noMMS) break;
       if (m1.t[i] < -3600 || m1.t[i] > SPAN + 3600 || (ot.length && m1.t[i] - ot[ot.length - 1] < 59)) continue;
       ot.push(m1.t[i]); or.push(m1.cols[0][i] / RE_KM, m1.cols[1][i] / RE_KM, m1.cols[2][i] / RE_KM);
     }
@@ -2692,7 +2710,8 @@
     const i0 = nearest(m1.t, HALF);
     const m = {
       event: { name: `${NOW ? "Now" : "Live"} · ${iso(AT)}`, t0: iso(T0), span: [0, SPAN], crossing: HALF, focus: [HALF - 300, HALF + 300],
-               kp: m1.cols[3][i0], dipoleTilt: m1.cols[4][i0], rCrossing: [0, 1, 2].map(c => m1.cols[c][i0] / RE_KM), live: true, now: NOW },
+               kp: m1.cols[3][i0], dipoleTilt: m1.cols[4][i0], rCrossing: m1.noMMS ? null : [0, 1, 2].map(c => m1.cols[c][i0] / RE_KM), live: true, now: NOW,
+               ...(m1.noMMS ? { noMMS: true } : {}) },
       craft: { 1: {}, 2: {}, 3: {}, 4: {} },
       spectra: { dis: { log10: SPEC_RANGE.dis, units: "keV/(cm² s sr keV)" }, des: { log10: SPEC_RANGE.des, units: "keV/(cm² s sr keV)" } },
       units: { b: "nT", n: "cm⁻³", v: "km/s", t: "eV", e: "eV", j: "µA/m²", p: "nPa", r: "R_E (6371.2 km), GSE" },
@@ -2775,6 +2794,7 @@
     // MMS1's track every 4 minutes over ±43 h, one period of it drawn; MMS2–4 beside it in km
     const T = [], P = [];
     for (let i = 0; i < m1.n; i++) {
+      if (m1.noMMS) break;
       if (T.length && m1.t[i] - T[T.length - 1] < 239) continue;
       T.push(+m1.t[i].toFixed(1)); P.push(r3([m1.cols[0][i], m1.cols[1][i], m1.cols[2][i]].map(x => x / RE_KM)));
     }
@@ -2861,8 +2881,9 @@
       orbit: Array.from({ length: 181 }, (_, k) => r3(helio(name, AT + per * k / 180 * 864e5), 0)),
     })) };
     // Helios's heliocentric fleet (HelioFleetClient), as far as a page can reach it. MAVEN rides Mars, as Helios draws it
-    // when Horizons does not answer (its 4.5-hour orbit is under a pixel at this scale), until its 2025-12-06 loss of signal.
-    if (AT <= MAVEN_DRAWN_UNTIL) solar.fleet.push({ name: "MAVEN", pos: r3(helio("mars", AT), 0), au: +(Math.hypot(...planet("mars", AT))).toFixed(3), loop: [] });
+    // when Horizons does not answer (its 4.5-hour orbit is under a pixel at this scale), from its 2014-09-22 orbit insertion
+    // until its 2025-12-06 loss of signal.
+    if (AT >= Date.UTC(2014, 8, 22, 2, 24) && AT <= MAVEN_DRAWN_UNTIL) solar.fleet.push({ name: "MAVEN", pos: r3(helio("mars", AT), 0), au: +(Math.hypot(...planet("mars", AT))).toFixed(3), loop: [] });
     const sta = await staP;
     if (sta && sta.n) {
       let k = -1;
@@ -2904,7 +2925,7 @@
       for (let c = 6; c < 10; c++) out.setUint8(o + c, sv.getUint8(o + c));
     }
     const S = {
-      epoch: HALF, mms: { t: T, p: P, loop: loopOf(P), formation: { t: formT, rel } }, themis: th, fleet, frames, planets, solar, asi,
+      epoch: HALF, mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, frames, planets, solar, asi,
       ...(await driverP.then(({ kp, al, nowSrc }) => {
         const mk = m1.cols[3][i0], k = kp ?? (isFinite(mk) && mk >= 0 && mk <= 9 ? mk : 2);    // Kp 0 is a value, not a gap
         return { kp: +k.toFixed(2), al: al === null ? null : +al.toFixed(0), kpSrc: kp !== null ? (NOW ? "NOAA" : "OMNI2") : isFinite(mk) ? "MEC" : "assumed",

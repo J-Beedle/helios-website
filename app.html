@@ -8,11 +8,11 @@
        assets/data/live/config.json has to be added to connect-src here too). -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://data.phys.ucalgary.ca https://services.swpc.noaa.gov https://api.helioviewer.org https://sdo.gsfc.nasa.gov; connect-src 'self' https://cdaweb.gsfc.nasa.gov https://sscweb.gsfc.nasa.gov https://csa.esac.esa.int https://lasp.colorado.edu https://www.ncei.noaa.gov https://api.phys.ucalgary.ca https://data.phys.ucalgary.ca https://services.swpc.noaa.gov https://iswa.ccmc.gsfc.nasa.gov https://amda.irap.omp.eu; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="description" content="Helios Live: the Heliophysics System Observatory at any moment since 2015, in your browser. Spacecraft orbits, the magnetopause and bow shock, and each mission's data, fetched live from NASA's and ESA's public archives.">
+  <meta name="description" content="Helios Live: the Heliophysics System Observatory at any moment since 2001, in your browser. Spacecraft orbits, the magnetopause and bow shock, and each mission's data, fetched live from NASA's and ESA's public archives.">
   <meta name="theme-color" content="#000000">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Helios Live">
-  <meta property="og:description" content="The Heliophysics System Observatory at any moment since 2015, in your browser: spacecraft orbits, the magnetopause and bow shock, and each mission's data from the public archives.">
+  <meta property="og:description" content="The Heliophysics System Observatory at any moment since 2001, in your browser: spacecraft orbits, the magnetopause and bow shock, and each mission's data from the public archives.">
   <meta property="og:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -40,7 +40,7 @@
         <select id="live-month" autocomplete="off" aria-label="Month (UTC)" title="Month (UTC). Type its first letters, or step it with the arrow keys."></select>
         <input type="text" id="live-day" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" size="2" required placeholder="DD" title="Day of the month (UTC). The arrow keys step it by a day, or a week with Shift." aria-label="Day of the month (UTC)">
         <button type="button" class="la-cal" id="live-cal" title="Pick the date on a calendar" aria-label="Pick the date on a calendar" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/></svg></button>
-        <input type="date" id="live-date" min="2015-03-13" tabindex="-1" aria-hidden="true">
+        <input type="date" id="live-date" min="2001-02-01" tabindex="-1" aria-hidden="true">
       </span>
       <input type="text" id="live-time" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" size="5" required placeholder="HH:MM" title="Time in UTC, on the 24-hour clock (HH:MM). The arrow keys step it by a minute." aria-label="Time (UTC, 24-hour)">
       <span class="la-utc">UTC</span>
@@ -98,7 +98,7 @@
   <dialog class="la-about" id="la-about" aria-labelledby="la-about-h">
     <form method="dialog"><button class="la-x" aria-label="Close">×</button></form>
     <h2 id="la-about-h">About Helios Live</h2>
-    <p class="la-lede">The Heliophysics System Observatory at any moment since March 2015: where each spacecraft was, the boundaries the solar wind set, and every mission's data a click away. Your browser reads it all straight from the public archives when you load a moment; no Helios server is involved.</p>
+    <p class="la-lede">The Heliophysics System Observatory at any moment since February 2001: where each spacecraft was, the boundaries the solar wind set, and every mission's data a click away. Your browser reads it all straight from the public archives when you load a moment; no Helios server is involved.</p>
     <h3>Using it</h3>
     <p>Pick an event or a date and time (UTC) in the bar and press Load, or press Now for the present. The year, month and day change on their own, so the same day in another year is one change; the arrow keys step the day and the time, and a pasted date such as 2017-07-11 22:34 fills them all. Click any spacecraft for its data window, and Earth for the geomagnetic indices. Drag a window's bar to the top or a side of the screen to tile it; the green button opens it in a tab of its own. The down arrow in a window's bar saves its figure as a PNG, as it is drawn. The table button beside it saves the window's data as CSV files in a zip, one file per subplot, with a README. They hold the numbers the figure is drawn from, over its time range. The page builds the zip itself; nothing is sent anywhere. The time bar under the view moves the whole fleet. The page's address always describes what is on screen, so a copied link opens the same view.</p>
     <h3>Now: real time</h3>
@@ -109,7 +109,7 @@
     <p><b>GOES, SDO, SOLAR-1 and IMAP open in real time.</b> SOLAR-1 and IMAP show NOAA's real-time 1-minute feed, their own rows, refetched every ten minutes. A GOES window shows the field and integral particle fluxes from SWPC's primary and secondary feeds (through LASP's Space Weather Portal, minutes behind), with SWPC's real-time X-rays from that satellite and its differential proton and electron fluxes; it fetches again every two minutes and covers the last hour (its menu sets the length). SDO's window shows the observatory's latest frame of each band, fetched again every 15 minutes; drag the time bar back and it shows the Sun at that time instead.</p>
     <p><b>Not available in real time:</b> MMS science data (Level 2 files reach the archives weeks after the day), and the other missions' and OMNI's archive data, which follow by days to weeks. Their windows stay closed in this mode; pick a past moment for them.</p>
     <h3>What you are looking at</h3>
-    <p><b>The view.</b> OMNI's 1-minute solar wind sizes the magnetopause and the bow shock; the view names each model it draws. Frames come from MMS's ephemeris, or are computed here for moments it has not reached. Orbits are SSCWeb's. Field lines are traced through IGRF-14 and T89 at the moment's Kp; the auroral oval follows Starkov with the hour's AL. The View panel can also draw the radiation belts: NASA's AE-8 and AP-8 models, cut through the dipole's equator and the noon–midnight plane. On the Sun view the Sun is a globe built from seven SDO 193 Å images, from Helioviewer. The near side is the image of the moment. The far side comes from the six images of the rotation before, turned forward by the Sun's differential rotation. The globe turns with the view. The poles are never seen squarely from near the Earth, so they show the mean color of the nearest band the images cover. The View panel's Missions list turns each mission's orbits and icons on or off in every view. This browser remembers the choice. Each view zooms about the pointer with the scroll wheel or a pinch. A two-finger swipe moves a zoomed view. The chip under the view buttons shows the zoom and puts the view back. The planet-centered views are under Planets.</p>
+    <p><b>The view.</b> OMNI's 1-minute solar wind sizes the magnetopause and the bow shock; the view names each model it draws. Frames come from MMS's ephemeris, or are computed here for moments it has not reached. Before MMS launched on 13 March 2015, the view opens without it. Orbits are SSCWeb's. Field lines are traced through IGRF-14 and T89 at the moment's Kp; the auroral oval follows Starkov with the hour's AL. The View panel can also draw the radiation belts: NASA's AE-8 and AP-8 models, cut through the dipole's equator and the noon–midnight plane. On the Sun view the Sun is a globe built from seven SDO 193 Å images, from Helioviewer. Before SDO, from 2001 to mid-2010, the images are SOHO EIT's at 195 Å, shown in EIT's green. The near side is the image of the moment. The far side comes from the six images of the rotation before, turned forward by the Sun's differential rotation. The globe turns with the view. The poles are never seen squarely from near the Earth, so they show the mean color of the nearest band the images cover. The View panel's Missions list turns each mission's orbits and icons on or off in every view. This browser remembers the choice. Each view zooms about the pointer with the scroll wheel or a pinch. A two-finger swipe moves a zoomed view. The chip under the view buttons shows the zoom and puts the view back. The planet-centered views are under Planets.</p>
     <p><b>MMS.</b> FGM, FPI moments and spectra, HPCA, EDP and DSP: survey for four hours around the moment and burst within ten minutes of it, with electron, ion and HPCA distribution cuts on request.</p>
     <p><b>Other missions.</b> THEMIS and ARTEMIS, Cluster 1–4, GOES-16 to 19, the Van Allen Probes, Arase, Geotail, TRACERS-1 and 2, ACE, Wind, DSCOVR, SOLAR-1 and IMAP, MAVEN, STEREO-A and Parker Solar Probe, and OMNI. SOLAR-1's window has NOAA/NCEI's archived 1-minute field (from April 2026) and NOAA's real-time feed for the last day; IMAP's has CDAWeb's MAG and SWAPI science data, then its I-ALiRT real-time stream, then NOAA's feed. Where SSCWeb's definitive THEMIS and ARTEMIS orbits stop short of a recent moment, its predicted orbits are drawn. A GOES window has the satellite's field, its X-rays and the integral particle fluxes, and, for the last seven days, SWPC's differential proton and electron fluxes.</p>
     <p><b>MAVEN and STEREO-A.</b> Both are on the Sun rung; click one for its data window. MAVEN's window shows its data at Mars from CDAWeb: the magnetic field in MSO coordinates (MAG, 1 s), SWIA's ion moments, SWEA's electron spectrum, LPW's electron density and the altitude, with more in-situ key parameters in its Plot selection. SWIA's moments are kept only where the team's quality flags pass. MAVEN's archive ends on 2025-12-06, when the spacecraft was lost; it is drawn at Mars until then. STEREO-A's window shows the solar wind near 1 AU, where STEREO-A is in its orbit about the Sun: the field in RTN coordinates and PLASTIC's protons (1 minute), β, the pressures, HET's energetic particles and the S/WAVES radio spectra. CDAWeb's merged field and plasma file lags the present by months; the radio spectra follow within weeks. STEREO-A's position is CDAWeb's hourly heliocentric ephemeris. Both windows show each craft's data at its own time, not shifted to Earth.</p>
@@ -143,13 +143,13 @@
   <script src="js/jupiter.js?v=2"></script>
   <script src="js/mars.js?v=1"></script>
   <script src="js/mercury.js?v=1"></script>
-  <script src="js/hsoview.js?v=82"></script>
+  <script src="js/hsoview.js?v=84"></script>
   <script src="js/hso-now.js?v=10"></script>
-  <script src="js/hso-live.js?v=89"></script>
+  <script src="js/hso-live.js?v=91"></script>
   <script src="js/lmn.js?v=1"></script>
   <script src="js/lmn-panel.js?v=4"></script>
   <script src="js/recon.js?v=1"></script>
   <script src="js/formation.js?v=4"></script>
-  <script src="js/hso.js?v=100"></script>
+  <script src="js/hso.js?v=102"></script>
 </body>
 </html>

@@ -240,7 +240,9 @@
     const L1_MISSION = { ACE: "ace", Wind: "wind", DSCOVR: "dscovr", IMAP: "imap", "SOLAR-1": "solar1" };
     const HELIO_MISSION = { "Parker SP": "psp", "STEREO-A": "stereo", "STEREO-B": "stereo", MAVEN: "maven", Juno: "juno", BepiColombo: "bepi" };
     const OUTER_MISSION = { voyager1: "voyager", voyager2: "voyager", newHorizons: "newHorizons", pioneer10: "pioneer", pioneer11: "pioneer" };
-    const shows = (m) => !m || !hiddenM.has(m);
+    // before MMS's launch the scene has no MMS (hso-live.js framesOnly): it is drawn nowhere, as if switched off
+    const hasMMS = !S.mms.none && S.mms.t.length > 0 && o.orbit && o.orbit.t.length > 1;
+    const shows = (m) => !m || (!hiddenM.has(m) && (m !== "mms" || hasMMS));
     /** A fleet object's mission: its category (the app's names), the L1 monitors one by one; the Moon is none. */
     const fleetMission = (f) => (f.cat === "moon" ? null : f.cat === "l1" ? L1_MISSION[f.id] ?? null : f.cat);
     const showsFleet = (f) => shows(fleetMission(f));
@@ -743,6 +745,8 @@
     /** The corona off the limb in Helioviewer's 193 Å renders (the median color in rings, 2024-12-24 12 UT). */
     const SUN_HALO_193 = [[1.0125, [195, 150, 88]], [1.0375, [188, 138, 72]], [1.0625, [170, 116, 52]], [1.0875, [153, 92, 33]], [1.1125, [137, 74, 19]],
                           [1.1375, [118, 56, 13]], [1.1625, [101, 40, 6]], [1.1875, [82, 23, 0]], [1.2125, [58, 16, 0]], [1.2375, [31, 9, 0]]];
+    // SOHO EIT 195 Å before SDO (hso.js sunDisc): the same profile in EIT's green, brightness kept
+    const SUN_HALO_EIT = SUN_HALO_193.map(([rr, c]) => { const l = Math.max(...c); return [rr, [0.5 * l, l, 0.2 * l]]; });
     /** An image at a scale near what the globe needs (a 512-px render, or one halved once or twice), so a small Sun is not
      *  sampled with gaps. */
     function sunMip(f, level) {
@@ -1129,7 +1133,7 @@
       // the Sun: the corona as the newest image shows it off the limb (live: as Helioviewer's 193 Å renders show it,
       // SUN_HALO_193), out to 1.25 radii, its brightness as opacity (SunDrawing.drawHalo), then the sphere; the plain
       // disk in the band's color until the map or an image arrives
-      const g = ctx.createRadialGradient(sunQ[0], sunQ[1], r, sunQ[0], sunQ[1], r * 1.25), halo = sunMap ? sunMap.halo : o.sunDisc ? SUN_HALO_193 : null;
+      const g = ctx.createRadialGradient(sunQ[0], sunQ[1], r, sunQ[0], sunQ[1], r * 1.25), halo = sunMap ? sunMap.halo : o.sunDisc ? (/EIT/.test(o.sunDisc.label) ? SUN_HALO_EIT : SUN_HALO_193) : null;
       if (halo) for (const [rr, c] of halo) {
         const m = Math.max(c[0], c[1], c[2], 1);
         g.addColorStop(clamp((rr - 1) / 0.25, 0, 1), `rgba(${Math.round(255 * c[0] / m)},${Math.round(255 * c[1] / m)},${Math.round(255 * c[2] / m)},${Math.min(1, 1.5 * m / 255)})`);
@@ -2605,7 +2609,7 @@
     /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t, all) {
-      const out = all || shows("mms") ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: orbitAt(t) }] : [];
+      const out = (all && hasMMS) || shows("mms") ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: orbitAt(t) }] : [];
       if (all || shows("themis")) for (const x of S.themis) out.push({ id: `th${x.id}`, m: "themis", label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
       for (const f of S.fleet) {
         const fm = FAMILY[f.cat];
@@ -3263,7 +3267,7 @@
 
       const flAll = fleetNow(), fl = flAll.filter(x => showsFleet(x.f)), thNow = S.themis.map(x => P.pt(posAt(x, time)));
       for (const x of flAll) saw(fleetMission(x.f));
-      if (onCanvas(P.pt(orbitAt(time)))) saw("mms");
+      if (hasMMS && onCanvas(P.pt(orbitAt(time)))) saw("mms");
       if (thNow.some(onCanvas)) saw("themis");
       const mmsMarks = drawMMS(ctx, fl.map(x => x.q).concat(thNow));
       const thMarks = drawThemis(ctx, fl.map(x => x.q).concat(mmsMarks));
@@ -3423,7 +3427,7 @@
     const magOf = (p) => { const q = toSM(p), r = len3(q); return { mlat: Math.asin(clamp(q[2] / r, -1, 1)) / DEG, mlt: ((Math.atan2(q[1], q[0]) / Math.PI * 12 + 12) % 24 + 24) % 24, r }; };
     /** Where a craft named on the view is now, and its field-line seed. */
     function craftAt(name) {
-      if (name === "MMS" || /^MMS[1-4]$/.test(name)) return { label: name === "MMS" ? "MMS1–4" : name, p: orbitAt(time), seed: "mms" };
+      if (name === "MMS" || /^MMS[1-4]$/.test(name)) return !hasMMS ? null : { label: name === "MMS" ? "MMS1–4" : name, p: orbitAt(time), seed: "mms" };
       const th = /^THEMIS-([A-Z])$/.exec(name);
       if (th) { const x = S.themis.find(t => t.id === th[1]); return x ? { label: name, p: posAt(x, time), seed: `th${x.id}` } : null; }
       const f = S.fleet.find(f => f.id === name);
@@ -3660,7 +3664,7 @@
       regionsAt(t) {
         const B = boundary(winds.at(t), tiltAt(t), gsmAt(t)), out = [];
         const add = (nm, p) => { if (!p) return; const [reg, col] = region(p, B); out.push({ name: nm, region: reg, color: rgba(col), r: len3(p) }); };
-        add("MMS1–4", orbitAt(t));
+        if (hasMMS) add("MMS1–4", orbitAt(t));
         for (const th of S.themis) add(`THEMIS-${th.id}`, posAt(th, t));
         for (const f of S.fleet) if (f.cat !== "moon") add(f.id, posAt(f, t));
         return out;
