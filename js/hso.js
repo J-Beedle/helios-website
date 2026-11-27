@@ -882,6 +882,28 @@
     stHet: { title: "HET flux", label: "HET flux", unit: "(1/(cm²·sr·s·MeV/n))", w: 1, log: true, lines: [] },
     stHfr: { title: "S/WAVES HFR", label: "HFR", unit: "(kHz)", w: 1, spec: "hfr", range: "radio", cbar: "sfu" },
     stLfr: { title: "S/WAVES LFR", label: "LFR", unit: "(kHz)", w: 1, spec: "lfr", range: "radio", cbar: "sfu" },
+    // the Van Allen Probes (Helios's fetchRBSP)
+    rbUH: { title: "EMFISIS Nₑ  (upper hybrid)", label: "N_{e} f_{uh}", unit: "(cm⁻³)", w: 0.8, log: true, lines: [Sc("uh", "v", 0, COL.ne, "N_{e} (f_{uh})")] },
+    // Arase (Helios's fetchArase): HEP-L and LEP-i in number flux on their own keV axes
+    arHep: { title: "HEP-L e⁻ omni", label: "HEP-L e^{−}", unit: "(keV)", w: 1, spec: "hepl", range: "nflux", cbar: "1/(cm²·s·sr·keV)" },
+    arLepH: { title: "LEP-i H⁺ omni", label: "LEP-i H^{+}", unit: "(keV/q)", w: 1, spec: "lepH", range: "nflux", cbar: "1/(cm²·s·sr·keV)" },
+    arLepO: { title: "LEP-i O⁺ omni", label: "LEP-i O^{+}", unit: "(keV/q)", w: 1, spec: "lepO", range: "nflux", cbar: "1/(cm²·s·sr·keV)" },
+    // Geotail (Helios's fetchGeotail): CPI's scalar temperature and two-component hot-plasma flow, LEP and EPIC
+    geT: { title: "CPI Tᵢ  (scalar)", label: "CPI T_{i}", unit: "(eV)", w: 0.9, log: true, lines: [Sc("cpiT", "v", 0, COL.mag, "T_{i}")] },
+    geSpeed: { title: "Flow speed  |V|  CPI / LEP", label: "|V|", unit: "(km/s)", w: 0.8, floor: 0, lines: [Sc("cpiV", "speed", 0, COL.x, "CPI"), Sc("lep", "speed", 0, COL.z, "LEP")] },
+    geHpV: { title: "CPI hot-plasma V  (≈GSE X–Y)", label: "V_{HP}", unit: "(km/s)", w: 0.9, zero: true, lines: [Sc("hpv", "v", 0, COL.x, "X"), Sc("hpv", "v", 1, COL.y, "Y")] },
+    geLepN: { title: "LEP nᵢ  (key parameters)", label: "LEP n_{i}", unit: "(cm⁻³)", w: 0.8, log: true, lines: [Sc("lep", "n", 0, COL.ni, "N_{i}")] },
+    geLepE: { title: "LEP e⁻ counts", label: "LEP e^{−}", unit: "(eV)", w: 1, spec: "lepE", range: "counts", cbar: "counts" },
+    geLepI: { title: "LEP ion counts", label: "LEP ions", unit: "(eV)", w: 1, spec: "lepI", range: "counts", cbar: "counts" },
+    geEpi: { title: "EPIC/ICS ions", label: "EPIC ions", unit: "(keV)", w: 1, spec: "epi", range: "nflux", cbar: "1/(cm²·s·sr·keV)" },
+    geEpiE: { title: "EPIC e⁻ > 38 keV", label: "EPIC e^{−}", unit: "(1/(cm²·s·sr))", w: 0.8, log: true, lines: [Sc("epiE", "v", 0, COL.mag, "e^{−}")] },
+    // TRACERS (Helios's fetchTRACERS): TRACERS-2's fluxgate
+    tsFac: { title: "ΔB FAC  (IGRF removed)", label: "ΔB FAC", unit: "(nT)", w: 1, zero: true, lines: [Sc("tsb", "fac", 0, COL.x, "X"), Sc("tsb", "fac", 1, COL.y, "Y"), Sc("tsb", "fac", 2, COL.z, "Z")] },
+    tsJpar: { title: "j∥  (upward +)", label: "j_{∥}", unit: "(µA/m²)", w: 0.9, zero: true, lines: [Sc("jpar", "v", 0, COL.mag, "j_{∥}")] },
+    // Parker Solar Probe (Helios's fetchPSP)
+    pspT: { title: "Proton T  (SPAN-I, partial)", label: "T_{p}", unit: "(eV)", w: 0.9, log: true, lines: [Sc("dis", "tp", 0, FLUX_COL[0], "T_{p} partial")] },
+    pspTe: { title: "Electron core T  (QTN)", label: "T_{e}", unit: "(eV)", w: 0.8, log: true, lines: [Sc("qtn", "te", 0, FLUX_COL[1], "T_{e} core")] },
+    pspR: { title: "Heliocentric distance", label: "r", unit: "(AU)", w: 0.7, lines: [Sc("dis", "r", 0, FLUX_COL[0], "r")] },
   };
   for (const [k, c] of [["exbX", 0], ["exbY", 1], ["exbZ", 2]])
     KINDS[k] = { title: `E×B/B² vs V⊥  · ${"xyz"[c]}`, label: `V⊥_{${"xyz"[c]}}`, unit: "(km/s)", w: 0.8, zero: true, lazy: "edp", comp: c,
@@ -995,7 +1017,44 @@
                     relabel: { b: { title: "B — magnetic field (GSE)" } } };
   MISSIONS.idx = { sections: [["Upstream", ["giMach", "giMach2"]], ["Ground", ["giKp", "giAeal", "giAu", "giSymh", "giDst"]]],
                    stack: ["giMach", "giKp", "giAeal", "giAu", "giSymh"] };          // Dst off: SYM-H is its 1-min counterpart
-  for (const k of ["tha", "c4", "omni", "l1", "goes", "idx", "maven", "sta"]) MISSIONS[k].presets = [["Default", MISSIONS[k].stack]];
+  // the Van Allen Probes, Arase, Geotail, TRACERS and Parker Solar Probe: the subplots Helios's windows draw (fetchRBSP,
+  // fetchArase, fetchGeotail, fetchTRACERS, fetchPSP), its opt-in products listed off, the app's own products greyed
+  const B_GSE = { title: "B — magnetic field (GSE)" };
+  MISSIONS.rbsp = {
+    sections: [["EMFISIS", ["b", "rbUH"]], ["ECT · HOPE", ["n", "ti", "te", "tanis"]]],
+    stack: ["b", "n", "rbUH", "ti", "te"],
+    relabel: { b: B_GSE, n: { title: "Density  Nᵢ >30 eV / Nₑ >200 eV  (HOPE, partial)", lines: [Sc("dis", "n", 0, COL.ni, "N_{i}"), Sc("des", "n", 0, COL.ne, "N_{e}")] },
+               ti: { title: "Proton temperature  (HOPE, >30 eV)", label: "T_{p}", lines: [Sc("dis", "tperp", 0, COL.perp, "T_{p⊥}"), Sc("dis", "tpar", 0, COL.par, "T_{p∥}")] },
+               te: { title: "Electron temperature  (HOPE, >200 eV)" } },
+  };
+  MISSIONS.arase = {
+    sections: [["MGF", ["b"]], ["MEP · HEP", ["elecSpec", "ionSpec", "arHep"]], ["LEP", ["arLepH", "arLepO"]],
+               ["PWE · EFD", [NA("PWE/OFA E-field wave spectra"), NA("PWE/OFA B-field wave spectra"), NA("EFD spin-fit E and potential")]]],
+    stack: ["b", "elecSpec", "ionSpec", "arHep"],
+    relabel: { b: B_GSE, elecSpec: { spec: "mepe", range: "des", label: "MEP-e e^{−}", title: "MEP-e electron spectrogram" },
+               ionSpec: { spec: "mepi", range: "dis", label: "MEP-i ions", title: "MEP-i ion spectrogram" } },
+  };
+  MISSIONS.geotail = {
+    sections: [["MGF", ["b"]], ["CPI", ["n", "geT", "vi", "geSpeed", "geHpV"]], ["LEP · EPIC", ["geLepN", "geLepE", "geLepI", "geEpi", "geEpiE"]]],
+    stack: ["b", "n", "geT", "vi", "geSpeed", "geHpV", "geLepN"],
+    relabel: { b: B_GSE, n: { title: "Ion density  (CPI)", lines: [Sc("dis", "n", 0, COL.ni, "N_{i}")] },
+               vi: { title: "Ion velocity  V  (≈GSE, CPI solar wind)", lines: XYZ("cpiV", "v") } },
+  };
+  MISSIONS.tracers = {
+    sections: [["ACI · ACE", ["ionSpec", "elecSpec", NA("Ions ↓  (≤ 30° of B↓)"), NA("Ion PA  0.1–10 keV"), NA("e⁻ PA  < 0.2 keV"), NA("e⁻ PA  0.2–2 keV"), NA("e⁻ PA  > 2 keV"), NA("Precipitating energy flux"), NA("e⁻ ↓ mean energy")]],
+               ["MAG  (TRACERS-2)", ["tsFac", "tsJpar", NA("ΔB SM"), NA("|B|")]], ["EFI", [NA("Probe potential"), NA("E-field power  (x+y)")]]],
+    stack: ["ionSpec", "elecSpec", "tsFac", "tsJpar"],
+    relabel: { ionSpec: { spec: "isp", label: "ACI ions", title: "ACI ion spectrogram" }, elecSpec: { spec: "esp", label: "ACE e^{−}", title: "ACE electron spectrogram" } },
+  };
+  MISSIONS.psp = {
+    sections: [["FIELDS", ["b", "pspTe"]], ["SWEAP · SPAN-I", ["n", "vi", "swSpeed", "pspT"]], ["Orbit", ["pspR"]], ["SWEAP · SPAN-e", [NA("SPAN-e electron spectrogram"), NA("SPAN-e PAD  250–600 eV")]]],
+    stack: ["b", "n", "vi", "swSpeed", "pspT", "pspTe", "pspR"],
+    relabel: { b: { title: "B — magnetic field (RTN)", label: "B RTN", lines: [Sc("fgm", "b", 3, COL.mag, "|B|"), Vc("fgm", "b", 0, COL.x, "R"), Vc("fgm", "b", 1, COL.y, "T"), Vc("fgm", "b", 2, COL.z, "N")] },
+               n: { title: "Density  Nᵢ (SPAN-I, partial) / Nₑ (QTN)", lines: [Sc("dis", "n", 0, COL.ni, "N_{i} partial"), Sc("qtn", "n", 0, COL.ne, "N_{e} QTN")] },
+               vi: { title: "Proton velocity  V  (RTN, SPAN-I partial)", lines: [Vc("dis", "v", 0, COL.x, "R"), Vc("dis", "v", 1, COL.y, "T"), Vc("dis", "v", 2, COL.z, "N")] },
+               swSpeed: { title: "Flow speed  (SPAN-I, partial)" } },
+  };
+  for (const k of ["tha", "c4", "omni", "l1", "goes", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp"]) MISSIONS[k].presets = [["Default", MISSIONS[k].stack]];
   /** The subplot `key` as the given mission draws it. */
   function kindOf(mission, key) {
     const k = KINDS[key], r = MISSIONS[mission].relabel && MISSIONS[mission].relabel[key];
@@ -2321,11 +2380,18 @@
     sdo: { name: "SDO", col: "#ffe27a", mission: "sdo", family: ["sdo"] },        // its window is the Sun's images (SunWindow)
     maven: { name: "MAVEN", col: "#ff9c7a", mission: "maven", family: ["maven"] },  // Helios's helioColor
     sta: { name: "STEREO-A", col: "#e5533a", mission: "sta", family: ["sta"] },     // red, as its coronagraph
+    // the view's own fleet colors (hsoview.js CAT); Parker Solar Probe's is Helios's PSP marker
+    rbspa: { name: "RBSP-A", col: "#ff7fa8", mission: "rbsp", family: ["rbspa", "rbspb"] }, rbspb: { name: "RBSP-B", col: "#e0608c", mission: "rbsp", family: ["rbspa", "rbspb"] },
+    arase: { name: "Arase", col: "#ff9e3d", mission: "arase", family: ["arase"] },
+    geotail: { name: "Geotail", col: "#9fb3c8", mission: "geotail", family: ["geotail"] },
+    ts1: { name: "TRACERS-1", col: "#4fd8e8", mission: "tracers", family: ["ts1", "ts2"] }, ts2: { name: "TRACERS-2", col: "#2bb0c2", mission: "tracers", family: ["ts1", "ts2"] },
+    psp: { name: "Parker Solar Probe", col: "#ffb066", mission: "psp", family: ["psp"] },
   });
   /** The craft a click on the view opens: the demo carries one probe of each other mission, and stands it in for the rest. */
   const representative = (name) => {
     if (LIVE) {
-      const art = { "ARTEMIS-P1": "thb", "ARTEMIS-P2": "thc", ACE: "ace", Wind: "wind", DSCOVR: "dscovr", "SOLAR-1": "solar1", IMAP: "imap", SDO: "sdo", Sun: "sdo", MAVEN: "maven", "STEREO-A": "sta" }[name];
+      const art = { "ARTEMIS-P1": "thb", "ARTEMIS-P2": "thc", ACE: "ace", Wind: "wind", DSCOVR: "dscovr", "SOLAR-1": "solar1", IMAP: "imap", SDO: "sdo", Sun: "sdo", MAVEN: "maven", "STEREO-A": "sta",
+                    "RBSP-A": "rbspa", "RBSP-B": "rbspb", Arase: "arase", Geotail: "geotail", "TRACERS-1": "ts1", "TRACERS-2": "ts2", "Parker SP": "psp", "Parker Solar Probe": "psp" }[name];
       if (art) return art;
       const g = /^GOES-(1[6-9])$/.exec(name);
       if (g) return `g${g[1]}`;
@@ -2335,7 +2401,7 @@
     return /^THEMIS/.test(name) ? "tha" : /^Cluster/.test(name) ? "c4" : null;
   };
   const WINDOW_CHOICES = [5, 10, 30, 90, 180];             // ±minutes, as HSOScreen.windowChoices
-  const NO_ANALYSIS = new Set(["l1", "omni", "idx", "maven", "sta"]);
+  const NO_ANALYSIS = new Set(["l1", "omni", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp"]);
   const IDX_CHOICES = [720, 1440, 2880, 4320];             // the indices window: ±12 h … ±3 d (GeoIndicesPanelView.halfWidths)
   const NOW_PAGE = LIVE && !!SRC.now;                      // ?t=now: a window ends at the present, so its range is "last …"
   const rangeLabel = (m) => (NOW_PAGE && m < 720 ? `last ${2 * m >= 60 && (2 * m) % 60 === 0 ? `${2 * m / 60}h` : `${2 * m}m`}`
@@ -3776,8 +3842,7 @@
       onOther: (name, t) => {
         if (NOWM) { const k = representative(name); if (k && nowOK(k)) open(k, scrubbed ? t : null); else nowNote(name); return true; }
         const key = representative(name);
-        // live: a craft that is drawn but has no window here yet (the Van Allen Probes, Arase, Geotail, TRACERS) says so;
-        // the view's own fallback names the old demo's three craft
+        // live: a craft that is drawn but has no window here says so; the view's own fallback names the old demo's three craft
         if (!key && LIVE) { scene.say(`${name}'s data window is in the Helios app. Helios Live draws its orbit only, for now.`); return true; }
         if (!key) return false;
         open(key, scrubbed ? t : null);

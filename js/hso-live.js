@@ -23,8 +23,9 @@
   const RE_KM = 6371.2, MK_EV = 86.1733, DEG = Math.PI / 180;
   // log10 keV/(cm² s sr keV) the 8-bit spectra are stored over: wide, so no flux is clipped; each window then picks
   // its own color range from the data, as Helios does (hso.js specRange)
-  // (swea: MAVEN SWEA, eV/(eV cm² sr s); radio: STEREO S/WAVES, sfu)
-  const SPEC_RANGE = { dis: [0.5, 10.0], des: [1.5, 10.0], hpca: [-1.0, 9.0], epsd: [-16.0, -2.0], swea: [1.0, 11.0], radio: [-3.0, 9.0] };
+  // (swea: MAVEN SWEA, eV/(eV cm² sr s); radio: STEREO S/WAVES, sfu; nflux: number flux, 1/(cm² s sr keV), Arase HEP-L
+  // and LEP-i and Geotail EPIC; counts: Geotail LEP's key-parameter counts)
+  const SPEC_RANGE = { dis: [0.5, 10.0], des: [1.5, 10.0], hpca: [-1.0, 9.0], epsd: [-16.0, -2.0], swea: [1.0, 11.0], radio: [-3.0, 9.0], nflux: [-4.0, 10.0], counts: [-0.5, 6.5] };
   // FPI's fast-survey energy tables (eV), which HAPI does not serve: the same on all four probes in the demo's files
   const FPI_E = {
     dis: [11.33, 14.55, 18.69, 24.0, 30.83, 39.6, 50.87, 65.34, 83.92, 107.8, 138.46, 177.86, 228.45, 293.44, 376.92, 484.15,
@@ -259,6 +260,52 @@
   }
   /** The last day a dataset covers, "YYYY-MM-DD" (HAPI info's stopDate), or null. */
   const stopDay = (j) => (j && typeof j.stopDate === "string" && /^\d{4}-\d\d-\d\d/.test(j.stopDate) ? j.stopDate.slice(0, 10) : null);
+  /** "2015-10-16T11:00:00.024201612Z" at byte o → ms, as hapiTime reads it, without a string for each record. */
+  function binTime(u8, o, len) {
+    const n = (i, w) => { let x = 0; for (let k = 0; k < w; k++) x = x * 10 + u8[o + i + k] - 48; return x; };
+    let ms = Date.UTC(n(0, 4), n(5, 2) - 1, n(8, 2), n(11, 2), n(14, 2), n(17, 2));
+    if (len > 21 && u8[o + 19] === 46) for (let i = 20, s = 100; i < len - 1; i++, s /= 10) ms += (u8[o + i] - 48) * s;
+    return ms;
+  }
+  /** One HAPI request in its binary format: each record the ISO time, then its values little-endian, 8-byte doubles and
+   *  4-byte integers. `layout` names each parameter's type and size in the DATASET's order ([["d", 3], ["i", 1]]); a list
+   *  out of that order comes back as a short body starting ",". CDAWeb's CSV prints every value through its variable's
+   *  CDF FORMAT (EMFISIS and FIELDS to three digits, TRACERS's ion flux as the letter "f"), where the binary carries the
+   *  value itself. Returns hapi()'s { t, cols, n }, fill (|x| ≥ 1e30) as NaN; or, with each(ms, dataView, offset), hands
+   *  over every record in [a, b] as it is read (TRACERS's flux, a thousand values a record, reduced on the way). */
+  async function hapiBin(id, params, layout, a, b, each = null) {
+    await relay;
+    const url = `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${iso(a)}&time.max=${iso(Math.ceil(b / 1000) * 1000 + 1000)}&format=binary`;
+    const u8 = await kept(url, () => slot(async () => {
+      const r = await get(url, undefined, 90000);
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
+      const body = await bodyOf(r); bytes += body.length; emit();
+      return body;
+    }, true), (x) => x.length > 0 && x[0] !== 44 && (x[0] !== 123 || /1201|no data/i.test(textOf(x.subarray(0, 600)))));
+    const none = { t: new Float64Array(0), cols: [], n: 0 };
+    if (!u8 || !u8.length) return none;
+    if (u8[0] === 123 || u8[0] === 44) {                       // "{": a HAPI status; ",": the parameters out of order
+      const m = /"message":\s*"([^"]+)"/.exec(textOf(u8.subarray(0, 2000)));
+      if (u8[0] === 123 && /1201|no data/i.test(m ? m[1] : "")) return none;
+      throw new Error(`${id}: ${m ? m[1] : "parameters out of the dataset's order (HAPI 1411)"}`);
+    }
+    let tl = 0; while (tl < 40 && u8[tl] !== 90) tl++; tl++;   // the time's width: through its "Z"
+    const offs = [], ints = [];
+    let rec = 0;
+    for (const [k, size] of layout) for (let s = 0; s < size; s++) { offs.push(rec); ints.push(k === "i"); rec += k === "i" ? 4 : 8; }
+    rec += tl;
+    if (u8.length % rec) throw new Error(`${id}: the records are not the ${rec} bytes the layout gives`);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), T = [], O = [];
+    for (let o = 0; o < u8.length; o += rec) { const ms = binTime(u8, o, tl); if (ms >= a && ms <= b) { T.push(ms); O.push(o + tl); } }
+    if (each) { for (let k = 0; k < T.length; k++) each(T[k], dv, O[k]); return { t: new Float64Array(0), cols: [], n: T.length }; }
+    const cols = offs.map(() => new Float64Array(T.length));
+    for (let k = 0; k < T.length; k++) for (let c = 0; c < offs.length; c++) {
+      const x = ints[c] ? dv.getInt32(O[k] + offs[c], true) : dv.getFloat64(O[k] + offs[c], true);
+      cols[c][k] = !isFinite(x) || Math.abs(x) >= 1e30 ? NaN : x;
+    }
+    return { t: Float64Array.from(T, sec), cols, n: T.length };
+  }
   const stack = (cols, j, k) => {                          // columns j … j+k−1 as one row-major array
     const n = cols[j] ? cols[j].length : 0, out = new Float32Array(n * k);
     for (let c = 0; c < k; c++) { const v = cols[j + c]; if (v) for (let i = 0; i < n; i++) out[i * k + c] = v[i]; }
@@ -1365,6 +1412,624 @@
     return { sv, bu: null, kind: "sta", label, relabel, empty, banner, notes };
   }
 
+  // ───────────────────────── the Van Allen Probes (Helios's fetchRBSP) ─────────────────────────
+  // Launched 2012-08-30. RBSP-B was switched off on 2019-07-19 and RBSP-A on 2019-10-18, the days SSCWeb's ephemerides
+  // end; CDAWeb's EMFISIS field files end 2019-07-16 and 2019-10-14 (HAPI info, 2026-11-27).
+  const RBSP_END = { A: Date.UTC(2019, 9, 18, 1), B: Date.UTC(2019, 6, 19, 1) };
+  // EMFISIS fills with −1e5 (read back as −99999.9), not CDAWeb's −1e31: past 9e4 nT is fill (perigee is near 1000 nT)
+  const EMFISIS_FILL = 9e4;
+  /** One HOPE moment group as Helios's hopeMoments: T∥, T⊥ and N, then their flags ("0=OK"). A set flag drops its value
+   *  (a T⊥ also where the Tperp-consistency flag is set); a flag that is fill (−128) says nothing. */
+  function hopeSet(r) {
+    const ok = (f) => !(isFinite(f) && f !== 0 && f !== -128), n = r.n, N = new Float32Array(n), TA = new Float32Array(n), TP = new Float32Array(n);
+    let dropped = 0;
+    for (let i = 0; i < n; i++) {
+      const c = (k) => r.cols[k][i], ta = c(0), tp = c(1), d = c(2);
+      N[i] = TA[i] = TP[i] = NaN;
+      if (isFinite(ta)) { if (ok(c(3))) TA[i] = ta; else dropped++; }
+      if (isFinite(tp)) { if (ok(c(3)) && ok(c(4))) TP[i] = tp; else dropped++; }
+      if (isFinite(d)) { if (ok(c(5))) N[i] = d; else dropped++; }
+    }
+    const any = [N, TA, TP].some(x => x.some(isFinite));
+    return { S: any ? set({ t: [f64(r.t), 1], n: [N, 1], tpar: [TA, 1], tperp: [TP, 1] }) : null, dropped };
+  }
+  /** A Van Allen Probe, as Helios's fetchRBSP: the EMFISIS field (GSE, 4 s), ECT/HOPE's ion and electron moments
+   *  (partial, screened by their own flags) and EMFISIS's upper-hybrid electron density. Checked against CDAWeb's HAPI
+   *  on 2026-11-27: three id spellings (RBSP-A_ for EMFISIS, RBSPA_ for ECT); HOPE ions in group @0 and electrons in @1;
+   *  the field's CSV carries three digits, so it is read in HAPI's binary format. */
+  async function rbspWindow(key) {
+    const L = key.slice(-1).toUpperCase(), label = `RBSP-${L}`, [a, b] = window_, nil = { t: new Float64Array(0), cols: [], n: 0 };
+    const endDay = iso(RBSP_END[L]).slice(0, 10);
+    if (a >= RBSP_END[L]) {
+      const ended = `Van Allen Probe ${L} flew from 2012-08-30 until it was switched off on ${endDay}. Pick a moment before then for its data.`;
+      track(label, Promise.resolve({ empty: true }));
+      return { sv: {}, bu: null, kind: "rbsp", label, empty: true, ended, banner: `${label}'s mission ended on ${endDay}.`, notes: ended };
+    }
+    const hope = `RBSP${L}_REL04_ECT-HOPE-MOM-L3`;
+    const [m, ion, ele, uh] = await Promise.all([
+      track(`${label} EMFISIS field (GSE, 4 s)`, hapiBin(`RBSP-${L}_MAGNETOMETER_4SEC-GSE_EMFISIS-L3`, ["Mag", "Magnitude", "magInvalid"], [["d", 3], ["d", 1], ["i", 1]], a, b)).catch(() => nil),
+      // dataset order (HAPI error 1411 otherwise): @0 parameters 1, 4, 10, 17, 20, 23; @1 parameters 1, 2, 4, 5, 6, 7
+      track(`${label} HOPE ion moments`, hapi(`${hope}@0`, ["Tpar_p_30", "Tperp_p_30", "Ion_density", "p_T_flag", "p_Tperp_flag", "p_Dens_flag"], a, b, true)).catch(() => nil),
+      track(`${label} HOPE electron moments`, hapi(`${hope}@1`, ["Tpar_e_200", "Tperp_e_200", "Dens_e_200", "e_T_flag", "e_Tperp_flag", "e_Dens_flag"], a, b, true)).catch(() => nil),
+      track(`${label} EMFISIS upper-hybrid density`, hapiBin(`RBSP-${L}_DENSITY_EMFISIS-L4`, ["density"], [["d", 1]], a, b)).catch(() => nil),
+    ]);
+    const sv = {};
+    let invalid = 0;
+    if (m.n) {                                                // the field, GSE, nT; the team's magInvalid flag and the fill dropped
+      const b4 = new Float32Array(m.n * 4);
+      for (let i = 0; i < m.n; i++) {
+        const v = [m.cols[0][i], m.cols[1][i], m.cols[2][i]], bt = m.cols[3][i], f = m.cols[4][i], bad = isFinite(f) && f !== 0 && f !== -128;
+        const ok = !bad && v.every(x => isFinite(x) && Math.abs(x) < EMFISIS_FILL);
+        if (bad) invalid++;
+        for (let c = 0; c < 3; c++) b4[i * 4 + c] = ok ? v[c] : NaN;
+        b4[i * 4 + 3] = !bad && isFinite(bt) && Math.abs(bt) < EMFISIS_FILL ? bt : ok ? Math.hypot(...v) : NaN;
+      }
+      if (b4.some(isFinite)) sv.fgm = set({ t: [f64(m.t), 1], b: [b4, 4] });
+    }
+    const hi = hopeSet(ion), he = hopeSet(ele);
+    if (hi.S) sv.dis = hi.S;
+    if (he.S) sv.des = he.S;
+    if (uh.n) {
+      const t = [], v = [];
+      for (let i = 0; i < uh.n; i++) { const x = uh.cols[0][i]; if (x > 0 && x < 1e6) { t.push(uh.t[i]); v.push(x); } }
+      if (t.length) sv.uh = set({ t: [f64(t), 1], v: [f32(v), 1] });
+    }
+    const empty = !Object.keys(sv).length, dropped = hi.dropped + he.dropped;
+    const banner = empty ? `No ${label} data for this window on CDAWeb (EMFISIS and HOPE).`
+      : !sv.dis && !sv.des ? "No HOPE moments in this window. The L3 product leaves them out where the distribution is too poorly sampled to integrate, which is common near perigee. The field and the upper-hybrid density are unaffected." : null;
+    const notes = [`${label} (Van Allen Probes) in the inner magnetosphere, via CDAWeb HAPI.`,
+      sv.fgm ? `Magnetic field in GSE, 4 s (EMFISIS L3), read in HAPI's binary format. Samples the team flags invalid, and its −100000 nT fill, are left out${invalid ? ` (${invalid} in this window)` : ""}.` : "",
+      sv.dis || sv.des ? "Densities and temperatures from ECT/HOPE (L3 moments). They are partial moments, above HOPE's published low-energy cutoffs." : "",
+      sv.dis || sv.des ? "Nᵢ is H⁺ + He⁺ + O⁺ above 30 eV. Nₑ is the electrons above 200 eV. Neither is the plasma density, which the EMFISIS upper-hybrid line gives." : "",
+      sv.dis || sv.des ? "The ion temperatures are the protons' above 30 eV. The electron temperatures are above 200 eV." : "",
+      "HOPE publishes no bulk velocity, so there are no velocity panels.",
+      dropped ? `${dropped} HOPE values are left out where the file's own quality flags (temperature, T⊥ consistency, density) are set.` : "",
+      sv.uh ? "Nₑ (upper hybrid) is EMFISIS's L4 density from the upper-hybrid line." : "",
+      `${label} flew 2012-08-30 to ${endDay}.`].filter(Boolean).join(" ");
+    return { sv, bu: null, kind: "rbsp", label, empty, banner, notes };
+  }
+
+  // ───────────────────────── Arase / ERG (Helios's fetchArase) ─────────────────────────
+  // MEP's tables (keV), as Helios transcribed them from the L2 files and HAPI's bins: served high → low with the top
+  // channel twice, so column 0 is skipped; HEP-L is served ascending; LEP-i is served high → low with its top twice and
+  // three unphysical slots at the bottom (0.004, −0.0025, −0.047 keV), so columns 1–28 are read (Helios's araseLEPi…)
+  const ARASE_LAUNCH = Date.UTC(2016, 11, 20, 11);
+  const ARASE_MEPE_KEV = [7.031, 8.405, 10.047, 11.999, 14.326, 17.116, 20.458, 24.466, 29.259, 35.025, 41.965, 50.335, 60.432, 72.649, 87.505];
+  const ARASE_MEPI_KEV = [5, 6, 8, 10, 12, 15, 19, 23, 29, 36, 45, 56, 70, 88, 110];
+  const ARASE_HEPL_KEV = [63.0, 95.0, 120.5, 145.8, 176.7, 214.0, 259.3, 313.6, 378.8, 457.9, 554.0, 669.1, 792.2, 921.8, 1181.4, 1590.8];
+  const ARASE_LEPI_KEV = [0.010, 0.017, 0.023, 0.029, 0.036, 0.049, 0.065, 0.086, 0.114, 0.151, 0.201, 0.268, 0.356, 0.473,
+    0.629, 0.836, 1.112, 1.478, 1.965, 2.613, 3.474, 4.618, 6.139, 8.162, 10.851, 14.425, 19.174, 25.474];
+  /** A spectrogram set from served columns: energies ascending, colOf(j) the served column of channel j, scale(j) a
+   *  factor per channel. Negative flux (background subtraction) is drawn blank; zeros at the bottom of the scale. */
+  function columnSpec(r, energies, colOf, scale, sp) {
+    const nc = energies.length, flux = new Float32Array(r.n * nc);
+    for (let i = 0; i < r.n; i++) for (let j = 0; j < nc; j++) { const col = r.cols[colOf(j)], v = col ? col[i] : NaN; flux[i * nc + j] = isFinite(v) ? v * scale(j) : NaN; }
+    if (!flux.some(isFinite)) return null;
+    return set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nc, sp), nc], etab: [Float32Array.from(energies), nc], eidx: [new Uint8Array(r.n), 1] });
+  }
+  /** Arase, as Helios's fetchArase: MGF's field (GSE, 8 s), the MEP-e and MEP-i spectra (number flux per keV, turned
+   *  into energy flux per eV on an eV axis, as Helios's ARASE-1 fix: E[keV] · j), HEP-L's electrons (63 keV–1.6 MeV) and,
+   *  under Plot selection, LEP-i's H⁺ and O⁺ (Helios's opt-in "arase.lep"). CDAWeb holds no Arase plasma moments. */
+  async function araseWindow() {
+    const [a, b] = window_, nil = { t: new Float64Array(0), cols: [], n: 0 }, label = "Arase";
+    if (b < ARASE_LAUNCH) {
+      const ended = "Arase launched on 2016-12-20. Pick a moment after then for its data.";
+      track(label, Promise.resolve({ empty: true }));
+      return { sv: {}, bu: null, kind: "arase", label, empty: true, ended, banner: "Arase launched on 2016-12-20.", notes: ended };
+    }
+    const [mg, me, mi, hep, lep] = await Promise.all([
+      track("Arase MGF field (GSE, 8 s)", hapi("ERG_MGF_L2_8SEC", ["mag_8sec_gse", "magt_8sec"], a, b, true)).catch(() => nil),
+      track("Arase MEP-e electrons", hapi("ERG_MEPE_L2_OMNIFLUX", ["FEDO"], a, b, true)).catch(() => nil),
+      track("Arase MEP-i ions", hapi("ERG_MEPI_L2_OMNIFLUX", ["FPDO"], a, b, true)).catch(() => nil),
+      track("Arase HEP-L electrons", hapi("ERG_HEP_L2_OMNIFLUX@1", ["FEDO_L"], a, b, true)).catch(() => nil),
+      track("Arase LEP-i ions", hapi("ERG_LEPI_L2_OMNIFLUX", ["FPDO", "FODO"], a, b, true)).catch(() => nil),
+    ]);
+    const sv = {};
+    if (mg.n) {
+      const b4 = new Float32Array(mg.n * 4);
+      for (let i = 0; i < mg.n; i++) {
+        const v = [0, 1, 2].map(c => mg.cols[c][i]), bt = mg.cols[3][i], ok = v.every(isFinite);
+        for (let c = 0; c < 3; c++) b4[i * 4 + c] = ok ? v[c] : NaN;
+        b4[i * 4 + 3] = isFinite(bt) ? bt : ok ? Math.hypot(...v) : NaN;
+      }
+      if (b4.some(isFinite)) sv.fgm = set({ t: [f64(mg.t), 1], b: [b4, 4] });
+    }
+    const one = () => 1, perEV = (E) => (j) => E[j];          // E[keV] · j[1/(cm² s sr keV)] = eV/(cm² s sr eV)
+    const eV = (E) => E.map(e => e * 1000);
+    const mepe = me.n ? columnSpec(me, eV(ARASE_MEPE_KEV), (j) => 15 - j, perEV(ARASE_MEPE_KEV), "des") : null;
+    const mepi = mi.n ? columnSpec(mi, eV(ARASE_MEPI_KEV), (j) => 15 - j, perEV(ARASE_MEPI_KEV), "dis") : null;
+    const hepl = hep.n ? columnSpec(hep, ARASE_HEPL_KEV, (j) => j, one, "nflux") : null;
+    const lepH = lep.n ? columnSpec(lep, ARASE_LEPI_KEV, (j) => 28 - j, one, "nflux") : null;
+    const lepO = lep.n ? columnSpec(lep, ARASE_LEPI_KEV, (j) => 60 - j, one, "nflux") : null;
+    if (mepe) sv.mepe = mepe;
+    if (mepi) sv.mepi = mepi;
+    if (hepl) sv.hepl = hepl;
+    if (lepH) sv.lepH = lepH;
+    if (lepO) sv.lepO = lepO;
+    const empty = !Object.keys(sv).length;
+    const mgfStop = empty ? stopDay(await hapiInfo("ERG_MGF_L2_8SEC", "magt_8sec", true).catch(() => null)) : null;
+    const banner = empty ? `No Arase data for this window on CDAWeb${mgfStop && Date.parse(mgfStop + "T23:59:59Z") < a ? `: its L2 files run to ${mgfStop} so far` : ""}.` : null;
+    const notes = ["Arase (ERG, JAXA) in the inner magnetosphere, via CDAWeb HAPI.",
+      sv.fgm ? "Magnetic field in GSE, 8 s (MGF L2)." : "",
+      sv.mepe || sv.mepi ? "Electron and ion spectra from MEP-e (7–87 keV) and MEP-i (5–110 keV/q). The files carry number flux per keV. It is drawn as energy flux per eV, E × j, on an axis in eV, as Helios draws it." : "",
+      sv.hepl ? "HEP-L electrons (63 keV–1.6 MeV), number flux per keV. Negative values left by background subtraction are blank." : "",
+      sv.lepH || sv.lepO ? "Plot selection adds LEP-i's H⁺ and O⁺ omni number flux (10 eV–25 keV/q)." : "",
+      "CDAWeb holds no Arase plasma moments, so there are no density, velocity or temperature panels.",
+      "LEP-e is not drawn: CDAWeb's HAPI serves none of it. PWE waves and the EFD electric field are in the Helios app."].filter(Boolean).join(" ");
+    return { sv, bu: null, kind: "arase", label, empty, banner, notes };
+  }
+
+  // ───────────────────────── Geotail (Helios's fetchGeotail) ─────────────────────────
+  // Geotail's last data recorder failed on 2022-06-28: every science product ends 2022-06-27, while the orbit files run on
+  // to the end of the mission (2022-11-28). The 3-s field and the 12-s LEP moments end in 2006, before Helios Live's
+  // first moment, so the key-parameter files are the ones read.
+  const GEOTAIL_SCIENCE_END = Date.UTC(2022, 5, 28);
+  const GE_I2 = -32768, GE_I4 = -2147483648;                // the fills HAPI declares for Geotail's integer variables
+  const geOK = (v, fill) => isFinite(v) && v !== fill && Math.abs(v) < 1e20;
+  const GE_EPIC_KEV = [67.32, 81.13, 99.20, 123.05, 154.22, 195.15, 248.86, 319.62, 413.61, 538.83, 749.96, 1111.27];   // Helios's nominal EPIC/ICS table
+  /** Geotail, as Helios's fetchGeotail: MGF's key-parameter field (0.1-nT counts), CPI's plasma (hot-plasma analyzer
+   *  first, its solar-wind analyzer where that is empty; zero is CPI's no-measurement marker), LEP's key-parameter
+   *  density and flow speed (DQF-screened), and, under Plot selection, LEP's count spectra on each record's own energy
+   *  table and EPIC's energetic ions (Helios's opt-in "geotail.lep" and "geotail.epi"). */
+  async function geotailWindow() {
+    const [a, b] = window_, nil = { t: new Float64Array(0), cols: [], n: 0 }, label = "Geotail";
+    if (a >= GEOTAIL_SCIENCE_END) {
+      const ended = "Geotail returned no science after 2022-06-27. Its last data recorder failed on 2022-06-28, and the mission ended on 2022-11-28. Only the orbit files cover this moment, which is why the spacecraft is still drawn.";
+      track(label, Promise.resolve({ empty: true }));
+      return { sv: {}, bu: null, kind: "geotail", label, empty: true, ended, banner: "Geotail's science ends on 2022-06-27.", notes: ended };
+    }
+    const [mg, cpi, lep, epi] = await Promise.all([
+      track("Geotail MGF field (key parameters)", hapi("GE_K0_MGF", ["IB_vector"], a, b, true)).catch(() => nil),
+      // dataset order: SW_P_Den, SW_P_AVGE, SW_V[3], HP_P_Den, HP_P_AVGE, HP_V[2]
+      track("Geotail CPI plasma", hapi("GE_K0_CPI", ["SW_P_Den", "SW_P_AVGE", "SW_V", "HP_P_Den", "HP_P_AVGE", "HP_V"], a, b, true)).catch(() => nil),
+      // N0, V0[3], EA_E[32×4], EA_I[32×4], DQF, energy_e[32], energy_p[32]: columns 0, 1–3, 4–131, 132–259, 260, 261–292, 293–324
+      track("Geotail LEP", hapi("GE_K0_LEP", ["N0", "V0", "EA_E", "EA_I", "DQF", "energy_e", "energy_p"], a, b, true)).catch(() => nil),
+      track("Geotail EPIC", hapi("GE_K0_EPI", ["IDiffI_I", "EIntI_I"], a, b, true)).catch(() => nil),
+    ]);
+    const sv = {}, relabel = {}, pos = (x) => isFinite(x) && x > 0;
+    if (mg.n) {                                               // 0.1-nT counts: the INT2 fill screened before the scaling
+      const b4 = new Float32Array(mg.n * 4);
+      for (let i = 0; i < mg.n; i++) {
+        const v = [0, 1, 2].map(c => mg.cols[c][i]), ok = v.every(x => geOK(x, GE_I2));
+        for (let c = 0; c < 3; c++) b4[i * 4 + c] = ok ? v[c] * 0.1 : NaN;
+        b4[i * 4 + 3] = ok ? Math.hypot(...v) * 0.1 : NaN;
+      }
+      if (b4.some(isFinite)) sv.fgm = set({ t: [f64(mg.t), 1], b: [b4, 4] });
+    }
+    // CPI: 0 where it did not measure, which is dropped; the hot-plasma density and 2/3 of its average energy (an
+    // isotropic Maxwellian's ⟨E⟩ = 3/2 kT) first, the solar-wind analyzer's where the hot-plasma one has none
+    const c = (k, i) => (cpi.cols[k] ? cpi.cols[k][i] : NaN);
+    const has = (k) => { for (let i = 0; i < cpi.n; i++) if (pos(c(k, i))) return true; return false; };
+    const hpN = has(5), swN = has(0), hpE = has(6), swE = has(1);
+    let tSrc = null, swV = 0, hpVn = 0;
+    if (cpi.n) {
+      const n = cpi.n, N = new Float32Array(n), V = new Float32Array(n * 3), S = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const d = hpN ? c(5, i) : c(0, i), v = [c(2, i), c(3, i), c(4, i)], vOK = v.every(isFinite) && v.some(x => x !== 0);
+        N[i] = pos(d) ? d : NaN;
+        for (let k = 0; k < 3; k++) V[i * 3 + k] = vOK ? v[k] : NaN;
+        S[i] = vOK ? Math.hypot(...v) : NaN;
+        if (vOK) swV++;
+      }
+      if (N.some(isFinite)) sv.dis = set({ t: [f64(cpi.t), 1], n: [N, 1] });
+      if (swV) sv.cpiV = set({ t: [f64(cpi.t), 1], v: [V, 3], speed: [S, 1] });
+      if (hpE) {
+        const t = [], T = [];
+        for (let i = 0; i < n; i++) if (pos(c(6, i))) { t.push(cpi.t[i]); T.push(c(6, i) * 2 / 3); }
+        sv.cpiT = set({ t: [f64(t), 1], v: [f32(T), 1] }); tSrc = "hot plasma";
+      }
+      // inside the magnetosphere the solar-wind analyzer has no velocity: the hot-plasma one's two components (≈GSE X–Y)
+      if (!swV) {
+        const t = [], V2 = [];
+        for (let i = 0; i < n; i++) { const vx = c(7, i), vy = c(8, i); if (isFinite(vx) && isFinite(vy) && (vx !== 0 || vy !== 0)) { t.push(cpi.t[i]); V2.push(vx, vy); } }
+        if (t.length) { sv.hpv = set({ t: [f64(t), 1], v: [f32(V2), 2] }); hpVn = t.length; }
+      }
+    }
+    // the solar-wind analyzer's average energy is in the spacecraft frame, where the bulk flow dominates it: its
+    // temperature comes from CPI's definitive solar-wind file (kelvin, to 2020-08-29) where the hot-plasma one is empty
+    if (!hpE && swE) {
+      const h = await track("Geotail CPI solar-wind temperature", hapi("GE_H0_CPI", ["SW_T"], a, b, true)).catch(() => nil), t = [], T = [];
+      for (let i = 0; i < h.n; i++) { const x = h.cols[0][i]; if (pos(x)) { t.push(h.t[i]); T.push(x * KELVIN_EV); } }
+      if (t.length) { sv.cpiT = set({ t: [f64(t), 1], v: [f32(T), 1] }); tSrc = "solar wind"; }
+    }
+    // LEP key parameters: the record's DQF ("0=Good, 5=Bad"; 1–4 occur and are not good; fill says nothing)
+    const lc = (k, i) => (lep.cols[k] ? lep.cols[k][i] : NaN), dqfBad = (q) => isFinite(q) && q !== 0 && q !== GE_I4;
+    let dqf = 0;
+    if (lep.n) {
+      const n = lep.n, N = new Float32Array(n).fill(NaN), S = new Float32Array(n).fill(NaN);
+      for (let i = 0; i < n; i++) {
+        if (dqfBad(lc(260, i))) { dqf++; continue; }
+        const n0 = lc(0, i), v0 = [lc(1, i), lc(2, i), lc(3, i)];
+        if (geOK(n0, GE_I2) && n0 > 0) N[i] = n0 * 0.01;            // 0.01 cm⁻³ counts
+        if (v0.every(x => geOK(x, GE_I2)) && v0[0] > 0) S[i] = v0[0];   // V0 is a speed and two angles: the speed only
+      }
+      if (N.some(isFinite) || S.some(isFinite)) sv.lep = set({ t: [f64(lep.t), 1], n: [N, 1], speed: [S, 1] });
+      // the count spectra: summed over the four look directions, each record on its own 32-step table (the ion sweep
+      // switches between 31 eV–39.5 keV and 5.1–43 keV); a record its DQF marks, or with no ascending table, is blank
+      for (const [ds, c0, e0] of [["lepE", 4, 261], ["lepI", 132, 293]]) {
+        const tables = [], keys = new Map(), eidx = new Uint8Array(n), flux = new Float32Array(n * 32).fill(NaN);
+        let used = 0;
+        for (let i = 0; i < n; i++) {
+          if (dqfBad(lc(260, i))) continue;
+          const tab = Array.from({ length: 32 }, (_, k) => lc(e0 + k, i));
+          if (!tab.every((e, k) => isFinite(e) && e > 0 && e !== 65535 && (k === 0 || e > tab[k - 1]))) continue;
+          const key = tab.join();
+          if (!keys.has(key)) { if (tables.length >= 250) continue; keys.set(key, tables.length); tables.push(tab); }
+          eidx[i] = keys.get(key);
+          for (let e = 0; e < 32; e++) {
+            let s = 0, any = false;
+            for (let d = 0; d < 4; d++) { const x = lc(c0 + e * 4 + d, i); if (isFinite(x) && x >= 0 && x < 1e30) { s += x; any = true; } }
+            if (any) { flux[i * 32 + e] = s; used++; }
+          }
+        }
+        if (used) sv[ds] = set({ t: [f64(lep.t), 1], spec: [spec8(flux, n, 32, "counts"), 32], etab: [Float32Array.from(tables.flat()), 32], eidx: [eidx, 1] });
+      }
+    }
+    if (epi.n) {                                              // EPIC/ICS ions on Helios's nominal table; e⁻ > 38 keV
+      const sp = columnSpec(epi, GE_EPIC_KEV, (j) => j, () => 1, "nflux");
+      if (sp) sv.epi = sp;
+      const t = [], v = [];
+      for (let i = 0; i < epi.n; i++) { const x = epi.cols[12] ? epi.cols[12][i] : NaN; if (pos(x)) { t.push(epi.t[i]); v.push(x); } }
+      if (t.length) sv.epiE = set({ t: [f64(t), 1], v: [f32(v), 1] });
+    }
+    if (sv.dis) relabel.n = { title: `Ion density  (CPI ${hpN ? "hot plasma" : "solar wind"})` };
+    if (tSrc) relabel.geT = { title: `CPI Tᵢ  (${tSrc}, scalar)` };
+    const empty = !Object.keys(sv).length;
+    const cpiDead = cpi.n && !hpN && !swN && !swV && !hpVn;
+    const banner = empty ? "No Geotail data for this window on CDAWeb (MGF, CPI, LEP and EPIC)."
+      : cpiDead ? `CPI was not operating in this window: every sample is 0, its no-measurement marker. That is a gap, not the end of CPI, which reports plasma through 2022-06-27.${sv.lepE || sv.lepI ? " LEP's count spectra cover this window: add them under Plot selection." : ""}`
+      : !sv.dis && !sv.lep && (sv.lepE || sv.lepI) ? "No plasma moments in this window. LEP's count spectra cover it: add them under Plot selection." : null;
+    const notes = ["Geotail, via CDAWeb HAPI (key-parameter files).",
+      sv.fgm ? "Magnetic field in GSE, 64 s (MGF key parameters). The file holds 0.1-nT counts; they are scaled here, after its integer fill is dropped. The 3-s field ends in 2006." : "",
+      hpN ? "Density is CPI's hot-plasma analyzer. Its solar-wind analyzer fills in only where the hot-plasma one is empty." : swN ? "Density is CPI's solar-wind analyzer." : "",
+      swV ? "The velocity is CPI's solar-wind analyzer (≈GSE), always: the hot-plasma one publishes two components only." : "",
+      hpVn ? "Inside the magnetosphere, where the solar-wind analyzer has no velocity, the hot-plasma analyzer's two components (≈GSE X–Y) have a row of their own." : "",
+      tSrc === "hot plasma" ? "Temperature is a scalar, 2/3 of the hot-plasma analyzer's average energy. CPI publishes no T∥ or T⊥." : "",
+      tSrc === "solar wind" ? "Temperature comes from CPI's definitive solar-wind file (GE_H0_CPI, kelvin, to 2020-08-29): the key-parameter average energy is in the spacecraft frame, where the bulk flow dominates it." : "",
+      sv.lep ? "LEP's key-parameter density (0.01 cm⁻³ counts, scaled here) and flow speed, in solar-wind mode only. Its velocity is a speed and two angles, so only the speed is drawn." : "",
+      dqf ? `${dqf} LEP records are left out where the file's quality flag (DQF, 0 = good) is set.` : "",
+      sv.lepE || sv.lepI ? "Plot selection adds LEP's electron and ion count spectra, summed over four look directions, each record on its own energy table." : "",
+      sv.epi ? "Plot selection adds EPIC/ICS ions (67 keV–1.1 MeV) and the electrons above 38 keV." : "",
+      "Geotail's science ends on 2022-06-27."].filter(Boolean).join(" ");
+    return { sv, bu: null, kind: "geotail", label, relabel, empty, banner, notes };
+  }
+
+  // ───────────────────────── TRACERS (Helios's fetchTRACERS) ─────────────────────────
+  // The cusp pair, ~590 km polar orbit, launched 2025-07-23. The electrons (ACE) are sampled 20 times a second inside a
+  // region of interest (a "pass", minutes long, a few a day) and every 6.4 s outside one: four hours around a pass hold
+  // ~18 000 records, ~1.8 KB each in CDAWeb's compressed CDF subsets (8 KB in HAPI's binary). A window takes every
+  // back-orbit record and the passes nearest the moment, TS_BUDGET records in all (~19 MB: the back orbit and one whole
+  // pass, which runs 7–10 minutes); the window names any pass left out.
+  const TRACERS_SINCE = Date.UTC(2025, 6, 23), TS_BUDGET = 10500, TS_ION_FLOOR = 40;   // eV (Helios's tracersIonFloor_eV)
+  // Energies (eV, ascending) where the archive does not say: HAPI's info for ACI answers 500 (2026-11-27), and the two
+  // spacecraft's tables differ by ~2 % (Helios's tracersACEEnergies1/2 and tracersACIEnergies1/2)
+  const TS_ACE_E = {
+    1: [42.897, 46.797, 54.596, 62.396, 70.195, 77.995, 85.794, 97.494, 109.19, 120.89, 136.49, 152.09, 171.59, 194.99, 218.39, 241.78, 272.98,
+        304.18, 343.18, 386.08, 432.87, 483.57, 542.07, 608.36, 686.36, 768.25, 861.84, 967.14, 1084.1, 1216.7, 1364.9, 1532.6, 1719.8, 1926.5,
+        2160.5, 2425.6, 2722, 3053.5, 3424, 3845.2, 4313.1, 4835.7, 5428.4, 6087.5, 6832.4, 7663, 8598.9, 9648, 10822],
+    2: [43.767, 47.745, 55.703, 63.661, 71.618, 79.576, 87.533, 99.47, 111.41, 123.34, 139.26, 155.17, 175.07, 198.94, 222.81, 246.68, 278.52,
+        310.35, 350.13, 393.9, 441.65, 493.37, 553.05, 620.69, 700.27, 783.82, 879.31, 986.74, 1106.1, 1241.4, 1392.6, 1563.7, 1754.6, 1965.5,
+        2204.2, 2474.8, 2777.2, 3115.4, 3493.4, 3923.1, 4400.5, 4933.7, 5538.5, 6210.9, 6970.8, 7818.3, 8773.2, 9843.5, 11041] };
+  const TS_ACI_E = {
+    1: [8.47, 11.66, 13.75, 16.225, 19.14, 23.1, 26.84, 31.405, 37.07, 43.725, 51.535, 60.83, 71.72, 84.645, 99.825, 117.755, 138.875, 163.845,
+        193.27, 227.975, 268.895, 317.185, 374.165, 441.375, 517.0, 610.5, 724.405, 854.48, 1007.985, 1188.99, 1402.5, 1654.345, 1951.455,
+        2301.915, 2715.295, 3202.87, 3778.06, 4456.54, 5256.9, 6200.92, 7314.505, 8628.07, 10175.0, 11990.0, 14190.0, 16665.0, 19690.0],
+    2: [8.301, 11.427, 13.475, 15.9, 18.757, 22.638, 26.303, 30.777, 36.329, 42.85, 50.504, 59.613, 70.286, 82.952, 97.828, 115.4, 136.098,
+        160.568, 189.405, 223.416, 263.517, 310.841, 366.682, 432.548, 506.66, 598.29, 709.917, 837.39, 987.825, 1165.21, 1374.45, 1621.258,
+        1912.426, 2255.877, 2660.989, 3138.812, 3702.499, 4367.409, 5151.762, 6076.902, 7168.215, 8455.509, 9971.5, 11750.2, 13906.2, 16331.7, 19296.2] };
+  let tsCovP = null;
+  /** CDAWeb's TRACERS holdings, { id: [start, end] ms }, from its REST catalog (one small request a visit). */
+  function tracersCoverage() {
+    const url = `${CDAS}?observatoryGroup=TRACERS`;
+    return (tsCovP = tsCovP || kept(url, () => slot(async () => {
+      const r = await get(url, { headers: { Accept: "application/json" } }, 30000);
+      if (!r.ok) throw new Error(`TRACERS catalog: HTTP ${r.status}`);
+      return bodyOf(r);
+    }, true), (x) => x.length > 20 && x[0] === 123).then((u8) => {
+      const out = {};
+      for (const d of JSON.parse(textOf(u8)).DatasetDescription || []) {
+        const ti = d.TimeInterval || {}, s = Date.parse(ti.Start), e = Date.parse(ti.End);
+        if (typeof d.Id === "string" && isFinite(s) && isFinite(e)) out[d.Id] = [s, e];
+      }
+      return out;
+    }).catch((e) => { tsCovP = null; console.warn(e.message || e); return {}; }));
+  }
+  /** The electron records to ask for, from their times (s after T0, ascending): all of them where they fit TS_BUDGET;
+   *  else every back-orbit record and the 20 Hz passes nearest the moment, the last that fits in part (the part nearest
+   *  the moment). { spans: [[ms, ms]], left: [[s, s, records]] } — the spans to fetch and the parts left out. */
+  function tracersPlan(t, at) {
+    const n = t.length;
+    if (n <= TS_BUDGET) return { spans: n ? [[T0 + t[0] * 1000, T0 + t[n - 1] * 1000]] : [], left: [] };
+    const fast = (i) => (i > 0 && t[i] - t[i - 1] < 1) || (i + 1 < n && t[i + 1] - t[i] < 1), runs = [];
+    for (let i = 0, s = -1; i <= n; i++) {
+      if (i < n && fast(i)) { if (s < 0) s = i; } else if (s >= 0) { runs.push([s, i - 1]); s = -1; }
+    }
+    const keep = new Uint8Array(n).fill(1);
+    for (const [i0, i1] of runs) keep.fill(0, i0, i1 + 1);
+    let room = TS_BUDGET - keep.reduce((p, q) => p + q, 0);   // the back orbit is always taken
+    const dist = ([i0, i1]) => (at < t[i0] ? t[i0] - at : at > t[i1] ? at - t[i1] : 0), left = [];
+    let c = 0; while (c < n - 1 && t[c] < at) c++;
+    for (const [i0, i1] of runs.slice().sort((p, q) => dist(p) - dist(q))) {
+      const len = i1 - i0 + 1;
+      if (len <= room) { keep.fill(1, i0, i1 + 1); room -= len; continue; }
+      if (room >= 600) {                                       // at least 30 s of it: the part nearest the moment
+        const m = Math.max(i0, Math.min(i1, c));
+        let k0 = Math.max(i0, m - (room >> 1)); const k1 = Math.min(i1, k0 + room - 1); k0 = Math.max(i0, k1 - room + 1);
+        keep.fill(1, k0, k1 + 1); room = 0;
+        if (k0 > i0) left.push([t[i0], t[k0 - 1], k0 - i0]);
+        if (k1 < i1) left.push([t[k1 + 1], t[i1], i1 - k1]);
+        continue;
+      }
+      left.push([t[i0], t[i1], len]);
+    }
+    const spans = [];
+    for (let i = 0; i < n;) { if (!keep[i]) { i++; continue; } let j = i; while (j + 1 < n && keep[j + 1]) j++; spans.push([T0 + t[i] * 1000, T0 + t[j] * 1000]); i = j + 1; }
+    return { spans, left: left.sort((p, q) => p[0] - q[0]) };
+  }
+  /** A TRACERS [energy × look] product over [a, b] ms, each record reduced by red(get) as it is read (get(e, k): energy
+   *  e as served, look k): CDAWeb's CDF subset first (column-major, so the energy runs fastest there), HAPI's binary
+   *  (energy-major) where the subset fails. Returns [[t (s after T0), row]]. */
+  async function tsFlux(id, v, nE, nA, a, b, red) {
+    const out = [];
+    try {
+      const cdf = await cdas(id, [v], a, b + 1000);
+      if (!cdf) return out;
+      const ep = await cdf.epochOf(v);
+      if (!ep) throw new Error("no epoch");
+      const [E, V, rm] = await Promise.all([cdf.variable(ep), cdf.variable(v), cdf.rowMajor()]);
+      if (V.elems !== nE * nA || V.n !== E.n) throw new Error(`${V.elems} values a record, not ${nE} × ${nA}`);
+      const d = V.data;
+      for (let r = 0; r < E.n; r++) {
+        const ms = E.data[r], o = r * V.elems;
+        if (ms >= a && ms <= b) out.push([sec(ms), red(rm ? (e, k) => d[o + e * nA + k] : (e, k) => d[o + k * nE + e])]);
+      }
+      return out;
+    } catch (e) { console.warn("CDAS", id, e.message || e); }
+    await hapiBin(id, [v], [["d", nE * nA]], a, b, (ms, dv, o) => out.push([sec(ms), red((e, k) => dv.getFloat64(o + 8 * (e * nA + k), true))]));
+    return out;
+  }
+  /** j∥ (µA/m², upward positive) from TRACERS-2's FVC ΔB, as Helios's tracersFAC: the field-velocity frame has Z along
+   *  IGRF's B and Y = Z × v, so a current sheet crossed along X gives μ₀ j∥ = (1/v) dΔB_Y/dt. ΔB_Y is smoothed over 1 s
+   *  first; one value per 0.25 s. north(t): whether the craft is in the northern magnetic hemisphere (there "down" is
+   *  along B, so the sign turns). */
+  function tracersJpar(t, by, v_km_s, north) {
+    const n = t.length, sm = new Float64Array(n).fill(NaN), T = [], J = [];
+    let lo = 0, hi = 0, s = 0, k = 0;
+    for (let i = 0; i < n; i++) {                             // ±0.5 s boxcar, two pointers
+      while (hi < n && t[hi] - t[i] <= 0.5) { if (isFinite(by[hi])) { s += by[hi]; k++; } hi++; }
+      while (t[i] - t[lo] > 0.5) { if (isFinite(by[lo])) { s -= by[lo]; k--; } lo++; }
+      if (k >= 3) sm[i] = s / k;
+    }
+    const MU0 = 4e-7 * Math.PI;
+    let last = -Infinity;
+    for (let i = 1; i < n - 1; i++) {
+      if (!isFinite(sm[i - 1]) || !isFinite(sm[i + 1]) || t[i] - last < 0.25) continue;
+      const dt = t[i + 1] - t[i - 1], up = north(t[i]);
+      if (!(dt > 0 && dt < 10) || up === null) continue;
+      T.push(t[i]); J.push((up ? -1 : 1) * (sm[i + 1] - sm[i - 1]) / dt * 1e-9 / (MU0 * v_km_s * 1e3) * 1e6);
+      last = t[i];
+    }
+    return { t: T, j: J };
+  }
+  /** A TRACERS spacecraft, as Helios's fetchTRACERS reads CDAWeb: the electrons (L3's pitch-angle product averaged over
+   *  pitch angle where it exists, else L2 averaged over its anodes), the ions (ACI v1 averaged over its anodes, from 40
+   *  eV up), and on TRACERS-2 the magnetometer's ΔB in field-aligned axes and j∥. Everything is read as CDF subsets or
+   *  HAPI binary: HAPI's text output prints TRACERS's values through broken CDF formats (ACI's as the letter "f"). */
+  async function tracersWindow(key) {
+    const N = +key.slice(2), sat = `ts${N}`, SAT = `TS${N}`, label = `TRACERS-${N}`, [a, b] = window_;
+    if (b < TRACERS_SINCE) {
+      const ended = "TRACERS launched on 2025-07-23. Pick a moment after then for its data.";
+      track(label, Promise.resolve({ empty: true }));
+      return { sv: {}, bu: null, kind: "tracers", label, empty: true, ended, banner: "TRACERS launched on 2025-07-23.", notes: ended };
+    }
+    const cov = await track(`${label} coverage (CDAWeb catalog)`, tracersCoverage()).catch(() => ({}));
+    const inCov = (id) => !cov[id] || (cov[id][0] <= b && cov[id][1] >= a);
+    const l2 = `${SAT}_L2_ACE_DEF`, l3 = `${SAT}_L3_ACE_PITCH-ANGLE-DIST`, aci = `${SAT}_L2_ACI_IPD`, magID = "TS2_L2_MAG_BDC-16SPS";
+    // the electrons: their times first (a Time-only list, ~30 bytes a record), so the flux asked for fits the budget
+    const timesOf = (id) => track(`${label} electron record times`, hapi(id, ["Time"], a, b, true)).then(r => r.t).catch(() => new Float64Array(0));
+    let useL3 = false, times = new Float64Array(0);
+    if (cov[l3] ? inCov(l3) : !Object.keys(cov).length) { times = await timesOf(l3); useL3 = times.length > 0; }
+    if (!times.length && inCov(l2)) times = await timesOf(l2);
+    const plan = tracersPlan(times, sec(AT)), eID = useL3 ? l3 : l2, eVar = useL3 ? `${sat}_l3_ace_pitch_def` : `${sat}_l2_ace_def`;
+    const info = plan.spans.length ? await hapiInfo(eID, eVar, true).catch(() => null) : null;
+    const ip = info && (info.parameters || []).find(p => p.name === eVar), bins = ip && ip.bins;
+    const served = bins && bins[0] && Array.isArray(bins[0].centers) && bins[0].centers.length === 49 ? bins[0].centers : TS_ACE_E[N].slice().reverse();
+    const nA = useL3 ? 18 : 21, pa = useL3 ? (bins && bins[1] && bins[1].centers && bins[1].centers.length === 18 ? bins[1].centers : Array.from({ length: 18 }, (_, k) => 5 + 10 * k)) : null;
+    const w = pa ? pa.map(x => Math.sin(x * DEG)) : new Array(nA).fill(1);   // L3: the pitch-angle bins' solid angle
+    const eRed = (get) => {                                    // the omni spectrum, ascending (the product is served high → low)
+      const out = new Float32Array(49).fill(NaN);
+      for (let e = 0; e < 49; e++) {
+        let s = 0, ws = 0;
+        for (let k = 0; k < nA; k++) { const x = get(e, k); if (x >= 0 && x < 1e20) { s += x * w[k]; ws += w[k]; } }
+        if (ws > 0) out[48 - e] = s / ws;
+      }
+      return out;
+    };
+    const ionE = TS_ACI_E[N], ionKeep = ionE.map((e, j) => j).filter(j => ionE[j] >= TS_ION_FLOOR);
+    const iRed = (get) => Float32Array.from(ionKeep, (e) => {   // ACI is served low → high, anode fastest
+      let s = 0, m = 0;
+      for (let k = 0; k < 16; k++) { const x = get(e, k); if (x >= 0 && x < 1e30) { s += x; m++; } }
+      return m ? s / m : NaN;
+    });
+    const MAGv = ["ts2_l2_mag_16sps_fac_deltab", "ts2_l2_mag_16sps_fvc_deltab"], nilR = { t: new Float64Array(0), cols: [], n: 0 };
+    const [eParts, ions, mag, track_] = await Promise.all([
+      track(`${label} ACE electrons${useL3 ? " (L3)" : ""}`, Promise.all(plan.spans.map(([s0, s1]) => tsFlux(eID, eVar, 49, nA, s0 - 1, s1 + 1, eRed)))).catch(() => []),
+      inCov(aci) ? track(`${label} ACI ions`, tsFlux(aci, `${sat}_l2_aci_tscs_def`, 47, 16, a, b, iRed)).catch(() => []) : [],
+      N === 2 && inCov(magID) ? track("TRACERS-2 magnetometer (ΔB FAC, FVC)", (async () => {
+        try { return await cdasRows(magID, MAGv, a, b); } catch (e) { console.warn("CDAS", magID, e.message || e); }
+        return hapiBin(`${magID}@0`, MAGv, [["d", 3], ["d", 3]], a, b);
+      })()).catch(() => nilR) : nilR,
+      N === 2 ? ssc(["tracers2"], a - 120e3, b + 120e3).then(o => o.tracers2 || null).catch(() => null) : null,
+    ]);
+    const sv = {}, spec = (rows, energies, sp) => {
+      rows.sort((p, q) => p[0] - q[0]);
+      const n = rows.length, nc = energies.length, flux = new Float32Array(n * nc);
+      rows.forEach(([, r], i) => flux.set(r, i * nc));
+      if (!flux.some(isFinite)) return null;
+      return set({ t: [Float64Array.from(rows, r => r[0]), 1], spec: [spec8(flux, n, nc, sp), nc], etab: [Float32Array.from(energies), nc], eidx: [new Uint8Array(n), 1] });
+    };
+    const eRows = [].concat(...eParts);
+    if (eRows.length) { const S = spec(eRows, served.slice().reverse(), "des"); if (S) { S.fillGaps = true; sv.esp = S; } }
+    if (ions.length) { const S = spec(ions, ionKeep.map(j => ionE[j]), "dis"); if (S) { S.fillGaps = true; sv.isp = S; } }
+    let jNote = "";
+    if (mag.n) {
+      sv.tsb = set({ t: [f64(mag.t), 1], fac: [stack(mag.cols, 0, 3), 3] });
+      // the hemisphere: the sign of SSCWeb's position along the dipole axis (SM z); the speed: the median along the track
+      if (track_ && track_.t.length > 1) {
+        const tt = track_.t, zs = tt.map((ts, i) => { const F = framesAt(T0 + ts * 1000); return app(F.sm, app(T_(F.gse), track_.p[i]))[2]; });
+        const sp = [];
+        for (let i = 1; i < tt.length; i++) { const dt = tt[i] - tt[i - 1]; if (dt > 0) sp.push(Math.hypot(...[0, 1, 2].map(c => track_.p[i][c] - track_.p[i - 1][c])) * RE_KM / dt); }
+        sp.sort((p, q) => p - q);
+        const med = sp[sp.length >> 1], v = med > 5 && med < 9 ? med : 7.6;
+        let at = 0;                                            // the nearest track sample, walking forward (j∥ asks in time order)
+        const north = (ts) => {
+          if (ts < tt[0] - 90 || ts > tt[tt.length - 1] + 90) return null;
+          if (at > 0 && tt[at] > ts) at = 0;
+          while (at < tt.length - 1 && Math.abs(tt[at + 1] - ts) <= Math.abs(tt[at] - ts)) at++;
+          return zs[at] > 0;
+        };
+        const J = tracersJpar(mag.t, mag.cols[4], v, north);
+        if (J.t.length) { sv.jpar = set({ t: [f64(J.t), 1], v: [f32(J.j), 1] }); jNote = `The speed is ${v.toFixed(2)} km/s, the median along SSCWeb's track.`; }
+      }
+    }
+    const empty = !Object.keys(sv).length, fmt = (s) => iso(T0 + s * 1000).slice(11, 16);
+    const range = (id) => (cov[id] ? `${iso(cov[id][0]).slice(0, 10)} to ${iso(cov[id][1]).slice(0, 10)}` : null);
+    let banner = null;
+    if (empty) {
+      const archived = cov[l2] && cov[l2][0] <= b && cov[l2][1] >= a;
+      banner = archived ? `${label} recorded nothing in these four hours. Away from its regions of interest it often stops sampling.`
+        : `No ${label} data for this moment on CDAWeb. ${[range(l2) && `Its electrons run ${range(l2)}`, range(aci) && `its ions ${range(aci)}`, N === 2 && range(magID) && `its magnetometer ${range(magID)}`].filter(Boolean).join(", ")}.`;
+    } else if (plan.left.length) {
+      const passes = plan.left.map(([s0, s1]) => (fmt(s0) === fmt(s1) ? fmt(s0) : `${fmt(s0)}–${fmt(s1)}`)).join(", ");
+      banner = `Electrons: not loaded for ${passes} UT, to keep the download small. These are 20-per-second passes. To see one, open Helios Live at a time inside it.`;
+    }
+    const notes = [`${label} in its ~590 km polar orbit, via CDAWeb: CDF subsets, or HAPI's binary format where a subset fails. HAPI's text output prints TRACERS's values through broken CDF formats.`,
+      sv.esp ? (useL3 ? "Electrons (ACE): the L3 pitch-angle product, averaged over pitch angle with each bin's solid angle as weight." : "Electrons (ACE): L2, averaged over its 21 look directions. The L3 pitch-angle product does not cover this window.") : "",
+      sv.isp ? "Ions (ACI): CDAWeb's v1, averaged over its 16 look directions, from 40 eV up. The channels below carry a hot, spin-modulated floor." : "",
+      `CDAWeb's ions end on ${(cov[aci] ? iso(cov[aci][1]) : N === 1 ? "2025-12-31" : "2026-02-27").slice(0, 10)}. Helios reads later ions, and the ions' pitch angles, from the University of Iowa's TRACERS portal. That portal does not accept requests from a web page.`,
+      sv.tsb ? "ΔB FAC: TRACERS-2's UCLA fluxgate (preliminary), the IGRF field removed, in field-aligned axes, 16 samples a second." : "",
+      sv.jpar ? `j∥ = (1/μ₀v) dΔB_Y/dt, from the fluxgate's field-velocity-frame ΔB (Z along B, Y = Z × v), upward positive. The hemisphere is from the dipole latitude at SSCWeb's position. ${jNote}` : "",
+      N === 1 ? "CDAWeb publishes the magnetometer for TRACERS-2 only." : "",
+      "The pitch-angle panels, the precipitating energy flux and the EFI products are in the Helios app. TRACERS publishes no DC electric field and no plasma moments."].filter(Boolean).join(" ");
+    return { sv, bu: null, kind: "tracers", label, empty, banner, notes };
+  }
+
+  // ───────────────────────── Parker Solar Probe (Helios's fetchPSP) ─────────────────────────
+  const PSP_LAUNCH = Date.UTC(2018, 7, 12, 7, 31);
+  /** Parker Solar Probe, as Helios's fetchPSP: FIELDS's 1-minute field in RTN (read in HAPI's binary format: its CSV
+   *  carries three digits), SWEAP/SPAN-I's partial proton moments (density, the Sun-frame RTN velocity, the scalar
+   *  temperature, the distance from the Sun) and the FIELDS quasi-thermal-noise electron density and core temperature.
+   *  Coverage is read from HAPI's info, so the window states where each file ends. */
+  async function pspWindow() {
+    const [a, b] = window_, nil = { t: new Float64Array(0), cols: [], n: 0 }, label = "Parker Solar Probe";
+    if (b < PSP_LAUNCH) {
+      const ended = "Parker Solar Probe launched on 2018-08-12. Pick a moment after then for its data.";
+      track(label, Promise.resolve({ empty: true }));
+      return { sv: {}, bu: null, kind: "psp", label, empty: true, ended, banner: "Parker Solar Probe launched on 2018-08-12.", notes: ended };
+    }
+    const ids = { mag: "PSP_FLD_L2_MAG_RTN_1MIN", spi: "PSP_SWP_SPI_SF00_L3_MOM", qtn: "PSP_FLD_L3_SQTN_RFS_V1V2" };
+    const [m, spi, qtn, ...infos] = await Promise.all([
+      track("Parker Solar Probe FIELDS field (RTN, 1 min)", hapiBin(ids.mag, ["psp_fld_l2_mag_RTN_1min"], [["d", 3]], a, b)).catch(() => nil),
+      // dataset order: DENS, VEL_RTN_SUN[3], TEMP, SUN_DIST
+      track("Parker Solar Probe SPAN-I moments", hapi(ids.spi, ["DENS", "VEL_RTN_SUN", "TEMP", "SUN_DIST"], a, b, true)).catch(() => nil),
+      track("Parker Solar Probe QTN electron density", hapi(ids.qtn, ["electron_density", "electron_core_temperature"], a, b, true)).catch(() => nil),
+      hapiInfo(ids.mag, "psp_fld_l2_mag_RTN_1min", true).catch(() => null), hapiInfo(ids.spi, "DENS", true).catch(() => null), hapiInfo(ids.qtn, "electron_density", true).catch(() => null),
+    ]);
+    const [magStop, spiStop, qtnStop] = infos.map(stopDay), sv = {}, pos = (x) => isFinite(x) && x > 0;
+    if (m.n) {
+      const b4 = new Float32Array(m.n * 4);
+      for (let i = 0; i < m.n; i++) { const v = [0, 1, 2].map(c => m.cols[c][i]), ok = v.every(isFinite); for (let c = 0; c < 3; c++) b4[i * 4 + c] = ok ? v[c] : NaN; b4[i * 4 + 3] = ok ? Math.hypot(...v) : NaN; }
+      if (b4.some(isFinite)) sv.fgm = set({ t: [f64(m.t), 1], b: [b4, 4] });
+    }
+    if (spi.n) {
+      const n = spi.n, c = (k, i) => spi.cols[k][i], N = new Float32Array(n), V = new Float32Array(n * 3), S = new Float32Array(n), T = new Float32Array(n), R = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const v = [c(1, i), c(2, i), c(3, i)], ok = v.every(isFinite);
+        N[i] = pos(c(0, i)) ? c(0, i) : NaN;
+        for (let k = 0; k < 3; k++) V[i * 3 + k] = ok ? v[k] : NaN;
+        S[i] = ok ? Math.hypot(...v) : NaN;
+        T[i] = pos(c(4, i)) ? c(4, i) : NaN;                                    // eV
+        R[i] = pos(c(5, i)) ? c(5, i) / 149597870.7 : NaN;                      // km → AU
+      }
+      if ([N, S, T, R].some(x => x.some(isFinite))) sv.dis = set({ t: [f64(spi.t), 1], n: [N, 1], v: [V, 3], speed: [S, 1], tp: [T, 1], r: [R, 1] });
+    }
+    if (qtn.n) {
+      const n = qtn.n, N = new Float32Array(n), T = new Float32Array(n);
+      for (let i = 0; i < n; i++) { N[i] = pos(qtn.cols[0][i]) ? qtn.cols[0][i] : NaN; T[i] = pos(qtn.cols[1][i]) ? qtn.cols[1][i] : NaN; }
+      if (N.some(isFinite) || T.some(isFinite)) sv.qtn = set({ t: [f64(qtn.t), 1], n: [N, 1], te: [T, 1] });
+    }
+    const empty = !Object.keys(sv).length, ago = (d) => d && Date.parse(d + "T23:59:59Z") < a;
+    const ends = [magStop && `${magStop} (FIELDS field)`, spiStop && `${spiStop} (SPAN-I moments)`, qtnStop && `${qtnStop} (QTN density)`].filter(Boolean).join(", ");
+    const banner = empty ? `No Parker Solar Probe data for this moment${ends ? `. CDAWeb's files run to ${ends} so far` : " on CDAWeb"}.`
+      : !sv.fgm && ago(magStop) ? `No field for this moment yet: CDAWeb's FIELDS file runs to ${magStop} so far.` : null;
+    const notes = ["Parker Solar Probe in its orbit about the Sun (the Sun rung shows where), at the spacecraft's own time, via CDAWeb HAPI.",
+      sv.fgm ? "Magnetic field in RTN coordinates, 1 minute (FIELDS MAG L2), read in HAPI's binary format. RTN: R from the Sun, T along the Sun's rotation, N completing the set." : "",
+      sv.dis ? "Nᵢ, Vᵢ (RTN, in the Sun's frame) and the proton temperature are SPAN-I partial moments. The heat shield cuts SPAN-I's field of view, so Nᵢ can sit well below the QTN density." : "",
+      sv.qtn ? "Nₑ and the electron core temperature come from the FIELDS quasi-thermal noise (SQTN, V1–V2)." : "",
+      ends ? `CDAWeb's files run to ${ends}.` : "",
+      "The SPAN-e electron spectra are in the Helios app."].filter(Boolean).join(" ");
+    return { sv, bu: null, kind: "psp", label, empty, banner, notes };
+  }
+  // ── Parker Solar Probe on the Sun rung. Helios asks JPL Horizons for one state vector and draws the osculating orbit
+  //    through it (ParkerClient); Horizons sends no CORS header, so a page reads CDAWeb's hourly heliocentric position
+  //    (COHOWeb's HELIO1HR, as for STEREO-A) and works the velocity out from it. ──
+  const MU_SUN = 1.32712440018e11, AU_KM_ = 149597870.7;       // km³/s², km
+  /** Solar Ecliptic of date (AU, degrees) → the J2000 ecliptic, Cartesian AU: the general precession in longitude
+   *  (5029.0966″ a century) taken off, as for STEREO-A. */
+  function seToEcl(r, latDeg, lonDeg, ms) {
+    const Tc = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5 / 36525, lat = latDeg * DEG, lon = (lonDeg - 5029.0966 * Tc / 3600) * DEG;
+    return [r * Math.cos(lat) * Math.cos(lon), r * Math.cos(lat) * Math.sin(lon), r * Math.sin(lat)];
+  }
+  const eclToEq = (v) => { const e = 23.43928 * DEG; return [v[0], Math.cos(e) * v[1] - Math.sin(e) * v[2], Math.sin(e) * v[1] + Math.cos(e) * v[2]]; };
+  /** The Keplerian ellipse through one state (Helios's OsculatingOrbit.ellipse): `samples` points uniform in true
+   *  anomaly, in the input's frame and units; none when the orbit is not bound. */
+  function osculating(r, v, mu, samples = 360) {
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], cr = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    const rm = Math.hypot(...r), h = cr(r, v), h2 = dot(h, h);
+    if (!(rm > 0) || !(h2 > 0)) return [];
+    const vh = cr(v, h), ev = vh.map((x, i) => x / mu - r[i] / rm), e = Math.hypot(...ev);
+    if (!(e < 1)) return [];
+    const p = h2 / mu, hn = h.map(x => x / Math.sqrt(h2)), P = e > 1e-8 ? ev.map(x => x / e) : r.map(x => x / rm), Q = cr(hn, P);
+    return Array.from({ length: samples + 1 }, (_, i) => {
+      const nu = 2 * Math.PI * i / samples, rad = p / (1 + e * Math.cos(nu));
+      return [0, 1, 2].map(k => rad * (P[k] * Math.cos(nu) + Q[k] * Math.sin(nu)));
+    });
+  }
+  /** PSP's position at the moment (J2000 ecliptic, AU) from HELIO1HR's hourly rows, interpolated between the two about
+   *  it (at perihelion it turns 6° an hour), and its osculating orbit. The velocity is the five-point derivative of the
+   *  positions, its step chosen so the craft turns ~0.25 rad over it: shorter loses to the file's 4-decimal distances,
+   *  longer to the curvature (a step of 6 h at perihelion would put the aphelion ~0.1 AU short). */
+  function pspOrbit(r) {
+    if (!r || !r.n) return null;
+    const T = [], X = [];
+    for (let i = 0; i < r.n; i++) {
+      const v = [0, 1, 2].map(c => r.cols[c][i]);
+      if (v.every(isFinite) && v[0] > 0) { T.push(r.t[i]); X.push(seToEcl(v[0], v[1], v[2], T0 + r.t[i] * 1000)); }
+    }
+    if (!T.length) return null;
+    let k = 0; while (k < T.length - 1 && T[k + 1] <= HALF) k++;              // the last row at or before the moment
+    const c0 = k + 1 < T.length && Math.abs(T[k + 1] - HALF) < Math.abs(T[k] - HALF) ? k + 1 : k;   // the nearest
+    if (Math.abs(T[c0] - HALF) > 5400) return null;
+    let pos = X[c0];
+    if (k + 1 < T.length && T[k] <= HALF && T[k + 1] > HALF && T[k + 1] - T[k] <= 7200) {
+      const f = (HALF - T[k]) / (T[k + 1] - T[k]);
+      pos = [0, 1, 2].map(c => X[k][c] + (X[k + 1][c] - X[k][c]) * f);
+    }
+    // the stencil about the row nearest the moment, on whole hours
+    const ang = (i, j) => Math.acos(Math.max(-1, Math.min(1, X[i].reduce((s, x, q) => s + x * X[j][q], 0) / (Math.hypot(...X[i]) * Math.hypot(...X[j])))));
+    const nb = c0 + 1 < T.length ? c0 + 1 : c0 - 1, w = nb >= 0 ? ang(c0, nb) / (Math.abs(T[nb] - T[c0]) / 3600) : 0;   // rad an hour
+    const h = Math.max(1, Math.min(12, Math.round(0.25 / Math.max(w, 1e-6))));
+    let loop = [];
+    const at = (dh) => { const t = T[c0] + dh * 3600; let j = c0 + dh; return j >= 0 && j < T.length && Math.abs(T[j] - t) < 60 ? j : T.findIndex(x => Math.abs(x - t) < 60); };
+    const js = [-2 * h, -h, h, 2 * h].map(at);
+    if (js.every(j => j >= 0)) {
+      const km = (j) => X[j].map(x => x * AU_KM_), [m2, m1, p1, p2] = js.map(km);
+      const v = [0, 1, 2].map(q => (m2[q] - 8 * m1[q] + 8 * p1[q] - p2[q]) / (12 * h * 3600));
+      loop = osculating(km(c0), v, MU_SUN).map(p => p.map(x => x / AU_KM_));
+    }
+    return { pos, loop };
+  }
+
   // ───────────────────────── GOES (Helios's GOES adapter: LASP's Space Weather Portal LaTiS) ─────────────────────────
   const LATIS = "https://lasp.colorado.edu/space-weather-portal/latis/dap";
   /** One LaTiS dataset over [a, b] as rows of numbers (time first, s after T0); fill (≤ −99999) as NaN. */
@@ -2005,6 +2670,9 @@
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
     const staP = track("STEREO-A position (CDAWeb HELIO1HR)", hapi("STA_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3)).catch(() => null);
+    // Parker Solar Probe the same way (PSP_HELIO1HR_POSITION, predicted to 2029-01 as of 2026-11-27): ±50 hours, for the
+    // position at the moment and the velocity its osculating orbit needs (pspOrbit)
+    const pspP = AT >= PSP_LAUNCH ? track("Parker Solar Probe position (CDAWeb HELIO1HR)", hapi("PSP_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3)).catch(() => null) : Promise.resolve(null);
     const [[m1, ...others], sites, starsBuf, fleetA, fleetB, fleetC, fleetD] = await Promise.all([
       mec(),
       fetch("assets/data/live/asi-sites.json").then(r => r.json()),
@@ -2119,6 +2787,11 @@
         solar.fleet.push({ name: "STEREO-A", pos: r3(app(J2G, eq.map(v => v * RE_AU)), 0), au: +r.toFixed(3), loop: [] });
       }
     }
+    const psp = pspOrbit(await pspP);
+    if (psp) {
+      const view = (ecl) => r3(app(J2G, eclToEq(ecl).map(v => v * RE_AU)), 0);   // J2000 ecliptic AU → GSE axes, R_E
+      solar.fleet.push({ name: "Parker SP", pos: view(psp.pos), au: +Math.hypot(...psp.pos).toFixed(3), loop: psp.loop.map(view) });
+    }
     // the all-sky imagers running that month (Helios's site list)
     const d = new Date(AT), ym = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
     const keo = await keoP;
@@ -2147,7 +2820,7 @@
         return { kp: +k.toFixed(2), al: al === null ? null : +al.toFixed(0), kpSrc: kp !== null ? (NOW ? "NOAA" : "OMNI2") : isFinite(mk) ? "MEC" : "assumed",
                  ...(NOW ? { kpSrcNow: kp !== null ? nowSrc : null } : {}) };
       })), ...(NOW ? { nowMissing: missing } : {}),
-      sources: NOW ? "Now: SSCWeb (predicted orbits), NOAA SWPC, JPL approximate planetary elements, Yale BSC" : "Live: MMS MEC and STEREO-A's position via CDAWeb HAPI, SSCWeb, JPL approximate planetary elements, Yale BSC",
+      sources: NOW ? "Now: SSCWeb (predicted orbits), NOAA SWPC, JPL approximate planetary elements, Yale BSC" : "Live: MMS MEC and the positions of STEREO-A and Parker Solar Probe via CDAWeb HAPI, SSCWeb, JPL approximate planetary elements, Yale BSC",
     };
     return [S, out.buffer];
   }
@@ -2551,7 +3224,8 @@
     craft: (n) => (craftCache[n] = craftCache[n] || mms(n)),
     /** Drops a window's fetched data, so the next ask fetches again (the present's GOES windows, every few minutes). */
     forget: (key) => { delete craftCache[key]; },
-    mission: (key) => (craftCache[key] = craftCache[key] || (/^th/.test(key) ? themis(key) : key === "omni" ? omniWindow() : key === "idx" ? indicesWindow() : /^(ace|wind|dscovr)$/.test(key) ? l1Window(key) : key === "solar1" ? solar1Window() : key === "imap" ? imapWindow() : key === "maven" ? mavenWindow() : key === "sta" ? stereoWindow() : /^g\d\d$/.test(key) ? goesWindow(key) : cluster(key))
+    mission: (key) => (craftCache[key] = craftCache[key] || (/^th/.test(key) ? themis(key) : key === "omni" ? omniWindow() : key === "idx" ? indicesWindow() : /^(ace|wind|dscovr)$/.test(key) ? l1Window(key) : key === "solar1" ? solar1Window() : key === "imap" ? imapWindow() : key === "maven" ? mavenWindow() : key === "sta" ? stereoWindow() : /^g\d\d$/.test(key) ? goesWindow(key)
+      : /^rbsp[ab]$/.test(key) ? rbspWindow(key) : key === "arase" ? araseWindow() : key === "geotail" ? geotailWindow() : /^ts[12]$/.test(key) ? tracersWindow(key) : key === "psp" ? pspWindow() : cluster(key))
       .catch((e) => { delete craftCache[key]; throw e; })),
     scene,
     vdf: (n, sp) => vdfStore(n, sp),

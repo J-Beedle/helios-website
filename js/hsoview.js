@@ -23,7 +23,7 @@
   const THEMIS = { A: 0xFF74C4, D: 0xC59CFF, E: 0x6FE0FF };
   const PROBE = { 1: 0xEBEBEB, 2: 0xED7821, 3: 0x128C66, 4: 0x4FA8ED };
   const PLANET = { Mercury: [0x9AA6B8, "☿"], Venus: [0xE8C97A, "♀"], Mars: [0xE07A55, "♂"], Jupiter: [0xD9A066, "♃"] };
-  const HELIO = { Juno: 0xF2C572, MAVEN: 0xFF9C7A, "STEREO-A": 0xE5533A };   // HeroOrbitCanvas.helioColor (STEREO-A red, as its coronagraph)
+  const HELIO = { Juno: 0xF2C572, MAVEN: 0xFF9C7A, "STEREO-A": 0xE5533A, "Parker SP": 0xFFB066 };   // HeroOrbitCanvas.helioColor (STEREO-A red, as its coronagraph)
   const NET = { themis: 0x6CF0A8, rego: 0xFF6E6E, trexRGB: 0x7CC8FF, smile: 0xC8A2FF };
   const NET_NAME = { themis: "THEMIS", rego: "REGO", trexRGB: "TREx", smile: "SMILE" };
   const CRAFT_RISE = 15, GROUP_RISE = 34;
@@ -874,8 +874,17 @@
         helioHits.push({ q, ring });
         circle(ctx, q[0], q[1], 4, rgba(DS.screenAlt)); circle(ctx, q[0], q[1], 2.5, rgba(c));
         ctx.beginPath(); ctx.arc(q[0], q[1], 6.85, 0, TAU); stroke(ctx, rgba(c, lit ? 1 : 0.85), lit ? 1.8 : 1.3);
-        text(ctx, h.name, q[0], q[1] + 15, `600 8px ${MONO}`, rgba(c, 0.95));
-        text(ctx, `${h.au.toFixed(2)} AU`, q[0], q[1] + 25, `8px ${MONO}`, rgba(c, 0.6));
+        // a craft inside the drawn Sun (Parker Solar Probe near perihelion, ~0.05 AU against the Sun drawn ×15): its
+        // label on a leader line just outside the disc, so it is not written over the Sun
+        let lq = q;
+        const dS = Math.hypot(q[0] - sunQ[0], q[1] - sunQ[1]), rim = r * 1.25 + 12;
+        if (dS < rim) {
+          const ux = dS > 1 ? (q[0] - sunQ[0]) / dS : 0.7071, uy = dS > 1 ? (q[1] - sunQ[1]) / dS : 0.7071;
+          lq = [sunQ[0] + ux * (rim + 10), sunQ[1] + uy * (rim + 10)];
+          ctx.beginPath(); ctx.moveTo(q[0] + ux * 7, q[1] + uy * 7); ctx.lineTo(lq[0], lq[1]); stroke(ctx, rgba(c, 0.7), 0.8);
+        }
+        text(ctx, h.name, lq[0], lq[1] + 15, `600 8px ${MONO}`, rgba(c, 0.95));
+        text(ctx, `${h.au.toFixed(2)} AU`, lq[0], lq[1] + 25, `8px ${MONO}`, rgba(c, 0.6));
       }
       // the Earth
       const e = P.earth, ge = ctx.createRadialGradient(e[0], e[1], 1, e[0], e[1], 8);
