@@ -2733,8 +2733,14 @@
                    ["arase", "Arase", "arase", 114], ["tracers1", "TRACERS-1", "tracers", 30], ["tracers2", "TRACERS-2", "tracers", 30],
                    ...(AT >= SOLAR1_SINCE ? [["solar1", "SOLAR-1", "l1", 0]] : []), ...(AT >= IMAP_SINCE ? [["imap", "IMAP", "l1", 0]] : [])];
     const span_ = { artemis: 13, sdo: 12, cluster: 27, rbsp: 4.5, geotail: 62, arase: 4.8, tracers: 0.8 };
+    // Helios's FleetClient `until`: craft that have stopped flying are not drawn past their last science, whatever
+    // SSCWeb's ephemeris still holds. Cluster's FGM stops 2024-09 on all four as the quartet is deorbited; the Van Allen
+    // Probes were switched off in October 2019; Geotail ended on 2022-11-28.
+    const FLEET_UNTIL = { cluster1: Date.UTC(2024, 9, 1), cluster2: Date.UTC(2024, 9, 1), cluster3: Date.UTC(2024, 9, 1), cluster4: Date.UTC(2024, 9, 1),
+                          rbspa: Date.UTC(2019, 10, 1), rbspb: Date.UTC(2019, 10, 1), geotail: Date.UTC(2022, 11, 1) };
     const fleet = [];
     for (const [id, name, cat, m] of FLEET) {
+      if (FLEET_UNTIL[id] && AT >= FLEET_UNTIL[id]) continue;
       const o = fleetData[id];
       if (!o || !o.t.length || o.t[0] > HALF || o.t[o.t.length - 1] < HALF) {
         if (NOW && cat !== "moon") missing.push(name);           // (at the present every craft in the list is asked for)

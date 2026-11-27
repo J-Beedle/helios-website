@@ -3759,8 +3759,8 @@
         <button class="hv-mh" type="button" aria-expanded="false" title="Choose which missions' orbits and icons are drawn"><span class="hv-h">Missions</span><span class="hv-ms"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button>
         <div class="hv-ml" hidden>
         <p class="hv-mb"><button type="button" data-mall="show">Show all</button><button type="button" data-mall="hide">Hide all</button></p>
-        ${MISSIONS.map(([title, ms]) => `<p class="hv-mg">${title}</p><div class="hv-mgrid">${ms.map(([k, label]) => `<label class="hv-mi"><input type="checkbox" data-mission="${k}"><span>${label}</span></label>`).join("")}</div>`).join("")}
-        <p class="hv-note">A mission that is off has no icon, orbit or field line in any view. Its data windows stay as they are.</p>
+        <div class="hv-mlist"></div>
+        <p class="hv-note">The list holds the missions this view draws at this moment. A mission that is off has no icon, orbit or field line in any view. Its data windows stay as they are.</p>
         </div>
         </div>
         <div class="hv-grp" data-for="earth">
@@ -3809,14 +3809,33 @@
       box.querySelector(".hv-miss").classList.toggle("solo", !any);     // the Sun view: the Missions list alone, no rule under it
     };
     window.addEventListener("hso-rung", (e) => { showGroup(e.detail); sync(); });
+    // Only the missions the view on screen draws at its moment are listed (user request, 2026-11-27): the list follows
+    // the date (no Geotail after 2022) and the view (no Parker on the Magnetosphere view). The view says which, each time
+    // the set changes ("hso-missions"); a mission that is off is still drawn-but-hidden, so it stays listed to turn back on.
+    let present = scene.missionsInView;
+    const inView = () => (present ? OFFERED.filter(k => present.includes(k)) : []);
+    let listKey = null;
+    const renderMissions = () => {
+      const key = present ? inView().join(",") : "?";        // "?": not yet known (before the view's first frame)
+      if (key === listKey) return;
+      listKey = key;
+      const groups = MISSIONS.map(([title, ms]) => [title, ms.filter(([k]) => present && present.includes(k))]).filter(([, ms]) => ms.length);
+      box.querySelector(".hv-mlist").innerHTML = groups.length
+        ? groups.map(([title, ms]) => `<p class="hv-mg">${title}</p><div class="hv-mgrid">${ms.map(([k, label]) => `<label class="hv-mi"><input type="checkbox" data-mission="${k}"><span>${label}</span></label>`).join("")}</div>`).join("")
+        : `<p class="hv-mnone">${present ? "This view draws no spacecraft at this moment." : "The view is loading."}</p>`;
+      box.querySelector(".hv-mb").hidden = !groups.length;
+      box.querySelector(".hv-miss .hv-note").hidden = !groups.length;
+    };
+    window.addEventListener("hso-missions", (e) => { present = e.detail; renderMissions(); sync(); });
     let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
       const hid = hiddenOf(st.hidden);
       if (st.hidden !== sentHidden) { sentHidden = st.hidden; scene.setHiddenMissions(hid); }
+      renderMissions();
       each("[data-mission]", c => { c.checked = !hid.includes(c.dataset.mission); });
-      const sum = hiddenSummary(hid.length);
-      box.querySelector(".hv-ms").textContent = sum || "all shown";
+      const here = inView(), sum = hiddenSummary(here.filter(k => hid.includes(k)).length);   // this view's, as listed
+      box.querySelector(".hv-ms").textContent = present && !here.length ? "none in this view" : sum || "all shown";
       box.querySelector(".hv-hid").textContent = sum;
       btn.title = `What the view draws: missions, field lines and boundaries${sum ? ` · ${sum}` : ""}`;
       box.querySelector(".hv-ml").hidden = !st.mOpen;
@@ -3840,7 +3859,14 @@
       const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
       if (e.target.closest(".hv-mh")) { st.mOpen = !st.mOpen; sync(); }
-      const all = e.target.closest("[data-mall]"); if (all) { st.hidden = all.dataset.mall === "hide" ? OFFERED.join(",") : ""; sync(); }
+      // Show all and Hide all act on the missions listed, the ones this view draws
+      const all = e.target.closest("[data-mall]");
+      if (all) {
+        const hid = new Set(hiddenOf(st.hidden));
+        for (const k of inView()) if (all.dataset.mall === "hide") hid.add(k); else hid.delete(k);
+        st.hidden = OFFERED.filter(k => hid.has(k)).join(",");
+        sync();
+      }
     });
     box.addEventListener("change", (e) => {
       const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); }

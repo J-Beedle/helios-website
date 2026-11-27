@@ -241,7 +241,14 @@
     const OUTER_MISSION = { voyager1: "voyager", voyager2: "voyager", newHorizons: "newHorizons", pioneer10: "pioneer", pioneer11: "pioneer" };
     const shows = (m) => !m || !hiddenM.has(m);
     /** A fleet object's mission: its category (the app's names), the L1 monitors one by one; the Moon is none. */
-    const showsFleet = (f) => shows(f.cat === "moon" ? null : f.cat === "l1" ? L1_MISSION[f.id] ?? null : f.cat);
+    const fleetMission = (f) => (f.cat === "moon" ? null : f.cat === "l1" ? L1_MISSION[f.id] ?? null : f.cat);
+    const showsFleet = (f) => shows(fleetMission(f));
+    // The missions the view on screen draws at its moment, switched on or not: View's Missions list offers only these.
+    // Date-aware because a craft with no position at the moment is not in the scene (Geotail after 2022, Parker before
+    // 2018); view-aware because each rung records its own craft, and only where they land on the figure. Collected
+    // through each frame and announced ("hso-missions") when the set changes.
+    let seen = new Set(), seenKey = null;
+    const saw = (m) => { if (m) seen.add(m); };
 
     // ── the radiation belts (Helios's AE-8 / AP-8 cuts, as the site's Models page draws them: assets/data/belts.json and
     //    its 8-bit meridian maps, log flux between lo and hi): the noon–midnight cut and the equatorial cut on the
@@ -721,7 +728,7 @@
     function onCanvas(q) { return q[0] > -20 && q[0] < P.W + 20 && q[1] > -20 && q[1] < P.H + 20; }
     function fleetNow() {
       const reach = frameReach();
-      return S.fleet.filter(showsFleet).map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
+      return S.fleet.map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
         .map(x => Object.assign(x, { q: P.pt(x.p) })).filter(x => onCanvas(x.q));
     }
     function occluded(ctx, pts) {
@@ -881,8 +888,9 @@
       // Helios's heliocentric fleet on the day; a click on one opens its data window (o.onOther)
       helioHits = [];
       for (const h of S.solar.fleet) {
-        if (!shows(HELIO_MISSION[h.name])) continue;
         const c = HELIO[h.name] ?? 0xC9B8FF, q = P.pt(world(h.pos));
+        if (onCanvas(q)) saw(HELIO_MISSION[h.name]);
+        if (!shows(HELIO_MISSION[h.name])) continue;
         if (h.loop && h.loop.length > 1) { path(ctx, h.loop.map(world)); stroke(ctx, rgba(c, 0.6), 0.8, [3, 2]); }
         if (q[0] < -20 || q[0] > P.W + 20 || q[1] < -20 || q[1] > P.H + 20) continue;
         if (!helioRings.has(h.name)) helioRings.set(h.name, { kind: "helio", name: h.name });
@@ -983,6 +991,7 @@
       if (!HS || !isFinite(ms)) return;
       farLoad();
       const sc0 = farScene(ms), sc = Object.assign({}, sc0, { craft: sc0.craft.filter(k => shows(OUTER_MISSION[k.key])) });
+      for (const k of sc0.craft) saw(OUTER_MISSION[k.key]);
       const sun = [AU, 0, 0], sunQ = P.pt(sun), ptPerAU = P.scale * AU;
       const open = 1 - Math.abs(P.basis.toward[2]);        // how far the view is from straight down on the ecliptic
       const facing = (w) => (w[0] - AU) * P.basis.toward[0] + w[1] * P.basis.toward[1] + w[2] * P.basis.toward[2] > 0;
@@ -1254,6 +1263,7 @@
     const jupFade = (x) => clamp(1 - (x + 60) / -230, 0, 1);   // the boundaries fade from x = −60 to −290 R_J
     /** The scene without Juno when the Missions list has it off: no track, marker, feet, card line or pass by a moon. */
     function jupShown(sc) {
+      if (sc && sc.juno) saw("juno");
       if (shows("juno") || !sc) return sc;
       return Object.assign({}, sc, { juno: null, moons: sc.moons.map(m => (m.visitor ? Object.assign({}, m, { visitor: null }) : m)) });
     }
@@ -1710,7 +1720,10 @@
       ctx.drawImage(marsGlobeCv, x0, y0, w / k, h / k);
     }
     /** The scene without MAVEN when the Missions list has it off. */
-    const marsShown = (sc) => (shows("maven") || !sc ? sc : Object.assign({}, sc, { maven: null, mavenOrbit: [], mavenNote: "MAVEN is off in View ▸ Missions." }));
+    const marsShown = (sc) => {
+      if (sc && (sc.maven || (sc.mavenOrbit && sc.mavenOrbit.length))) saw("maven");
+      return shows("maven") || !sc ? sc : Object.assign({}, sc, { maven: null, mavenOrbit: [], mavenNote: "MAVEN is off in View ▸ Missions." });
+    };
     function drawMars(ctx, dpr) {
       marsHits = [];
       const ms = epochMs(time);
@@ -2037,14 +2050,14 @@
     }
     /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
-    function feetSeeds(t) {
-      const out = shows("mms") ? [{ id: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: orbitAt(t) }] : [];
-      if (shows("themis")) for (const x of S.themis) out.push({ id: `th${x.id}`, label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
+    function feetSeeds(t, all) {
+      const out = all || shows("mms") ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: orbitAt(t) }] : [];
+      if (all || shows("themis")) for (const x of S.themis) out.push({ id: `th${x.id}`, m: "themis", label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
       for (const f of S.fleet) {
         const fm = FAMILY[f.cat];
-        if (!fm || !showsFleet(f)) continue;
+        if (!fm || !(all || showsFleet(f))) continue;
         const tag = f.cat === "cluster" ? f.id.slice(-1) : f.cat === "rbsp" ? f.id.slice(-1) : f.cat === "goes" ? f.id.replace(/\D/g, "") : f.id;
-        out.push({ id: f.id, label: f.id, fam: fm[0], tag, color: fm[1], p: posAt(f, t) });
+        out.push({ id: f.id, m: fleetMission(f), label: f.id, fam: fm[0], tag, color: fm[1], p: posAt(f, t) });
       }
       return out;
     }
@@ -2553,8 +2566,14 @@
     let pending = false;
     function request() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } }
     function draw() {
+      if (!cv.clientWidth || !cv.clientHeight) return;
+      seen = new Set();
+      drawFrame();
+      const key = [...seen].sort().join(",");
+      if (key !== seenKey) { seenKey = key; window.dispatchEvent(new CustomEvent("hso-missions", { detail: key ? key.split(",") : [] })); }
+    }
+    function drawFrame() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
-      if (!W || !H) return;
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
       const ctx = cv.getContext("2d");
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2584,6 +2603,7 @@
       drawSkyPlanets(ctx);
       if (rung === "leo") {
         drawLEO(ctx, dpr);
+        if (o.feet && window.FieldLines && fieldModel !== "off") for (const c of feetSeeds(time, true)) if (c.p && len3(c.p) > 1.05 && inside(c.p)) saw(c.m);
         if (sun) text(ctx, "☀ Sun", sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6, `600 10px ${MONO}`, "#FFE08A");
         drawAxes(ctx); updateSW();
         return;
@@ -2673,7 +2693,10 @@
       drawEarth(ctx, dpr);
       if (o.feet && window.FieldLines && fieldModel !== "off") drawLines(ctx);
 
-      const fl = fleetNow(), thNow = S.themis.map(x => P.pt(posAt(x, time)));
+      const flAll = fleetNow(), fl = flAll.filter(x => showsFleet(x.f)), thNow = S.themis.map(x => P.pt(posAt(x, time)));
+      for (const x of flAll) saw(fleetMission(x.f));
+      if (onCanvas(P.pt(orbitAt(time)))) saw("mms");
+      if (thNow.some(onCanvas)) saw("themis");
       const mmsMarks = drawMMS(ctx, fl.map(x => x.q).concat(thNow));
       const thMarks = drawThemis(ctx, fl.map(x => x.q).concat(mmsMarks));
       drawFleet(ctx, fl, thMarks.concat(mmsMarks));
@@ -2961,6 +2984,8 @@
       /** The missions switched off in View's Missions list (Helios's HSOMission raw values). */
       setHiddenMissions(list) { hiddenM = new Set(list); feetNow = null; request(); },
       get hiddenMissions() { return [...hiddenM]; },
+      /** The missions the view on screen draws at its moment (null before the first frame). */
+      get missionsInView() { return seenKey == null ? null : seenKey ? seenKey.split(",") : []; },
       /** What the belts drawn show, for the View panel ("" when off or not loaded). */
       get beltNote() { return show.belts === "off" ? "" : beltNote; },
       get views() { return Object.assign({}, show); },
