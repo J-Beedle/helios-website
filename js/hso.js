@@ -3720,11 +3720,25 @@
    *  boundaries. A click elsewhere closes it, a drag that turns the view does not; the choices are kept in this browser. */
   function viewOptions(host, scene) {
     const KEY = "helios-live-view", MODELS = ["off", "igrf", "t89"];
+    // The Missions list (Helios's MissionsCard and HSOMission, 2026-11-23): each mission's orbits and icons on or off, in
+    // every view, folded until opened and kept in this browser. A mission and not a spacecraft: the four MMS probes go
+    // together, as do THEMIS A, D and E, the GOES satellites and the two Voyagers; the L1 monitors are listed one by one.
+    // The app's order, headings and names, holding only the missions this page draws.
+    const MISSIONS = [
+      ["Near Earth", [["mms", "MMS"], ["themis", "THEMIS"], ["artemis", "ARTEMIS"], ["cluster", "Cluster"], ["goes", "GOES"], ["arase", "Arase"],
+                      ["rbsp", "Van Allen Probes"], ["geotail", "Geotail"], ["tracers", "TRACERS"], ["sdo", "SDO"]]],
+      ["L1", [["ace", "ACE"], ["wind", "Wind"], ["dscovr", "DSCOVR"], ["imap", "IMAP"], ["solar1", "SOLAR-1"]]],
+      ["Heliosphere", [["psp", "Parker Solar Probe"], ["stereo", "STEREO"], ...(window.Jupiter ? [["juno", "Juno"]] : []), ["maven", "MAVEN"]]],
+      ...(window.Heliosphere ? [["Interstellar", [["voyager", "Voyager"], ["newHorizons", "New Horizons"], ["pioneer", "Pioneer"]]]] : []),
+    ];
+    const OFFERED = MISSIONS.flatMap(([, ms]) => ms.map(([k]) => k));
+    const hiddenOf = (raw) => (typeof raw === "string" ? raw.split(",").map(x => x.trim()).filter(x => OFFERED.includes(x)) : []);
+    const hiddenSummary = (n) => (n === 0 ? "" : n === 1 ? "1 mission hidden" : `${n} missions hidden`);
     // Field lines start off (user request, 2026-11-12). The field model is kept only once a visitor has picked one
     // (`picked`): the copies saved before held T89 because every visit saved the defaults, so their `model` is ignored.
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
-                 mBS: true, mMPB: true, mMaven: true, mMoons: true, picked: null };
+                 mBS: true, mMPB: true, mMaven: true, mMoons: true, picked: null, hidden: "", mOpen: false };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
                    "mBS", "mMPB", "mMaven", "mMoons"];
     const BELTS = ["off", "electron", "proton"];
@@ -3733,11 +3747,22 @@
       for (const k of FLAGS) if (typeof saved[k] === typeof st[k]) st[k] = saved[k];
       if (BELTS.includes(saved.belts)) st.belts = saved.belts;
       if (MODELS.includes(saved.picked)) st.model = st.picked = saved.picked;
+      // a name this page does not know is dropped, not kept: it must not hide something there is no switch for
+      st.hidden = hiddenOf(saved.hidden).join(",");
+      if (typeof saved.mOpen === "boolean") st.mOpen = saved.mOpen;
     } catch (e) { /* the defaults */ }
     const box = document.createElement("div");
     box.className = "hso-view";
-    box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>View<span class="hv-badge"></span></button>
+    box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: missions, field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>View<span class="hv-badge"></span><span class="hv-badge hv-hid"></span></button>
       <div class="hv-panel" hidden>
+        <div class="hv-miss">
+        <button class="hv-mh" type="button" aria-expanded="false" title="Choose which missions' orbits and icons are drawn"><span class="hv-h">Missions</span><span class="hv-ms"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button>
+        <div class="hv-ml" hidden>
+        <p class="hv-mb"><button type="button" data-mall="show">Show all</button><button type="button" data-mall="hide">Hide all</button></p>
+        ${MISSIONS.map(([title, ms]) => `<p class="hv-mg">${title}</p><div class="hv-mgrid">${ms.map(([k, label]) => `<label class="hv-mi"><input type="checkbox" data-mission="${k}"><span>${label}</span></label>`).join("")}</div>`).join("")}
+        <p class="hv-note">A mission that is off has no icon, orbit or field line in any view. Its data windows stay as they are.</p>
+        </div>
+        </div>
         <div class="hv-grp" data-for="earth">
         <p class="hv-h">Field lines</p>
         <div class="hv-seg" role="group" aria-label="The field the lines are traced through"><button data-model="off">Off</button><button data-model="igrf">IGRF</button><button data-model="t89">T89</button></div>
@@ -3769,7 +3794,6 @@
         <label class="hv-row"><input type="checkbox" data-view="mMPB"><span>Magnetic pileup boundary<small>Trotignon et al. 2006 by default</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="mMaven"><span>MAVEN's orbit<small>Its measured path over one orbit, in MSO, from SPICE positions on CDAWeb</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="mMoons"><span>Phobos and Deimos<small>Positions from JPL Horizons, bundled with the page</small></span></label></div>` : ""}
-        <p class="hv-none" hidden>This view has no options.</p>
       </div>`;
     host.appendChild(box);
     const btn = box.querySelector(".hv-btn"), panel = box.querySelector(".hv-panel");
@@ -3782,11 +3806,21 @@
       group = groupOf(r);
       let any = false;
       each(".hv-grp", g => { g.hidden = g.dataset.for !== group; any = any || !g.hidden; });
-      box.querySelector(".hv-none").hidden = any;
+      box.querySelector(".hv-miss").classList.toggle("solo", !any);     // the Sun view: the Missions list alone, no rule under it
     };
     window.addEventListener("hso-rung", (e) => { showGroup(e.detail); sync(); });
+    let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
+      const hid = hiddenOf(st.hidden);
+      if (st.hidden !== sentHidden) { sentHidden = st.hidden; scene.setHiddenMissions(hid); }
+      each("[data-mission]", c => { c.checked = !hid.includes(c.dataset.mission); });
+      const sum = hiddenSummary(hid.length);
+      box.querySelector(".hv-ms").textContent = sum || "all shown";
+      box.querySelector(".hv-hid").textContent = sum;
+      btn.title = `What the view draws: missions, field lines and boundaries${sum ? ` · ${sum}` : ""}`;
+      box.querySelector(".hv-ml").hidden = !st.mOpen;
+      box.querySelector(".hv-mh").setAttribute("aria-expanded", String(st.mOpen));
       for (const k of FLAGS) scene.setView(k, st[k]);
       scene.setView("belts", st.belts);
       each("[data-belts]", b => b.setAttribute("aria-pressed", String(b.dataset.belts === st.belts)));
@@ -3805,8 +3839,19 @@
     box.addEventListener("click", (e) => {
       const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
+      if (e.target.closest(".hv-mh")) { st.mOpen = !st.mOpen; sync(); }
+      const all = e.target.closest("[data-mall]"); if (all) { st.hidden = all.dataset.mall === "hide" ? OFFERED.join(",") : ""; sync(); }
     });
-    box.addEventListener("change", (e) => { const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); } });
+    box.addEventListener("change", (e) => {
+      const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); }
+      const m = e.target.closest("[data-mission]");
+      if (m) {
+        const hid = new Set(hiddenOf(st.hidden));
+        if (m.checked) hid.delete(m.dataset.mission); else hid.add(m.dataset.mission);
+        st.hidden = OFFERED.filter(k => hid.has(k)).join(",");   // in the list's order, so one choice always saves as one string
+        sync();
+      }
+    });
     box.addEventListener("pointerdown", (e) => e.stopPropagation());
     const shut = () => { if (!panel.hidden) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } };
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });

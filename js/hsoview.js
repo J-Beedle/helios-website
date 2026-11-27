@@ -231,6 +231,18 @@
                    jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
                    mBS: true, mMPB: true, mMaven: true, mMoons: true };   // the Mars rung's layers
 
+    // ── the missions switched off in View's Missions list (Helios's HSOMissionFilter, 2026-11-23). A mission that is off
+    //    has no icon, label, orbit, click target, field line or footpoint in any view; with MMS off the formation inset
+    //    and its TQF go too. The scene's inputs stay whole (MMS's track still frames the view and the L1 monitors still
+    //    time the fronts): craft are left out where they are drawn. The Moon is no mission and stays. ──
+    let hiddenM = new Set();
+    const L1_MISSION = { ACE: "ace", Wind: "wind", DSCOVR: "dscovr", IMAP: "imap", "SOLAR-1": "solar1" };
+    const HELIO_MISSION = { "Parker SP": "psp", "STEREO-A": "stereo", "STEREO-B": "stereo", MAVEN: "maven", Juno: "juno", BepiColombo: "bepi" };
+    const OUTER_MISSION = { voyager1: "voyager", voyager2: "voyager", newHorizons: "newHorizons", pioneer10: "pioneer", pioneer11: "pioneer" };
+    const shows = (m) => !m || !hiddenM.has(m);
+    /** A fleet object's mission: its category (the app's names), the L1 monitors one by one; the Moon is none. */
+    const showsFleet = (f) => shows(f.cat === "moon" ? null : f.cat === "l1" ? L1_MISSION[f.id] ?? null : f.cat);
+
     // ── the radiation belts (Helios's AE-8 / AP-8 cuts, as the site's Models page draws them: assets/data/belts.json and
     //    its 8-bit meridian maps, log flux between lo and hi): the noon–midnight cut and the equatorial cut on the
     //    centered dipole, in SM, turning with the dipole as the time bar runs. The view is orthographic, so each cut is
@@ -709,7 +721,7 @@
     function onCanvas(q) { return q[0] > -20 && q[0] < P.W + 20 && q[1] > -20 && q[1] < P.H + 20; }
     function fleetNow() {
       const reach = frameReach();
-      return S.fleet.map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
+      return S.fleet.filter(showsFleet).map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
         .map(x => Object.assign(x, { q: P.pt(x.p) })).filter(x => onCanvas(x.q));
     }
     function occluded(ctx, pts) {
@@ -723,6 +735,7 @@
     }
 
     function drawMMS(ctx, avoid) {
+      if (!shows("mms")) return [];
       const q = P.pt(orbitAt(time));
       circle(ctx, q[0], q[1], 4.5, rgba(DS.screenAlt));
       circle(ctx, q[0], q[1], 3, "#F0F3FA");
@@ -732,7 +745,7 @@
     }
     function drawThemis(ctx, markers) {
       const th = S.themis.map(x => ({ id: x.id, q: P.pt(posAt(x, time)) }));
-      if (!th.length) return [];
+      if (!th.length || !shows("themis")) return [];
       const occ = [];
       for (const x of th) { circle(ctx, x.q[0], x.q[1], 3.5, rgba(DS.screenAlt)); circle(ctx, x.q[0], x.q[1], 2.3, rgba(THEMIS[x.id] ?? 0x888888)); occ.push(x.q); }
       for (const x of th) {
@@ -758,14 +771,14 @@
         stroke(ctx, "rgba(255,255,255,0.16)", 0.8, [4, 4]);
       }
       for (const f of S.fleet) {
-        if (f.orbit.length < 2 || f.cat === "moon" || !kept(f, posAt(f, time), reach)) continue;
+        if (f.orbit.length < 2 || f.cat === "moon" || !showsFleet(f) || !kept(f, posAt(f, time), reach)) continue;
         // a de-drifted lunar loop rides the Moon while the time machine moves (FleetObject.orbitAnchor)
         let orb = f.orbit;
         if (f.anchor != null && moon) { const m1 = posAt(moon, time), m0 = posAt(moon, f.anchor), d = [0, 1, 2].map(k => m1[k] - m0[k]); orb = orb.map(p => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
         if (lunar(f)) occluded(ctx, orb); else path(ctx, orb);
         stroke(ctx, f.cat === "cluster" ? "rgba(158,158,158,0.38)" : rgba(CAT[f.cat], 0.45), 0.9, [3, 3]);
       }
-      const l1s = S.fleet.filter(f => f.cat === "l1" && len3(posAt(f, time)) <= reach);
+      const l1s = S.fleet.filter(f => f.cat === "l1" && showsFleet(f) && len3(posAt(f, time)) <= reach);
       if (l1s.length) {                                     // the L1 monitors' schematic halo
         const cx = l1s.reduce((acc, f) => acc + posAt(f, time)[0], 0) / l1s.length;
         path(ctx, Array.from({ length: 97 }, (_, i) => [cx, 38 * Math.cos(TAU * i / 96), 24 * Math.sin(TAU * i / 96)]));
@@ -811,7 +824,7 @@
       if (!(v > 100)) return;
       const nose = aberrate([G.B.bsR0, 0, 0], G.B.ab), qn = P.pt(nose), reach = frameReach();
       for (const f of S.fleet) {
-        if (f.cat !== "l1") continue;
+        if (f.cat !== "l1" || !showsFleet(f)) continue;
         const p = posAt(f, time);
         if (len3(p) > reach) continue;
         const q0 = P.pt(p);
@@ -868,6 +881,7 @@
       // Helios's heliocentric fleet on the day; a click on one opens its data window (o.onOther)
       helioHits = [];
       for (const h of S.solar.fleet) {
+        if (!shows(HELIO_MISSION[h.name])) continue;
         const c = HELIO[h.name] ?? 0xC9B8FF, q = P.pt(world(h.pos));
         if (h.loop && h.loop.length > 1) { path(ctx, h.loop.map(world)); stroke(ctx, rgba(c, 0.6), 0.8, [3, 2]); }
         if (q[0] < -20 || q[0] > P.W + 20 || q[1] < -20 || q[1] > P.H + 20) continue;
@@ -968,7 +982,8 @@
       farMarks = [];
       if (!HS || !isFinite(ms)) return;
       farLoad();
-      const sc = farScene(ms), sun = [AU, 0, 0], sunQ = P.pt(sun), ptPerAU = P.scale * AU;
+      const sc0 = farScene(ms), sc = Object.assign({}, sc0, { craft: sc0.craft.filter(k => shows(OUTER_MISSION[k.key])) });
+      const sun = [AU, 0, 0], sunQ = P.pt(sun), ptPerAU = P.scale * AU;
       const open = 1 - Math.abs(P.basis.toward[2]);        // how far the view is from straight down on the ecliptic
       const facing = (w) => (w[0] - AU) * P.basis.toward[0] + w[1] * P.basis.toward[1] + w[2] * P.basis.toward[2] > 0;
       const line = (pts, close) => {
@@ -1124,7 +1139,7 @@
       if (show.lightDay) {
         notes.push(`One light-day is ${HS.LIGHT_DAY_AU.toFixed(2)} AU. Light takes 24 hours to cross it.`);
         notes.push("The dashed circle is a sphere of that radius around Earth.");
-        for (const e of HS.EVENTS) if (e.kind === "lightDay") notes.push(`${HS.CRAFT.find(c => c.key === e.craft).name} ${e.t <= sc.ms ? "passed" : "passes"} one light-day from Earth on ${utcMin(e.t)}.`);
+        for (const e of HS.EVENTS) if (e.kind === "lightDay" && shows(OUTER_MISSION[e.craft])) notes.push(`${HS.CRAFT.find(c => c.key === e.craft).name} ${e.t <= sc.ms ? "passed" : "passes"} one light-day from Earth on ${utcMin(e.t)}.`);
       }
       if (show.hpModel) {
         notes.push(`The heliopause drawn is a model: Parker's Rankine shape, ${M.nose.toFixed(1)} AU at the nose, set to pass through Voyager 1's crossing.`);
@@ -1237,13 +1252,18 @@
       return jupCache.sc;
     }
     const jupFade = (x) => clamp(1 - (x + 60) / -230, 0, 1);   // the boundaries fade from x = −60 to −290 R_J
+    /** The scene without Juno when the Missions list has it off: no track, marker, feet, card line or pass by a moon. */
+    function jupShown(sc) {
+      if (shows("juno") || !sc) return sc;
+      return Object.assign({}, sc, { juno: null, moons: sc.moons.map(m => (m.visitor ? Object.assign({}, m, { visitor: null }) : m)) });
+    }
     function drawJupiter(ctx, dpr) {
       jupHits = [];
       const ms = epochMs(time);
       if (!JV || !isFinite(ms)) return;
       jupLoad();
       JV.loadWind(epochMs(S.epoch), request);
-      const sc = jupSceneAt(ms), b = P.basis, c0 = P.earth, s = P.scale, pole = sc.pole, ratio = JV.RP / JV.RJ, kk = 1 - 1 / (ratio * ratio), b2j = sc.bodyToJso;
+      const sc = jupShown(jupSceneAt(ms)), b = P.basis, c0 = P.earth, s = P.scale, pole = sc.pole, ratio = JV.RP / JV.RJ, kk = 1 - 1 / (ratio * ratio), b2j = sc.bodyToJso;
       const mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`;
       const onGlobe = (q) => {                               // inside Jupiter's oblate outline on screen
         const sx = (q[0] - c0[0]) / s, sy = (q[1] - c0[1]) / s, w = [0, 1, 2].map(i => b.right[i] * sx + b.down[i] * sy);
@@ -1689,6 +1709,8 @@
       }
       ctx.drawImage(marsGlobeCv, x0, y0, w / k, h / k);
     }
+    /** The scene without MAVEN when the Missions list has it off. */
+    const marsShown = (sc) => (shows("maven") || !sc ? sc : Object.assign({}, sc, { maven: null, mavenOrbit: [], mavenNote: "MAVEN is off in View ▸ Missions." }));
     function drawMars(ctx, dpr) {
       marsHits = [];
       const ms = epochMs(time);
@@ -1696,7 +1718,7 @@
       marsLoad();
       // MAVEN's positions for the page's hours and half an orbit beyond them, through the page's queue (hso-live.js)
       if (o.mavenTrack) { const at = epochMs(S.epoch); MV.loadMaven(o.mavenTrack, at - 4.5 * 3600e3, at + 4.5 * 3600e3, () => { marsCache = null; request(); }); }
-      const sc = marsSceneAt(ms), mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`, hidden = (p) => P.hidden(p);
+      const sc = marsShown(marsSceneAt(ms)), mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`, hidden = (p) => P.hidden(p);
       const trail = (pts, close) => {
         ctx.beginPath();
         let pen = false;
@@ -2016,11 +2038,11 @@
     /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t) {
-      const out = [{ id: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: orbitAt(t) }];
-      for (const x of S.themis) out.push({ id: `th${x.id}`, label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
+      const out = shows("mms") ? [{ id: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: orbitAt(t) }] : [];
+      if (shows("themis")) for (const x of S.themis) out.push({ id: `th${x.id}`, label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
       for (const f of S.fleet) {
         const fm = FAMILY[f.cat];
-        if (!fm) continue;
+        if (!fm || !showsFleet(f)) continue;
         const tag = f.cat === "cluster" ? f.id.slice(-1) : f.cat === "rbsp" ? f.id.slice(-1) : f.cat === "goes" ? f.id.replace(/\D/g, "") : f.id;
         out.push({ id: f.id, label: f.id, fam: fm[0], tag, color: fm[1], p: posAt(f, t) });
       }
@@ -2486,12 +2508,15 @@
       return { v, maxR: Math.max(...v.map(x => len3(x[1])), 1e-4), tqf: mean > 0 ? clamp(vol / (mean ** 3 / (6 * Math.SQRT2)), 0, 1) : 0, sep: mean };
     }
     function drawInsets(ctx, w) {
-      const W = P.W, H = P.H, F = formationAt(time);
+      const W = P.W, H = P.H, mms = shows("mms"), F = mms ? formationAt(time) : null;
       // the TQF and the mean separation, bottom right
-      text(ctx, `${F.sep.toFixed(0)} km sep`, W - 12, H - 18, `11px ${MONO}`, rgba(DS.textSecondary2), "right");
-      text(ctx, `TQF ${F.tqf.toFixed(2)}`, W - 12, H - 34, `600 13px ${MONO}`, rgba(DS.green), "right");
+      if (mms) {
+        text(ctx, `${F.sep.toFixed(0)} km sep`, W - 12, H - 18, `11px ${MONO}`, rgba(DS.textSecondary2), "right");
+        text(ctx, `TQF ${F.tqf.toFixed(2)}`, W - 12, H - 34, `600 13px ${MONO}`, rgba(DS.green), "right");
+      }
       formDots = [];
       if (W < 520 || H < 420) return;
+      if (!mms) { imfDial(ctx, w, W - 12 - 44, H - 46 - 56); return; }
       // the formation, magnified, in the figure's own orientation
       const label = `Formation · ${F.maxR.toFixed(0)} km`;
       ctx.font = `8px ${MONO}`;
@@ -2505,9 +2530,12 @@
       stroke(ctx, "rgba(255,255,255,0.25)", 0.7);
       for (const [n, v] of F.v) { const q = ipt(v); circle(ctx, q[0], q[1], 2.5, rgba(PROBE[n])); formDots.push({ n, q }); }
       text(ctx, label, icx, by + bh - 9, `8px ${MONO}`, rgba(DS.textMuted));
-      // the IMF clock angle, from the Sun: 0° north, 180° south
+      imfDial(ctx, w, bx - 8 - 44, by + bh - 56);
+    }
+    /** The IMF clock angle, from the Sun: 0° north, 180° south; a 44 × 56 box with its top left at (dx, dy). */
+    function imfDial(ctx, w, dx, dy) {
       if (isFinite(w.by) && isFinite(w.bz)) {
-        const dw = 44, dh = 34 + 2 + 10 + 10, dx = bx - 8 - dw, dy = by + bh - dh, col = w.bz < 0 ? DS.gold : DS.accentLight;
+        const dw = 44, dh = 34 + 2 + 10 + 10, col = w.bz < 0 ? DS.gold : DS.accentLight;
         roundRect(ctx, dx, dy, dw, dh, 7); ctx.fillStyle = rgba(DS.screenAlt, 0.6); ctx.fill(); stroke(ctx, rgba(DS.hairline, 0.10), 1);
         const cx = dx + dw / 2, cy = dy + 5 + 17, theta = Math.atan2(w.by, w.bz);
         ctx.beginPath(); ctx.arc(cx, cy, 16.5, 0, TAU); stroke(ctx, rgba(DS.hairline, 0.18), 1);
@@ -2632,8 +2660,8 @@
         }
       }
       // MMS's orbit: one period, dashed, with the direction of travel a quarter of the way round
-      path(ctx, loopPts); stroke(ctx, "rgba(255,255,255,0.85)", 0.9, [7, 5], "round");
-      if (P.scale > 2.5 && loopPts.length > 8) {
+      if (shows("mms")) { path(ctx, loopPts); stroke(ctx, "rgba(255,255,255,0.85)", 0.9, [7, 5], "round"); }
+      if (shows("mms") && P.scale > 2.5 && loopPts.length > 8) {
         const k = loopPts.length >> 2, a = P.pt(loopPts[k]), b = P.pt(loopPts[k + 1]);
         const l = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.001), ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
         ctx.beginPath();
@@ -2641,7 +2669,7 @@
         ctx.moveTo(...b); ctx.lineTo(b[0] - ux * 7 + uy * 4, b[1] - uy * 7 - ux * 4);
         stroke(ctx, "rgba(255,255,255,0.6)", 1.4);
       }
-      for (const th of S.themis) { path(ctx, th.track); stroke(ctx, "rgba(255,255,255,0.22)", 0.9, [3, 3]); }
+      if (shows("themis")) for (const th of S.themis) { path(ctx, th.track); stroke(ctx, "rgba(255,255,255,0.22)", 0.9, [3, 3]); }
       drawEarth(ctx, dpr);
       if (o.feet && window.FieldLines && fieldModel !== "off") drawLines(ctx);
 
@@ -2708,6 +2736,7 @@
       return best;
     };
     function nearestOrbit(x, y) {
+      if (!shows("mms")) return null;
       let best = null;
       for (let i = 0; i < trackP.length; i++) {
         const q = P.pt(trackP[i]), d = Math.hypot(q[0] - x, q[1] - y);
@@ -2929,6 +2958,9 @@
       get time() { return time; },
       setTime(t) { time = t; request(); },
       setView(key, on) { show[key] = on; request(); },
+      /** The missions switched off in View's Missions list (Helios's HSOMission raw values). */
+      setHiddenMissions(list) { hiddenM = new Set(list); feetNow = null; request(); },
+      get hiddenMissions() { return [...hiddenM]; },
       /** What the belts drawn show, for the View panel ("" when off or not loaded). */
       get beltNote() { return show.belts === "off" ? "" : beltNote; },
       get views() { return Object.assign({}, show); },
