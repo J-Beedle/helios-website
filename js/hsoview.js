@@ -637,16 +637,27 @@
     // the near side from the image of the moment and the far side from those of the rotation before, carried forward by
     // differential rotation (prepare_hso_sun.py); here it is turned to the view and drawn as a sphere.
     let sunMap = null, sunHit = null, helioHits = [];
-    // live (o.sunDisc): no map of the whole surface, but SDO's picture of the moment, fetched the first time the Sun rung
-    // is drawn and laid on the disc as Earth sees it ({ url, discPx: the disc's radius in its pixels, sizePx, label })
-    let sunDisc = null, sunDiscAsked = false;
-    function askSunDisc() {
-      if (sunDiscAsked || !o.sunDisc || sunMap) return;
-      sunDiscAsked = true;
-      const im = new Image();
-      im.decoding = "async";
-      im.onload = () => { sunDisc = im; request(); };
-      im.src = o.sunDisc.url;
+    // live (o.sunDisc): no map of the whole surface, but SDO's images of the moment and of the rotation before it
+    // ({ frames: [{ ms, url }] newest first, discPx: the disc's radius in a 512-px render, label }), fetched the first
+    // time the Sun rung is drawn and drawn as a globe by sunGlobe below
+    const sunImgs = [];
+    let sunImgsAsked = false, sunImgSerial = 0;
+    function askSunImages() {
+      if (sunImgsAsked || !o.sunDisc || sunMap) return;
+      sunImgsAsked = true;
+      for (const f of o.sunDisc.frames || [{ ms: o.sunDisc.ms, url: o.sunDisc.url }]) sunImgs.push({ ms: f.ms, url: f.url, im: null, mips: [] });
+      let next = 0;
+      const one = () => {                                    // the image of the moment first, two in flight at most
+        const f = sunImgs[next++];
+        if (!f) return;
+        const im = new Image();
+        im.decoding = "async";
+        const done = () => { f.im = im; sunImgSerial++; request(); one(); };
+        im.onload = () => (im.decode ? im.decode().then(done, done) : done());
+        im.onerror = one;
+        im.src = f.url;
+      };
+      one(); one();
     }
     const helioRings = new Map();                           // one ring object per craft, so the hover test can compare them
     if (o.sun !== null) fetch(o.sun || "assets/data/hso/sun.json").then(r => r.json()).then(m => {
@@ -696,6 +707,232 @@
       }
       gc.putImageData(img, 0, 0);
       return sunCv;
+    }
+    // ── live: the Sun as a globe from SDO's images, as Helios builds it (SunSurface.swift) ──
+    // Helioviewer sends no CORS header, so the images' pixels cannot be read here: no map of the surface. Instead each
+    // image is laid on the view as a mesh of triangles (an affine drawImage each), and the images are blended on the
+    // GPU through weight masks computed here. The near side comes from the image of the moment; the far side from the
+    // six of the rotation before, each carried forward by differential rotation.
+    // Geometry (checked 2026-11-27): the Sun's pole from Carrington's elements (i 7.25°, the node advancing 1.396°
+    // a century) in the ecliptic of date gives B₀ within 0.003° of the IAU pole that Helios uses, and the pole,
+    // meridian and west axes in GSE within 1e-4 of Helios's for the demo's instant. GSE: X toward the Sun (its
+    // longitude from Meeus's low-precision series), Z the ecliptic pole.
+    // A Helioviewer render (takeScreenshot, 512 px at 4.8″/px): solar north up, west right (the X8.7 flare of
+    // 2024-05-14 17 UT from AR 13664 at S18 is on the right limb, below center); the disc 199.9 px in radius whatever
+    // the date (measured on HMI renders 2025-01-04 and 2025-07-04: Helioviewer scales every image to 1 au), centered.
+    const sunEcl = (ms) => {                                 // the Sun's ecliptic longitude (rad), Meeus low precision
+      const n = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * n) * DEG;
+      return (280.459 + 0.98564736 * n + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG;
+    };
+    const sunPoleEcl = (ms) => {                             // the rotation pole, ecliptic of date
+      const om = (73.6667 + 1.3958333 * (ms / 864e5 + 2440587.5 - 2396758) / 36525) * DEG, i = 7.25 * DEG;
+      return [Math.sin(i) * Math.sin(om), -Math.sin(i) * Math.cos(om), Math.cos(i)];
+    };
+    /** Sidereal rotation (rad/day) at latitude φ: Snodgrass & Ulrich (1990), 14.713 − 2.396 sin²φ − 1.787 sin⁴φ °/day.
+     *  (Helios uses Howard, Harvey & Forgach's 1990 magnetic-feature rate, ~0.4°/day slower. Carried to the newest
+     *  image's view and correlated with it (2015-10-16, 2024-12-24, 2026-11-20), the images of 2.3 and 6.9 days before
+     *  line up better at this rate: r 0.47 against 0.43 and 0.38 against 0.23 on 2024-12-24. They still sit ~1° short,
+     *  as 193 Å loops stand above the surface the sphere maps them to.) */
+    const sunRate = (phi) => { const s2 = Math.sin(phi) ** 2; return (14.713 - 2.396 * s2 - 1.787 * s2 * s2) * DEG; };
+    /** 193 Å brightens toward the limb: I(μ)/I(1), a mean of what Helios fits per image (×1.4 by μ 0.1 in 2026,
+     *  ×1.6 in 2015). Divided out of each triangle and drawn back at the view's μ. */
+    const sunLimb = (mu) => 1 + 0.5 * Math.pow(1 - clamp(mu, 0, 1), 2.5);
+    const SUN_BRIGHT = 1.5;                                  // SunDrawing.brightness
+    /** The corona off the limb in Helioviewer's 193 Å renders (the median color in rings, 2024-12-24 12 UT). */
+    const SUN_HALO_193 = [[1.0125, [195, 150, 88]], [1.0375, [188, 138, 72]], [1.0625, [170, 116, 52]], [1.0875, [153, 92, 33]], [1.1125, [137, 74, 19]],
+                          [1.1375, [118, 56, 13]], [1.1625, [101, 40, 6]], [1.1875, [82, 23, 0]], [1.2125, [58, 16, 0]], [1.2375, [31, 9, 0]]];
+    /** An image at a scale near what the globe needs (a 512-px render, or one halved once or twice), so a small Sun is not
+     *  sampled with gaps. */
+    function sunMip(f, level) {
+      if (!level) return f.im;
+      if (!f.mips[level]) {
+        const src = sunMip(f, level - 1), c = document.createElement("canvas"), n = 512 >> level;
+        c.width = c.height = n;
+        const g = c.getContext("2d");
+        g.imageSmoothingQuality = "high";
+        g.drawImage(src, 0, 0, n, n);
+        f.mips[level] = c;
+      }
+      return f.mips[level];
+    }
+    /** A mean color of an image, averaged on the GPU (the pixels are never read: a part of the image halved down to one
+     *  pixel, drawn stretched where it is needed). In the 128-px copy, where the disc's radius is 50 px about (64, 64):
+     *  "north" and "south", a band 0.78–0.93 radii from the center over ±0.3 radii (latitudes ~50–70°, μ 0.4–0.6), the
+     *  nearest the images see the poles fairly. */
+    const SUN_MEAN_AT = { north: [49, 18, 30, 7], south: [49, 103, 30, 7] };
+    function sunMean(f, which) {
+      f.means = f.means || {};
+      if (f.means[which]) return f.means[which];
+      let src = sunMip(f, 2), [sx, sy, w, hh] = SUN_MEAN_AT[which];
+      while (w > 1 || hh > 1) {
+        const w2 = Math.max(1, w >> 1), h2 = Math.max(1, hh >> 1), c = document.createElement("canvas");
+        c.width = w2; c.height = h2;
+        const g = c.getContext("2d");
+        g.imageSmoothingQuality = "high";
+        g.drawImage(src, sx, sy, w, hh, 0, 0, w2, h2);
+        src = c; sx = sy = 0; w = w2; hh = h2;
+      }
+      return (f.means[which] = src);
+    }
+    const globeCv = document.createElement("canvas"), globeLayer = document.createElement("canvas"), globeMasks = [];
+    let globeKey = "", globeStat = null;
+    /** The globe for one view: `size` px square, the view's axes `b` in GSE at `atMs`. Helios's map, per pixel of the
+     *  view: every image that saw the point from μ 0.15 on, weighted by a smoothstep in μ over 0.5 and by 1/(1 + age/2
+     *  days), each with its own limb brightening divided out; where no image saw it well (the polar caps), the mean of
+     *  the newest image's band nearest that pole. The weights need only the geometry, so they are computed here into
+     *  masks (≤ 128 px, smooth, drawn up); each image is laid on the view as a mesh (a 7.5° grid on a large Sun, 15°
+     *  on a small one: each triangle by an affine drawImage) and multiplied by its mask on the GPU, and the products
+     *  added. Then the view's limb brightening is put back, at 1.5× the images' levels. `only` (an image's index) is
+     *  for checks. Null until an image has loaded. */
+    function sunGlobe(size, b, atMs, only) {
+      const fr = sunImgs.filter((f, k) => f.im && (only == null || k === only));
+      if (!fr.length) return null;
+      const T = isFinite(atMs) ? atMs : sunImgs[0].ms;
+      const key = [size, sunImgSerial, only, Math.round(T / 3e5), b.right.map(v => v.toFixed(4)).join(), b.down.map(v => v.toFixed(4)).join()].join("|");
+      if (key === globeKey) return globeCv;
+      globeKey = key;
+      const t0 = performance.now();
+      // the frame the mesh is built in: e1 the solar equator's ascending node on the ecliptic, e2 = p × e1, p the pole
+      const p = sunPoleEcl(T), om = Math.atan2(p[0], -p[1]), e1 = [Math.cos(om), Math.sin(om), 0];
+      const e2 = [p[1] * e1[2] - p[2] * e1[1], p[2] * e1[0] - p[0] * e1[2], p[0] * e1[1] - p[1] * e1[0]];
+      const inE = (v) => [dot(v, e1), dot(v, e2), dot(v, p)];
+      const lam = sunEcl(T), cl = Math.cos(lam), sl = Math.sin(lam);
+      const gse = (v) => inE([v[0] * cl - v[1] * sl, v[0] * sl + v[1] * cl, v[2]]);   // GSE → ecliptic → this frame
+      const R = gse(b.right), D = gse(b.down), V = gse(b.toward);
+      const half = size / 2, step = (size >= 320 ? 7.5 : size >= 140 ? 10 : 15) * DEG, NJ = Math.round(Math.PI / step), NI = 2 * NJ, NV = (NJ + 1) * NI;
+      const grow = 1 + (1 - Math.cos(step / 2)) + 1.5 / half;   // the mesh past the limb by a chord's sag and 1.5 px, cut by the disc
+      const discPx = o.sunDisc.discPx || 199.92, level = clamp(Math.floor(Math.log2(Math.max(1, discPx / Math.max(1, half)))), 0, 2), sc = 1 / (1 << level);
+      const NZ = 256, rate = new Float64Array(NZ);           // the rotation rate by sin(latitude), for the masks
+      for (let z = 0; z < NZ; z++) rate[z] = sunRate(Math.asin(z / (NZ - 1) * 2 - 1));
+      // each image: the Sun → Earth line u, solar north on its sky N, west W = N × u; how long before T it was taken
+      const imgs = fr.map((f) => {
+        const l = sunEcl(f.ms), u = [-Math.cos(l), -Math.sin(l), 0], pu = dot(p, u);
+        const n0 = [p[0] - pu * u[0], p[1] - pu * u[1], p[2] - pu * u[2]], nn = len3(n0), N = n0.map(x => x / nn);
+        const W = [N[1] * u[2] - N[2] * u[1], N[2] * u[0] - N[0] * u[2], N[0] * u[1] - N[1] * u[0]];
+        const days = (T - f.ms) / 864e5, cd = new Float64Array(NZ), sd = new Float64Array(NZ);
+        for (let z = 0; z < NZ; z++) { cd[z] = Math.cos(rate[z] * days); sd[z] = Math.sin(rate[z] * days); }
+        return { f, u: inE(u), N: inE(N), W: inE(W), days, age: 1 / (1 + Math.abs(days) / 2), src: sunMip(f, level), cd, sd,
+                 x: new Float32Array(NV), y: new Float32Array(NV), mu: new Float32Array(NV), w: new Float32Array(NV) };
+      });
+      const smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+      const weight = (mu, m) => (mu > 0.15 ? smooth((mu - 0.15) / 0.5) * m.age : 0);
+      // the mesh's vertices: on the view (behind the limb: onto it), and in each image, where that piece of surface was
+      // when the image was taken (its longitude less the rotation since); each image's share of the weight there
+      const vx = new Float32Array(NV), vy = new Float32Array(NV), vz = new Float32Array(NV), rP = discPx * sc, cP = 256 * sc;
+      for (let j = 0; j <= NJ; j++) {
+        const phi = -Math.PI / 2 + j * step, cp = Math.cos(phi), sp = Math.sin(phi), w = sunRate(phi);
+        for (let i = 0; i < NI; i++) {
+          const a = i * step, n = [cp * Math.cos(a), cp * Math.sin(a), sp], q = j * NI + i;
+          let x = dot(n, R), y = dot(n, D);
+          const z = dot(n, V);
+          if (z < 0) { const h = Math.hypot(x, y) || 1; x /= h; y /= h; }
+          vx[q] = half + half * grow * x; vy[q] = half + half * grow * y; vz[q] = z;
+          let sum = 0;
+          for (const m of imgs) {
+            const a2 = a - w * m.days, n2 = [cp * Math.cos(a2), cp * Math.sin(a2), sp];
+            m.x[q] = cP + rP * dot(n2, m.W); m.y[q] = cP - rP * dot(n2, m.N); m.mu[q] = dot(n2, m.u);
+            sum += (m.w[q] = weight(m.mu[q], m));
+          }
+          if (sum > 0) for (const m of imgs) m.w[q] /= sum;
+        }
+      }
+      // the masks, MK px square: for each image t·wₖ/Σw/L(μₖ), and for the caps' fill (1 − t) to the north and south,
+      // t the trust (Helios: full once one view is 0.2 above μ 0.15). Points past the limb take the limb's values, so
+      // a mask drawn up stays smooth to the edge.
+      const MK = Math.min(size, 128), nM = imgs.length + 2;
+      while (globeMasks.length < nM) globeMasks.push(document.createElement("canvas"));
+      const md = imgs.map(() => new Uint8ClampedArray(MK * MK * 4)), cap = [new Uint8ClampedArray(MK * MK * 4), new Uint8ClampedArray(MK * MK * 4)];
+      const wk = new Float64Array(imgs.length), muk = new Float64Array(imgs.length);
+      for (let py = 0; py < MK; py++) for (let px = 0; px < MK; px++) {
+        let x = (px + 0.5) / MK * 2 - 1, y = (py + 0.5) / MK * 2 - 1;
+        const rr = x * x + y * y;
+        if (rr > 1) { const h = Math.sqrt(rr); x /= h; y /= h; }
+        const z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
+        const A = x * R[0] + y * D[0] + z * V[0], B = x * R[1] + y * D[1] + z * V[1], C = x * R[2] + y * D[2] + z * V[2];
+        const zi = Math.round((clamp(C, -1, 1) + 1) / 2 * (NZ - 1)), o4 = 4 * (py * MK + px) + 3;
+        let sum = 0, q2 = 0;
+        for (let k = 0; k < imgs.length; k++) {
+          const m = imgs[k], c = m.cd[zi], s = m.sd[zi];
+          const mu = (A * c + B * s) * m.u[0] + (B * c - A * s) * m.u[1] + C * m.u[2];
+          muk[k] = mu; wk[k] = weight(mu, m); sum += wk[k];
+          if (mu > 0.15) q2 += (mu - 0.15) * (mu - 0.15);
+        }
+        const trust = smooth(Math.sqrt(q2) / 0.2);
+        if (sum > 0) for (let k = 0; k < imgs.length; k++) md[k][o4] = 255 * trust * wk[k] / sum / sunLimb(muk[k]);
+        const north = smooth((C + 0.15) / 0.3), rest = 255 * (1 - trust) * 0.8;   // (0.8: that band's limb brightening, ~1.1, out, and the poles' quieter corona)
+        cap[0][o4] = rest * north; cap[1][o4] = rest * (1 - north);
+      }
+      const maskOf = (k, data) => { const c = globeMasks[k]; c.width = c.height = MK; c.getContext("2d").putImageData(new ImageData(data, MK, MK), 0, 0); return c; };
+      // each image's layer: its triangles that carry weight, opaque, their clips grown ~0.8 px so neighbors overlap
+      globeCv.width = globeCv.height = globeLayer.width = globeLayer.height = size;
+      const g = globeCv.getContext("2d"), h = globeLayer.getContext("2d");
+      g.imageSmoothingEnabled = h.imageSmoothingEnabled = true;
+      let drawn = 0;
+      const lay = (m, A, B, C) => {
+        const s0x = m.x[A], s0y = m.y[A], ax = m.x[B] - s0x, ay = m.y[B] - s0y, bx = m.x[C] - s0x, by = m.y[C] - s0y;
+        const det = ax * by - ay * bx;
+        if (Math.abs(det) < 1e-4) return;
+        const d0x = vx[A], d0y = vy[A], ux = vx[B] - d0x, uy = vy[B] - d0y, wx = vx[C] - d0x, wy = vy[C] - d0y;
+        const dd = ux * wy - uy * wx;
+        if (Math.abs(dd) < 1e-3) return;
+        const m11 = (ux * by - wx * ay) / det, m12 = (wx * ax - ux * bx) / det, m21 = (uy * by - wy * ay) / det, m22 = (wy * ax - uy * bx) / det;
+        const cx = (vx[A] + vx[B] + vx[C]) / 3, cy = (vy[A] + vy[B] + vy[C]) / 3;
+        h.save();
+        h.beginPath();
+        for (const v of [A, B, C]) {
+          const ex = vx[v] - cx, ey = vy[v] - cy, el = Math.hypot(ex, ey) || 1;
+          h.lineTo(vx[v] + ex / el * 0.8, vy[v] + ey / el * 0.8);
+        }
+        h.clip();
+        h.setTransform(m11, m21, m12, m22, d0x - m11 * s0x - m12 * s0y, d0y - m21 * s0x - m22 * s0y);
+        const pad = 2 + 2 * Math.sqrt(Math.abs(det / dd)), lim = 512 * sc;
+        const x0 = Math.max(0, Math.floor(Math.min(s0x, m.x[B], m.x[C]) - pad)), y0 = Math.max(0, Math.floor(Math.min(s0y, m.y[B], m.y[C]) - pad));
+        const x1 = Math.min(lim, Math.ceil(Math.max(s0x, m.x[B], m.x[C]) + pad)), y1 = Math.min(lim, Math.ceil(Math.max(s0y, m.y[B], m.y[C]) + pad));
+        if (x1 > x0 && y1 > y0) h.drawImage(m.src, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+        h.restore();
+        drawn++;
+      };
+      // all of it on black, square, and cut to the disc only at the end: an edge pixel cut first would sum its black and
+      // its layers to opaque while keeping a part of their color, a dark ring against the halo
+      g.fillStyle = "#000"; g.fillRect(0, 0, size, size);
+      g.globalCompositeOperation = "lighter";
+      const addMasked = (k, data) => {                       // the layer × its mask, added to the globe
+        h.globalCompositeOperation = "destination-in"; h.drawImage(maskOf(k, data), 0, 0, MK, MK, 0, 0, size, size);
+        h.globalCompositeOperation = "source-over";
+        g.drawImage(globeLayer, 0, 0);
+      };
+      imgs.forEach((m, k) => {
+        h.clearRect(0, 0, size, size);
+        const any = (A, B, C) => Math.max(vz[A], vz[B], vz[C]) > 0 && Math.max(m.w[A], m.w[B], m.w[C]) > 0.01;
+        for (let j = 0; j < NJ; j++) for (let i = 0; i < NI; i++) {
+          const a = j * NI + i, bb = j * NI + (i + 1) % NI, c = (j + 1) * NI + (i + 1) % NI, d = (j + 1) * NI + i;
+          if (j > 0 && any(a, bb, c)) lay(m, a, bb, c);      // (at the south pole a and b are one point)
+          if (j < NJ - 1 && any(a, c, d)) lay(m, a, c, d);   // (and at the north pole c and d)
+        }
+        addMasked(k, md[k]);
+      });
+      ["north", "south"].forEach((pole, k) => {               // the caps: the band's mean drawn stretched, masked
+        h.globalCompositeOperation = "copy"; h.drawImage(sunMean(imgs[0].f, pole), 0, 0, 1, 1, 0, 0, size, size);
+        addMasked(imgs.length + k, cap[k]);
+      });
+      // the view's limb brightening and the 1.5× brightness, G(ρ): the globe added onto itself through a radial mask,
+      // G − 1 at most 1 in the first pass; where G > 2 the second adds the doubled globe again at (G − 2)/2
+      const gain = (rho) => SUN_BRIGHT * sunLimb(Math.sqrt(Math.max(0, 1 - rho * rho)));
+      for (let pass = 0; pass < 2; pass++) {
+        const mask = (rho) => (pass ? (gain(rho) - 2) / 2 : gain(rho) - 1);
+        h.globalCompositeOperation = "copy"; h.drawImage(globeCv, 0, 0);
+        h.globalCompositeOperation = "destination-in";
+        const rg = h.createRadialGradient(half, half, 0, half, half, half);
+        for (let s = 0; s <= 20; s++) { const rho = Math.sin(s / 20 * Math.PI / 2); rg.addColorStop(rho, `rgba(0,0,0,${clamp(mask(rho), 0, 1).toFixed(3)})`); }
+        h.fillStyle = rg; h.fillRect(0, 0, size, size);
+        g.globalCompositeOperation = "lighter"; g.drawImage(globeLayer, 0, 0); g.globalCompositeOperation = "source-over";
+        if (gain(1) <= 2) break;
+      }
+      h.globalCompositeOperation = "source-over";
+      g.globalCompositeOperation = "destination-in"; g.beginPath(); g.arc(half, half, half, 0, TAU); g.fill();
+      g.globalCompositeOperation = "source-over";
+      globeStat = { ms: +(performance.now() - t0).toFixed(1), triangles: drawn, images: fr.length, stepDeg: step / DEG, level, size, maskPx: MK };
+      return globeCv;
     }
     /** A textured sphere seen along `b`, lit from GSE +X (Globe3D.image): Lambertian with a soft terminator, a night side
      *  that keeps a little of the albedo, and a thin lit limb. */
@@ -887,23 +1124,22 @@
         circle(ctx, q[0], q[1], 6, g); circle(ctx, q[0], q[1], 2.5, rgba(tint));
         caption(`${glyph} ${pl.name}`, q, rgba(tint));
       }
-      // the Sun: the corona as the newest image shows it off the limb, out to 1.25 radii, its brightness as opacity
-      // (SunDrawing.drawHalo), then the sphere; the plain disk in the band's color until the map arrives
-      const g = ctx.createRadialGradient(sunQ[0], sunQ[1], r, sunQ[0], sunQ[1], r * 1.25);
-      if (sunMap) for (const [rr, c] of sunMap.halo) {
+      // the Sun: the corona as the newest image shows it off the limb (live: as Helioviewer's 193 Å renders show it,
+      // SUN_HALO_193), out to 1.25 radii, its brightness as opacity (SunDrawing.drawHalo), then the sphere; the plain
+      // disk in the band's color until the map or an image arrives
+      const g = ctx.createRadialGradient(sunQ[0], sunQ[1], r, sunQ[0], sunQ[1], r * 1.25), halo = sunMap ? sunMap.halo : o.sunDisc ? SUN_HALO_193 : null;
+      if (halo) for (const [rr, c] of halo) {
         const m = Math.max(c[0], c[1], c[2], 1);
         g.addColorStop(clamp((rr - 1) / 0.25, 0, 1), `rgba(${Math.round(255 * c[0] / m)},${Math.round(255 * c[1] / m)},${Math.round(255 * c[2] / m)},${Math.min(1, 1.5 * m / 255)})`);
       } else { g.addColorStop(0, "rgba(201,166,72,0.68)"); g.addColorStop(0.4, "rgba(201,166,72,0.18)"); }
       g.addColorStop(1, "rgba(201,166,72,0)");
       circle(ctx, sunQ[0], sunQ[1], r * 1.25, g);
-      askSunDisc();
+      askSunImages();                                      // live: SDO's images as a globe turned to the view (sunGlobe)
+      const globe = sunMap ? null : sunGlobe(Math.min(1024, Math.ceil(2 * r * Math.max(dpr, 2))), P.basis, epochMs(time));
       if (sunMap) ctx.drawImage(sunSphere(Math.min(1024, Math.ceil(2 * r * Math.max(dpr, 2))), P.basis), sunQ[0] - r, sunQ[1] - r, 2 * r, 2 * r);
-      else if (sunDisc) {                                  // SDO's picture, its disc on the drawn one, its corona out to 1.22 radii
-        const s = r * o.sunDisc.sizePx / o.sunDisc.discPx;
-        ctx.save(); ctx.beginPath(); ctx.arc(sunQ[0], sunQ[1], r * 1.22, 0, TAU); ctx.clip();
-        ctx.drawImage(sunDisc, sunQ[0] - s / 2, sunQ[1] - s / 2, s, s); ctx.restore();
-      } else circle(ctx, sunQ[0], sunQ[1], r, "rgb(255,249,108)");
-      const sunCap = `☀ Sun ${sunX > 1.05 ? `×${sunX >= 9.95 ? sunX.toFixed(0) : sunX.toFixed(1)}` : "at true size"}${sunDisc && !sunMap ? ` · ${o.sunDisc.label}` : ""}`, capY = sunQ[1] + r * 1.25 + 11;
+      else if (globe) ctx.drawImage(globe, sunQ[0] - r, sunQ[1] - r, 2 * r, 2 * r);
+      else circle(ctx, sunQ[0], sunQ[1], r, "rgb(255,249,108)");
+      const sunCap = `☀ Sun ${sunX > 1.05 ? `×${sunX >= 9.95 ? sunX.toFixed(0) : sunX.toFixed(1)}` : "at true size"}${globe ? ` · ${o.sunDisc.label}` : ""}`, capY = sunQ[1] + r * 1.25 + 11;
       text(ctx, sunCap, sunQ[0], capY, `600 10px ${MONO}`, "#FFE08A");
       const capHW = ctx.measureText(sunCap).width / 2 + 4;     // the caption's half-width, kept clear of craft labels
       sunHit = { q: sunQ, r: Math.max(r * 1.25, 12) };        // live: a click on the Sun opens SDO's images (o.sunClick)
@@ -3098,6 +3334,19 @@
       setRung, get rung() { return rung; },
       say,
       redraw: request,
+      /** Checks (live): the Sun's globe at `size` px seen from azimuth `az` and tilt `tilt` (rad, the view's angles; Earth
+       *  sees it from −π/2, π/2) or along `az` = { right, down, toward } (GSE), from image `only` alone if given; a copy,
+       *  with the render's numbers. */
+      sunGlobeCheck(size, az, tilt, only) {
+        const ca = Math.cos(az), sa = Math.sin(az), ct = Math.cos(tilt), st = Math.sin(tilt);
+        const b = typeof az === "object" ? az : { right: [-ca, sa, 0], down: [sa * ct, ca * ct, -st], toward: [sa * st, ca * st, ct] };
+        const cv2 = sunMap ? sunSphere(size, b) : sunGlobe(size, b, epochMs(time), only);
+        if (!cv2) return null;
+        const copy = document.createElement("canvas");
+        copy.width = copy.height = size; copy.getContext("2d").drawImage(cv2, 0, 0);
+        globeKey = sunKey = ""; request();
+        return { canvas: copy, stat: sunMap ? { demo: true } : Object.assign({}, globeStat), loaded: sunMap ? 7 : sunImgs.filter(f => f.im).length, frames: sunImgs.map(f => new Date(f.ms).toISOString()) };
+      },
       /** A new solar-wind set (the OMNI shape: t in s, b, bx, by, bz, v, n, p): the boundaries are drawn from it. */
       setWind(om) { winds = Winds(om); G = null; request(); },
       /** The drawn boundaries' numbers at t (s): the wind sample they use, Shue's standoff, Jelínek's nose and the nose of
