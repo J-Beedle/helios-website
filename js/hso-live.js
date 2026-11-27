@@ -1949,7 +1949,7 @@
         for (let k = 0; k < 3; k++) V[i * 3 + k] = ok ? v[k] : NaN;
         S[i] = ok ? Math.hypot(...v) : NaN;
         T[i] = pos(c(4, i)) ? c(4, i) : NaN;                                    // eV
-        R[i] = pos(c(5, i)) ? c(5, i) / 149597870.7 : NaN;                      // km → AU
+        R[i] = pos(c(5, i)) ? c(5, i) / 695700 : NaN;                           // km → R☉ (IAU nominal 695 700 km)
       }
       if ([N, S, T, R].some(x => x.some(isFinite))) sv.dis = set({ t: [f64(spi.t), 1], n: [N, 1], v: [V, 3], speed: [S, 1], tp: [T, 1], r: [R, 1] });
     }

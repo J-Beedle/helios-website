@@ -903,7 +903,7 @@
     // Parker Solar Probe (Helios's fetchPSP)
     pspT: { title: "Proton T  (SPAN-I, partial)", label: "T_{p}", unit: "(eV)", w: 0.9, log: true, lines: [Sc("dis", "tp", 0, FLUX_COL[0], "T_{p} partial")] },
     pspTe: { title: "Electron core T  (QTN)", label: "T_{e}", unit: "(eV)", w: 0.8, log: true, lines: [Sc("qtn", "te", 0, FLUX_COL[1], "T_{e} core")] },
-    pspR: { title: "Heliocentric distance", label: "r", unit: "(AU)", w: 0.7, lines: [Sc("dis", "r", 0, FLUX_COL[0], "r")] },
+    pspR: { title: "Heliocentric distance", label: "r", unit: "(R☉)", w: 0.7, lines: [Sc("dis", "r", 0, FLUX_COL[0], "r")] },
   };
   for (const [k, c] of [["exbX", 0], ["exbY", 1], ["exbZ", 2]])
     KINDS[k] = { title: `E×B/B² vs V⊥  · ${"xyz"[c]}`, label: `V⊥_{${"xyz"[c]}}`, unit: "(km/s)", w: 0.8, zero: true, lazy: "edp", comp: c,

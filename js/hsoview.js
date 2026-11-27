@@ -861,7 +861,9 @@
         ctx.save(); ctx.beginPath(); ctx.arc(sunQ[0], sunQ[1], r * 1.22, 0, TAU); ctx.clip();
         ctx.drawImage(sunDisc, sunQ[0] - s / 2, sunQ[1] - s / 2, s, s); ctx.restore();
       } else circle(ctx, sunQ[0], sunQ[1], r, "rgb(255,249,108)");
-      text(ctx, sunDisc && !sunMap ? `☀ Sun ×15 · ${o.sunDisc.label}` : "☀ Sun ×15", sunQ[0], sunQ[1] + r * 1.25 + 11, `600 10px ${MONO}`, "#FFE08A");
+      const sunCap = sunDisc && !sunMap ? `☀ Sun ×15 · ${o.sunDisc.label}` : "☀ Sun ×15", capY = sunQ[1] + r * 1.25 + 11;
+      text(ctx, sunCap, sunQ[0], capY, `600 10px ${MONO}`, "#FFE08A");
+      const capHW = ctx.measureText(sunCap).width / 2 + 4;     // the caption's half-width, kept clear of craft labels
       sunHit = { q: sunQ, r: Math.max(r * 1.25, 12) };        // live: a click on the Sun opens SDO's images (o.sunClick)
       // Helios's heliocentric fleet on the day; a click on one opens its data window (o.onOther)
       helioHits = [];
@@ -876,15 +878,22 @@
         ctx.beginPath(); ctx.arc(q[0], q[1], 6.85, 0, TAU); stroke(ctx, rgba(c, lit ? 1 : 0.85), lit ? 1.8 : 1.3);
         // a craft inside the drawn Sun (Parker Solar Probe near perihelion, ~0.05 AU against the Sun drawn ×15): its
         // label on a leader line just outside the disc, so it is not written over the Sun
-        let lq = q;
+        let nameY = q[1] + 15, nameX = q[0];
         const dS = Math.hypot(q[0] - sunQ[0], q[1] - sunQ[1]), rim = r * 1.25 + 12;
         if (dS < rim) {
           const ux = dS > 1 ? (q[0] - sunQ[0]) / dS : 0.7071, uy = dS > 1 ? (q[1] - sunQ[1]) / dS : 0.7071;
-          lq = [sunQ[0] + ux * (rim + 10), sunQ[1] + uy * (rim + 10)];
-          ctx.beginPath(); ctx.moveTo(q[0] + ux * 7, q[1] + uy * 7); ctx.lineTo(lq[0], lq[1]); stroke(ctx, rgba(c, 0.7), 0.8);
+          // the two-line label sits beyond the line's end, on the side away from the Sun; the line grows until the
+          // label (about 50 × 22 px) is clear of the Sun's caption
+          let L = rim + 10;
+          const clash = (x, y) => Math.abs(x - sunQ[0]) < capHW + 26 && y + 17 > capY - 7 && y - 7 < capY + 7;
+          for (let k = 0; k < 40 && clash(sunQ[0] + ux * L + ux * 26, sunQ[1] + uy * L + uy * 12 - 5); k++) L += 4;
+          const end = [sunQ[0] + ux * L, sunQ[1] + uy * L];
+          ctx.save(); ctx.beginPath(); ctx.rect(0, 0, P.W, P.H); ctx.rect(sunQ[0] - capHW, capY - 7, 2 * capHW, 14); ctx.clip("evenodd");   // broken where it crosses the caption
+          ctx.beginPath(); ctx.moveTo(q[0] + ux * 7, q[1] + uy * 7); ctx.lineTo(end[0], end[1]); stroke(ctx, rgba(c, 0.7), 0.8); ctx.restore();
+          nameX = end[0] + ux * 26; nameY = end[1] + uy * 12 - 5;
         }
-        text(ctx, h.name, lq[0], lq[1] + 15, `600 8px ${MONO}`, rgba(c, 0.95));
-        text(ctx, `${h.au.toFixed(2)} AU`, lq[0], lq[1] + 25, `8px ${MONO}`, rgba(c, 0.6));
+        text(ctx, h.name, nameX, nameY, `600 8px ${MONO}`, rgba(c, 0.95));
+        text(ctx, `${h.au.toFixed(2)} AU`, nameX, nameY + 10, `8px ${MONO}`, rgba(c, 0.6));
       }
       // the Earth
       const e = P.earth, ge = ctx.createRadialGradient(e[0], e[1], 1, e[0], e[1], 8);
