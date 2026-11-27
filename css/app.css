@@ -358,3 +358,5 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hso-jup .jc-n { margin-top: 3px; color: #919199; font-size: 9.5px; line-height: 1.4; }
 .hso-jup .jc-f { margin-top: 5px; color: #6c6c74; font-size: 9.5px; }
 .jup .hso-zoom { right: 386px; }   /* beside the inset and the card */
+/* the Mars rung's card (hsoview.js marsBox) wears the Jupiter card's classes; its zoom buttons sit beside it */
+.mars .hso-zoom { right: 386px; }
