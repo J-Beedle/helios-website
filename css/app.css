@@ -88,6 +88,19 @@ body.helios-app canvas { touch-action: none; }
 .ld-ok { color: #34d27b; font-style: normal; font-weight: 700; font-size: 12px; }
 .ld-none { color: #8e8e97; font-style: normal; }
 .ld-err { color: #ff8a80; font-style: normal; font-weight: 700; font-size: 11px; }
+/* the same card in a data window (hso.js fetchCard): light, as the window's figure is */
+.panel-loading .ld-card { width: min(400px, 100%); max-height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; line-height: 1.35; }
+.ld-card.light { border-color: rgba(0, 0, 0, 0.12); background: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12); }
+.ld-card.light .ld-h { color: #16161a; }
+.ld-card.light .ld-sub, .ld-card.light .ld-foot { color: #5c5c66; }
+.ld-card.light .ld-bar { background: rgba(0, 0, 0, 0.08); }
+.ld-card.light .ld-bar u { background: #6e6e7a; }
+.ld-card.light li span { color: #22222a; }
+.ld-card.light li.loading span { color: #4a4a54; }
+.ld-card.light li em { color: #77777f; }
+.ld-card.light .ld-spin { border-color: rgba(0, 0, 0, 0.15); border-top-color: #3a3a44; }
+.ld-card.light .ld-ok { color: #1f9d55; }
+.ld-card.light .ld-err { color: #d23b2f; }
 .la-tasks li.error b { color: #ff6b5e; }
 
 /* ── the screen ── */

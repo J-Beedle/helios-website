@@ -79,17 +79,20 @@
   let bytes = 0;
 
   // ───────────────────────── what is loading, for the page ─────────────────────────
-  const tasks = new Map();
+  const tasks = new Map(), taskSeq = new Map();
+  let taskN = 0;                                            // each fetch's start, in order: a window shows the ones it began
   function track(label, p) {
-    tasks.set(label, "loading"); emit();
+    tasks.set(label, "loading"); taskSeq.set(label, ++taskN); emit();
     return p.then((v) => { tasks.set(label, v && v.empty ? "none" : "ok"); emit(); return v; },
                   (e) => { tasks.set(label, "error"); emit(); console.warn(label, e); throw e; });
   }
+  /** [label, status, the order it (last) began in]. */
+  const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k)]);
   let emitQueued = false;
   function emit() {                                         // at most once a frame: a download reports every chunk
     if (emitQueued) return;
     emitQueued = true;
-    setTimeout(() => { emitQueued = false; window.dispatchEvent(new CustomEvent("hso-live", { detail: { tasks: [...tasks], bytes, kept: keptBytes, relay: viaRelay } })); }, 60);
+    setTimeout(() => { emitQueued = false; window.dispatchEvent(new CustomEvent("hso-live", { detail: { tasks: taskList(), bytes, kept: keptBytes, relay: viaRelay } })); }, 60);
   }
 
   // ───────────────────────── the relay (server/live_cache.py): the archives behind one cached origin ─────────────────────────
@@ -3331,6 +3334,8 @@
     /** ?t=now: the present; nowT() is the clock's time on the view's axis (s after T0). */
     now: NOW, nowT: () => (Date.now() - T0) / 1000,
     get bytes() { return bytes; },
+    /** How many fetches have begun, and the list of them: a data window's loading card shows those begun after it opened. */
+    get taskSeq() { return taskN; }, tasks: taskList,
     load: () => context(),
     craft: (n) => (craftCache[n] = craftCache[n] || mms(n)),
     /** Drops a window's fetched data, so the next ask fetches again (the present's GOES windows, every few minutes). */

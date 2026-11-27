@@ -264,6 +264,26 @@
   }
   /** THEMIS-A or Cluster 4 (prepare_hso_missions.py): survey data only, in the shape loadCraft gives MMS. */
   let missionsIndex = null;
+  /** A data window's loading card (the start-up screen's, app-page.js loadingCard): each fetch begun since the window
+   *  asked, its archive's answer as it comes, and a bar. Live only; elsewhere the one line. Returns a stop function. */
+  function fetchCard(box, name) {
+    if (!SRC || SRC.taskSeq == null) { box.textContent = `Loading ${name}…`; return () => {}; }
+    const seq0 = SRC.taskSeq, esc_ = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>' };
+    const said = { loading: "fetching", ok: "done", none: "no data", error: "failed" };
+    const draw = (all) => {
+      const mine = all.filter(([, , q]) => q > seq0), done = mine.filter(([, v]) => v !== "loading").length;
+      box.innerHTML = `<span class="ld-card light"><b class="ld-h">Fetching ${esc_(name)}</b>`
+        + `<span class="ld-sub">${mine.length ? `Requesting data from the following sources: ${done} out of ${mine.length} fetched` : "Asking the archives for this window's data."}</span>`
+        + `<span class="ld-bar"><u style="width:${mine.length ? (100 * done / mine.length).toFixed(0) : 4}%"></u></span>`
+        + (mine.length ? `<ul>${mine.map(([k, v]) => `<li class="${esc_(v)}">${mark[v] || ""}<span>${esc_(k)}</span><em>${said[v] || ""}</em></li>`).join("")}</ul>` : "")
+        + `<span class="ld-foot">The figure will open once the necessary data is loaded.</span></span>`;
+    };
+    const on = (e) => draw(e.detail.tasks);
+    draw(SRC.tasks());
+    window.addEventListener("hso-live", on);
+    return () => window.removeEventListener("hso-live", on);
+  }
   async function loadMission(D, key) {
     if (D.craft[key]) return D.craft[key];
     if (LIVE) {
@@ -2485,7 +2505,7 @@
       <div class="fw-banner" role="note" hidden><p class="fw-bt"></p><button class="fw-bx" type="button" aria-label="Dismiss this note" title="Dismiss this note. It comes back if the window's data change.">×</button></div>
       <div class="fw-main">
         <aside class="fw-side tk" aria-label="Figure and analysis tools" hidden></aside>
-        <div class="fw-body"><canvas class="fw-plot" aria-label="The window's data: magnetic field, spectrograms, moments and currents"></canvas><canvas class="fw-over" aria-hidden="true"></canvas><p class="panel-loading" hidden></p></div>
+        <div class="fw-body"><canvas class="fw-plot" aria-label="The window's data: magnetic field, spectrograms, moments and currents"></canvas><canvas class="fw-over" aria-hidden="true"></canvas><div class="panel-loading" role="status" hidden></div></div>
         <section class="fw-lmn tk" aria-label="LMN frame" hidden></section>
         <section class="fw-vdf" aria-label="Velocity distribution cuts" hidden><div class="vd-cols"></div><p class="vd-empty">Press + above to add a cut — a species at an instant. Each cut is a numbered, colored line on the figure and a column of its three plane cuts here.</p></div>
       </div>
@@ -2819,9 +2839,11 @@
     W.setCraft = async (k) => {
       if (k === W.n) return;
       const Cr = CRAFT[k], busy = $(".panel-loading", el);
-      if (!D.craft[k]) { busy.textContent = `Loading ${Cr.name}…`; busy.hidden = false; }
+      let stopCard = null;
+      if (!D.craft[k]) { busy.hidden = false; stopCard = fetchCard(busy, Cr.name); }
       try { if (Cr.mission === "mms") await loadCraft(D, k); else await loadMission(D, k); }
-      catch (e) { busy.textContent = `${Cr.name}'s data could not be loaded.`; busy.hidden = false; return; }
+      catch (e) { if (stopCard) stopCard(); busy.textContent = `${Cr.name}'s data could not be loaded.`; busy.hidden = false; return; }
+      if (stopCard) stopCard();
       const data = D.craft[k];
       // a mission that has ended (MAVEN after 2025-12-06): its window says so in place of empty panels
       busy.classList.toggle("ended", !!data.ended);
