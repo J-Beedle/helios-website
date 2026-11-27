@@ -903,6 +903,11 @@
     // Parker Solar Probe (Helios's fetchPSP)
     pspT: { title: "Proton T  (SPAN-I, partial)", label: "T_{p}", unit: "(eV)", w: 0.9, log: true, lines: [Sc("dis", "tp", 0, FLUX_COL[0], "T_{p} partial")] },
     pspTe: { title: "Electron core T  (QTN)", label: "T_{e}", unit: "(eV)", w: 0.8, log: true, lines: [Sc("qtn", "te", 0, FLUX_COL[1], "T_{e} core")] },
+    // MESSENGER (Helios's fetchMESSENGER): FIPS's H⁺ spectrum and proton moments, and the altitude, from the PDS via AMDA
+    hgFips: { title: "FIPS H⁺ spectrogram", label: "FIPS H^{+}", unit: "(eV/q)", w: 1, spec: "fips", range: "nflux", cbar: "1/(cm²·s·sr·keV)" },
+    hgTp: { title: "FIPS Tₚ", label: "T_{p}", unit: "(eV)", w: 0.9, log: true, lines: [Sc("fipsm", "tp", 0, FLUX_COL[0], "T_{p}")] },
+    hgPp: { title: "FIPS Pₚ", label: "P_{p}", unit: "(nPa)", w: 0.8, log: true, lines: [Sc("fipsm", "p", 0, FLUX_COL[1], "P_{p}")] },
+    hgAlt: { title: "Altitude", label: "Altitude", unit: "(km)", w: 0.8, lines: [Sc("alt", "km", 0, COL.mag, "|r| − R_{M}")] },
     pspR: { title: "Heliocentric distance", label: "r", unit: "(R☉)", w: 0.7, lines: [Sc("dis", "r", 0, FLUX_COL[0], "r")] },
   };
   for (const [k, c] of [["exbX", 0], ["exbY", 1], ["exbZ", 2]])
@@ -1054,7 +1059,13 @@
                vi: { title: "Proton velocity  V  (RTN, SPAN-I partial)", lines: [Vc("dis", "v", 0, COL.x, "R"), Vc("dis", "v", 1, COL.y, "T"), Vc("dis", "v", 2, COL.z, "N")] },
                swSpeed: { title: "Flow speed  (SPAN-I, partial)" } },
   };
-  for (const k of ["tha", "c4", "omni", "l1", "goes", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp"]) MISSIONS[k].presets = [["Default", MISSIONS[k].stack]];
+  // MESSENGER in orbit (Helios's fetchMESSENGER): MAG, FIPS and the altitude; the observed densities by species are the app's
+  MISSIONS.messenger = {
+    sections: [["MAG", ["b"]], ["FIPS", ["hgFips", "n", "hgTp", "hgPp", NA("Observed densities  H⁺ He²⁺ He⁺ Na⁺ O⁺")]], ["Orbit", ["hgAlt"]]],
+    stack: ["b", "hgFips", "n", "hgTp", "hgAlt"],
+    relabel: { b: { title: "B — magnetic field (MSO)", label: "B MSO" }, n: { title: "Proton density  nₚ (FIPS)", lines: [Sc("fipsm", "n", 0, COL.ni, "N_{p}")] } },
+  };
+  for (const k of ["tha", "c4", "omni", "l1", "goes", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp", "messenger"]) MISSIONS[k].presets = [["Default", MISSIONS[k].stack]];
   /** The subplot `key` as the given mission draws it. */
   function kindOf(mission, key) {
     const k = KINDS[key], r = MISSIONS[mission].relabel && MISSIONS[mission].relabel[key];
@@ -2386,12 +2397,13 @@
     geotail: { name: "Geotail", col: "#9fb3c8", mission: "geotail", family: ["geotail"] },
     ts1: { name: "TRACERS-1", col: "#4fd8e8", mission: "tracers", family: ["ts1", "ts2"] }, ts2: { name: "TRACERS-2", col: "#2bb0c2", mission: "tracers", family: ["ts1", "ts2"] },
     psp: { name: "Parker Solar Probe", col: "#ffb066", mission: "psp", family: ["psp"] },
+    messenger: { name: "MESSENGER", col: "#ffc857", mission: "messenger", family: ["messenger"] },   // the Mercury view's MESSENGER
   });
   /** The craft a click on the view opens: the demo carries one probe of each other mission, and stands it in for the rest. */
   const representative = (name) => {
     if (LIVE) {
       const art = { "ARTEMIS-P1": "thb", "ARTEMIS-P2": "thc", ACE: "ace", Wind: "wind", DSCOVR: "dscovr", "SOLAR-1": "solar1", IMAP: "imap", SDO: "sdo", Sun: "sdo", MAVEN: "maven", "STEREO-A": "sta",
-                    "RBSP-A": "rbspa", "RBSP-B": "rbspb", Arase: "arase", Geotail: "geotail", "TRACERS-1": "ts1", "TRACERS-2": "ts2", "Parker SP": "psp", "Parker Solar Probe": "psp" }[name];
+                    "RBSP-A": "rbspa", "RBSP-B": "rbspb", Arase: "arase", Geotail: "geotail", "TRACERS-1": "ts1", "TRACERS-2": "ts2", "Parker SP": "psp", "Parker Solar Probe": "psp", MESSENGER: "messenger" }[name];
       if (art) return art;
       const g = /^GOES-(1[6-9])$/.exec(name);
       if (g) return `g${g[1]}`;
@@ -2401,7 +2413,7 @@
     return /^THEMIS/.test(name) ? "tha" : /^Cluster/.test(name) ? "c4" : null;
   };
   const WINDOW_CHOICES = [5, 10, 30, 90, 180];             // ±minutes, as HSOScreen.windowChoices
-  const NO_ANALYSIS = new Set(["l1", "omni", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp"]);
+  const NO_ANALYSIS = new Set(["l1", "omni", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp", "messenger"]);
   const IDX_CHOICES = [720, 1440, 2880, 4320];             // the indices window: ±12 h … ±3 d (GeoIndicesPanelView.halfWidths)
   const NOW_PAGE = LIVE && !!SRC.now;                      // ?t=now: a window ends at the present, so its range is "last …"
   const rangeLabel = (m) => (NOW_PAGE && m < 720 ? `last ${2 * m >= 60 && (2 * m) % 60 === 0 ? `${2 * m / 60}h` : `${2 * m}m`}`
@@ -3728,7 +3740,8 @@
       ["Near Earth", [["mms", "MMS"], ["themis", "THEMIS"], ["artemis", "ARTEMIS"], ["cluster", "Cluster"], ["goes", "GOES"], ["arase", "Arase"],
                       ["rbsp", "Van Allen Probes"], ["geotail", "Geotail"], ["tracers", "TRACERS"], ["sdo", "SDO"]]],
       ["L1", [["ace", "ACE"], ["wind", "Wind"], ["dscovr", "DSCOVR"], ["imap", "IMAP"], ["solar1", "SOLAR-1"]]],
-      ["Heliosphere", [["psp", "Parker Solar Probe"], ["stereo", "STEREO"], ...(window.Jupiter ? [["juno", "Juno"]] : []), ["maven", "MAVEN"]]],
+      ["Heliosphere", [["psp", "Parker Solar Probe"], ...(window.Mercury ? [["bepi", "BepiColombo"]] : []), ["stereo", "STEREO"], ...(window.Jupiter ? [["juno", "Juno"]] : []), ["maven", "MAVEN"]]],
+      ...(window.Mercury ? [["At the planets", [["messenger", "MESSENGER"]]]] : []),
       ...(window.Heliosphere ? [["Interstellar", [["voyager", "Voyager"], ["newHorizons", "New Horizons"], ["pioneer", "Pioneer"]]]] : []),
     ];
     const OFFERED = MISSIONS.flatMap(([, ms]) => ms.map(([k]) => k));
@@ -3738,9 +3751,9 @@
     // (`picked`): the copies saved before held T89 because every visit saved the defaults, so their `model` is ignored.
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
-                 mBS: true, mMPB: true, mMaven: true, mMoons: true, picked: null, hidden: "", mOpen: false };
+                 mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
-                   "mBS", "mMPB", "mMaven", "mMoons"];
+                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb"];
     const BELTS = ["off", "electron", "proton"];
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -3794,6 +3807,11 @@
         <label class="hv-row"><input type="checkbox" data-view="mMPB"><span>Magnetic pileup boundary<small>Trotignon et al. 2006 by default</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="mMaven"><span>MAVEN's orbit<small>Its measured path over one orbit, in MSO, from SPICE positions on CDAWeb</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="mMoons"><span>Phobos and Deimos<small>Positions from JPL Horizons, bundled with the page</small></span></label></div>` : ""}
+        ${window.Mercury ? `<div class="hv-grp" data-for="mercury"><p class="hv-h">Mercury</p>
+        <label class="hv-row"><input type="checkbox" data-view="hgMP"><span>Magnetopause<small>KT14 (Korth et al. 2015) by default. The Mercury card picks another fit.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="hgBS"><span>Bow shock<small>Winslow et al. 2013</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="hgEq"><span>Magnetic equator<small>11.3° north, under the offset dipole</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="hgOrb"><span>Spacecraft orbits<small>MESSENGER's measured path and BepiColombo's orbit</small></span></label></div>` : ""}
       </div>`;
     host.appendChild(box);
     const btn = box.querySelector(".hv-btn"), panel = box.querySelector(".hv-panel");
@@ -3801,7 +3819,7 @@
     // The panel lists only what the view on screen draws: the Earth views' field lines and boundaries, or the Mars,
     // Jupiter or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
     let group = "earth";
-    const groupOf = (r) => (r === "jupiter" || r === "interstellar" || r === "mars" ? r : r === "sun" ? "none" : "earth");
+    const groupOf = (r) => (r === "jupiter" || r === "interstellar" || r === "mars" || r === "mercury" ? r : r === "sun" ? "none" : "earth");
     const showGroup = (r) => {
       group = groupOf(r);
       let any = false;
@@ -4205,7 +4223,7 @@
       fs.classList.toggle("on", on); fs.setAttribute("aria-label", on ? "Leave full screen" : "Full screen");
     });
     if (APP) {                                             // the screen its address describes: #rung=…, ?open=1,thd
-      const RUNG = /rung=(leo|mag|moon|l1|sun|mars|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
+      const RUNG = /rung=(leo|mag|moon|l1|sun|mercury|mars|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
       if (rg && rg[1] !== "mag") scene.setRung(rg[1]);
       // an address edited or pasted with another #rung= changes the view (it only changed on a full reload before)
       window.addEventListener("hashchange", () => { const h = RUNG.exec(location.hash); if (h && h[1] !== scene.rung) scene.setRung(h[1]); });
@@ -4229,6 +4247,11 @@
     return SRC.hapi("MVN_INSITU_KP-4SEC", ["SPICE_spacecraft_MSO", "SPICE_spacecraft_altitude"], a, b, "MAVEN position (MSO)")
       .then((r) => ({ n: r.n, t: Array.from(r.t, (s) => T0 + s * 1000), cols: r.cols }));
   }
+  /** The Mercury rung's MESSENGER in orbit: the PDS trajectory in MSO (R_M = 2440 km, 60 s) from CDPP/AMDA's HAPI server
+   *  (dataset `id`, parameter `param`) over [a, b] (ms), through hso-live.js's queue and cache. */
+  function messengerTrack(id, param, a, b) {
+    return SRC.amda(id, param, a, b, "MESSENGER position (MSO)").then((r) => ({ n: r.n, t: Array.from(r.t, (s) => T0 + s * 1000), cols: r.cols }));
+  }
   /** What the HSO view needs beyond the scene: the live page has no SDO map yet, and its own day. */
   /** Live: the images the Sun rung's globe is built from (hsoview.js sunGlobe) — AIA 193 Å, Helioviewer's renders (the
    *  SDO window's source) at 4.8″ a pixel. Seven, as Helios takes them (SunSurface.frameTimes): the moment, then six on
@@ -4247,6 +4270,7 @@
     return LIVE ? { sun: null, sunDisc: sunDisc(), belts: "assets/data/belts.json", day: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`, sky: SRC.sky, leoZoom: true, plainWheel: APP, sunClick: true,
                    epochMs: (t) => T0 + t * 1000, heliosphere: "assets/data/heliosphere.json?v=1", jupiter: "assets/data/jupiter.json?v=1",   // the Interstellar rung (js/heliosphere.js)
                    mars: "assets/data/mars.json?v=1", mavenTrack,                                          // the Mars rung (js/mars.js)
+                   mercury: "assets/data/mercury.json?v=1", ...(SRC.amda ? { messengerTrack } : {}),       // the Mercury rung (js/mercury.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=39" } } : {};
   }
