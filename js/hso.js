@@ -3657,8 +3657,10 @@
     // Field lines start off (user request, 2026-11-12). The field model is kept only once a visitor has picked one
     // (`picked`): the copies saved before held T89 because every visit saved the defaults, so their `model` is ignored.
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
-                 jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, picked: null };
-    const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines"];
+                 jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true,
+                 mBS: true, mMPB: true, mMaven: true, mMoons: true, picked: null };
+    const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
+                   "mBS", "mMPB", "mMaven", "mMoons"];
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
       for (const k of FLAGS) if (typeof saved[k] === typeof st[k]) st[k] = saved[k];
@@ -3691,15 +3693,20 @@
         <label class="hv-row"><input type="checkbox" data-view="jTubes"><span>Moon flux tubes and Alfvén wings<small>Through JRM33 with Con2020, to the footprints</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jOvals"><span>Moon footprint ovals<small>Where each moon's footprint can fall</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jLines"><span>Magnetodisc field lines<small>From 8, 15 and 25 Jupiter radii</small></span></label></div>` : ""}
+        ${window.Mars ? `<div class="hv-grp" data-for="mars"><p class="hv-h">Mars</p>
+        <label class="hv-row"><input type="checkbox" data-view="mBS"><span>Bow shock<small>Gruesbeck et al. 2018 by default, a 3-D fit to MAVEN's crossings. The Mars card picks another fit.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="mMPB"><span>Magnetic pileup boundary<small>Trotignon et al. 2006 by default</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="mMaven"><span>MAVEN's orbit<small>Its measured path over one orbit, in MSO, from SPICE positions on CDAWeb</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="mMoons"><span>Phobos and Deimos<small>Positions from JPL Horizons, bundled with the page</small></span></label></div>` : ""}
         <p class="hv-none" hidden>This view has no options.</p>
       </div>`;
     host.appendChild(box);
     const btn = box.querySelector(".hv-btn"), panel = box.querySelector(".hv-panel");
     const each = (sel, fn) => box.querySelectorAll(sel).forEach(fn);
-    // The panel lists only what the view on screen draws: the Earth views' field lines and boundaries, or the Jupiter
-    // or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
+    // The panel lists only what the view on screen draws: the Earth views' field lines and boundaries, or the Mars,
+    // Jupiter or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
     let group = "earth";
-    const groupOf = (r) => (r === "jupiter" || r === "interstellar" ? r : r === "sun" ? "none" : "earth");
+    const groupOf = (r) => (r === "jupiter" || r === "interstellar" || r === "mars" ? r : r === "sun" ? "none" : "earth");
     const showGroup = (r) => {
       group = groupOf(r);
       let any = false;
@@ -4050,7 +4057,7 @@
       fs.classList.toggle("on", on); fs.setAttribute("aria-label", on ? "Leave full screen" : "Full screen");
     });
     if (APP) {                                             // the screen its address describes: #rung=…, ?open=1,thd
-      const RUNG = /rung=(leo|mag|moon|l1|sun|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
+      const RUNG = /rung=(leo|mag|moon|l1|sun|mars|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
       if (rg && rg[1] !== "mag") scene.setRung(rg[1]);
       // an address edited or pasted with another #rung= changes the view (it only changed on a full reload before)
       window.addEventListener("hashchange", () => { const h = RUNG.exec(location.hash); if (h && h[1] !== scene.rung) scene.setRung(h[1]); });
@@ -4067,11 +4074,19 @@
   }
 
   // ───────────────────────── the workspace ─────────────────────────
+  /** The Mars rung's MAVEN: SPICE's MSO position (km, rounded to three figures in the archive) and altitude above the
+   *  areoid (km) from MAVEN's in-situ key parameters, over [a, b] (ms), through hso-live.js's queue, relay and cache.
+   *  Checked against CDAWeb's HAPI info on 2026-11-27: MVN_INSITU_KP-4SEC, 4 s below 500 km and 8 s above, to 2025-12-05. */
+  function mavenTrack(a, b) {
+    return SRC.hapi("MVN_INSITU_KP-4SEC", ["SPICE_spacecraft_MSO", "SPICE_spacecraft_altitude"], a, b, "MAVEN position (MSO)")
+      .then((r) => ({ n: r.n, t: Array.from(r.t, (s) => T0 + s * 1000), cols: r.cols }));
+  }
   /** What the HSO view needs beyond the scene: the live page has no SDO map yet, and its own day. */
   function viewOpts() {
     const d = new Date(T0 + 7200e3);
     return LIVE ? { sun: null, day: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`, sky: SRC.sky, leoZoom: true, plainWheel: APP, sunClick: true,
                    epochMs: (t) => T0 + t * 1000, heliosphere: "assets/data/heliosphere.json?v=1", jupiter: "assets/data/jupiter.json?v=1",   // the Interstellar rung (js/heliosphere.js)
+                   mars: "assets/data/mars.json?v=1", mavenTrack,                                          // the Mars rung (js/mars.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=39" } } : {};
   }
