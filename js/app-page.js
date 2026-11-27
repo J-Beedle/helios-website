@@ -358,12 +358,12 @@
   const said = { loading: "fetching", ok: "done", none: "no data", error: "failed" };
   function loadingCard(tasks, bytes, kept) {
     if (!stageLoad || !stageEl || stageEl.classList.contains("ready") || failed || !tasks.length) return;
-    const done = tasks.filter(([, v]) => v !== "loading").length, mb = ((bytes + (kept || 0)) / 1e6).toFixed(1);
-    stageLoad.innerHTML = `<span class="ld-card" role="status"><b class="ld-h">Fetching this moment</b>`
-      + `<span class="ld-sub">Your browser asks each public archive for its part. ${done} of ${tasks.length} answered · ${mb} MB.</span>`
+    const done = tasks.filter(([, v]) => v !== "loading").length;
+    stageLoad.innerHTML = `<span class="ld-card" role="status"><b class="ld-h">Fetching</b>`
+      + `<span class="ld-sub">Requesting data from the following sources: ${done} out of ${tasks.length} fetched</span>`
       + `<span class="ld-bar"><u style="width:${(100 * done / tasks.length).toFixed(0)}%"></u></span>`
       + `<ul>${tasks.map(([k, v]) => `<li class="${esc(v)}">${mark[v] || ""}<span>${esc(k)}</span><em>${said[v] || ""}</em></li>`).join("")}</ul>`
-      + `<span class="ld-foot">The view opens when the orbits and the solar wind are in. Data windows fetch their own data when opened.</span></span>`;
+      + `<span class="ld-foot">The screen will open once the necessary data is loaded.</span></span>`;
   }
   window.addEventListener("hso-live", (e) => {
     const { tasks, bytes, kept } = e.detail, busy = tasks.filter(([, v]) => v === "loading").length, bad = tasks.filter(([, v]) => v === "error").length;

@@ -7,6 +7,5 @@
   {"group": "Magnetic reconnection", "t": "2017-07-11T22:34:03Z", "name": "Magnetotail electron diffusion region", "short": "Torbert 2018 tail EDR", "ref": "Torbert et al. 2018, Science"},
   {"group": "Boundary waves", "t": "2015-09-08T10:10:00Z", "name": "Kelvin–Helmholtz waves with reconnection, dusk flank", "short": "Eriksson 2016 KH", "ref": "Eriksson et al. 2016, GRL · approximate time"},
   {"group": "Storms and CMEs", "t": "2023-04-24T14:08:30Z", "name": "Earth's Alfvén wings: sub-Alfvénic solar wind in a CME, about 12:30–14:30 UT", "short": "Chen 2024 Alfvén wings", "ref": "Chen et al. 2024, GRL"},
-  {"group": "Storms and CMEs", "t": "2024-05-11T14:41:00Z", "name": "Mother's Day storm: compressed, strongly driven magnetopause", "short": "Beedle 2025b storm MP", "ref": "Beedle et al. 2025b, GRL"},
-  {"group": "Storms and CMEs", "t": "2026-01-20T05:45:00Z", "name": "January 2026 CME storm: MMS crosses the compressed magnetopause", "short": "Jan 2026 CME storm MP", "ref": "MMS observations, not yet published"}
+  {"group": "Storms and CMEs", "t": "2024-05-11T14:41:00Z", "name": "Mother's Day storm: compressed, strongly driven magnetopause", "short": "Beedle 2025b storm MP", "ref": "Beedle et al. 2025b, GRL"}
 ]
