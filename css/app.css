@@ -69,7 +69,25 @@ body.helios-app canvas { touch-action: none; }
 .la-tasks li { display: flex; justify-content: space-between; gap: 12px; color: #cdcdd5; font-size: 12.5px; }
 .la-tasks li b { flex: none; color: #919199; font: 500 11.5px ui-monospace, "SF Mono", Menlo, monospace; }
 .la-tasks li.ok b { color: #5fd08a; }
-.la-tasks li.loading b { color: #ffc44d; }
+.la-tasks li.loading b { color: #cdcdd5; }
+/* the screen while a moment loads (app-page.js loadingCard), in the panels' ToolsKit look */
+#stage-loading { font: 400 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; color: #cdcdd5; }
+.ld-card { display: grid; gap: 8px; width: min(440px, calc(100vw - 48px)); max-height: min(70vh, 560px); overflow: auto; padding: 16px 18px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 10px; background: rgba(14, 14, 17, 0.96); text-align: left; }
+.ld-h { color: #f0f0fa; font-size: 15px; font-weight: 600; }
+.ld-sub, .ld-foot { color: #aeaeb6; font-size: 12px; }
+.ld-bar { display: block; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.ld-bar u { display: block; height: 100%; background: #b4b4c4; transition: width 0.3s; }
+.ld-card ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 5px; }
+.ld-card li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 12.5px; }
+.ld-card li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e3e3eb; }
+.ld-card li em { color: #8e8e97; font-style: normal; font-size: 11.5px; }
+.ld-card li.loading span { color: #cdcdd5; }
+.ld-spin { width: 10px; height: 10px; border: 1.5px solid rgba(255, 255, 255, 0.18); border-top-color: #e3e3eb; border-radius: 50%; animation: ld-spin 0.9s linear infinite; }
+@keyframes ld-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ld-spin { animation: none; } }
+.ld-ok { color: #34d27b; font-style: normal; font-weight: 700; font-size: 12px; }
+.ld-none { color: #8e8e97; font-style: normal; }
+.ld-err { color: #ff8a80; font-style: normal; font-weight: 700; font-size: 11px; }
 .la-tasks li.error b { color: #ff6b5e; }
 
 /* ── the screen ── */

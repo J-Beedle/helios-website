@@ -228,7 +228,72 @@
     const card = root.querySelector(".hso-card"), toast = root.querySelector(".hso-toast"), swBox = root.querySelector(".hso-sw");
     let winds = Winds(o.omni);                              // replaced as new solar wind arrives (app.html?t=now, setWind)
     const show = { topo: false, mp: true, bs: true, lines: true, ref: false, lightDay: true, hpModel: true, bodies: true,
-                   jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true };
+                   jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off" };
+
+    // ── the radiation belts (Helios's AE-8 / AP-8 cuts, as the site's Models page draws them: assets/data/belts.json and
+    //    its 8-bit meridian maps, log flux between lo and hi): the noon–midnight cut and the equatorial cut on the
+    //    centered dipole, in SM, turning with the dipole as the time bar runs. The view is orthographic, so each cut is
+    //    one picture laid on its plane by an affine transform. AE-8/AP-8 MAX from 2015 to mid-2017 and from mid-2021
+    //    (solar cycles 24 and 25 near maximum), MIN between. ──
+    let beltData = null, beltAsked = false;
+    const beltLUT = (() => {                               // the Models page's scale: dark violet → magenta → orange → pale yellow
+      const stops = [[0, [12, 8, 40]], [0.35, [104, 34, 136]], [0.6, [208, 72, 92]], [0.82, [246, 158, 60]], [1, [252, 238, 190]]], out = [];
+      for (let i = 0; i < 256; i++) {
+        const u = i / 255; let j = 0; while (j < stops.length - 2 && u > stops[j + 1][0]) j++;
+        const [u0, c0] = stops[j], [u1, c1] = stops[j + 1], f = (u - u0) / (u1 - u0);
+        out.push(c0.map((c, n) => Math.round(c + (c1[n] - c) * f)));
+      }
+      return out;
+    })();
+    function askBelts() {
+      if (beltAsked || !o.belts) return;
+      beltAsked = true;
+      fetch(o.belts).then(r => r.json()).then((scale) => Promise.all(Object.entries(scale).map(([key, s]) => new Promise((ok) => {
+        const im = new Image();
+        im.onload = () => {
+          const w = im.width, h = im.height, c = document.createElement("canvas"); c.width = w; c.height = h;
+          const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+          const d = g.getImageData(0, 0, w, h), raw = Uint8Array.from({ length: w * h }, (_, i) => d.data[i * 4]);
+          const paint = (px, v) => { if (!v) { d.data[px + 3] = 0; return; } const c3 = beltLUT[v]; d.data[px] = c3[0]; d.data[px + 1] = c3[1]; d.data[px + 2] = c3[2]; d.data[px + 3] = Math.min(235, 40 + v * 1.25); };
+          for (let i = 0; i < w * h; i++) paint(i * 4, raw[i]);
+          g.putImageData(d, 0, 0);
+          // the equatorial cut: the meridian map's middle row turned about the dipole axis (AE-8/AP-8 do not depend on local time)
+          const n = 2 * Math.round(w / 2), e = document.createElement("canvas"); e.width = n; e.height = n;
+          const eg = e.getContext("2d"), mid = Math.floor(h / 2), half = w / 2, ed2 = eg.createImageData(n, n);
+          for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+            const rho = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2) * half, col = Math.round(half + rho), v = col < w ? raw[mid * w + col] : 0, p = (y * n + x) * 4;
+            if (!v) continue;
+            const c3 = beltLUT[v]; ed2.data[p] = c3[0]; ed2.data[p + 1] = c3[1]; ed2.data[p + 2] = c3[2]; ed2.data[p + 3] = Math.min(235, 40 + v * 1.25);
+          }
+          eg.putImageData(ed2, 0, 0);
+          ok([key, Object.assign({ meridian: c, equator: e }, s)]);
+        };
+        im.onerror = () => ok([key, null]);
+        im.src = s.img;
+      })))).then((pairs) => { beltData = Object.fromEntries(pairs.filter(p => p[1])); request(); }).catch(() => {});
+    }
+    /** The belts' cuts at time t, laid on the dipole's planes; nothing until belts.json is in. */
+    function drawBelts(ctx, P, SM, t) {
+      if (show.belts === "off") return;
+      askBelts();
+      if (!beltData) return;
+      const ms = epochMs(t), yr = isFinite(ms) ? 1970 + ms / (365.25 * 864e5) : 2016;
+      const solar = yr >= 2017.5 && yr < 2021.5 ? "min" : "max", s = beltData[`${show.belts}-${solar}`];
+      if (!s) return;
+      const O = P.earth, on = (v) => { const q = P.pt(mul(SM, v)); return [q[0] - O[0], q[1] - O[1]]; };
+      const lay = (img, U, V, hw, hh, alpha) => {          // picture pixel (i, j) → plane point (−hw + i·sx, hh − j·sz)
+        const sx = 2 * hw / img.width, sz = 2 * hh / img.height;
+        ctx.save();
+        ctx.transform(U[0] * sx, U[1] * sx, -V[0] * sz, -V[1] * sz, O[0] - U[0] * hw + V[0] * hh, O[1] - U[1] * hw + V[1] * hh);
+        ctx.imageSmoothingEnabled = true; ctx.globalAlpha = alpha;
+        ctx.drawImage(img, 0, 0);
+        ctx.restore();
+      };
+      lay(s.equator, on([1, 0, 0]), on([0, 1, 0]), s.halfWidth, s.halfWidth, 0.45);   // SM X–Y: the dipole's equator
+      lay(s.meridian, on([1, 0, 0]), on([0, 0, 1]), s.halfWidth, s.halfHeight, 0.75); // SM X–Z: noon–midnight
+      beltNote = `${show.belts === "electron" ? "Electrons" : "Protons"} > ${s.energy_MeV} MeV · ${show.belts === "electron" ? "AE-8" : "AP-8"} ${solar.toUpperCase()} · 10^${s.lo}–10^${s.hi} cm⁻² s⁻¹`;
+    }
+    let beltNote = "";
     // the field the lines are traced through (Helios's FieldLineOverlay.ModelChoice, without T01): "off", "igrf" (IGRF-14
     // alone) or "t89" (with Tsyganenko 1989 at the moment's Kp). Every cache is keyed by it.
     let fieldModel = "off";                                  // off until the View options pick a model (2026-11-12)
@@ -531,6 +596,17 @@
     // the near side from the image of the moment and the far side from those of the rotation before, carried forward by
     // differential rotation (prepare_hso_sun.py); here it is turned to the view and drawn as a sphere.
     let sunMap = null, sunHit = null, helioHits = [];
+    // live (o.sunDisc): no map of the whole surface, but SDO's picture of the moment, fetched the first time the Sun rung
+    // is drawn and laid on the disc as Earth sees it ({ url, discPx: the disc's radius in its pixels, sizePx, label })
+    let sunDisc = null, sunDiscAsked = false;
+    function askSunDisc() {
+      if (sunDiscAsked || !o.sunDisc || sunMap) return;
+      sunDiscAsked = true;
+      const im = new Image();
+      im.decoding = "async";
+      im.onload = () => { sunDisc = im; request(); };
+      im.src = o.sunDisc.url;
+    }
     const helioRings = new Map();                           // one ring object per craft, so the hover test can compare them
     if (o.sun !== null) fetch(o.sun || "assets/data/hso/sun.json").then(r => r.json()).then(m => {
       const im = new Image();
@@ -776,9 +852,14 @@
       } else { g.addColorStop(0, "rgba(201,166,72,0.68)"); g.addColorStop(0.4, "rgba(201,166,72,0.18)"); }
       g.addColorStop(1, "rgba(201,166,72,0)");
       circle(ctx, sunQ[0], sunQ[1], r * 1.25, g);
+      askSunDisc();
       if (sunMap) ctx.drawImage(sunSphere(Math.min(1024, Math.ceil(2 * r * Math.max(dpr, 2))), P.basis), sunQ[0] - r, sunQ[1] - r, 2 * r, 2 * r);
-      else circle(ctx, sunQ[0], sunQ[1], r, "rgb(255,249,108)");
-      text(ctx, "☀ Sun ×15", sunQ[0], sunQ[1] + r * 1.25 + 11, `600 10px ${MONO}`, "#FFE08A");
+      else if (sunDisc) {                                  // SDO's picture, its disc on the drawn one, its corona out to 1.22 radii
+        const s = r * o.sunDisc.sizePx / o.sunDisc.discPx;
+        ctx.save(); ctx.beginPath(); ctx.arc(sunQ[0], sunQ[1], r * 1.22, 0, TAU); ctx.clip();
+        ctx.drawImage(sunDisc, sunQ[0] - s / 2, sunQ[1] - s / 2, s, s); ctx.restore();
+      } else circle(ctx, sunQ[0], sunQ[1], r, "rgb(255,249,108)");
+      text(ctx, sunDisc && !sunMap ? `☀ Sun ×15 · ${o.sunDisc.label}` : "☀ Sun ×15", sunQ[0], sunQ[1] + r * 1.25 + 11, `600 10px ${MONO}`, "#FFE08A");
       sunHit = { q: sunQ, r: Math.max(r * 1.25, 12) };        // live: a click on the Sun opens SDO's images (o.sunClick)
       // Helios's heliocentric fleet on the day; a click on one opens its data window (o.onOther)
       helioHits = [];
@@ -2231,6 +2312,7 @@
       }
       // the dipole's L = 4, 6.5 and 9 shells where they cross its equator, and the noon–midnight lines when tilted
       const SM = frameAt("sm", time), dip = (x, y, z) => mul(SM, [x, y, z]);
+      drawBelts(ctx, P, SM, time);
       [4, 6.5, 9].forEach((L, i) => {
         const a = 0.30 - i * 0.07;
         path(ctx, Array.from({ length: 73 }, (_, k) => dip(L * Math.cos(TAU * k / 72), L * Math.sin(TAU * k / 72), 0)));
@@ -2556,6 +2638,8 @@
       get time() { return time; },
       setTime(t) { time = t; request(); },
       setView(key, on) { show[key] = on; request(); },
+      /** What the belts drawn show, for the View panel ("" when off or not loaded). */
+      get beltNote() { return show.belts === "off" ? "" : beltNote; },
       get views() { return Object.assign({}, show); },
       /** "off", "igrf" or "t89": what the spacecraft lines, the reference family and the footpoints are traced through. */
       setFieldModel(m) { if (!["off", "igrf", "t89"].includes(m) || m === fieldModel) return; fieldModel = m; feetNow = null; request(); },

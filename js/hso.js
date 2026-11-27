@@ -3657,11 +3657,13 @@
     // Field lines start off (user request, 2026-11-12). The field model is kept only once a visitor has picked one
     // (`picked`): the copies saved before held T89 because every visit saved the defaults, so their `model` is ignored.
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
-                 jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, picked: null };
+                 jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off", picked: null };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines"];
+    const BELTS = ["off", "electron", "proton"];
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
       for (const k of FLAGS) if (typeof saved[k] === typeof st[k]) st[k] = saved[k];
+      if (BELTS.includes(saved.belts)) st.belts = saved.belts;
       if (MODELS.includes(saved.picked)) st.model = st.picked = saved.picked;
     } catch (e) { /* the defaults */ }
     const box = document.createElement("div");
@@ -3678,7 +3680,10 @@
         <p class="hv-h">Boundaries</p>
         <label class="hv-row"><input type="checkbox" data-view="mp"><span>Magnetopause<small>Lin et al. 2010, Petrinec &amp; Russell 1996 tail</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="bs"><span>Bow shock<small>Jelínek et al. 2012</small></span></label>
-        <p class="hv-note">T01 and the radiation belts are in the Helios app.</p>
+        <p class="hv-h">Radiation belts</p>
+        <div class="hv-seg" role="group" aria-label="The radiation belts drawn"><button data-belts="off">Off</button><button data-belts="electron">Electrons</button><button data-belts="proton">Protons</button></div>
+        <p class="hv-cap hv-belt-cap"></p>
+        <p class="hv-note">T01 is in the Helios app.</p>
         </div>
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
@@ -3710,6 +3715,10 @@
     const sync = () => {
       scene.setFieldModel(st.model);
       for (const k of FLAGS) scene.setView(k, st[k]);
+      scene.setView("belts", st.belts);
+      each("[data-belts]", b => b.setAttribute("aria-pressed", String(b.dataset.belts === st.belts)));
+      box.querySelector(".hv-belt-cap").textContent = st.belts === "off" ? "NASA's AE-8 (electrons > 1 MeV) and AP-8 (protons > 10 MeV) models, cut through the dipole's equator and the noon–midnight plane."
+        : `${st.belts === "electron" ? "AE-8: electrons above 1 MeV" : "AP-8: protons above 10 MeV"}. Solar maximum or minimum by the date. Brighter is more flux.`;
       each("[data-model]", b => b.setAttribute("aria-pressed", String(b.dataset.model === st.model)));
       each("[data-view]", c => { c.checked = st[c.dataset.view]; if (c.dataset.view === "lines" || c.dataset.view === "ref") c.disabled = st.model === "off"; });
       box.querySelector(".hv-badge").textContent = group !== "earth" ? "" : st.model === "off" ? "no field lines" : `${st.model === "t89" ? "T89" : "IGRF"} lines`;
@@ -3720,7 +3729,10 @@
       try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* this visit only */ }
     };
     btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); });
-    box.addEventListener("click", (e) => { const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); } });
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
+      const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
+    });
     box.addEventListener("change", (e) => { const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); } });
     box.addEventListener("pointerdown", (e) => e.stopPropagation());
     const shut = () => { if (!panel.hidden) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } };
@@ -4068,9 +4080,18 @@
 
   // ───────────────────────── the workspace ─────────────────────────
   /** What the HSO view needs beyond the scene: the live page has no SDO map yet, and its own day. */
+  /** Live: the Sun on the Sun rung as SDO saw it at the moment — AIA 193 Å, Helioviewer's render (the SDO window's
+   *  source) at 4.8″ a pixel, with the disc's radius in that picture's pixels from Earth's distance that day (the solar
+   *  radius is 959.63″ at 1 AU). The present uses the latest image. */
+  function sunDisc() {
+    const ms = SRC.now ? Date.now() - 20 * 60e3 : SRC.at;
+    const n = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * n) * Math.PI / 180;
+    const au = 1.00014 - 0.01671 * Math.cos(g) - 0.00014 * Math.cos(2 * g);
+    return { url: hvURL(SDO_BY["0193"], ms, 512), discPx: 959.63 / au / 4.8, sizePx: 512, label: "SDO 193 Å" };
+  }
   function viewOpts() {
     const d = new Date(T0 + 7200e3);
-    return LIVE ? { sun: null, day: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`, sky: SRC.sky, leoZoom: true, plainWheel: APP, sunClick: true,
+    return LIVE ? { sun: null, sunDisc: sunDisc(), belts: "assets/data/belts.json", day: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`, sky: SRC.sky, leoZoom: true, plainWheel: APP, sunClick: true,
                    epochMs: (t) => T0 + t * 1000, heliosphere: "assets/data/heliosphere.json?v=1", jupiter: "assets/data/jupiter.json?v=1",   // the Interstellar rung (js/heliosphere.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=39" } } : {};

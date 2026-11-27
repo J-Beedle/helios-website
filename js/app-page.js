@@ -351,6 +351,20 @@
   const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   const word = { loading: "fetching…", ok: "✓", none: "no data", error: "failed" };
   let failed = null;
+  // The screen while a moment loads: each fetch, its archive's answer as it comes, and the bytes so far (it was one line,
+  // "Fetching the orbits and the solar wind…", on black). The view replaces it once the orbits and the wind are in.
+  const stageLoad = $("#stage-loading"), stageEl = $("#stage");
+  const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>' };
+  const said = { loading: "fetching", ok: "done", none: "no data", error: "failed" };
+  function loadingCard(tasks, bytes, kept) {
+    if (!stageLoad || !stageEl || stageEl.classList.contains("ready") || failed || !tasks.length) return;
+    const done = tasks.filter(([, v]) => v !== "loading").length, mb = ((bytes + (kept || 0)) / 1e6).toFixed(1);
+    stageLoad.innerHTML = `<span class="ld-card" role="status"><b class="ld-h">Fetching this moment</b>`
+      + `<span class="ld-sub">Your browser asks each public archive for its part. ${done} of ${tasks.length} answered · ${mb} MB.</span>`
+      + `<span class="ld-bar"><u style="width:${(100 * done / tasks.length).toFixed(0)}%"></u></span>`
+      + `<ul>${tasks.map(([k, v]) => `<li class="${esc(v)}">${mark[v] || ""}<span>${esc(k)}</span><em>${said[v] || ""}</em></li>`).join("")}</ul>`
+      + `<span class="ld-foot">The view opens when the orbits and the solar wind are in. Data windows fetch their own data when opened.</span></span>`;
+  }
   window.addEventListener("hso-live", (e) => {
     const { tasks, bytes, kept } = e.detail, busy = tasks.filter(([, v]) => v === "loading").length, bad = tasks.filter(([, v]) => v === "error").length;
     const mb = ((bytes + (kept || 0)) / 1e6).toFixed(1);
@@ -359,6 +373,7 @@
     pill.title = busy ? "Fetching from the archives: click for the list" : "What was fetched for this moment";
     tasksEl.innerHTML = `<p class="ls-h">${(bytes / 1e6).toFixed(1)} MB from the archives${kept > 0 ? ` · ${(kept / 1e6).toFixed(1)} MB from this browser's copy` : ""}</p>`
       + `<ul>${tasks.map(([k, v]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${word[v] || ""}</b></li>`).join("")}</ul>`;
+    loadingCard(tasks, bytes, kept);
   });
   window.addEventListener("hso-failed", (e) => { failed = e.detail || " "; pill.classList.remove("busy"); pill.classList.add("bad"); pillText.textContent = "Could not load"; });
   const showTasks = (on) => { tasksEl.hidden = !on; pill.setAttribute("aria-expanded", String(on)); };
