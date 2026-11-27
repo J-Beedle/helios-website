@@ -449,9 +449,28 @@
       const north = mul(M, [-Math.sin(la) * Math.cos(lo), -Math.sin(la) * Math.sin(lo), Math.cos(la)]);
       return { right: east, down: north.map(x => -x), toward: n };
     }
+    // ── zoom (Helios's HeroSceneZoom, 2026-11-09): every view zooms about the pointer with the scroll wheel, a pinch or
+    //    ⌘-scroll, and a two-finger swipe pans it once zoomed (until then the swipe does nothing, as in Helios). Each
+    //    view keeps its own zoom; a chip under the view buttons says how far and goes back to the view's own framing.
+    //    LEO zooms about the Earth: its camera is Earth-fixed and north up. ──
+    const zoomFocus = {}, sceneF = {};                      // rung → offset of the frame's center (world units); rung → factor
+    // LEO 1 to 8; Interstellar 0.5 to 40; the Jupiter rung 0.1 to 28 (±300 R_J in to the footprints); Mars 0.4 to 6 (out to
+    // Deimos's orbit, in to MAVEN's periapsis); the rest the app's 0.5 to 60
+    const ZOOM_RANGE = { leo: [1, 8], interstellar: [0.5, 40], jupiter: [0.1, 28], mars: [0.4, 6] };
+    const zoomRange = (r) => ZOOM_RANGE[r] || [0.5, 60];
+    const zoomOf = (r) => (r === "leo" ? leoCam.zoom : r === "interstellar" ? farZoom : r === "jupiter" ? jupZoom : r === "mars" ? marsZoom : sceneF[r] ?? 1);
+    function setZoomOf(r, f) {
+      if (r === "leo") { leoCam.zoom = f; leoCache = null; } else if (r === "interstellar") farZoom = f;
+      else if (r === "jupiter") jupZoom = f; else if (r === "mars") marsZoom = f; else sceneF[r] = f;
+    }
+    const zoomIdentity = (r) => Math.abs(zoomOf(r) - 1) < 1e-6 && !(zoomFocus[r] || [0, 0, 0]).some(v => v !== 0);
     function framing(W, fh) {
+      const b = baseFraming(W, fh), d = rung === "leo" ? null : zoomFocus[rung];
+      return { scale: b.scale * zoomOf(rung), c: d ? b.c.map((v, i) => v + d[i]) : b.c };
+    }
+    function baseFraming(W, fh) {
       const R = RUNGS[rung];
-      if (R) return { scale: Math.min(W * 0.92 / (2 * R.extent[0]), fh * 0.92 / (2 * R.extent[1])) * (rung === "leo" ? leoCam.zoom : rung === "interstellar" ? farZoom : rung === "jupiter" ? jupZoom : rung === "mars" ? marsZoom : 1), c: R.center };
+      if (R) return { scale: Math.min(W * 0.92 / (2 * R.extent[0]), fh * 0.92 / (2 * R.extent[1])), c: R.center };
       const m = 0.14;
       const minX = Math.min(16, 0, -2, box.minX), maxX = Math.max(16, 0, -2, box.maxX);
       const minY = Math.min(-15, box.minY), maxY = Math.max(15, box.maxY);
@@ -461,6 +480,7 @@
     function project(W, H, top) {
       const fh = Math.max(100, H - top);
       let { scale, c } = framing(W, fh);
+      const base = scale / zoomOf(rung);                     // the view's own framing, for zoom and pan between redraws
       if (zoomFrom) {                                       // a change of rung, eased over 0.45 s
         const u = clamp((performance.now() - zoomFrom.t0) / 450, 0, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
         scale = Math.exp(Math.log(zoomFrom.scale) + (Math.log(scale) - Math.log(zoomFrom.scale)) * e);
@@ -483,7 +503,7 @@
       const pt = (p) => { const q = scr(p); return [ox + q[0] * scale, oy + q[1] * scale]; };
       const earth = pt([0, 0, 0]), skyC = rung === "sun" || rung === "interstellar" ? [ox, oy] : earth;
       return {
-        W, H, top, scale, c, pt, basis, earth, az: view.az, tilt: view.tilt, skyBasis: rung === "interstellar" ? farSkyBasis(basis) : rung === "jupiter" ? jupSkyBasis(basis) : rung === "mars" ? marsSkyBasis(basis) : basis,
+        W, H, top, ox, oy, base, scale, c, pt, basis, earth, az: view.az, tilt: view.tilt, skyBasis: rung === "interstellar" ? farSkyBasis(basis) : rung === "jupiter" ? jupSkyBasis(basis) : rung === "mars" ? marsSkyBasis(basis) : basis,
         depth: (p) => scr(p)[2],
         onEarthDisc: (q) => (q[0] - earth[0]) ** 2 + (q[1] - earth[1]) ** 2 < scale * scale,
         hidden(p) { return scr(p)[2] < scr([0, 0, 0])[2] && this.onEarthDisc(pt(p)); },
@@ -847,7 +867,9 @@
       const world = (r) => [AU + r[0], r[1], r[2]], sunQ = P.pt([AU, 0, 0]);
       path(ctx, Array.from({ length: 241 }, (_, i) => [AU + AU * Math.cos(TAU * i / 240), AU * Math.sin(TAU * i / 240), 0]));
       stroke(ctx, "rgba(255,255,255,0.16)", 0.8, [5, 5]);
-      const r = Math.max(15 * (695700 / 6371.2) * P.scale, 3);
+      // the Sun's enlargement under zoom (Helios's CoronaFraming.sunFactor): ×15 out to 2× in, true size from 8× in, geometric between
+      const zs = clamp(Math.log(Math.max(zoomOf("sun"), 1e-6) / 2) / Math.log(4), 0, 1), sunX = Math.pow(15, 1 - zs);
+      const r = Math.max(sunX * (695700 / 6371.2) * P.scale, 3);
       const caption = (str, q, color, size = 9, below = false) => {
         const dx = q[0] - sunQ[0], dy = q[1] - sunQ[1], d = Math.hypot(dx, dy) || 1, ex = Math.max(42, r * 1.25 + 10);
         let at = [q[0] + dx / d * 14, q[1] + dy / d * 14 + (below ? 10 : -10)];
@@ -881,7 +903,7 @@
         ctx.save(); ctx.beginPath(); ctx.arc(sunQ[0], sunQ[1], r * 1.22, 0, TAU); ctx.clip();
         ctx.drawImage(sunDisc, sunQ[0] - s / 2, sunQ[1] - s / 2, s, s); ctx.restore();
       } else circle(ctx, sunQ[0], sunQ[1], r, "rgb(255,249,108)");
-      const sunCap = sunDisc && !sunMap ? `☀ Sun ×15 · ${o.sunDisc.label}` : "☀ Sun ×15", capY = sunQ[1] + r * 1.25 + 11;
+      const sunCap = `☀ Sun ${sunX > 1.05 ? `×${sunX >= 9.95 ? sunX.toFixed(0) : sunX.toFixed(1)}` : "at true size"}${sunDisc && !sunMap ? ` · ${o.sunDisc.label}` : ""}`, capY = sunQ[1] + r * 1.25 + 11;
       text(ctx, sunCap, sunQ[0], capY, `600 10px ${MONO}`, "#FFE08A");
       const capHW = ctx.measureText(sunCap).width / 2 + 4;     // the caption's half-width, kept clear of craft labels
       sunHit = { q: sunQ, r: Math.max(r * 1.25, 12) };        // live: a click on the Sun opens SDO's images (o.sunClick)
@@ -1653,7 +1675,7 @@
         if (b.classList.contains("jb-min")) {
           const el = b.closest(".hso-mars"), shut = !el.classList.contains("min");
           el.classList.toggle("min", shut); b.textContent = shut ? "+" : "−"; b.title = shut ? "Show" : "Minimize";
-        } else if (b.dataset.mzoom) marsZoom = +b.dataset.mzoom;
+        } else if (b.dataset.mzoom) { marsZoom = +b.dataset.mzoom; delete zoomFocus.mars; zoomSync(); }
         request();
       });
       marsBox.querySelector("select").addEventListener("change", (e) => {
@@ -2449,7 +2471,24 @@
       const e = Math.floor(Math.log10(raw)), f = raw / 10 ** e;
       return (f <= 1 ? 1 : f <= 5 ? 5 : 10) * 10 ** e;
     }
+    /** A tick's value with as many decimals as its step needs (0.05 → "0.15", not "0.1"). */
+    const fmtTick = (v, st) => (v >= 1000 ? fmtRE(v) : v.toFixed(Math.max(0, -Math.floor(Math.log10(st) + 1e-9))));
     const fmtRE = (v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : Math.abs(v - Math.round(v)) > 1e-9 ? v.toFixed(1) : v.toFixed(0));
+    /** The ticks k·step along axis v that land on the figure (screen coordinate i between 20 and L − 20), from wherever the
+     *  origin is: on screen or not, as a zoomed view's rulers need (Helios's rulers off-origin). [k, point, sign] with
+     *  |k| ≥ 1, at most 400. */
+    function rulerTicks(v, step, i, L) {
+      const o0 = P.pt([0, 0, 0])[i], d = P.pt(v.map(x => x * step))[i] - o0;
+      if (!(Math.abs(d) > 1e-9)) return [];
+      let a = (20 - o0) / d, b = (L - 20 - o0) / d;
+      if (a > b) [a, b] = [b, a];
+      const out = [];
+      for (let k = Math.ceil(a); k <= Math.floor(b) && out.length < 400; k++) {
+        if (k === 0) continue;
+        out.push([Math.abs(k), P.pt(v.map(x => x * k * step)), k > 0 ? "+" : "−"]);
+      }
+      return out;
+    }
     function drawRulers(ctx, unit) {
       const W = P.W, H = P.H, c = P.earth, leftSkipX = 46 + 42, bottomSkipY = 76, font = `500 8.5px ${MONO}`;
       const px = (v, horiz) => { const p = P.pt(v); return Math.abs(horiz ? p[0] - c[0] : p[1] - c[1]); };
@@ -2460,17 +2499,14 @@
       const hA = axes[hIdx], perX = px(hA.v, true), stepX = step(perX, 54);
       if (stepX) {
         const yB = H - 8, minorPx = stepX * perX / 2;
-        for (let k = 1; k <= 400; k++) {
-          const pts = [[P.pt(hA.v.map(x => x * k * stepX)), "+"], [P.pt(hA.v.map(x => -x * k * stepX)), "−"]];
-          if (pts.every(([p]) => p[0] <= 20 || p[0] >= W - 20)) break;
-          for (const [p, s] of pts) {
-            if (!(p[0] > 20 && p[0] < W - 20)) continue;
+        for (const [k, p, s] of rulerTicks(hA.v, stepX, 0, W)) {
+          {
             ctx.beginPath(); ctx.moveTo(p[0], yB); ctx.lineTo(p[0], yB - 5); stroke(ctx, rgba(hA.col, 0.6), 1);
             if (minorPx >= 13) {
               const hx = p[0] - (p[0] - c[0]) / (2 * k);
               if (hx > 20 && hx < W - 20) { ctx.beginPath(); ctx.moveTo(hx, yB); ctx.lineTo(hx, yB - 3); stroke(ctx, rgba(hA.col, 0.32), 1); }
             }
-            if (p[0] > leftSkipX && p[0] < W - 152) text(ctx, `${s}${fmtRE(k * stepX)}`, p[0], yB - 12, font, rgba(hA.col, 0.85));
+            if (p[0] > leftSkipX && p[0] < W - 152) text(ctx, `${s}${fmtTick(k * stepX, stepX)}`, p[0], yB - 12, font, rgba(hA.col, 0.85));
           }
         }
         if (c[0] > leftSkipX && c[0] < W - 152) {
@@ -2483,17 +2519,14 @@
       const vA = axes[vIdx], perV = px(vA.v, false), stepV = step(perV, 44);
       if (stepV) {
         const xL = 9, minorPx = stepV * perV / 2;
-        for (let k = 1; k <= 400; k++) {
-          const pts = [[P.pt(vA.v.map(x => x * k * stepV)), "+"], [P.pt(vA.v.map(x => -x * k * stepV)), "−"]];
-          if (pts.every(([p]) => p[1] <= 20 || p[1] >= H - 20)) break;
-          for (const [p, s] of pts) {
-            if (!(p[1] > 20 && p[1] < H - 20)) continue;
+        for (const [k, p, s] of rulerTicks(vA.v, stepV, 1, H)) {
+          {
             ctx.beginPath(); ctx.moveTo(xL, p[1]); ctx.lineTo(xL + 5, p[1]); stroke(ctx, rgba(vA.col, 0.6), 1);
             if (minorPx >= 13) {
               const hy = p[1] - (p[1] - c[1]) / (2 * k);
               if (hy > 20 && hy < H - 20) { ctx.beginPath(); ctx.moveTo(xL, hy); ctx.lineTo(xL + 3, hy); stroke(ctx, rgba(vA.col, 0.32), 1); }
             }
-            if (p[1] > 100 && p[1] < H - bottomSkipY) text(ctx, `${s}${fmtRE(k * stepV)}`, xL + 9, p[1], font, rgba(vA.col, 0.85), "left");
+            if (p[1] > 100 && p[1] < H - bottomSkipY) text(ctx, `${s}${fmtTick(k * stepV, stepV)}`, xL + 9, p[1], font, rgba(vA.col, 0.85), "left");
           }
         }
         if (c[1] > 100 && c[1] < H - bottomSkipY) {
@@ -2945,36 +2978,104 @@
       rung = key;
       for (const b of rungBtns) { const on = b.dataset.rung === key; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
       card.hidden = true; hover = null; cv.title = "";
-      zoomSync();
+      zoomSync(); planetsSync();
       if (o.onRung) o.onRung(key);
       request();
     }
     for (const b of rungBtns) b.addEventListener("click", () => setRung(b.dataset.rung));
+    // The planet-centered views in one menu (Helios's Planets ▾, user request 2026-11-27): "Planets", or "Planets · Mars"
+    // and lit while one of them is on screen, as a view button is; the menu checks the one shown.
+    const planets = root.querySelector(".hso-planets"), planetPill = planets && planets.querySelector(".hp-pill"), planetMenu = planets && planets.querySelector(".hp-menu");
+    function planetsSync() {
+      if (!planets) return;
+      const item = Array.from(planetMenu.querySelectorAll("[data-rung]")).find(b => b.dataset.rung === rung);
+      planetPill.classList.toggle("on", !!item);
+      planetPill.querySelector("span").textContent = item ? `Planets · ${item.textContent}` : "Planets";
+      for (const b of planetMenu.querySelectorAll("[data-rung]")) b.setAttribute("aria-checked", String(b === item));
+      planetMenu.hidden = true; planetPill.setAttribute("aria-expanded", "false");
+    }
+    if (planets) {
+      planetPill.addEventListener("click", () => { planetMenu.hidden = !planetMenu.hidden; planetPill.setAttribute("aria-expanded", String(!planetMenu.hidden)); });
+      planetMenu.addEventListener("click", () => planetsSync());       // (a pick of the view already on screen just closes it)
+      document.addEventListener("pointerdown", (e) => { if (!planets.contains(e.target) && !planetMenu.hidden) planetsSync(); }, true);
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !planetMenu.hidden) planetsSync(); });
+      planetsSync();
+    }
     const linked = /view=(top|side|front|3d)/.exec(location.hash);       // hso.html#view=side opens on that view
     if (linked) [view.az, view.tilt] = PRESETS[linked[1]];
     presetSync();
 
     new ResizeObserver(() => { skyCache = null; request(); }).observe(root);
-    // LEO zoom (live): pinch or ⌘/Ctrl-scroll over the globe, or the + / − buttons; plain scrolling still scrolls the page
+    /** Zoom by `mult` about the point (ax, ay) on the figure: the world point under it stays under it. */
+    function zoomAt(mult, ax, ay) {
+      if (!P) return;
+      const [lo, hi] = zoomRange(rung), f0 = zoomOf(rung), f1 = clamp(f0 * mult, lo, hi);
+      if (Math.abs(f1 - f0) < 1e-9) return;
+      if (rung !== "leo" && ax != null) {
+        // P.base, not P.scale: several wheel events can land between two redraws, and P is a redraw's
+        const base = P.base, k = 1 / (base * f0) - 1 / (base * f1), b = P.basis, d = zoomFocus[rung] || [0, 0, 0];
+        zoomFocus[rung] = d.map((v, i) => v + (b.right[i] * (ax - P.ox) + b.down[i] * (ay - P.oy)) * k);
+      }
+      setZoomOf(rung, f1);
+      zoomSync(); request();
+    }
+    /** A two-finger swipe moves a zoomed view as a page scrolls: the scene follows the fingers. */
+    function panBy(dx, dy) {
+      if (!P || rung === "leo" || zoomIdentity(rung)) return false;
+      const b = P.basis, d = zoomFocus[rung] || [0, 0, 0];
+      zoomFocus[rung] = d.map((v, i) => v + (b.right[i] * dx + b.down[i] * dy) / (P.base * zoomOf(rung)));
+      request();
+      return true;
+    }
+    function resetZoom() {
+      if (P) zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() };   // eased back, as a change of view is
+      delete zoomFocus[rung]; setZoomOf(rung, 1);
+      zoomSync(); request();
+    }
     if (o.leoZoom) {
-      const zoomed = () => rung === "leo" || rung === "interstellar" || rung === "jupiter" || rung === "mars", zoomNow = () => (rung === "interstellar" ? farZoom : rung === "jupiter" ? jupZoom : rung === "mars" ? marsZoom : leoCam.zoom);
-      // LEO 1 to 8; the Interstellar rung out to twice the frame and in to where Jupiter's orbit fills it (the app's 0.5 to 40)
-      // the Jupiter rung from ±300 R_J (the shock's flanks) in to ±1.1 R_J (the footprints): the app's 0.1 to 28
-      // the Mars rung out to Deimos's orbit and in to MAVEN's periapsis (MarsRungLayer.zoomRange, 0.4 to 6)
-      const setZoom = (z) => { if (rung === "interstellar") farZoom = clamp(z, 0.5, 40); else if (rung === "jupiter") jupZoom = clamp(z, 0.1, 28); else if (rung === "mars") marsZoom = clamp(z, 0.4, 6); else { leoCam.zoom = clamp(z, 1, 8); leoCache = null; } request(); };
       cv.addEventListener("wheel", (e) => {
-        if (!zoomed() || !(o.plainWheel || e.ctrlKey || e.metaKey)) return;   // (the app's page does not scroll: its wheel zooms)
-        e.preventDefault();
-        setZoom(zoomNow() * Math.exp(-e.deltaY * 0.01));
+        const pinch = e.ctrlKey || e.metaKey;              // a trackpad pinch arrives as a wheel event with ctrlKey
+        if (!(pinch || o.plainWheel)) return;              // (the demo pages keep their scrolling; the app's page has none)
+        const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+        // a mouse wheel's notches (lines, or ±120 in wheelDelta with no sideways part) zoom; a trackpad's two-finger
+        // swipe pans a zoomed view and otherwise passes through, as in Helios
+        const wheel = e.deltaMode !== 0 || (e.deltaX === 0 && e.wheelDeltaY && e.wheelDeltaY % 120 === 0);
+        if (pinch || wheel) {
+          e.preventDefault();
+          const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+          zoomAt(Math.exp(-dy * (pinch ? 0.01 : 0.002)), x, y);
+        } else if (panBy(e.deltaX, e.deltaY)) e.preventDefault();
       }, { passive: false });
-      const box_ = document.createElement("div");
-      box_.className = "hso-zoom";
-      box_.innerHTML = '<button aria-label="Zoom in" title="Zoom in (or pinch, or ⌘-scroll)">+</button><button aria-label="Zoom out" title="Zoom out">−</button>';
-      const [zin, zout] = box_.querySelectorAll("button");
-      zin.addEventListener("click", () => setZoom(zoomNow() * 1.5));
-      zout.addEventListener("click", () => setZoom(zoomNow() / 1.5));
-      root.appendChild(box_);
-      zoomSync = () => { box_.hidden = !zoomed(); };
+      // two fingers on a touch screen: pinch zooms about their midpoint
+      const touches = new Map();
+      let pinchD = 0;
+      const spread = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+      cv.addEventListener("pointerdown", (e) => {
+        if (e.pointerType !== "touch") return;
+        const r = cv.getBoundingClientRect();
+        touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+        if (touches.size === 2) { pinchD = spread().d; drag = null; }
+      });
+      cv.addEventListener("pointermove", (e) => {
+        if (!touches.has(e.pointerId)) return;
+        const r = cv.getBoundingClientRect();
+        touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+        if (touches.size === 2 && pinchD > 0) { const s2 = spread(); if (s2.d > 0) { zoomAt(s2.d / pinchD, s2.x, s2.y); pinchD = s2.d; } }
+      });
+      const lift = (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinchD = 0; };
+      cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
+      // the chip under the view buttons while a view is zoomed: how far, and back to its own framing
+      const chip = document.createElement("button");
+      chip.className = "hso-zchip"; chip.type = "button"; chip.hidden = true;
+      const rungRow = root.querySelector(".hso-row.rungs");
+      if (rungRow) rungRow.after(chip); else root.appendChild(chip);
+      chip.addEventListener("click", resetZoom);
+      zoomSync = () => {
+        const f = zoomOf(rung), name = (rungBtns.find(b => b.dataset.rung === rung) || {}).textContent || "this";
+        chip.hidden = zoomIdentity(rung);
+        chip.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7 5 11 1M11 1H8M11 1v3M5 7 1 11M1 11h3M1 11V8"/></svg>${f >= 10 ? f.toFixed(0) : f.toFixed(1)}× · Reset view`;
+        chip.title = `Back to the ${name} view's own framing. Scroll or pinch to zoom; a two-finger swipe pans.`;
+      };
       zoomSync();
     }
     return {
