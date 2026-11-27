@@ -3668,6 +3668,7 @@
     box.className = "hso-view";
     box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>View<span class="hv-badge"></span></button>
       <div class="hv-panel" hidden>
+        <div class="hv-grp" data-for="earth">
         <p class="hv-h">Field lines</p>
         <div class="hv-seg" role="group" aria-label="The field the lines are traced through"><button data-model="off">Off</button><button data-model="igrf">IGRF</button><button data-model="t89">T89</button></div>
         <p class="hv-cap"></p>
@@ -3677,28 +3678,41 @@
         <p class="hv-h">Boundaries</p>
         <label class="hv-row"><input type="checkbox" data-view="mp"><span>Magnetopause<small>Lin et al. 2010, Petrinec &amp; Russell 1996 tail</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="bs"><span>Bow shock<small>Jelínek et al. 2012</small></span></label>
-        ${window.Heliosphere ? `<p class="hv-h">Interstellar</p>
+        <p class="hv-note">T01 and the radiation belts are in the Helios app.</p>
+        </div>
+        ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hpModel"><span>Heliosphere model<small>Parker's Rankine heliopause and a spherical termination shock</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="bodies"><span>Dwarf planets and interstellar objects<small>Pluto, Eris, Makemake, Haumea, Sedna, Arrokoth, the Kuiper belt, 1I, 2I and 3I</small></span></label>` : ""}
-        ${window.Jupiter ? `<p class="hv-h">Jupiter</p>
+        <label class="hv-row"><input type="checkbox" data-view="bodies"><span>Dwarf planets and interstellar objects<small>Pluto, Eris, Makemake, Haumea, Sedna, Arrokoth, the Kuiper belt, 1I, 2I and 3I</small></span></label></div>` : ""}
+        ${window.Jupiter ? `<div class="hv-grp" data-for="jupiter"><p class="hv-h">Jupiter</p>
         <label class="hv-row"><input type="checkbox" data-view="jBounds"><span>Magnetopause and bow shock<small>Joy et al. 2002</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jSheet"><span>Current sheet<small>Khurana &amp; Schwarzl 2005</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jTorus"><span>Io plasma torus<small>On the centrifugal equator</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jTubes"><span>Moon flux tubes and Alfvén wings<small>Through JRM33 with Con2020, to the footprints</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jOvals"><span>Moon footprint ovals<small>Where each moon's footprint can fall</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="jLines"><span>Magnetodisc field lines<small>From 8, 15 and 25 R♃</small></span></label>` : ""}
-        <p class="hv-note">T01 and the radiation belts are in the Helios app.</p>
+        <label class="hv-row"><input type="checkbox" data-view="jLines"><span>Magnetodisc field lines<small>From 8, 15 and 25 Jupiter radii</small></span></label></div>` : ""}
+        <p class="hv-none" hidden>This view has no options.</p>
       </div>`;
     host.appendChild(box);
     const btn = box.querySelector(".hv-btn"), panel = box.querySelector(".hv-panel");
     const each = (sel, fn) => box.querySelectorAll(sel).forEach(fn);
+    // The panel lists only what the view on screen draws: the Earth views' field lines and boundaries, or the Jupiter
+    // or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
+    let group = "earth";
+    const groupOf = (r) => (r === "jupiter" || r === "interstellar" ? r : r === "sun" ? "none" : "earth");
+    const showGroup = (r) => {
+      group = groupOf(r);
+      let any = false;
+      each(".hv-grp", g => { g.hidden = g.dataset.for !== group; any = any || !g.hidden; });
+      box.querySelector(".hv-none").hidden = any;
+    };
+    window.addEventListener("hso-rung", (e) => { showGroup(e.detail); sync(); });
     const sync = () => {
       scene.setFieldModel(st.model);
       for (const k of FLAGS) scene.setView(k, st[k]);
       each("[data-model]", b => b.setAttribute("aria-pressed", String(b.dataset.model === st.model)));
       each("[data-view]", c => { c.checked = st[c.dataset.view]; if (c.dataset.view === "lines" || c.dataset.view === "ref") c.disabled = st.model === "off"; });
-      box.querySelector(".hv-badge").textContent = st.model === "off" ? "no field lines" : `${st.model === "t89" ? "T89" : "IGRF"} lines`;
+      box.querySelector(".hv-badge").textContent = group !== "earth" ? "" : st.model === "off" ? "no field lines" : `${st.model === "t89" ? "T89" : "IGRF"} lines`;
       box.querySelector(".hv-cap").textContent = st.model === "off" ? "Nothing is traced."
         : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes."
         : `IGRF-14 with T89 (Tsyganenko 1989) at the moment's Kp, ${scene.kp.toFixed(1)}.`;
@@ -3716,6 +3730,7 @@
     let downAt = null;
     window.addEventListener("pointerdown", (e) => { downAt = !panel.hidden && !box.contains(e.target) ? [e.clientX, e.clientY] : null; }, true);
     window.addEventListener("pointerup", (e) => { if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) shut(); downAt = null; }, true);
+    showGroup(scene.rung || "mag");
     sync();
   }
 
@@ -3742,6 +3757,9 @@
       onOther: (name, t) => {
         if (NOWM) { const k = representative(name); if (k && nowOK(k)) open(k, scrubbed ? t : null); else nowNote(name); return true; }
         const key = representative(name);
+        // live: a craft that is drawn but has no window here yet (the Van Allen Probes, Arase, Geotail, TRACERS) says so;
+        // the view's own fallback names the old demo's three craft
+        if (!key && LIVE) { scene.say(`${name}'s data window is in the Helios app. Helios Live draws its orbit only, for now.`); return true; }
         if (!key) return false;
         open(key, scrubbed ? t : null);
         if (name !== CRAFT[key].name && key !== "sdo") scene.say(`${name}'s data are in Helios; the demo opens ${CRAFT[key].name}, its ${key === "tha" ? "THEMIS" : "Cluster"} example.`);
@@ -4032,8 +4050,10 @@
       fs.classList.toggle("on", on); fs.setAttribute("aria-label", on ? "Leave full screen" : "Full screen");
     });
     if (APP) {                                             // the screen its address describes: #rung=…, ?open=1,thd
-      const rg = /rung=(leo|mag|moon|l1|sun|jupiter|interstellar)/.exec(location.hash);
+      const RUNG = /rung=(leo|mag|moon|l1|sun|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
       if (rg && rg[1] !== "mag") scene.setRung(rg[1]);
+      // an address edited or pasted with another #rung= changes the view (it only changed on a full reload before)
+      window.addEventListener("hashchange", () => { const h = RUNG.exec(location.hash); if (h && h[1] !== scene.rung) scene.setRung(h[1]); });
       for (const k of (new URLSearchParams(location.search).get("open") || "").split(",").filter(Boolean).slice(0, 6)) {
         const key = /^\d$/.test(k) ? +k : k;
         if (Object.hasOwn(CRAFT, key)) open(key);
@@ -4052,7 +4072,7 @@
     const d = new Date(T0 + 7200e3);
     return LIVE ? { sun: null, day: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`, sky: SRC.sky, leoZoom: true, plainWheel: APP, sunClick: true,
                    epochMs: (t) => T0 + t * 1000, heliosphere: "assets/data/heliosphere.json?v=1", jupiter: "assets/data/jupiter.json?v=1",   // the Interstellar rung (js/heliosphere.js)
-                   ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => hashSet("rung", k) } : {}),
+                   ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=39" } } : {};
   }
   /** Live: a station's daily keogram (UCalgary's summary JPEG, 00–24 UT) over the HSO view, Helios's KeogramPanel in

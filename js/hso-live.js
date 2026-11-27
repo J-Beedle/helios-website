@@ -277,6 +277,10 @@
       const l = Math.log10(Math.max(f, 10 ** lo));
       out[i] = Math.max(1, Math.min(255, Math.round((l - lo) / (hi - lo) * 254) + 1));
     }
+    // the flux and the scale ride on the array until set() takes them. One shared "last flux" lost THEMIS's: its
+    // moments' set() ran between the spectrum and the spectrum's own set(), so its export and color range came from
+    // the 8-bit codes (0.037 dex a step, about 9 %).
+    out.flux = flux; out.store = SPEC_RANGE[sp];
     return out;
   }
   /** A record set in the unpacked shape: arrays and their column counts. A spectrum also keeps its unrounded log10
@@ -284,8 +288,10 @@
   function set(fields) {
     const out = { cols: {} };
     for (const [k, [a, c]] of Object.entries(fields)) { out[k] = a; out.cols[k] = c; }
-    if (lastFlux && out.spec && lastFlux.length === out.spec.length) out.specLog = Float32Array.from(lastFlux, f => (f > 0 && isFinite(f) ? Math.log10(f) : NaN));
-    if (out.spec && lastStore) out.store = lastStore;            // the 8-bit scale, for the figure to read it back
+    const own = out.spec && out.spec.flux, flux = own || lastFlux, store = (out.spec && out.spec.store) || lastStore;
+    if (flux && out.spec && flux.length === out.spec.length) out.specLog = Float32Array.from(flux, f => (f > 0 && isFinite(f) ? Math.log10(f) : NaN));
+    if (out.spec && store) out.store = store;                    // the 8-bit scale, for the figure to read it back
+    if (own) delete out.spec.flux;                               // (the log copy is kept; the flux itself is let go)
     lastFlux = null; lastStore = null;
     return out;
   }
@@ -523,6 +529,14 @@
     const [burst, fast] = await Promise.all([runs(`MMS${n}_FGM_BRST_L2`, 2), runs(`MMS${n}_FPI_FAST_L2_DIS-MOMS`, 15)]);
     return { burst, fast };
   }
+  /** FGM as Helios reads it (CDAWeb's "_clean" variables; the data guide §12): a row the instrument team flags
+   *  (flag ≠ 0: saturation, the ±325 nT ringing at a range change near 400 nT, …) loses its vector. cols 0–3 are B and
+   *  |B|, col 4 the flag. Until 2026-11-27 the unflagged variable was drawn as it came. */
+  function fgmClean(r) {
+    const f = r && r.cols && r.cols[4];
+    if (f) for (let i = 0; i < r.n; i++) if (f[i] !== 0 && !Number.isNaN(f[i])) for (let c = 0; c < 4; c++) r.cols[c][i] = NaN;
+    return r;
+  }
   async function mms(n) {
     const sc = `mms${n}`, [a, b] = window_;
     const moms = (sp, st) => [`${sc}_${sp}_energyspectr_omni_fast`, `${sc}_${sp}_numberdensity_fast`, `${sc}_${sp}_bulkv_gse_fast`,
@@ -537,12 +551,12 @@
     // quarter of the bytes of HAPI's CSV and its full float32 digits. HAPI stays as the way back where a subset fails.
     // the survey products first in line: the window opens on them, and the subset service takes requests one by one
     const survey = Promise.all([
-      track(`MMS${n} FGM`, viaCDF(`MMS${n}_FGM_SRVY_L2`, [`${sc}_fgm_b_gse_srvy_l2`], a, b, (P) => hapiChunked(`MMS${n}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2`], a, b, 8, true, P), [], recent)),
+      track(`MMS${n} FGM`, viaCDF(`MMS${n}_FGM_SRVY_L2`, [`${sc}_fgm_b_gse_srvy_l2`, `${sc}_fgm_flag_srvy_l2`], a, b, (P) => hapiChunked(`MMS${n}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2`, `${sc}_fgm_flag_srvy_l2`], a, b, 8, true, P), [], recent).then(fgmClean)),
       track(`MMS${n} FPI ions`, viaCDF(`MMS${n}_FPI_FAST_L2_DIS-MOMS`, moms("dis", false), a, b, (P) => hapi(`MMS${n}_FPI_FAST_L2_DIS-MOMS`, moms("dis", false), a, b, true, false, P), [`${sc}_dis_energy_fast`], recent)),
       track(`MMS${n} FPI electrons`, viaCDF(`MMS${n}_FPI_FAST_L2_DES-MOMS`, moms("des", true), a, b, (P) => hapi(`MMS${n}_FPI_FAST_L2_DES-MOMS`, moms("des", true), a, b, true, false, P), [`${sc}_des_energy_fast`], recent)),
     ]);
     const burst = Promise.all([
-      track(`MMS${n} burst FGM`, viaCDF(`MMS${n}_FGM_BRST_L2`, [`${sc}_fgm_b_gse_brst_l2`], ba, bb, (P) => hapiChunked(`MMS${n}_FGM_BRST_L2@0`, [`${sc}_fgm_b_gse_brst_l2`], ba, bb, 6, false, P), [], recent)),
+      track(`MMS${n} burst FGM`, viaCDF(`MMS${n}_FGM_BRST_L2`, [`${sc}_fgm_b_gse_brst_l2`, `${sc}_fgm_flag_brst_l2`], ba, bb, (P) => hapiChunked(`MMS${n}_FGM_BRST_L2@0`, [`${sc}_fgm_b_gse_brst_l2`, `${sc}_fgm_flag_brst_l2`], ba, bb, 6, false, P), [], recent).then(fgmClean)),
       track(`MMS${n} burst FPI ions`, viaCDF(`MMS${n}_FPI_BRST_L2_DIS-MOMS`, bmoms("dis", false), ba, bb, (P) => hapi(`MMS${n}_FPI_BRST_L2_DIS-MOMS`, bmoms("dis", false), ba, bb, false, false, P), [`${sc}_dis_energy_brst`], recent)),
       track(`MMS${n} burst FPI electrons`, viaCDF(`MMS${n}_FPI_BRST_L2_DES-MOMS`, bmoms("des", true), ba, bb, (P) => hapiChunked(`MMS${n}_FPI_BRST_L2_DES-MOMS`, bmoms("des", true), ba, bb, 3, false, P), [`${sc}_des_energy_brst`], recent)),
     ]).catch((e) => { console.warn(e); return null; });
@@ -2441,7 +2455,7 @@
       const [mec, mom, fg] = await Promise.all([
         hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`${sc}_mec_quat_eci_to_bcs`, `${sc}_mec_quat_eci_to_gse`], ms0 - 210e3, ms0 + 210e3, true),
         hapi(`MMS${n}_HPCA_SRVY_L2_MOMENTS`, [`${sc}_hpca_${HPCA_VAR[sp]}_ion_bulk_velocity`], ms0 - 30e3, ms0 + 40e3, true).catch(() => null),
-        hapi(`MMS${n}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2`], ms0 - 2e3, ms0 + 12e3, true).catch(() => null),
+        hapi(`MMS${n}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2_clean`], ms0 - 2e3, ms0 + 12e3, true).catch(() => null),
       ]);
       // the spin phase: MEC's 30-s samples unwrapped with the nominal rate, interpolated to the sector-0 sweep
       const ts = [], ps = [];
@@ -2488,14 +2502,15 @@
       return got[0] && got[1] ? got : null;
     };
     const [fast, pot] = await Promise.all([
-      read(`MMS${n}_EDP_FAST_L2_DCE`, `${sc}_edp_epoch_fast_l2`, [`${sc}_edp_dce_gse_fast_l2`], a, b),
+      read(`MMS${n}_EDP_FAST_L2_DCE`, `${sc}_edp_epoch_fast_l2`, [`${sc}_edp_dce_gse_fast_l2`, `${sc}_edp_quality_fast_l2`], a, b),
       read(`MMS${n}_EDP_FAST_L2_SCPOT`, `${sc}_edp_epoch_fast_l2`, [`${sc}_edp_scpot_fast_l2`], a, b),
     ]);
     const secs = (ep) => Float64Array.from(ep.data, ms => sec(ms));
     const comp = (v, c, q) => Float64Array.from({ length: v.n }, (_, i) => { const x = v.data[i * v.elems + c]; return Math.abs(x) < 1e30 && !(q && q.data[i] === 0) ? x : NaN; });
     const sets = {};
     if (fast) {                                              // Helios's tiers: native 32 Hz, 0.15 s and 4.5 s box means
-      const [ep, e] = fast, t = secs(ep), C3 = [0, 1, 2].map(c => comp(e, c));
+      // quality 0 (very bad: a saturated or disabled probe, an eclipse) is dropped; 1–3 and the fill are kept, as Helios
+      const [ep, e, q] = fast, qOK = q && q.n === e.n ? q : null, t = secs(ep), C3 = [0, 1, 2].map(c => comp(e, c, qOK));
       sets.efiN = set({ t: [f64(t), 1], e: [stack(C3.map(f32), 0, 3), 3] });
       for (const [k, w] of [["efi15", 0.15], ["efi45", 4.5]]) { const F = boxcar(t, C3, w); sets[k] = set({ t: [f64(F.t), 1], e: [stack(F.cols.map(f32), 0, 3), 3] }); }
       sets.efi = sets.efi15;

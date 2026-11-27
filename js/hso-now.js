@@ -593,7 +593,10 @@
   const scaleColor = (v) => NOAA_COL[Math.max(0, Math.min(5, v ?? 0))];
   /** NOAA's G level for a Kp in thirds: 4.67 (5−) is G1, 8.67 (9−) still G4. */
   const kpG = (k) => (k >= 8.99 ? 5 : k >= 7.66 ? 4 : k >= 6.66 ? 3 : k >= 5.66 ? 2 : k >= 4.66 ? 1 : 0);
-  const kpColor = (k) => (!isFinite(k) ? "#6c6c74" : k >= 7 ? "#d11a1a" : k >= 5 ? "#e8720c" : k >= 4 ? "#d9a400" : "#2e9e4f");   // the Kp figure's bands
+  // The Kp colors change where NOAA's words do: 4− is "active", 5− is G1, 7− is G3 (Kp's thirds: 3.67, 4.67, 6.67).
+  // They changed at whole Kp before, so 5− showed the "active" yellow beside "G1 geomagnetic storm".
+  const KP_LEVELS = [[0, "#2e9e4f"], [3.66, "#d9a400"], [4.66, "#e8720c"], [6.66, "#d11a1a"]];
+  const kpColor = (k) => { if (!isFinite(k)) return "#6c6c74"; let c = KP_LEVELS[0][1]; for (const [m, h] of KP_LEVELS) if (k >= m) c = h; return c; };
   /** A small level dot, in the ToolsKit's way of marking a level beside text. */
   const dot = (c, title) => `<i class="np-dot" style="--c:${c}"${title ? ` title="${esc(title)}"` : ""}></i>`;
   /** A NOAA scale level as a pill: plain at level 0, NOAA's color from level 1. */
@@ -665,7 +668,7 @@
     const hp = (data.hpS || []).filter(q => q.t >= a);
     return { a, b, marks: [{ t: now, color: NOW_COL, label: "now" }], rows: [
       { key: "nw_kp", title: "Kp", label: "Kp", short: "Kp", unit: "", yRange: [0, 9],
-        lines: [{ color: "#000000", label: "Kp", data: steps(obs), bands: K.KP_BANDS }, { color: "#8a8c94", label: "forecast", data: steps(fc) }] },
+        lines: [{ color: "#000000", label: "Kp", data: steps(obs), bands: KP_LEVELS }, { color: "#8a8c94", label: "forecast", data: steps(fc) }] },
       { key: "nw_dst", title: "Dst", label: "Dst", short: "Dst", unit: "(nT)", zero: true, guides: [[-50, LVL[1], "−50"], [-100, LVL[2], "−100"]],
         lines: [{ color: K.COL.x, label: "Dst", data: (data.dst || []).filter(q => q.t >= a - 3600e3) }] },
       { key: "nw_hp", title: "Aurora power", label: "Aurora", short: "HP", unit: "(GW)",
@@ -788,7 +791,7 @@
   }
   const last = (a) => (a && a.length ? a[a.length - 1] : null);
   /** A flux in W/m² as a flare class, and NOAA's R level for it (M1 is R1, M5 R2, X1 R3, X10 R4, X20 R5). */
-  const xrayClass = (fx) => { if (!(fx > 0)) return "—"; const [c, b] = fx >= 1e-4 ? ["X", 1e-4] : fx >= 1e-5 ? ["M", 1e-5] : fx >= 1e-6 ? ["C", 1e-6] : fx >= 1e-7 ? ["B", 1e-7] : ["A", 1e-8]; return `${c}${(fx / b).toFixed(1)}`; };
+  const xrayClass = (fx) => { if (!(fx > 0)) return "—"; const [c, b] = fx >= 1e-4 ? ["X", 1e-4] : fx >= 1e-5 ? ["M", 1e-5] : fx >= 1e-6 ? ["C", 1e-6] : fx >= 1e-7 ? ["B", 1e-7] : ["A", 1e-8]; return `${c}${(Math.floor(fx / b * 10 + 1e-9) / 10).toFixed(1)}`; };   // truncated, as NOAA writes it: 9.96e-6 is C9.9, not "C10.0"
   const xrayR = (fx) => (fx >= 2e-3 ? 5 : fx >= 1e-3 ? 4 : fx >= 1e-4 ? 3 : fx >= 5e-5 ? 2 : fx >= 1e-5 ? 1 : 0);
   const protS = (v) => (v >= 1e5 ? 5 : v >= 1e4 ? 4 : v >= 1e3 ? 3 : v >= 100 ? 2 : v >= 10 ? 1 : 0);
   /** The newest X-ray class, ≥10 MeV protons and ≥2 MeV electrons, each with NOAA's level for it. */

@@ -133,8 +133,11 @@
   }
   const linOutline = (phiA, phiB, B) => linEdge(phiA, 1, B).concat(linEdge(phiB, -1, B).reverse());
 
-  /** Shue's and Jelínek's parameters, Lin's drivers and the P&R tail for one minute of OMNI. */
-  function boundary(w, tilt) {
+  /** Shue's and Jelínek's parameters, Lin's drivers and the P&R tail for one minute of OMNI. theta is the GSE → GSM
+   *  angle, atan2(D_y, D_z) of the dipole in GSE: Lin et al. (2010) is a GSM model, so its azimuth φ is the GSE azimuth
+   *  plus theta (MagnetosphereModel.swift's Lin2010, the 2026-11-08 audit). Written straight into GSE, the cusps and the
+   *  north–south asymmetry sat up to 33° (4.5 R_E at the demo's moment) from the traced field lines. */
+  function boundary(w, tilt, theta = 0) {
     const Dp = w.n > 0 && w.v > 0 ? 2e-6 * w.n * w.v * w.v : NaN;
     const dp = pressure(isFinite(Dp) ? Dp : 2.0), bz = isFinite(w.bz) ? w.bz : 0;
     const B = {
@@ -142,11 +145,11 @@
       mpR0: (10.22 + 1.29 * Math.tanh(0.184 * (bz + 8.14))) * Math.pow(dp, -1 / 6.6),
       mpAlpha: Math.max((0.58 - 0.007 * bz) * (1 + 0.024 * Math.log(dp)), 0.05),
       bsR0: 15.02 * Math.pow(dp, -1 / 6.55),
-      lin: { pd: dp, pm: Lin.pm(w.bt), bz, tilt },
+      lin: { pd: dp, pm: Lin.pm(w.bt), bz, tilt, theta },
       pr: { pd: Math.max(dp, 0.1), bz },
     };
     B.rhoInf = PR.asym(B.pr);
-    B.key = [B.dp, B.bz, B.ab, B.mach, B.lin.pm, tilt].map(v => v.toFixed(4)).join("|");
+    B.key = [B.dp, B.bz, B.ab, B.mach, B.lin.pm, tilt, theta].map(v => v.toFixed(4)).join("|");
     return B;
   }
   /** Where a GSE position sits against the boundaries (RegionLocator.swift). */
@@ -161,7 +164,12 @@
     const deg = th * 180 / Math.PI;
     if (r < 4.5) return ["Inner magnetosphere", 0x9FC0FF];
     if (deg < 60) return ["Dayside magnetosphere", 0x9FC0FF];
-    if (deg > 120) return [Math.abs(m[2]) > 4 ? "Magnetotail lobe" : "Plasma sheet", 0xFF8C4D];
+    if (deg > 120) {
+      // the plasma sheet lies about the hinged neutral sheet, z_GSM = tan ψ · min(−x, 12), 4 R_E either side
+      // (RegionLocator.swift; |z_GSE| > 4 read "lobe" for most of MMS's 2017 tail season)
+      const th0 = B.lin.theta || 0, zGSM = m[1] * Math.sin(th0) + m[2] * Math.cos(th0);
+      return [Math.abs(zGSM - Math.tan(B.lin.tilt || 0) * Math.min(-m[0], 12)) > 4 ? "Magnetotail lobe" : "Plasma sheet", 0xFF8C4D];
+    }
     return ["Magnetosphere", 0x9FC0FF];
   }
 
@@ -267,19 +275,22 @@
       return a.map((v, k) => v + (b[k] - v) * f);
     };
     const tiltAt = (t) => Math.asin(clamp(frameAt("sm", t)[2], -1, 1));
+    /** The GSE → GSM angle: the dipole (SM's Z axis, the frame's third column) seen in GSE's Y–Z plane. */
+    const gsmAt = (t) => { const M = frameAt("sm", t); return Math.atan2(M[5], M[8]); };
 
     // ── the boundaries for the minute on screen, kept until the wind changes ──
     let G = null;
     function geometry(t) {
-      const w = winds.at(t), B = boundary(w, tiltAt(w.t));
+      const w = winds.at(t), B = boundary(w, tiltAt(w.t), gsmAt(w.t));
       if (G && G.B.key === B.key) return G;
-      const bs = bsOutline(B).map(p => aberrate(p, B.ab)), mp = linOutline(0, Math.PI, B).map(p => aberrate(p, B.ab));
+      // the loop the top view strokes is Lin's surface cut by the GSE X–Y plane: Lin's azimuths θ and θ + π
+      const bs = bsOutline(B).map(p => aberrate(p, B.ab)), mp = linOutline(B.lin.theta, B.lin.theta + Math.PI, B).map(p => aberrate(p, B.ab));
       G = { B, w, bs, mp, wire: null, ghosts: [] };
       for (const [dt, a] of [[-3600, 0.55], [-7200, 0.30]]) {
         const gw = winds.at(t + dt);
         if (!(gw.gap < 5400)) continue;
-        const gb = boundary(gw, tiltAt(gw.t));
-        G.ghosts.push({ alpha: a, pts: linOutline(0, Math.PI, gb).map(p => aberrate(p, gb.ab)) });
+        const gb = boundary(gw, tiltAt(gw.t), gsmAt(gw.t));
+        G.ghosts.push({ alpha: a, pts: linOutline(gb.lin.theta, gb.lin.theta + Math.PI, gb).map(p => aberrate(p, gb.ab)) });
       }
       clipTopology();
       return G;
@@ -291,7 +302,7 @@
       const rhoT = shueR(Math.PI / 2, B.mpR0, B.mpAlpha);
       const bso = bsOutline(B);
       G.wire = {
-        mp: psis.map(psi => linOutline(psi, psi + Math.PI, B).map(([x, r]) => aberrate([x, r * Math.cos(psi), r * Math.sin(psi)], B.ab))),
+        mp: psis.map(psi => { const g = psi - B.lin.theta; return linOutline(psi, psi + Math.PI, B).map(([x, r]) => aberrate([x, r * Math.cos(g), r * Math.sin(g)], B.ab)); }),
         mpRings: xs.map(x => [x, ring(x, tailRho(x, rhoT, B.rhoInf, B.mpAlpha, B.pr))]),
         bs: psis.map(psi => bso.map(([x, r]) => aberrate([x, r * Math.cos(psi), r * Math.sin(psi)], B.ab))),
         bsRings: xs.map(x => [x, bsRho(x, B)]).filter(([, r]) => r !== null).map(([x, r]) => [x, ring(x, r)]),
@@ -304,9 +315,9 @@
     function insideMP(p, B, tails) {
       const m = deaberrate(p, B.ab), r = len3(m);
       if (r < 1e-6) return true;
-      const th = Math.acos(clamp(m[0] / r, -1, 1)), phi = Math.atan2(m[2], m[1]);
+      const th = Math.acos(clamp(m[0] / r, -1, 1)), phi = Math.atan2(m[2], m[1]) + B.lin.theta;   // Lin's azimuth: GSE's plus θ
       if (th <= Math.PI / 2) return r < Lin.radius(th, phi, B.lin);
-      const k = Math.round(((phi + TAU) % TAU) / TAU * 72) % 72, e = tails[k];
+      const k = Math.round((((phi % TAU) + TAU) % TAU) / TAU * 72) % 72, e = tails[k];
       return Math.hypot(m[1], m[2]) < tailRho(m[0], e.rhoT, B.rhoInf, e.alpha, B.pr);
     }
     function clipTopology() {
@@ -2211,10 +2222,12 @@
       if (vis > 0.05) {
         const psi = clamp(B.lin.tilt, -0.6, 0.6), zNS = (x) => Math.tan(psi) * Math.min(-x, 12);
         const xs = Array.from({ length: 26 }, (_, i) => -10 - 50 * i / 25);
-        path(ctx, xs.map(x => [x, 0, zNS(x) + 2.5]).concat(xs.slice().reverse().map(x => [x, 0, zNS(x) - 2.5])));
+        // the sheet is GSM's: a point z_GSM above the Sun–Earth line is at GSE (z sin θ, z cos θ) in Y–Z
+        const sT = Math.sin(B.lin.theta || 0), cT = Math.cos(B.lin.theta || 0), ns = (x, z) => [x, z * sT, z * cT];
+        path(ctx, xs.map(x => ns(x, zNS(x) + 2.5)).concat(xs.slice().reverse().map(x => ns(x, zNS(x) - 2.5))));
         ctx.closePath(); ctx.fillStyle = tailShade(ctx, 0xffa050, 0.10 * vis); ctx.fill();
-        path(ctx, xs.map(x => [x, 0, zNS(x)])); stroke(ctx, tailShade(ctx, 0xff8c4d, 0.5 * vis), 0.9, [5, 4]);
-        if (vis > 0.3) { const q = P.pt([-30, 0, zNS(-30) + 4.5]); text(ctx, "plasma sheet", q[0], q[1], `8px ${MONO}`, rgba(0xffa050, 0.6 * vis)); }
+        path(ctx, xs.map(x => ns(x, zNS(x)))); stroke(ctx, tailShade(ctx, 0xff8c4d, 0.5 * vis), 0.9, [5, 4]);
+        if (vis > 0.3) { const q = P.pt(ns(-30, zNS(-30) + 4.5)); text(ctx, "plasma sheet", q[0], q[1], `8px ${MONO}`, rgba(0xffa050, 0.6 * vis)); }
       }
       // the dipole's L = 4, 6.5 and 9 shells where they cross its equator, and the noon–midnight lines when tilted
       const SM = frameAt("sm", time), dip = (x, y, z) => mul(SM, [x, y, z]);
@@ -2549,7 +2562,7 @@
       get fieldModel() { return fieldModel; },
       get kp() { return S.kp ?? 2; },
       setTopology(d) { topo = d; clipTopology(); request(); },
-      setRung,
+      setRung, get rung() { return rung; },
       say,
       redraw: request,
       /** A new solar-wind set (the OMNI shape: t in s, b, bx, by, bz, v, n, p): the boundaries are drawn from it. */
@@ -2557,13 +2570,13 @@
       /** The drawn boundaries' numbers at t (s): the wind sample they use, Shue's standoff, Jelínek's nose and the nose of
        *  Lin's surface, R_E; dpAssumed where the sample has no pressure and the default 2 nPa stands in. */
       boundaryAt(t) {
-        const w = winds.at(t), B = boundary(w, tiltAt(w.t));
+        const w = winds.at(t), B = boundary(w, tiltAt(w.t), gsmAt(w.t));
         return { w, mpR0: B.mpR0, bsR0: B.bsR0, linR0: Lin.radius(0, 0, B.lin), dp: B.dp, bz: B.bz, dpAssumed: !(w.n > 0 && w.v > 0) };
       },
       /** Each drawn spacecraft (the Moon left out) against the model boundaries at t (region(): Shue 1998 and Jelínek
        *  2012 in the aberrated frame): [{ name, region, color, r (R_E) }]. MMS1–4 share one entry (MMS1's orbit). */
       regionsAt(t) {
-        const B = boundary(winds.at(t), tiltAt(t)), out = [];
+        const B = boundary(winds.at(t), tiltAt(t), gsmAt(t)), out = [];
         const add = (nm, p) => { if (!p) return; const [reg, col] = region(p, B); out.push({ name: nm, region: reg, color: rgba(col), r: len3(p) }); };
         add("MMS1–4", orbitAt(t));
         for (const th of S.themis) add(`THEMIS-${th.id}`, posAt(th, t));

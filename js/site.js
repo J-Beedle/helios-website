@@ -140,18 +140,18 @@
     $$("img", row).forEach(i => i.addEventListener("load", sync));
   });
 
-  // ── how it was built: the milestones and the TestFlight builds on a calendar from May to October ──
+  // ── how it was built: the milestones and the TestFlight builds on a calendar from May to November ──
   const axis = $(".devline .axis");
   if (axis) {
     const BUILDS = ["2026-09-03", "2026-09-04", "2026-09-04", "2026-09-08", "2026-09-08", "2026-09-09", "2026-09-11",
-                    "2026-09-13", "2026-09-17", "2026-09-24", "2026-10-12", "2026-10-18", "2026-10-24", "2026-10-26"];
-    const at = (iso) => {                         // a month to each sixth of the axis, as the columns under it
+                    "2026-09-13", "2026-09-17", "2026-09-24", "2026-10-12", "2026-10-18", "2026-10-24", "2026-10-26", "2026-11-11"];
+    const MONTHS_N = 7, at = (iso) => {            // a month to each seventh of the axis, as the columns under it
       const [y, m, d] = iso.split("-").map(Number);
-      return (m - 5 + (d - 0.5) / new Date(Date.UTC(y, m, 0)).getUTCDate()) / 6;
+      return (m - 5 + (d - 0.5) / new Date(Date.UTC(y, m, 0)).getUTCDate()) / MONTHS_N;
     };
     const mark = (cls, x, nudge = 0) =>
       axis.insertAdjacentHTML("beforeend", `<i class="${cls}" style="left:calc(${(x * 100).toFixed(2)}% + ${nudge}px)"></i>`);
-    for (let k = 1; k < 6; k++) mark("tick", k / 6);
+    for (let k = 1; k < MONTHS_N; k++) mark("tick", k / MONTHS_N);
     const seen = {};
     BUILDS.forEach(d => { seen[d] = (seen[d] || 0) + 1; mark("build", at(d), (seen[d] - 1) * 8); });
     $$(".devline [data-date]").forEach(li => mark(li.classList.contains("now") ? "dot now" : "dot", at(li.dataset.date)));
