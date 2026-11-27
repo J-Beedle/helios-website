@@ -4230,14 +4230,17 @@
       .then((r) => ({ n: r.n, t: Array.from(r.t, (s) => T0 + s * 1000), cols: r.cols }));
   }
   /** What the HSO view needs beyond the scene: the live page has no SDO map yet, and its own day. */
-  /** Live: the Sun on the Sun rung as SDO saw it at the moment — AIA 193 Å, Helioviewer's render (the SDO window's
-   *  source) at 4.8″ a pixel, with the disc's radius in that picture's pixels from Earth's distance that day (the solar
-   *  radius is 959.63″ at 1 AU). The present uses the latest image. */
+  /** Live: the images the Sun rung's globe is built from (hsoview.js sunGlobe) — AIA 193 Å, Helioviewer's renders (the
+   *  SDO window's source) at 4.8″ a pixel. Seven, as Helios takes them (SunSurface.frameTimes): the moment, then six on
+   *  a fixed grid every 27.2753/6 days back through the rotation before it, so nearby moments share them. Helioviewer
+   *  scales every render to the Sun as seen from 1 au: the disc's radius is 959.63″/4.8 = 199.9 px whatever the date
+   *  (measured 2026-11-27 on HMI renders at perihelion and aphelion). The present uses the latest image. */
   function sunDisc() {
-    const ms = SRC.now ? Date.now() - 20 * 60e3 : SRC.at;
-    const n = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * n) * Math.PI / 180;
-    const au = 1.00014 - 0.01671 * Math.cos(g) - 0.00014 * Math.cos(2 * g);
-    return { url: hvURL(SDO_BY["0193"], ms, 512), discPx: 959.63 / au / 4.8, sizePx: 512, label: "SDO 193 Å" };
+    const ms = SRC.now ? Date.now() - 20 * 60e3 : SRC.at, step = 27.2753 / 6 * 864e5, grid = Math.floor(ms / step) * step, times = [ms];
+    for (let k = 0; k < 6; k++) if (ms - (grid - k * step) > 6 * 3600e3) times.push(grid - k * step);
+    if (times.length < 7) times.push(grid - 6 * step);
+    const ch = SDO_BY["0193"];
+    return { frames: times.map(t => ({ ms: t, url: hvURL(ch, t, 512) })), url: hvURL(ch, ms, 512), ms, discPx: 959.63 / 4.8, sizePx: 512, label: "SDO 193 Å" };
   }
   function viewOpts() {
     const d = new Date(T0 + 7200e3);
