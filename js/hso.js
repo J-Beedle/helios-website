@@ -2482,7 +2482,7 @@
         <div class="fw-cuts" hidden><span class="fc-l">VDF cuts</span><span class="fc-chips"></span>${HAS_CRESCENT ? `<button class="fc-cres" title="${esc(CRESCENT_HELP)}">Crescent</button>` : ""}<div class="fw-add"><button class="pick fc-add" aria-haspopup="menu" aria-expanded="false" title="Add a VDF cut: a species at the current time. Then drag its numbered line, or type its time in its column."><b>+</b>Add</button><div class="pick-menu fc-menu" role="menu" hidden></div></div></div>
         <div class="fw-range"><button class="fw-ic fw-csv" aria-label="Save this window's data as CSV" title="Save the data as CSV files, as the window draws them. Each subplot is one file. They come in a zip with a README.">${CSV}</button><button class="fw-ic fw-save" aria-label="Save this figure as a PNG" title="Save this figure as a PNG, as it is drawn: its range, subplots, LMN frame, painted regions and VDF cuts">${SAVE}</button><button class="fw-reset" hidden aria-label="Reset the time range" title="Reset the trimmed time range to the full ±window (or double-click the figure)">${RESET}</button><button class="pick fw-rb" aria-haspopup="listbox" aria-expanded="false"><span></span>${CHEV}</button><div class="pick-menu" role="listbox" aria-label="Time range" hidden>${WINDOW_CHOICES.map(m => `<button role="option" data-m="${m}">${rangeLabel(m)}</button>`).join("")}</div></div>
       </div>
-      <p class="fw-banner" hidden></p>
+      <div class="fw-banner" role="note" hidden><p class="fw-bt"></p><button class="fw-bx" type="button" aria-label="Dismiss this note" title="Dismiss this note. It comes back if the window's data change.">×</button></div>
       <div class="fw-main">
         <aside class="fw-side tk" aria-label="Figure and analysis tools" hidden></aside>
         <div class="fw-body"><canvas class="fw-plot" aria-label="The window's data: magnetic field, spectrograms, moments and currents"></canvas><canvas class="fw-over" aria-hidden="true"></canvas><p class="panel-loading" hidden></p></div>
@@ -2839,8 +2839,11 @@
       Object.assign(W.lmn, { frame: null, draft: false, error: null });
       if (W.lmn.range) W.lmn.range = null;
       el.setAttribute("aria-label", `${Cr.name} data`);
-      const ban = $(".fw-banner", el);                       // a craft-level note, as Helios's (Cluster-2's dead CIS)
-      ban.hidden = !data.banner; ban.textContent = data.banner || "";
+      // a craft-level note, as Helios's (Cluster-2's dead CIS). Its × hides it until its text changes (Helios's dismissedNote).
+      const ban = $(".fw-banner", el), note = data.banner || "";
+      $(".fw-bt", ban).textContent = note;
+      ban.hidden = !note || W.dismissedNote === note;
+      $(".fw-bx", ban).onclick = () => { W.dismissedNote = note; ban.hidden = true; relayout(); };
       const pb = $(".fw-pb", el);
       pb.style.setProperty("--c", Cr.col); $("span", pb).textContent = Cr.name;
       pickerMenu();

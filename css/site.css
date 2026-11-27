@@ -1040,7 +1040,12 @@ body.solo-hso #stage { position: fixed; inset: 0; height: auto; min-height: 0; m
 .cc-n { color: #919199; font-size: 10.5px; margin-top: 6px !important; white-space: normal; }
 
 .fw-banner { flex: none; margin: 0; padding: 6px 12px; background: #2b2d32; color: #e3e3eb; border-left: 3px solid #ffc44d; font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; text-align: left; border-top: 1px solid rgba(255, 255, 255, 0.06); }   /* a caution, as the tools sidebar's (.tk-caution): light text by an amber bar, not gold text */
+.fw-banner { display: flex; align-items: flex-start; gap: 10px; }
 .fw-banner[hidden] { display: none; }
+.fw-bt { flex: 1; margin: 0; }
+.fw-bx { flex: none; width: 20px; height: 20px; margin: -1px -4px 0 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #aeaeb6; font: 400 17px/20px -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+.fw-bx:hover { background: rgba(255, 255, 255, 0.1); color: #f2f2fa; }
+.fw-bx:focus-visible { outline: 2px solid #8fd3ff; outline-offset: 1px; }
 
 /* the info badges on a data window (hso.js placeBadges): beside the coverage bar's "Burst" where burst is hatched, and
    beside the E subplot; the card says what the figure draws there */
