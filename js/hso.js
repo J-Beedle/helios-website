@@ -929,6 +929,9 @@
     hgPp: { title: "FIPS Pₚ", label: "P_{p}", unit: "(nPa)", w: 0.8, log: true, lines: [Sc("fipsm", "p", 0, FLUX_COL[1], "P_{p}")] },
     hgAlt: { title: "Altitude", label: "Altitude", unit: "(km)", w: 0.8, lines: [Sc("alt", "km", 0, COL.mag, "|r| − R_{M}")] },
     pspR: { title: "Heliocentric distance", label: "r", unit: "(R☉)", w: 0.7, lines: [Sc("dis", "r", 0, FLUX_COL[0], "r")] },
+    // Solar Orbiter: SWA-PAS's proton temperature, and the distance from the Sun (hourly)
+    soloT: { title: "Proton T  (SWA-PAS)", label: "T_{p}", unit: "(eV)", w: 0.9, log: true, lines: [Sc("dis", "tp", 0, FLUX_COL[0], "T_{p}")] },
+    soloR: { title: "Heliocentric distance", label: "r", unit: "(AU)", w: 0.7, lines: [Sc("orb", "r", 0, FLUX_COL[0], "r")] },
   };
   for (const [k, c] of [["exbX", 0], ["exbY", 1], ["exbZ", 2]])
     KINDS[k] = { title: `E×B/B² vs V⊥  · ${"xyz"[c]}`, label: `V⊥_{${"xyz"[c]}}`, unit: "(km/s)", w: 0.8, zero: true, lazy: "edp", comp: c,
@@ -1079,13 +1082,23 @@
                vi: { title: "Proton velocity  V  (RTN, SPAN-I partial)", lines: [Vc("dis", "v", 0, COL.x, "R"), Vc("dis", "v", 1, COL.y, "T"), Vc("dis", "v", 2, COL.z, "N")] },
                swSpeed: { title: "Flow speed  (SPAN-I, partial)" } },
   };
+  MISSIONS.solo = {
+    sections: [["MAG", ["b"]], ["SWA · PAS", ["n", "vi", "swSpeed", "soloT"]], ["Orbit", ["soloR"]], ["SWA · EAS", [NA("EAS electron spectrogram")]]],
+    stack: ["b", "n", "vi", "swSpeed", "soloT"],
+    relabel: { b: { title: "B — magnetic field (RTN)", label: "B RTN", lines: [Sc("fgm", "b", 3, COL.mag, "|B|"), Vc("fgm", "b", 0, COL.x, "R"), Vc("fgm", "b", 1, COL.y, "T"), Vc("fgm", "b", 2, COL.z, "N")] },
+               // RPW's density (AMDA) ends on 2025-04-24: after that the line and its name go (`optional`)
+               n: { title: "Density  Nᵢ (SWA-PAS) / Nₑ (RPW)", titleAlone: "Density  Nᵢ (SWA-PAS)",
+                    lines: [Sc("dis", "n", 0, COL.ni, "N_{i} PAS"), Object.assign(Sc("rpw", "n", 0, COL.ne, "N_{e} RPW"), { optional: true })] },
+               vi: { title: "Proton velocity  V  (RTN, SWA-PAS)", lines: [Vc("dis", "v", 0, COL.x, "R"), Vc("dis", "v", 1, COL.y, "T"), Vc("dis", "v", 2, COL.z, "N")] },
+               swSpeed: { title: "Flow speed  (SWA-PAS)" } },
+  };
   // MESSENGER in orbit (Helios's fetchMESSENGER): MAG, FIPS and the altitude; the observed densities by species are the app's
   MISSIONS.messenger = {
     sections: [["MAG", ["b"]], ["FIPS", ["hgFips", "n", "hgTp", "hgPp", NA("Observed densities  H⁺ He²⁺ He⁺ Na⁺ O⁺")]], ["Orbit", ["hgAlt"]]],
     stack: ["b", "hgFips", "n", "hgTp", "hgAlt"],
     relabel: { b: { title: "B — magnetic field (MSO)", label: "B MSO" }, n: { title: "Proton density  nₚ (FIPS)", lines: [Sc("fipsm", "n", 0, COL.ni, "N_{p}")] } },
   };
-  for (const k of ["tha", "c4", "omni", "l1", "goes", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp", "messenger"]) MISSIONS[k].presets = [["Default", MISSIONS[k].stack]];
+  for (const k of ["tha", "c4", "omni", "l1", "goes", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp", "solo", "messenger"]) MISSIONS[k].presets = [["Default", MISSIONS[k].stack]];
   /** The subplot `key` as the given mission draws it. */
   function kindOf(mission, key) {
     const k = KINDS[key], r = MISSIONS[mission].relabel && MISSIONS[mission].relabel[key];
@@ -1400,6 +1413,14 @@
         out.lines = own.concat(over);
         if (E.logY != null) out.log = E.logY;
         return out;
+      });
+      // An `optional` line whose data this window does not have is neither drawn nor named in the legend, and the
+      // row takes its title without it (Solar Orbiter's RPW density, which ends in April 2025)
+      rows = rows.map((r) => {
+        if (r.spec || !r.lines.some(ln => ln.optional)) return r;
+        const lines = r.lines.filter(ln => !ln.optional || (D.sv[ln.ds] && D.sv[ln.ds].t.length > 0));
+        if (!lines.length || lines.length === r.lines.length) return r;
+        return Object.assign({}, r, { lines }, r.titleAlone ? { title: r.titleAlone } : {});
       });
       const R = cfg.lmn ? cfg.lmn.R : null;
       const cvr = LIVE && mission === "mms" && D0.craft && D0.craft[D0.n] ? D0.craft[D0.n].coverage || null : null, tier = D.tier || "native";
@@ -2417,13 +2438,14 @@
     geotail: { name: "Geotail", col: "#9fb3c8", mission: "geotail", family: ["geotail"] },
     ts1: { name: "TRACERS-1", col: "#4fd8e8", mission: "tracers", family: ["ts1", "ts2"] }, ts2: { name: "TRACERS-2", col: "#2bb0c2", mission: "tracers", family: ["ts1", "ts2"] },
     psp: { name: "Parker Solar Probe", col: "#ffb066", mission: "psp", family: ["psp"] },
+    solo: { name: "Solar Orbiter", col: "#b07cff", mission: "solo", family: ["solo"] },   // Helios's Solar Orbiter color (PlanetaryMagnetosphere)
     messenger: { name: "MESSENGER", col: "#ffc857", mission: "messenger", family: ["messenger"] },   // the Mercury view's MESSENGER
   });
   /** The craft a click on the view opens: the demo carries one probe of each other mission, and stands it in for the rest. */
   const representative = (name) => {
     if (LIVE) {
       const art = { "ARTEMIS-P1": "thb", "ARTEMIS-P2": "thc", ACE: "ace", Wind: "wind", DSCOVR: "dscovr", "SOLAR-1": "solar1", IMAP: "imap", SDO: "sdo", Sun: "sdo", MAVEN: "maven", "STEREO-A": "sta",
-                    "RBSP-A": "rbspa", "RBSP-B": "rbspb", Arase: "arase", Geotail: "geotail", "TRACERS-1": "ts1", "TRACERS-2": "ts2", "Parker SP": "psp", "Parker Solar Probe": "psp", MESSENGER: "messenger" }[name];
+                    "RBSP-A": "rbspa", "RBSP-B": "rbspb", Arase: "arase", Geotail: "geotail", "TRACERS-1": "ts1", "TRACERS-2": "ts2", "Parker SP": "psp", "Parker Solar Probe": "psp", "Solar Orbiter": "solo", MESSENGER: "messenger" }[name];
       if (art) return art;
       const g = /^GOES-(1[6-9])$/.exec(name);
       if (g) return `g${g[1]}`;
@@ -2433,7 +2455,7 @@
     return /^THEMIS/.test(name) ? "tha" : /^Cluster/.test(name) ? "c4" : null;
   };
   const WINDOW_CHOICES = [5, 10, 30, 90, 180];             // ±minutes, as HSOScreen.windowChoices
-  const NO_ANALYSIS = new Set(["l1", "omni", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp", "messenger"]);
+  const NO_ANALYSIS = new Set(["l1", "omni", "idx", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp", "solo", "messenger"]);
   const IDX_CHOICES = [720, 1440, 2880, 4320];             // the indices window: ±12 h … ±3 d (GeoIndicesPanelView.halfWidths)
   const NOW_PAGE = LIVE && !!SRC.now;                      // ?t=now: a window ends at the present, so its range is "last …"
   const rangeLabel = (m) => (NOW_PAGE && m < 720 ? `last ${2 * m >= 60 && (2 * m) % 60 === 0 ? `${2 * m / 60}h` : `${2 * m}m`}`
@@ -3765,7 +3787,7 @@
       ["Near Earth", [["mms", "MMS"], ["themis", "THEMIS"], ["artemis", "ARTEMIS"], ["cluster", "Cluster"], ["goes", "GOES"], ["arase", "Arase"],
                       ["rbsp", "Van Allen Probes"], ["geotail", "Geotail"], ["tracers", "TRACERS"], ["sdo", "SDO"]]],
       ["L1", [["ace", "ACE"], ["wind", "Wind"], ["dscovr", "DSCOVR"], ["imap", "IMAP"], ["solar1", "SOLAR-1"]]],
-      ["Heliosphere", [["psp", "Parker Solar Probe"], ...(window.Mercury ? [["bepi", "BepiColombo"]] : []), ["stereo", "STEREO"], ...(window.Jupiter ? [["juno", "Juno"]] : []), ["maven", "MAVEN"]]],
+      ["Heliosphere", [["psp", "Parker Solar Probe"], ["solo", "Solar Orbiter"], ...(window.Mercury ? [["bepi", "BepiColombo"]] : []), ["stereo", "STEREO"], ...(window.Jupiter ? [["juno", "Juno"]] : []), ["maven", "MAVEN"]]],
       ...(window.Mercury ? [["At the planets", [["messenger", "MESSENGER"]]]] : []),
       ...(window.Heliosphere ? [["Interstellar", [["voyager", "Voyager"], ["newHorizons", "New Horizons"], ["pioneer", "Pioneer"]]]] : []),
     ];
@@ -3778,10 +3800,11 @@
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
                  mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false,
                  sky: "white", skyBlend: true,
-                 cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true, cmePick: "" };
+                 cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true, cmePick: "",
+                 corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
                    "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend",
-                   "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals"];
+                   "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals", "corona", "coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch", "coronaDiff", "coronaFollow"];
     const BELTS = ["off", "electron", "proton"], SKIES = ["off", "white", "color", "red"], CME_MODES = ["drag", "constantSpeed"];
     // CMEs (DONKI): how the fronts are carried, and what the marks mean on each view, one item per sentence
     const CME_MODE_CAP = {
@@ -3792,6 +3815,9 @@
       sun: "Each shell is one CME's front: the cap of DONKI's cone fit, carried out from 21.5 R☉. It is a sketch, not a simulation. White: Earth is outside the cone. Amber: Earth is inside the cone when the front passes 1 AU. Pale amber: Earth is within 20° outside the cone, or a WSA–Enlil run brings the CME to Earth. In DONKI's records of 2023 to 2026, about two in three amber CMEs were linked to a shock at Earth, and about one in four pale amber ones. Bright dashes: the near half of the rim. Faint dots: the far half. The arrow runs from the Sun along the cone's axis to the front's nose. ⊙ and ⊗: the axis points toward or away from you. Thin lines ahead of and behind a shell: the front had it run early or late by the ± of its arrival time. Dotted rim: the cone 11° wider, the median difference between DONKI's own fits of one CME. CMEs not aimed at Earth are drawn lightly and not past 1.2 AU. Six fronts at most carry a label. The fit drawn is the one DONKI flags most accurate. ⚠ source … off: the source region DONKI records is more than 45° from the fitted direction. WSA–Enlil is a simulation DONKI runs for some CMEs; its median Earth arrival was off by 10.6 h on average for 149 CMEs of 2023–2024.",
       l1: "Orange ring: a shock DONKI recorded at L1, at the craft that saw it, at the recorded time. DONKI records no shock orientation, so no plane is drawn. Dashed white ring at Earth: WSA–Enlil's predicted shock arrival for a CME. It is the median of the CME's runs, the time its shell on the Sun view is tied to. Marks are shown within ± 6 h of the scene.",
     };
+    // Coronagraphs: what the discs are, one item per sentence (Helios's CoronagraphCard)
+    const CORONA_ABOUT = "Each disc is one coronagraph's picture of the corona, hung on the plane through the Sun that faces the spacecraft that took it, at true scale. LASCO C2 and C3 look from L1. GOES-19's CCOR-1 looks from Earth orbit. SOLAR-1's CCOR-2 looks from L1. MLSO's K-Cor looks from Mauna Loa, in Hawaii, at the inner corona from 1.05 to 3 R☉. STEREO's COR1 and COR2 look from STEREO-A, and from STEREO-B until September 2014. Two viewpoints give two discs that cross. A CME shows in both. It lies somewhere along each observer's line of sight, not in the disc. Solid edge: seen from the observer's side. Dashed edge: seen from behind, mirrored. Each picture is the exposure nearest the time, within 3 h; the caption gives its time. Helioviewer renders all of them but CCOR's. CCOR's are NOAA SWPC's movie frames, which SWPC keeps for one day. STEREO-A's pictures run about two days behind. K-Cor observes only in Hawaii's daytime, in clear skies. The pictures are drawn as light: each one's sky, its own level at each distance from the Sun, is taken off, so the scene shows through. They are pictures, not brightness. PUNCH's wide field reaches 45° from the Sun. It is hung on the Thomson surface, the sphere through the Sun and Earth: a bowl with the Sun at the bottom and its rim 0.71 au out. PUNCH's pictures reach Helioviewer six to eight weeks late. With CMEs (DONKI) on, cones inside 21.5 R☉ are drawn dotted: DONKI's fitted speed carried inward, an extrapolation. The Sun is drawn at true size from 8× zoom. Solar Orbiter's SoloHI and Metis are not shown: Helioviewer cannot render SoloHI yet, and Metis is only in ESA's archive.";
+    const CORONA_FOLLOW = "While the time bar plays, each coronagraph reads ahead of the playhead, one picture per frame of its cadence and no more often than one every 2 s: K-Cor 2 min, COR1 5 min, LASCO 12 min, COR2 and CCOR 15 min, PUNCH 32 min. Each disc shows the nearest frame that has arrived. Off: the discs wait until the time bar is still.";
     // what each SKY choice draws, one item per sentence
     const SKY_CAP = {
       off: "No sky images are drawn.",
@@ -3855,6 +3881,19 @@
         <select class="hv-cme-pick" aria-label="Details for a CME"></select>
         <div class="hv-cme-detail" hidden></div>
         <details class="hv-more"><summary>What the marks mean</summary><p class="hv-cme-marks"></p></details></div>` : ""}
+        ${LIVE && window.CORONA ? `<div class="hv-grp" data-for="corona"><p class="hv-h">Coronagraphs</p>
+        <label class="hv-row"><input type="checkbox" data-view="corona"><span>Coronagraph images<small>Each picture hangs on the plane through the Sun that faces the spacecraft that took it.</small></span></label>
+        <div class="hv-corona-opts">
+        <label class="hv-row"><input type="checkbox" data-view="coronaLasco"><span>SOHO LASCO C2 and C3<small>From L1, since 1997.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="coronaCcor"><span>NOAA CCOR-1 and CCOR-2<small>From Earth orbit and from L1. The last day only.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="coronaKcor"><span>MLSO K-Cor<small>The inner corona, from Hawaii. Daytime, in clear skies.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="coronaStereo"><span>STEREO COR1 and COR2<small>A second viewpoint: STEREO-A, and STEREO-B until September 2014.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="coronaPunch"><span>PUNCH wide field<small>To 45° from the Sun, on the Thomson surface. From June 2025, six to eight weeks late.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="coronaDiff"><span>Running difference<small>Only what brightened since the frame before.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="coronaFollow"><span>Follow the time bar while it plays<small>${CORONA_FOLLOW}</small></span></label>
+        <p class="hv-mb"><button type="button" data-corona-frame title="Turn the images on and go to a view of the corona: 10× in on the Sun, from 30° ahead of Earth and 25° above the ecliptic">Corona framing</button></p></div>
+        <p class="hv-corona-status"></p>
+        <details class="hv-more"><summary>What the discs are</summary><p>${CORONA_ABOUT}</p></details></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hpModel"><span>Heliosphere model<small>Parker's Rankine heliopause and a spherical termination shock</small></span></label>
@@ -3888,7 +3927,7 @@
       group = groupOf(r); rungNow = r;
       let any = false;
       // the LEO view also lists its sky images, under the Earth views' groups; the Sun and L1 views list the CMEs
-      each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "cme" && (r === "sun" || r === "l1"))); any = any || !g.hidden; });
+      each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "cme" && (r === "sun" || r === "l1")) || (g.dataset.for === "corona" && r === "sun")); any = any || !g.hidden; });
       const sunOnly = box.querySelector(".hv-cme-sun");
       if (sunOnly) { sunOnly.hidden = r !== "sun"; box.querySelector(".hv-cme-marks").textContent = CME_MARKS[r === "sun" ? "sun" : "l1"]; }
       box.querySelector(".hv-miss").classList.toggle("solo", !any);     // the Sun view: the Missions list alone, no rule under it
@@ -3938,6 +3977,15 @@
       }
     };
     window.addEventListener("hso-cme", renderCME);
+    // The Coronagraphs group's lines: one per coronagraph, set as text.
+    const renderCorona = () => {
+      const g = box.querySelector('.hv-grp[data-for="corona"]');
+      if (!g || !scene.coronaInfo) return;
+      const lines = scene.coronaInfo().lines, el = g.querySelector(".hv-corona-status");
+      el.replaceChildren(...lines.map((l) => { const d = document.createElement("span"); d.textContent = l; return d; }));
+      g.querySelector(".hv-corona-opts").classList.toggle("off", !st.corona);
+    };
+    window.addEventListener("hso-corona", renderCorona);
     let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
@@ -3962,6 +4010,7 @@
       const cmeCap = box.querySelector(".hv-cme-cap");
       if (cmeCap) cmeCap.textContent = CME_MODE_CAP[st.cmeMode];
       renderCME();
+      renderCorona();
       each("[data-sky]", b => b.setAttribute("aria-pressed", String(b.dataset.sky === st.sky)));
       const skyCap = box.querySelector(".hv-sky-cap");
       if (skyCap) skyCap.textContent = SKY_CAP[st.sky];
@@ -3981,6 +4030,7 @@
       const sk = e.target.closest("[data-sky]"); if (sk && SKIES.includes(sk.dataset.sky)) { st.sky = sk.dataset.sky; sync(); }
       const cm = e.target.closest("[data-cmemode]"); if (cm && CME_MODES.includes(cm.dataset.cmemode)) { st.cmeMode = cm.dataset.cmemode; sync(); }
       if (e.target.closest(".hv-mh")) { st.mOpen = !st.mOpen; sync(); }
+      if (e.target.closest("[data-corona-frame]")) { st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); }
       // Show all and Hide all act on the missions listed, the ones this view draws
       const all = e.target.closest("[data-mall]");
       if (all) {
@@ -4064,7 +4114,7 @@
       let t = scene.time >= ev.span[1] - 1 ? ev.span[0] : scene.time, last = performance.now();
       const me = {};
       playing = me; playBtn.classList.add("on"); playBtn.setAttribute("aria-label", "Pause");
-      if (scene.setPlaying) scene.setPlaying(true);
+      if (scene.setPlaying) scene.setPlaying(true, speed);
       const step = (now) => {
         if (playing !== me) return;
         t = Math.min(ev.span[1], t + speed * (now - last) / 1000); last = now;
@@ -4074,7 +4124,7 @@
       };
       requestAnimationFrame(step);
     });
-    speedBtn.addEventListener("click", () => { speed = [10, 60, 600][([10, 60, 600].indexOf(speed) + 1) % 3]; speedBtn.textContent = `${speed}×`; });
+    speedBtn.addEventListener("click", () => { speed = [10, 60, 600][([10, 60, 600].indexOf(speed) + 1) % 3]; speedBtn.textContent = `${speed}×`; if (playing && scene.setPlaying) scene.setPlaying(true, speed); });
     $(".ht-event", tb).addEventListener("click", () => { stop(); setTime(home(), false); });
     setTime(home(), false);
     if (NOWM) {

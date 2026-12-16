@@ -23,7 +23,7 @@
   const THEMIS = { A: 0xFF74C4, D: 0xC59CFF, E: 0x6FE0FF };
   const PROBE = { 1: 0xEBEBEB, 2: 0xED7821, 3: 0x128C66, 4: 0x4FA8ED };
   const PLANET = { Mercury: [0x9AA6B8, "☿"], Venus: [0xE8C97A, "♀"], Mars: [0xE07A55, "♂"], Jupiter: [0xD9A066, "♃"] };
-  const HELIO = { Juno: 0xF2C572, MAVEN: 0xFF9C7A, "STEREO-A": 0xE5533A, "Parker SP": 0xFFB066 };   // HeroOrbitCanvas.helioColor (STEREO-A red, as its coronagraph)
+  const HELIO = { Juno: 0xF2C572, MAVEN: 0xFF9C7A, "STEREO-A": 0xE5533A, "Parker SP": 0xFFB066, "Solar Orbiter": 0xB07CFF };   // HeroOrbitCanvas.helioColor (STEREO-A red, as its coronagraph)
   const NET = { themis: 0x6CF0A8, rego: 0xFF6E6E, trexRGB: 0x7CC8FF, smile: 0xC8A2FF };
   const NET_NAME = { themis: "THEMIS", rego: "REGO", trexRGB: "TREx", smile: "SMILE" };
   const CRAFT_RISE = 15, GROUP_RISE = 34;
@@ -231,7 +231,8 @@
                    jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
                    mBS: true, mMPB: true, mMaven: true, mMoons: true,     // the Mars rung's layers
                    hgMP: true, hgBS: true, hgEq: true, hgOrb: true,     // the Mercury rung's
-                   cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true };   // CMEs (DONKI), Sun and L1 views
+                   cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true,   // CMEs (DONKI), Sun and L1 views
+                   corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true };   // coronagraph pictures, Sun view
 
     // ── the missions switched off in View's Missions list (Helios's HSOMissionFilter, 2026-11-23). A mission that is off
     //    has no icon, label, orbit, click target, field line or footpoint in any view; with MMS off the formation inset
@@ -239,7 +240,7 @@
     //    time the fronts): craft are left out where they are drawn. The Moon is no mission and stays. ──
     let hiddenM = new Set();
     const L1_MISSION = { ACE: "ace", Wind: "wind", DSCOVR: "dscovr", IMAP: "imap", "SOLAR-1": "solar1" };
-    const HELIO_MISSION = { "Parker SP": "psp", "STEREO-A": "stereo", "STEREO-B": "stereo", MAVEN: "maven", Juno: "juno", BepiColombo: "bepi" };
+    const HELIO_MISSION = { "Parker SP": "psp", "Solar Orbiter": "solo", "STEREO-A": "stereo", "STEREO-B": "stereo", MAVEN: "maven", Juno: "juno", BepiColombo: "bepi" };
     const OUTER_MISSION = { voyager1: "voyager", voyager2: "voyager", newHorizons: "newHorizons", pioneer10: "pioneer", pioneer11: "pioneer" };
     // before MMS's launch the scene has no MMS (hso-live.js framesOnly): it is drawn nowhere, as if switched off
     const hasMMS = !S.mms.none && S.mms.t.length > 0 && o.orbit && o.orbit.t.length > 1;
@@ -1131,6 +1132,7 @@
         circle(ctx, q[0], q[1], 6, g); circle(ctx, q[0], q[1], 2.5, rgba(tint));
         caption(`${glyph} ${pl.name}`, q, rgba(tint));
       }
+      const corona = drawCoronaPictures(ctx, dpr);          // coronagraph pictures, under the Sun (js/corona.js)
       // the Sun: the corona as the newest image shows it off the limb (live: as Helioviewer's 193 Å renders show it,
       // SUN_HALO_193), out to 1.25 radii, its brightness as opacity (SunDrawing.drawHalo), then the sphere; the plain
       // disk in the band's color until the map or an image arrives
@@ -1149,6 +1151,7 @@
       const sunCap = `☀ Sun ${sunX > 1.05 ? `×${sunX >= 9.95 ? sunX.toFixed(0) : sunX.toFixed(1)}` : "at true size"}${globe ? ` · ${o.sunDisc.label}` : ""}`, capY = sunQ[1] + r * 1.25 + 11;
       text(ctx, sunCap, sunQ[0], capY, `600 10px ${MONO}`, "#FFE08A");
       const capHW = ctx.measureText(sunCap).width / 2 + 4;     // the caption's half-width, kept clear of craft labels
+      drawCoronaMarks(ctx, corona, { q: sunQ, keep: r * 1.25 + 6, cap: [sunQ[0] - capHW, capY - 8, sunQ[0] + capHW, capY + 8] });   // their edges and captions, and DONKI's cones inside 21.5 R☉
       sunHit = { q: sunQ, r: Math.max(r * 1.25, 12) };        // live: a click on the Sun opens SDO's images (o.sunClick)
       // Helios's heliocentric fleet on the day; a click on one opens its data window (o.onOther)
       helioHits = [];
@@ -1190,6 +1193,168 @@
       drawCMEFronts(ctx, sunQ, r, [sunQ[0] - capHW, capY - 8, sunQ[0] + capHW, capY + 8]);
     }
 
+    // ── coronagraph pictures (js/corona.js; Helios's CoronagraphLayer): each picture hung on the plane through the Sun
+    //    that faces the spacecraft that took it, at true scale, drawn as light (its sky dark, so the scene shows through);
+    //    PUNCH's wide field on the Thomson surface. A disc is not where a CME is: each lies somewhere along its observer's
+    //    line of sight. Live page only (window.CORONA); off by default, and off it asks for nothing. ──
+    let coronaModel = null, coronaKey = null, coronaLayer = null, coronaLayerKey = "", playRate = 600;
+    const coronaOpts = () => ({ lasco: show.coronaLasco !== false, stereo: show.coronaStereo !== false, kcor: show.coronaKcor !== false, ccor: show.coronaCcor !== false, punch: show.coronaPunch !== false });
+    const craftPos = (name) => { const h = S.solar && S.solar.fleet ? S.solar.fleet.find(x => x.name === name) : null; return h ? h.pos : null; };
+    const craftKnown = (ch) => !ch.craft || !!craftPos(ch.craft);
+    const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], vMul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+    function coronaLoad() {
+      if (!window.CORONA || !show.corona) { if (coronaModel) coronaModel.clear(); return null; }
+      if (!coronaModel) coronaModel = CORONA.model(() => { coronaKey = null; request(); });
+      return coronaModel;
+    }
+    /** Tells the View panel when its lines have changed. */
+    function coronaTell(k) {
+      const key = !k ? `off|${!!show.corona}|${rung}` : k.m.lines(k.chans, k.ms, craftKnown).join("|") + "#" + k.hung.length;
+      if (key === coronaKey) return;
+      coronaKey = key;
+      window.dispatchEvent(new CustomEvent("hso-corona"));
+    }
+    /** The discs (and PUNCH's bowl) as light, under the Sun; what was hung, for drawCoronaMarks. */
+    function drawCoronaPictures(ctx, dpr) {
+      const m = coronaLoad();
+      if (!m) { coronaTell(null); return null; }
+      const ms = epochMs(time), chans = CORONA.channels(coronaOpts(), ms), toward = P.basis.toward, RE = CORONA.RE_KM;
+      m.want({ ms, chans, difference: !!show.coronaDiff, playing, rate: playRate, follow: show.coronaFollow !== false });
+      const pt = (p) => P.pt([AU + p[0] / RE, p[1] / RE, p[2] / RE]);      // km from the Sun → the screen
+      const hung = [];
+      for (const ch of chans) {
+        const sh = m.sheet(ch, ms, !!show.coronaDiff);
+        if (!sh) continue;
+        const o = CORONA.observerFor(ch, sh.frame.ms, ms, ch.craft ? craftPos(ch.craft) : null);
+        if (!o) continue;
+        const pic = CORONA.picture(ch, sh.frame.dsun);
+        if (ch.wide) { drawBowl(ctx, dpr, sh, pic, o, pt); hung.push({ ch, sh, o, facing: 1 }); continue; }
+        // +1 seen from the observer's side, −1 from behind (mirrored), 0 edge-on
+        const b = CORONA.billboard(pic, o), n = b.size, facing = dot(o.dir, toward);
+        const tl = pt(b.tl), tr = pt(vAdd(b.tl, vMul(b.right, n))), bl = pt(vAdd(b.tl, vMul(b.down, n)));
+        if (Math.abs(facing) >= 0.05) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.transform((tr[0] - tl[0]) / n, (tr[1] - tl[1]) / n, (bl[0] - tl[0]) / n, (bl[1] - tl[1]) / n, tl[0], tl[1]);
+          ctx.drawImage(sh.canvas, 0, 0, n, n);
+          ctx.restore();
+        }
+        hung.push({ ch, sh, o, facing });
+      }
+      return { m, ms, chans, hung, pt };
+    }
+    /** PUNCH's picture on the Thomson surface, 1° to 45° from the Sun: a mesh of 22 rings by 36 spokes, each quad two
+     *  triangles of the picture drawn with their own affine map (a canvas cannot texture a curved surface). Drawn into a
+     *  layer, the triangles a little enlarged so no seam shows, then added to the scene as light; kept until the view,
+     *  the size or the frame changes. Helios draws cells of 0.5° from the pixels' medians, which a page cannot read. */
+    function drawBowl(ctx, dpr, sh, pic, o, pt) {
+      const cw = Math.round(P.W * dpr), chh = Math.round(P.H * dpr), B = P.basis;
+      const key = [sh.frame.key, sh.before, cw, chh, P.scale.toFixed(5), P.c.map(v => v.toFixed(2)).join(), B.right.map(v => v.toFixed(4)).join(), B.down.map(v => v.toFixed(4)).join(), Math.round(o.dir[0] * 1e4), Math.round(o.dir[1] * 1e4)].join("|");
+      if (!coronaLayer) coronaLayer = document.createElement("canvas");
+      if (key !== coronaLayerKey) {
+        coronaLayerKey = key;
+        if (coronaLayer.width !== cw || coronaLayer.height !== chh) { coronaLayer.width = cw; coronaLayer.height = chh; }
+        const g = coronaLayer.getContext("2d"), src = sh.canvas;
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, chh); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const NR = 22, NS = 36, e0 = 1 * DEG, e1 = 45 * DEG, scr = [], tex = [], half = pic.size / 2;
+        for (let i = 0; i <= NR; i++) {
+          const e = e0 + (e1 - e0) * i / NR, rpx = e * 180 / Math.PI * 3600 * pic.factor / pic.scale;   // equidistant
+          for (let j = 0; j <= NS; j++) {
+            const phi = 2 * Math.PI * j / NS;
+            scr.push(pt(CORONA.thomsonPoint(e, phi, o)));
+            tex.push([half + rpx * Math.cos(phi), half - rpx * Math.sin(phi)]);
+          }
+        }
+        const tri = (A, Bk, Ck) => {
+          const [x0, y0] = scr[A], [x1, y1] = scr[Bk], [x2, y2] = scr[Ck], [u0, v0] = tex[A], [u1, v1] = tex[Bk], [u2, v2] = tex[Ck];
+          const du1 = u1 - u0, dv1 = v1 - v0, du2 = u2 - u0, dv2 = v2 - v0, det = du1 * dv2 - du2 * dv1;
+          if (Math.abs(det) < 1e-9) return;
+          const dx1 = x1 - x0, dy1 = y1 - y0, dx2 = x2 - x0, dy2 = y2 - y0;
+          const a = (dx1 * dv2 - dx2 * dv1) / det, c = (dx2 * du1 - dx1 * du2) / det, b = (dy1 * dv2 - dy2 * dv1) / det, d = (dy2 * du1 - dy1 * du2) / det;
+          const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
+          const grow = (x, y) => { const L = Math.hypot(x - cx, y - cy) || 1; return [x + (x - cx) / L * 0.6, y + (y - cy) / L * 0.6]; };
+          const p0 = grow(x0, y0), p1 = grow(x1, y1), p2 = grow(x2, y2);
+          g.save();
+          g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.closePath(); g.clip();
+          g.transform(a, b, c, d, x0 - a * u0 - c * v0, y0 - b * u0 - d * v0);
+          g.drawImage(src, 0, 0);
+          g.restore();
+        };
+        for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) {
+          const k00 = i * (NS + 1) + j, k01 = k00 + 1, k10 = k00 + NS + 1, k11 = k10 + 1;
+          tri(k00, k10, k11); tri(k00, k11, k01);
+        }
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.7;    // a backdrop: the discs and the shells' amber stay readable
+      ctx.drawImage(coronaLayer, 0, 0);
+      ctx.restore();
+    }
+    /** Each picture's edge (solid from the observer's side, dashed from behind) and caption, DONKI's cones inside 21.5 R☉
+     *  (dotted: their fitted speed carried inward, an extrapolation), and one line when nothing is hung. `sun`: the drawn
+     *  Sun { q, keep, cap } (its center, the radius kept clear [px], its caption's box), which the captions keep off. */
+    function drawCoronaMarks(ctx, k, sun) {
+      if (!k) return;
+      const { m, ms, chans, hung, pt } = k;
+      const line = (pts) => { ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); };
+      const placed = [];                                     // the captions written: [x, y, width]
+      // what a caption must not cover, as drawCMEFronts keeps its labels off them: the drawn Sun out to its corona (`sun.q`,
+      // `sun.keep` px), its caption, each planet's name (Earth's included) and each shown craft's [x0, y0, x1, y1]. A disc
+      // seen edge-on from above has its north point on the Sun.
+      const onSun = (r) => P.pt([AU + r[0], r[1], r[2]]), box = (q) => [q[0] - 48, q[1] - 20, q[0] + 48, q[1] + 8], names = [box(P.earth)];
+      if (sun) names.push(sun.cap);
+      const onTheSun = (x, y, w) => !!sun && Math.hypot(Math.max(x - w / 2 - sun.q[0], 0, sun.q[0] - x - w / 2), Math.max(y - 6 - sun.q[1], 0, sun.q[1] - y - 6)) <= sun.keep;
+      for (const pl of S.solar.planets) if (pl.name !== "Earth") names.push(box(onSun(pl.pos)));
+      for (const h of S.solar.fleet) if (shows(HELIO_MISSION[h.name])) { const q = onSun(h.pos); names.push([q[0] - 32, q[1] - 9, q[0] + 32, q[1] + 30]); }
+      const blocked = (x, y, w) => placed.some(p => Math.abs(p[0] - x) < (p[2] + w) / 2 + 4 && Math.abs(p[1] - y) < 11)
+        || names.some(r => x + w / 2 > r[0] && x - w / 2 < r[2] && y + 6 > r[1] && y - 6 < r[3]) || onTheSun(x, y, w);
+      for (const { ch, sh, o, facing } of hung) {
+        const cap = CORONA.caption(ch, sh.frame.ms, ms, { difference: !!sh.before, facing: ch.wide ? null : facing });
+        if (ch.wide) {
+          const rim = Array.from({ length: 121 }, (_, i) => pt(CORONA.thomsonPoint(45 * DEG, 2 * Math.PI * i / 120, o)));
+          line(rim); stroke(ctx, rgba(ch.tint, 0.6), 1);
+          text(ctx, cap, rim[30][0], rim[30][1] - 8, `600 9px ${MONO}`, rgba(ch.tint, 0.95));
+          continue;
+        }
+        const ring = CORONA.ring(ch.field, o).map(pt);
+        line(ring); stroke(ctx, rgba(ch.tint, 0.75), 1, facing < 0 ? [4, 3] : null);
+        // the caption at the disc's north point (K-Cor's and CCOR-1's at the south, clear of their neighbors'); C2 shares C3's.
+        // Discs seen edge-on put their north points together (COR1-A's and COR2-A's from above the ecliptic): a caption that
+        // would cover one already written, the Sun, or a planet's or craft's name, moves a line further out.
+        const at = ring[ch.capAt || 18], below = (ch.capAt || 18) > 36, font = `600 9px ${MONO}`;
+        if (ch.key === "c2" && hung.some(h => h.ch.key === "c3")) continue;
+        ctx.font = font;
+        const w = ctx.measureText(cap).width;
+        let y = at[1] + (below ? 12 : -8);
+        for (let k = 0; k < 24 && blocked(at[0], y, w); k++) y += below ? 11 : -11;
+        placed.push([at[0], y, w]);
+        text(ctx, cap, at[0], y, font, rgba(ch.tint, 0.95));
+      }
+      const cm = show.cme && window.CME ? cmeModel : null;
+      if (cm && cm.cmes.length) {
+        const toward = P.basis.toward, ptR = (r) => P.pt([AU + r[0], r[1], r[2]]);
+        const runs = (rs) => { ctx.beginPath(); for (const run of rs) run.forEach((q, i) => { const s2 = ptR(q); if (i) ctx.lineTo(s2[0], s2[1]); else ctx.moveTo(s2[0], s2[1]); }); };
+        for (const c of cm.cmes) {
+          const f = CME.innerFront(c, ms, cmeMode());
+          if (!f) continue;
+          const tone = cmeTone(f), ol = f.outline(toward);
+          if (f.aim === "away") { if (!show.cmeEarthOnly) { runs(ol.near); stroke(ctx, rgba(tone, 0.4), 0.8, [1.5, 3]); } continue; }
+          runs(ol.far); stroke(ctx, rgba(tone, 0.35), 1, [1.5, 3]);
+          runs(ol.limb.length ? [...ol.near, ol.limb] : ol.near); stroke(ctx, rgba(tone, 0.85), 1.3, [1.5, 3], "round");
+          const nose = ptR(f.apex);
+          circle(ctx, nose[0], nose[1], 2.5, rgba(tone, 0.9));
+          text(ctx, CME.short(c.start), nose[0] + 6, nose[1], `500 8.5px ${MONO}`, rgba(tone, 0.8), "left");
+        }
+      }
+      if (!hung.length) {
+        const ls = m.lines(chans, ms, craftKnown), say = m.busy || ls.some(l => /finding/.test(l)) ? "Coronagraphs: finding the frames…"
+          : ls.every(l => /did not answer/.test(l)) ? "Coronagraphs: the image servers did not answer" : "Coronagraphs: no frame within 3 h of this time";
+        text(ctx, say, 16, P.H - 106, `9px ${MONO}`, "rgba(255,255,255,0.7)", "left");
+      }
+      coronaTell(k);
+    }
+
     // ── CMEs from NASA CCMC's DONKI (js/cme.js; Helios's CMELayer): each CME's front on the Sun view, the shocks DONKI
     //    records at L1 and WSA–Enlil's arrivals at Earth on the L1 view. Live page only (window.CME). ──
     let cmeModel = null, cmeKey = null;
@@ -1226,7 +1391,7 @@
       const fronts = cmeShown(m, ms);
       // where a label may not go: the Sun out to its corona, its caption, each planet, Earth, each craft and its name,
       // the axes' corner and the legend line
-      const keepR = sunR * 1.25 + 6, top = (P.top || 0) + 6, rects = [capRect, [0, P.H - 84, 150, P.H], [10, P.H - 98, 470, P.H - 80]];
+      const keepR = sunR * 1.25 + 6, top = (P.top || 0) + 6, rects = [capRect, [0, P.H - 84, 150, P.H], [10, P.H - 114, 470, P.H - 80]];
       const box = (q) => [q[0] - 48, q[1] - 20, q[0] + 48, q[1] + 8];
       rects.push(box(P.earth));
       for (const pl of S.solar.planets) if (pl.name !== "Earth") rects.push(box(pt(pl.pos)));
@@ -3945,9 +4110,23 @@
       setSkyLine(l) { if (["off", "white", "color", "red"].includes(l) && l !== skyLine) { skyLine = l; request(); } },
       get skyLine() { return skyLine; },
       /** Whether the time bar is playing: tiles only, and the next hour fetched ahead (Helios's pumpSky). */
-      setPlaying(on) { if (!!on !== playing) { playing = !!on; request(); } },
+      setPlaying(on, rate) { if (Number.isFinite(rate) && rate > 0) playRate = rate; if (!!on !== playing) { playing = !!on; request(); } },
       /** The sky data's requests and bytes since the page opened. */
       get skyStats() { return skyModel ? skyModel.stats() : null; },
+      /** What the View panel's Coronagraphs group lists: one line per coronagraph. */
+      coronaInfo() {
+        if (!window.CORONA) return { lines: [] };
+        if (!show.corona) return { lines: ["Off: nothing is read or drawn."] };
+        const ms = epochMs(time), chans = CORONA.channels(coronaOpts(), ms);
+        return { lines: coronaModel ? coronaModel.lines(chans, ms, craftKnown) : chans.map(ch => `${ch.name}: finding the frame…`) };
+      },
+      /** The corona framing (Helios's CoronaFraming): 10× in on the Sun, from 30° ahead of Earth and 25° above the ecliptic,
+       *  so Earth's disc and STEREO-A's are both seen obliquely. The Sun is at true size from 8× in. */
+      coronaFraming() {
+        if (rung !== "sun") return;
+        setZoomOf("sun", 10); delete zoomFocus.sun; zoomSync();
+        turnTo(240 * DEG, 65 * DEG);
+      },
       /** What the View panel's CMEs (DONKI) group lists: a status sentence, and on the Sun view each front shown, in
        *  label order (aimed at Earth first), with its fit and its WSA–Enlil runs in plain lines. */
       cmeInfo() {

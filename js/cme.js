@@ -265,6 +265,17 @@
     if (r == null || r > maxAU * AU_KM) return null;
     return new Front(c, axisOf(c.analysis, ms), r, tr);
   }
+  /** The front of `c` at `ms` while it is still inside 21.5 R☉, where `front` is silent (CoronagraphGeometry.innerFront):
+   *  DONKI's speed carried inward from time21_5, an extrapolation to be drawn as one (a CME is slower low down, so the
+   *  true front is behind this one). null at or past time21_5, inside 1.5 R☉, or more than half an hour before DONKI's
+   *  start time for the CME (it had not left). Coronagraph pictures only (js/corona.js). */
+  function innerFront(c, ms, mode = "drag") {
+    const a = c.analysis;
+    if (!(ms < a.time21_5) || ms < c.start - 1800e3) return null;
+    const r = START_KM + a.speed * (ms - a.time21_5) / 1000;
+    if (r < 1.5 * RSUN_KM) return null;
+    return new Front(c, axisOf(a, ms), r, travel(c, mode));
+  }
   /** Every front in flight at `ms`, nearest the Sun first. */
   const fronts = (cmes, ms, mode = "drag") => cmes.map(c => front(c, ms, mode)).filter(Boolean).sort((a, b) => a.distance_AU - b.distance_AU);
   /** Those drawn: aimed at or near Earth always; the others unless "Earth-directed only", and not past 1.2 AU. */
@@ -566,7 +577,7 @@
 
   const api = {
     model, month, monthsFor, cmeURL, ipsURL, isFresh, parseCMEs, parseShocks,
-    sunAxes, heeqToGSE, axisOf, earthOffset, travel, enlilEarth, earthRuns, enlilElsewhere, Travel, Front, front, fronts, shown,
+    sunLon, turnZ, sunAxes, heeqToGSE, axisOf, earthOffset, travel, enlilEarth, earthRuns, enlilElsewhere, Travel, Front, front, innerFront, fronts, shown,
     labelPriority, distanceFade, shortLabel, label, earthLine, glancingLine, hitOdds, hitOddsShort, sourceDirection, sourceOffset,
     sourceMismatch, sourceNote, menuTitle, detail, enlilLines, shortInstrument, arrivals, shockCraft, short, stamp,
     FULL_AU, MAX_AU, START_KM, AU_KM, RE_KM, EDGE_SPREAD_DEG, GLANCING_DEG, WIND, GAMMA, CATALOG_START,
