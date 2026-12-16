@@ -145,20 +145,25 @@
     return hit ? [hit.to[0], hit.to[1]] : null;
   }
 
-  /** UCalgarySkymapClient.rotation: the rotation of the sphere that carries `a` to `b` ([lat, lon] in degrees) about
-   *  the axis normal to both, as a map on (lat, lon) → [lat, lon], longitudes −180…180. */
+  /** UCalgarySkymapClient.rotation: the rotation of the sphere that carries `a` to `b` ([lat, lon] in degrees), as a
+   *  map on (lat, lon) → [lat, lon], longitudes −180…180. It is two turns: about the polar axis by Δlon, then about
+   *  the east axis of b's meridian, e = (−sin λb, cos λb, 0), by −Δlat. A turn by +θ about e moves that meridian's
+   *  points south (e × p = −north), so −Δlat carries the site north by Δlat. Each turn keeps local north at the site
+   *  on its meridian, so the picture keeps its bearings. The single turn about the axis normal to a and b, used until
+   *  2026-12-16, twisted MCGR's picture by 1.05° (the meridians converge: Δλ sin φ), 14 km at the 743-km rim. */
   function sphereRotation(a, b) {
-    const u = unit(a[0], a[1]), v = unit(b[0], b[1]);
-    const axis = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const s = Math.hypot(axis[0], axis[1], axis[2]), c = dot(u, v);
-    if (!(s > 1e-12)) return (lat, lon) => [lat, lon];
-    const k = [axis[0] / s, axis[1] / s, axis[2] / s];
+    const dLonDeg = b[1] - a[1], dLon = (dLonDeg - 360 * Math.round(dLonDeg / 360)) * DEG, dLat = (b[0] - a[0]) * DEG;
+    if (!(Math.abs(dLon) > 1e-12 || Math.abs(dLat) > 1e-12)) return (lat, lon) => [lat, lon];
+    const lb = b[1] * DEG, east = [-Math.sin(lb), Math.cos(lb), 0], pole = [0, 0, 1];
+    /** Rodrigues: `p` turned by `t` [rad] about the unit axis `k`. */
+    const turn = (p, k, t) => {
+      const c = Math.cos(t), s = Math.sin(t), kp = dot(k, p) * (1 - c);
+      const kxp = [k[1] * p[2] - k[2] * p[1], k[2] * p[0] - k[0] * p[2], k[0] * p[1] - k[1] * p[0]];
+      return [p[0] * c + kxp[0] * s + k[0] * kp, p[1] * c + kxp[1] * s + k[1] * kp, p[2] * c + kxp[2] * s + k[2] * kp];
+    };
     return (lat, lon) => {
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [lat, lon];
-      const p = unit(lat, lon);
-      const kxp = [k[1] * p[2] - k[2] * p[1], k[2] * p[0] - k[0] * p[2], k[0] * p[1] - k[1] * p[0]];
-      const kp = dot(k, p) * (1 - c);
-      const r = [p[0] * c + kxp[0] * s + k[0] * kp, p[1] * c + kxp[1] * s + k[1] * kp, p[2] * c + kxp[2] * s + k[2] * kp];
+      const r = turn(turn(unit(lat, lon), pole, dLon), east, -dLat);
       return [Math.asin(clamp(r[2], -1, 1)) / DEG, Math.atan2(r[1], r[0]) / DEG];
     };
   }
@@ -478,7 +483,7 @@
       const e = f.elevation[k];
       el[k] = Number.isFinite(e) ? Math.min(90, Math.max(0, Math.round(e))) : 255;
     }
-    const fix = move ? "|fix1" : "";
+    const fix = move ? "|fix2" : "";                        // fix2: the two-turn move of 2026-12-16 (fix1 twisted MCGR)
     const strided = skymap.stride > 1 ? `|s${skymap.stride}` : "";
     const id = `${file}|${Math.trunc(f.altitudeKm)}km|el${swiftDouble(minEl)}|${size}${fix}${strided}`;
     return { id, site, file, altitudeKm: f.altitudeKm, minElevationDeg: minEl, siteLatDeg: slat, siteLonDeg: slon,

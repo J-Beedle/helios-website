@@ -2531,7 +2531,7 @@
         const M0 = frameAt("geo", time), g = 4.5 * DEG, at = (la, lo) => mul(M0, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         for (const s of S.asi) {
           const la = s.lat * DEG, lo = s.lon * DEG, n = at(la, lo);
-          if (dot(n, P.basis.toward) <= 0.02 || !(Math.asin(clamp(n[0], -1, 1)) / DEG < -12)) continue;
+          if (dot(n, P.basis.toward) <= 0.02 || !(Math.asin(clamp(n[0], -1, 1)) / DEG < -10)) continue;
           ctx.beginPath();
           for (let k = 0; k <= 48; k++) {
             const az = k / 48 * TAU, la2 = Math.asin(Math.sin(la) * Math.cos(g) + Math.cos(la) * Math.sin(g) * Math.cos(az));
@@ -2544,7 +2544,8 @@
         }
         drawSky(ctx);
       }
-      // the all-sky imagers running that day: filled where the sky is dark enough to image (Sun below −10°; live: −12°, Helios's)
+      // the all-sky imagers running that day: filled where the sky is dark enough to image, the Sun below −10° (Helios's
+      // GroundStationGeometry.imagerSunElevationDeg; the cameras drawn and the tiles use the same)
       const M = frameAt("geo", time), taken = [];
       stationMarks = [];
       // with the mosaic, on the surface where the mosaic is laid (Helios, 2026-12-12); else at 110 km
@@ -2553,7 +2554,7 @@
         const p = mosaicOn && window.LeoSky ? LeoSky.position(s, s.nets.includes(skyNetFor(s)) ? skyNetFor(s) : s.nets[0], ms) : s;
         const la = p.lat * DEG, lo = p.lon * DEG, n = mul(M, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         if (dot(n, P.basis.toward) <= 0.02) continue;
-        const q = P.pt(n.map(v => v * markLift)), elev = Math.asin(clamp(n[0], -1, 1)) / DEG, imaging = elev < (o.sky ? -12 : -10);
+        const q = P.pt(n.map(v => v * markLift)), elev = Math.asin(clamp(n[0], -1, 1)) / DEG, imaging = elev < -10;
         stationMarks.push({ s, q, elev, imaging, color: NET[s.nets[0]] ?? NET.themis, tag: mosaicOn && skyModel ? skyModel.conditionOf(s.code) : null });
       }
       for (const m of stationMarks) {
@@ -2885,7 +2886,7 @@
     function drawMosaic(ctx, dpr) {
       skyNow = null;
       if (!o.sky || skyLine === "off" || !window.LeoSky || !window.SkyMosaic || !window.LeoSkyData || !window.LeoSkyGL || !o.epochMs) return false;
-      if (skyGL === undefined) skyGL = LeoSkyGL.create();
+      if (skyGL === undefined) skyGL = LeoSkyGL.create({ onRestored: request });
       if (!skyGL) return false;
       if (!skyModel) { skyModel = LeoSky.create({ request }); LeoSkyData.configure({ onChange: request }); }
       const Mg = frameAt("geo", time);
@@ -2901,7 +2902,7 @@
         const c = skyGL.draw({ W: Math.round(P.W * dpr), H: Math.round(P.H * dpr), cx: P.earth[0] * dpr, cy: P.earth[1] * dpr, r: P.scale * dpr,
                                right: B.e, down: B.n.map(v => -v), toward: B.s, blend: show.skyBlend !== false, correct: false,
                                tables: skyNow.tables, cams: m.cams });
-        ctx.drawImage(c, 0, 0, P.W, P.H);
+        if (c) ctx.drawImage(c, 0, 0, P.W, P.H);                 // null while the GPU context is lost (redrawn when restored)
       }
       return true;
     }
