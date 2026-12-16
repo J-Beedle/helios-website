@@ -2917,7 +2917,7 @@
       // that day (Helios: in service at the instant, and once the listing is in, with a keogram that UT day)
       nets = nets.filter(net => !keo[net] || urls[net]);
       for (const net of Object.keys(urls)) if (!nets.includes(net)) delete urls[net];
-      return { code: s.code, name: s.name, lat: s.lat, lon: s.lon, nets, keo: urls };
+      return { code: s.code, name: s.name, lat: s.lat, lon: s.lon, nets, keo: urls, ...(s.placements ? { placements: s.placements } : {}) };   // placements: where a moved camera stood (js/leo-sky.js position)
     }).filter(s => s.nets.length);
     // the stars: the demo's list is in GSE at its own moment; turned back to J2000 and on to GSE at this one
     const demoMs = Date.UTC(2015, 9, 16, 13, 7, 2), R = mul(j2000ToGSEApprox(AT), T_(j2000ToGSEApprox(demoMs)));

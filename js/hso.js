@@ -3776,14 +3776,23 @@
     // (`picked`): the copies saved before held T89 because every visit saved the defaults, so their `model` is ignored.
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
-                 mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false };
+                 mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false,
+                 sky: "white", skyBlend: true };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
-                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb"];
-    const BELTS = ["off", "electron", "proton"];
+                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend"];
+    const BELTS = ["off", "electron", "proton"], SKIES = ["off", "white", "color", "red"];
+    // what each SKY choice draws, one item per sentence
+    const SKY_CAP = {
+      off: "No sky images are drawn.",
+      white: "THEMIS white-light cameras. Full frames at rest, hourly montage tiles while playing. One asinh stretch for every camera.",
+      color: "TREx RGB and SMILE true-color cameras, as UCalgary rendered them in their hourly montages.",
+      red: "REGO 630.0 nm cameras. Full frames at rest, in rayleighs where a calibration exists. Montage tiles while playing.",
+    };
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
       for (const k of FLAGS) if (typeof saved[k] === typeof st[k]) st[k] = saved[k];
       if (BELTS.includes(saved.belts)) st.belts = saved.belts;
+      if (SKIES.includes(saved.sky)) st.sky = saved.sky;
       if (MODELS.includes(saved.picked)) st.model = st.picked = saved.picked;
       // a name this page does not know is dropped, not kept: it must not hide something there is no switch for
       st.hidden = hiddenOf(saved.hidden).join(",");
@@ -3816,6 +3825,11 @@
         <p class="hv-cap hv-belt-cap"></p>
         <p class="hv-note">T01 is in the Helios app.</p>
         </div>
+        ${LIVE && window.LeoSky ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Sky images</p>
+        <div class="hv-seg" role="group" aria-label="The all-sky images drawn"><button data-sky="off">Off</button><button data-sky="white">White light</button><button data-sky="color">Color</button><button data-sky="red">Red line</button></div>
+        <p class="hv-cap hv-sky-cap"></p>
+        <label class="hv-row"><input type="checkbox" data-view="skyBlend"><span>Blend seams between cameras<small>Mixed over about 100 km where two cameras meet. Off: the camera that sees a spot highest draws it.</small></span></label>
+        <p class="hv-note">University of Calgary data: THEMIS ASI, REGO, TREx RGB and SMILE. Cloud verdicts from UCalgary's classifier, through AuroraX.</p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hpModel"><span>Heliosphere model<small>Parker's Rankine heliopause and a spherical termination shock</small></span></label>
@@ -3848,7 +3862,8 @@
     const showGroup = (r) => {
       group = groupOf(r);
       let any = false;
-      each(".hv-grp", g => { g.hidden = g.dataset.for !== group; any = any || !g.hidden; });
+      // the LEO view also lists its sky images, under the Earth views' groups
+      each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo")); any = any || !g.hidden; });
       box.querySelector(".hv-miss").classList.toggle("solo", !any);     // the Sun view: the Missions list alone, no rule under it
     };
     window.addEventListener("hso-rung", (e) => { showGroup(e.detail); sync(); });
@@ -3888,6 +3903,10 @@
       each("[data-belts]", b => b.setAttribute("aria-pressed", String(b.dataset.belts === st.belts)));
       box.querySelector(".hv-belt-cap").textContent = st.belts === "off" ? "NASA's AE-8 (electrons > 1 MeV) and AP-8 (protons > 10 MeV) models, cut through the dipole's equator and the noon–midnight plane."
         : `${st.belts === "electron" ? "AE-8: electrons above 1 MeV" : "AP-8: protons above 10 MeV"}. Solar maximum or minimum by the date. Brighter is more flux.`;
+      if (scene.setSkyLine) scene.setSkyLine(st.sky);
+      each("[data-sky]", b => b.setAttribute("aria-pressed", String(b.dataset.sky === st.sky)));
+      const skyCap = box.querySelector(".hv-sky-cap");
+      if (skyCap) skyCap.textContent = SKY_CAP[st.sky];
       each("[data-model]", b => b.setAttribute("aria-pressed", String(b.dataset.model === st.model)));
       each("[data-view]", c => { c.checked = st[c.dataset.view]; if (c.dataset.view === "lines" || c.dataset.view === "ref") c.disabled = st.model === "off"; });
       box.querySelector(".hv-badge").textContent = group !== "earth" ? "" : st.model === "off" ? "no field lines" : `${st.model === "t89" ? "T89" : "IGRF"} lines`;
@@ -3901,6 +3920,7 @@
     box.addEventListener("click", (e) => {
       const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
+      const sk = e.target.closest("[data-sky]"); if (sk && SKIES.includes(sk.dataset.sky)) { st.sky = sk.dataset.sky; sync(); }
       if (e.target.closest(".hv-mh")) { st.mOpen = !st.mOpen; sync(); }
       // Show all and Hide all act on the missions listed, the ones this view draws
       const all = e.target.closest("[data-mall]");
@@ -3976,13 +3996,15 @@
       for (const W of wins) if (W.onTime && !W.el.hidden) W.onTime(t, scrub);
     };
     let speed = 600, playing = null;
-    const stop = () => { playing = null; playBtn.classList.remove("on"); playBtn.setAttribute("aria-label", "Play"); };
+    // the view is told too: while playing, the LEO sky draws montage tiles and fetches the next hour ahead
+    const stop = () => { playing = null; playBtn.classList.remove("on"); playBtn.setAttribute("aria-label", "Play"); if (scene.setPlaying) scene.setPlaying(false); };
     slider.addEventListener("input", () => { stop(); setTime(+slider.value, true); });
     playBtn.addEventListener("click", () => {
       if (playing) return stop();
       let t = scene.time >= ev.span[1] - 1 ? ev.span[0] : scene.time, last = performance.now();
       const me = {};
       playing = me; playBtn.classList.add("on"); playBtn.setAttribute("aria-label", "Pause");
+      if (scene.setPlaying) scene.setPlaying(true);
       const step = (now) => {
         if (playing !== me) return;
         t = Math.min(ev.span[1], t + speed * (now - last) / 1000); last = now;

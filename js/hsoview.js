@@ -2482,6 +2482,8 @@
         }
         ctx.drawImage(leoCv, e[0] - r, e[1] - r, 2 * r, 2 * r);
       } else circle(ctx, e[0], e[1], r, "#1d3b66");
+      // live: the all-sky mosaic over the map, under the oval and the marks (Helios lays it in the globe's own pass)
+      const mosaicOn = drawMosaic(ctx, dpr);
       ctx.beginPath(); ctx.arc(e[0], e[1], r, 0, TAU); stroke(ctx, rgba(0x9fd0ff, 0.45), 0.8);
       // the auroral oval at the scene's Kp, both hemispheres, in the dipole's own frame
       const SM = frameAt("sm", time), kp = S.kp ?? 2;
@@ -2498,7 +2500,7 @@
           const q = quad.map(P.pt);
           ctx.moveTo(...q[0]); ctx.lineTo(...q[1]); ctx.lineTo(...q[2]); ctx.lineTo(...q[3]); ctx.closePath();
         }
-        ctx.fillStyle = "rgba(108,240,168,0.26)"; ctx.fill();
+        if (!mosaicOn) { ctx.fillStyle = "rgba(108,240,168,0.26)"; ctx.fill(); }   // over the observed sky: its edges alone, so the images keep their color
         for (const ed of [pole, eq]) {
           ctx.beginPath();
           let pen = false;
@@ -2506,8 +2508,25 @@
           stroke(ctx, "rgba(150,245,190,0.55)", 0.9);
         }
       }
-      // the sky images (live): each dark THEMIS camera's one-minute frame at 110 km, as Helios's AuroraLayer lays them
-      if (o.sky) {
+      if (mosaicOn) {
+        // each camera of the line in view: its own field of view (5° elevation at 110 km, 6.68°; REGO 10° at 230 km,
+        // 8.10°), a ring on the surface, as Helios draws them since the review of 2026-12-12
+        const M0 = frameAt("geo", time), at = (la, lo) => mul(M0, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
+        for (const c of (skyNow && skyNow.cams) || []) {
+          const g = c.net === "rego" ? SkyMosaic.gammaMax(10, 230) : SkyMosaic.gammaMax(5, 110), la = c.lat * DEG, lo = c.lon * DEG;
+          ctx.beginPath();
+          let pen = false;
+          for (let k = 0; k <= 72; k++) {
+            const az = k / 72 * TAU, la2 = Math.asin(Math.sin(la) * Math.cos(g) + Math.cos(la) * Math.sin(g) * Math.cos(az));
+            const lo2 = lo + Math.atan2(Math.sin(az) * Math.sin(g) * Math.cos(la), Math.cos(g) - Math.sin(la) * Math.sin(la2)), v = at(la2, lo2);
+            if (P.depth(v) < 0.02) { pen = false; continue; }
+            const q = P.pt(v);
+            if (pen) ctx.lineTo(...q); else { ctx.moveTo(...q); pen = true; }
+          }
+          stroke(ctx, rgba(NET[c.net] ?? NET.themis, 0.5), 0.8);
+        }
+      } else if (o.sky && skyLine === "white") {
+        // the sky images without WebGL2: each dark THEMIS camera's montage tile at 110 km, under its 10° field of view
         // live: each imaging camera's field of view (10° elevation at 110 km ≈ 4.5°), as Helios draws it, under its frame
         const M0 = frameAt("geo", time), g = 4.5 * DEG, at = (la, lo) => mul(M0, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         for (const s of S.asi) {
@@ -2528,11 +2547,14 @@
       // the all-sky imagers running that day: filled where the sky is dark enough to image (Sun below −10°; live: −12°, Helios's)
       const M = frameAt("geo", time), taken = [];
       stationMarks = [];
+      // with the mosaic, on the surface where the mosaic is laid (Helios, 2026-12-12); else at 110 km
+      const markLift = mosaicOn ? 1 : lift, ms = o.epochMs ? o.epochMs(time) : 0;
       for (const s of S.asi) {
-        const la = s.lat * DEG, lo = s.lon * DEG, n = mul(M, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
+        const p = mosaicOn && window.LeoSky ? LeoSky.position(s, s.nets.includes(skyNetFor(s)) ? skyNetFor(s) : s.nets[0], ms) : s;
+        const la = p.lat * DEG, lo = p.lon * DEG, n = mul(M, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         if (dot(n, P.basis.toward) <= 0.02) continue;
-        const q = P.pt(n.map(v => v * lift)), elev = Math.asin(clamp(n[0], -1, 1)) / DEG, imaging = elev < (o.sky ? -12 : -10);
-        stationMarks.push({ s, q, elev, imaging, color: NET[s.nets[0]] ?? NET.themis });
+        const q = P.pt(n.map(v => v * markLift)), elev = Math.asin(clamp(n[0], -1, 1)) / DEG, imaging = elev < (o.sky ? -12 : -10);
+        stationMarks.push({ s, q, elev, imaging, color: NET[s.nets[0]] ?? NET.themis, tag: mosaicOn && skyModel ? skyModel.conditionOf(s.code) : null });
       }
       for (const m of stationMarks) {
         const rr = hover && hover.station === m.s.code ? 6 : 4.2;
@@ -2544,7 +2566,7 @@
       ctx.font = `600 8.5px ${MONO}`;
       const order = stationMarks.slice().sort((a, b) => (a.imaging ? 0 : 2) + (a.s.nets[0] === "themis" ? 0 : 1) - ((b.imaging ? 0 : 2) + (b.s.nets[0] === "themis" ? 0 : 1)));
       for (const m of order) {
-        const code = m.s.code.toUpperCase(), w = ctx.measureText(code).width, h = 9, p = m.q;
+        const code = m.s.code.toUpperCase() + (m.tag === "cloudy" ? " cloudy" : ""), w = ctx.measureText(code).width, h = 9, p = m.q;
         for (const rc of [[p[0] + 7, p[1] - h / 2], [p[0] - 7 - w, p[1] - h / 2], [p[0] - w / 2, p[1] - 7 - h], [p[0] - w / 2, p[1] + 7]]) {
           if (rc[0] < 4 || rc[1] < 4 || rc[0] + w > P.W - 4 || rc[1] + h > P.H - 4) continue;
           if (taken.some(t => rc[0] < t[0] + t[2] && rc[0] + w > t[0] && rc[1] < t[1] + t[3] && rc[1] + h > t[1])) continue;
@@ -2569,7 +2591,24 @@
       // the legend
       if (P.W >= 420) {
         const lines = ["ALL-SKY IMAGERS", "imaging now   daylight", `${stationMarks.length} in view · ${S.asi.length} that day`, "Drag to turn the globe"];
-        const x = 12, w = 200, h = o.sky ? 90 : 74, y = P.H - 80 - h;   // above the GSE axis glyph (its "GSE" at H − 67) and the time bar
+        // with the mosaic: what is drawn, its scale (a ramp for white light and the red line) and the cameras' skies,
+        // each wrapped to the box (Helios's skyCaption, scaleText and conditionText)
+        const cap = mosaicOn && skyNow ? skyNow.captions : null, w = cap ? Math.min(P.W - 24, 380) : 230;
+        const wrapped = [];
+        if (cap) {
+          ctx.font = `8.5px ${MONO}`;
+          for (const [s, ramp] of [[cap.sky, false], [cap.scale, skyLine !== "color"], [cap.condition, false]]) {
+            if (!s) continue;
+            const room = w - 20 - (ramp ? 50 : 0);
+            let cur = "";
+            for (const word of s.split(" ")) {
+              const next = cur ? `${cur} ${word}` : word;
+              if (cur && ctx.measureText(next).width > room) { wrapped.push([cur, ramp && !wrapped.some(l => l[1])]); cur = word; } else cur = next;
+            }
+            if (cur) wrapped.push([cur, ramp && !wrapped.some(l => l[1])]);
+          }
+        }
+        const x = 12, h = cap ? 74 + 6 + 11 * wrapped.length : o.sky ? 90 : 74, y = P.H - 80 - h;   // above the GSE axis glyph (its "GSE" at H − 67) and the time bar
         roundRect(ctx, x, y, w, h, 8); ctx.fillStyle = "rgba(11,11,14,0.86)"; ctx.fill(); stroke(ctx, rgba(DS.hairline, 0.12), 1);
         text(ctx, lines[0], x + 10, y + 13, `700 9.5px ${MONO}`, rgba(DS.textSecondary), "left");
         circle(ctx, x + 14, y + 30, 4, rgba(NET.themis)); ctx.beginPath(); ctx.arc(x + 14, y + 30, 4, 0, TAU); stroke(ctx, "rgba(255,255,255,0.85)", 0.8);
@@ -2577,10 +2616,29 @@
         ctx.beginPath(); ctx.arc(x + 112, y + 30, 4, 0, TAU); ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill(); stroke(ctx, rgba(NET.themis, 0.45), 1.2);
         text(ctx, "daylight", x + 121, y + 30, `9.5px ${MONO}`, rgba(DS.textBright), "left");
         let lx = x + 10;
-        for (const k of ["themis", "rego"]) { circle(ctx, lx + 4, y + 46, 3.5, rgba(NET[k])); text(ctx, NET_NAME[k], lx + 11, y + 46, `9px ${MONO}`, rgba(DS.textSecondary), "left"); lx += 70; }
+        ctx.font = `9px ${MONO}`;                           // the networks recording that day (TREx and SMILE too, as in Helios)
+        for (const k of ["themis", "rego", "trexRGB", "smile"].filter(k => k === "themis" || S.asi.some(s => s.nets.includes(k)))) {
+          circle(ctx, lx + 4, y + 46, 3.5, rgba(NET[k])); text(ctx, NET_NAME[k], lx + 11, y + 46, `9px ${MONO}`, rgba(DS.textSecondary), "left");
+          lx += 11 + ctx.measureText(NET_NAME[k]).width + 14;
+        }
         const feetBy = fieldModel === "t89" ? `T89 Kp ${(S.kp ?? 2).toFixed(1)}` : fieldModel === "igrf" ? "feet IGRF alone" : "no feet traced";
         text(ctx, o.feet ? (S.al != null ? `oval AL ${S.al} nT · ${feetBy}` : `Kp ${(S.kp ?? 2).toFixed(1)}: oval Starkov · ${feetBy}`) : `Kp ${(S.kp ?? 2).toFixed(1)} oval (Starkov 1994) · drag to turn`, x + 10, y + 62, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
-        if (o.sky) {
+        if (cap) {
+          wrapped.forEach(([s, ramp], i) => {
+            const ly = y + 80 + 11 * i;
+            let tx = x + 10;
+            if (ramp) {                                     // the ramp the stretch maps onto: gray, or gist_heat for the red line
+              for (let k = 0; k < 40; k++) {
+                const v = k / 39;
+                ctx.fillStyle = skyLine === "red" ? `rgb(${Math.round(255 * clamp(1.5 * v, 0, 1))},${Math.round(255 * clamp(2 * v - 1, 0, 1))},${Math.round(255 * clamp(4 * v - 3, 0, 1))})`
+                  : `rgb(${Math.round(255 * v)},${Math.round(255 * v)},${Math.round(255 * v)})`;
+                ctx.fillRect(x + 10 + k, ly - 3.5, 1.05, 7);
+              }
+              tx += 50;
+            }
+            text(ctx, s, tx, ly, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
+          });
+        } else if (o.sky && skyLine === "white") {
           for (let i = 0; i < 40; i++) { ctx.fillStyle = skyColor(i / 39); ctx.fillRect(x + 10 + i * 2, y + 74, 2, 7); }
           text(ctx, `sky: ${skyShown} THEMIS camera${skyShown === 1 ? "" : "s"}, 1 min`, x + 96, y + 78, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
         }
@@ -2818,6 +2876,35 @@
     };
     const skyFrames = new Map(), SKY_BINS = 24;
     let skyShown = 0;
+    // ── the all-sky mosaic (live; Helios's AuroraOverlayModel and LEOGlobeGPU's sky pass): js/leo-sky.js picks the cameras
+    //    and builds the minute's mosaic from UCalgary's full frames and hourly montages, js/leo-sky-gl.js draws it per
+    //    screen pixel. Without WebGL2 the THEMIS montage tiles are drawn as before (drawSky). SKY: white light (THEMIS),
+    //    color (TREx RGB and SMILE) or the red line (REGO); seams blended by default, as in Helios. ──
+    let skyLine = "white", playing = false, skyModel = null, skyGL, skyNow = null;
+    const skyNetFor = (s) => (skyLine === "red" ? "rego" : skyLine === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");
+    function drawMosaic(ctx, dpr) {
+      skyNow = null;
+      if (!o.sky || skyLine === "off" || !window.LeoSky || !window.SkyMosaic || !window.LeoSkyData || !window.LeoSkyGL || !o.epochMs) return false;
+      if (skyGL === undefined) skyGL = LeoSkyGL.create();
+      if (!skyGL) return false;
+      if (!skyModel) { skyModel = LeoSky.create({ request }); LeoSkyData.configure({ onChange: request }); }
+      const Mg = frameAt("geo", time);
+      // a camera that may record: the Sun 10° or more below its horizon (camerasMayRecord), on the side of the globe in view
+      const inView = (lat, lon) => {
+        const la = lat * DEG, lo = lon * DEG, n = mul(Mg, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
+        return dot(n, P.basis.toward) > 0.02 && Math.asin(clamp(n[0], -1, 1)) / DEG < -10;
+      };
+      skyNow = skyModel.update({ ms: o.epochMs(time), playing, line: skyLine, sites: S.asi, inView });
+      const m = skyNow.mosaic;
+      if (m && m.cams.length) {
+        const B = SkyMosaic.basis(leoCam.lat, leoCam.lon);      // the view's axes, Earth-fixed (leoBasis without the frame)
+        const c = skyGL.draw({ W: Math.round(P.W * dpr), H: Math.round(P.H * dpr), cx: P.earth[0] * dpr, cy: P.earth[1] * dpr, r: P.scale * dpr,
+                               right: B.e, down: B.n.map(v => -v), toward: B.s, blend: show.skyBlend !== false, correct: false,
+                               tables: skyNow.tables, cams: m.cams });
+        ctx.drawImage(c, 0, 0, P.W, P.H);
+      }
+      return true;
+    }
     // ── the field lines in the Magnetosphere view (live), as Helios's FieldLineHeroLayer draws them: the line through
     //    each mapped craft in its color over a dark casing (solid closed, dashed open, dash-dot a winding line, faint
     //    dots past the drawn magnetopause, where the model describes nothing), and the optional noon–midnight reference
@@ -3399,6 +3486,7 @@
       cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? feetNow.model : ""}`
         : h ? (h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? `${h.ring.name} · ${h.ring.m.s.nets.map(k => NET_NAME[k]).join(" + ")} · Sun ${h.ring.m.elev.toFixed(0)}° · ${h.ring.m.imaging ? "imaging" : "daylight"}`
+          + (skyModel && skyModel.note(h.ring.code) ? ` · ${skyModel.note(h.ring.code)}` : "")
         : h.ring.kind === "sun" ? "The Sun · open SDO's images" : `Open ${h.ring.name} data window`) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
@@ -3639,6 +3727,13 @@
       get time() { return time; },
       setTime(t) { time = t; request(); },
       setView(key, on) { show[key] = on; request(); },
+      /** The LEO view's sky images: "off", "white" (THEMIS), "color" (TREx RGB and SMILE) or "red" (REGO). */
+      setSkyLine(l) { if (["off", "white", "color", "red"].includes(l) && l !== skyLine) { skyLine = l; request(); } },
+      get skyLine() { return skyLine; },
+      /** Whether the time bar is playing: tiles only, and the next hour fetched ahead (Helios's pumpSky). */
+      setPlaying(on) { if (!!on !== playing) { playing = !!on; request(); } },
+      /** The sky data's requests and bytes since the page opened. */
+      get skyStats() { return skyModel ? skyModel.stats() : null; },
       /** The missions switched off in View's Missions list (Helios's HSOMission raw values). */
       setHiddenMissions(list) { hiddenM = new Set(list); feetNow = null; request(); },
       get hiddenMissions() { return [...hiddenM]; },
