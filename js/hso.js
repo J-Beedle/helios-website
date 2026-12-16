@@ -3777,10 +3777,21 @@
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
                  mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false,
-                 sky: "white", skyBlend: true };
+                 sky: "white", skyBlend: true,
+                 cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true, cmePick: "" };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
-                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend"];
-    const BELTS = ["off", "electron", "proton"], SKIES = ["off", "white", "color", "red"];
+                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend",
+                   "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals"];
+    const BELTS = ["off", "electron", "proton"], SKIES = ["off", "white", "color", "red"], CME_MODES = ["drag", "constantSpeed"];
+    // CMEs (DONKI): how the fronts are carried, and what the marks mean on each view, one item per sentence
+    const CME_MODE_CAP = {
+      drag: "Each front is slowed or picked up toward a 550 km/s solar wind (Vršnak et al. 2013). Where DONKI holds WSA–Enlil runs, the front meets the median of their Earth arrivals. Two in three shocks DONKI linked to its CMEs from 2023 to 2026 came within 15 h of the drag model's time, and within 12 h of WSA–Enlil's.",
+      constantSpeed: "Each front keeps the speed DONKI measured at 21.5 R☉. Two in three shocks DONKI linked to its CMEs from 2023 to 2026 came within 26 h of this time.",
+    };
+    const CME_MARKS = {
+      sun: "Each shell is one CME's front: the cap of DONKI's cone fit, carried out from 21.5 R☉. It is a sketch, not a simulation. White: Earth is outside the cone. Amber: Earth is inside the cone when the front passes 1 AU. Pale amber: Earth is within 20° outside the cone, or a WSA–Enlil run brings the CME to Earth. In DONKI's records of 2023 to 2026, about two in three amber CMEs were linked to a shock at Earth, and about one in four pale amber ones. Bright dashes: the near half of the rim. Faint dots: the far half. The arrow runs from the Sun along the cone's axis to the front's nose. ⊙ and ⊗: the axis points toward or away from you. Thin lines ahead of and behind a shell: the front had it run early or late by the ± of its arrival time. Dotted rim: the cone 11° wider, the median difference between DONKI's own fits of one CME. CMEs not aimed at Earth are drawn lightly and not past 1.2 AU. Six fronts at most carry a label. The fit drawn is the one DONKI flags most accurate. ⚠ source … off: the source region DONKI records is more than 45° from the fitted direction. WSA–Enlil is a simulation DONKI runs for some CMEs; its median Earth arrival was off by 10.6 h on average for 149 CMEs of 2023–2024.",
+      l1: "Orange ring: a shock DONKI recorded at L1, at the craft that saw it, at the recorded time. DONKI records no shock orientation, so no plane is drawn. Dashed white ring at Earth: WSA–Enlil's predicted shock arrival for a CME. It is the median of the CME's runs, the time its shell on the Sun view is tied to. Marks are shown within ± 6 h of the scene.",
+    };
     // what each SKY choice draws, one item per sentence
     const SKY_CAP = {
       off: "No sky images are drawn.",
@@ -3793,6 +3804,8 @@
       for (const k of FLAGS) if (typeof saved[k] === typeof st[k]) st[k] = saved[k];
       if (BELTS.includes(saved.belts)) st.belts = saved.belts;
       if (SKIES.includes(saved.sky)) st.sky = saved.sky;
+      if (CME_MODES.includes(saved.cmeMode)) st.cmeMode = saved.cmeMode;
+      if (typeof saved.cmePick === "string" && saved.cmePick.length < 80) st.cmePick = saved.cmePick;
       if (MODELS.includes(saved.picked)) st.model = st.picked = saved.picked;
       // a name this page does not know is dropped, not kept: it must not hide something there is no switch for
       st.hidden = hiddenOf(saved.hidden).join(",");
@@ -3830,6 +3843,18 @@
         <p class="hv-cap hv-sky-cap"></p>
         <label class="hv-row"><input type="checkbox" data-view="skyBlend"><span>Blend seams between cameras<small>Mixed over about 100 km where two cameras meet. Off: the camera that sees a spot highest draws it.</small></span></label>
         <p class="hv-note">University of Calgary data: THEMIS ASI, REGO, TREx RGB and SMILE. Cloud verdicts from UCalgary's classifier, through AuroraX.</p></div>` : ""}
+        ${LIVE && window.CME ? `<div class="hv-grp" data-for="cme"><p class="hv-h">CMEs (DONKI)</p>
+        <label class="hv-row"><input type="checkbox" data-view="cme"><span>CME fronts and shocks<small>From NASA CCMC's DONKI catalog. The Sun view draws each CME's front. The L1 view marks the shocks recorded at L1.</small></span></label>
+        <div class="hv-cme-sun"><p class="hv-sub">Carry fronts by</p>
+        <div class="hv-seg two" role="group" aria-label="How the fronts are carried"><button data-cmemode="drag">Drag model</button><button data-cmemode="constantSpeed">Constant speed</button></div>
+        <p class="hv-cap hv-cme-cap"></p>
+        <label class="hv-row"><input type="checkbox" data-view="cmeEarthOnly"><span>Earth-directed only<small>Only the CMEs with Earth inside their cone, or within 20° outside it.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="cmeBands"><span>Uncertainty bands<small>Where the front would be had it run early or late. Shells aimed at or near Earth only.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="cmeArrivals"><span>Arrivals at other spacecraft (WSA–Enlil)<small>A dashed ring where a run says a CME reaches a spacecraft or Mars. Shown from 36 h before to 6 h after.</small></span></label></div>
+        <p class="hv-cme-status"></p>
+        <select class="hv-cme-pick" aria-label="Details for a CME"></select>
+        <div class="hv-cme-detail" hidden></div>
+        <details class="hv-more"><summary>What the marks mean</summary><p class="hv-cme-marks"></p></details></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hpModel"><span>Heliosphere model<small>Parker's Rankine heliopause and a spherical termination shock</small></span></label>
@@ -3857,13 +3882,15 @@
     const each = (sel, fn) => box.querySelectorAll(sel).forEach(fn);
     // The panel lists only what the view on screen draws: the Earth views' field lines and boundaries, or the Mars,
     // Jupiter or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
-    let group = "earth";
+    let group = "earth", rungNow = "mag";
     const groupOf = (r) => (r === "jupiter" || r === "interstellar" || r === "mars" || r === "mercury" ? r : r === "sun" ? "none" : "earth");
     const showGroup = (r) => {
-      group = groupOf(r);
+      group = groupOf(r); rungNow = r;
       let any = false;
-      // the LEO view also lists its sky images, under the Earth views' groups
-      each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo")); any = any || !g.hidden; });
+      // the LEO view also lists its sky images, under the Earth views' groups; the Sun and L1 views list the CMEs
+      each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "cme" && (r === "sun" || r === "l1"))); any = any || !g.hidden; });
+      const sunOnly = box.querySelector(".hv-cme-sun");
+      if (sunOnly) { sunOnly.hidden = r !== "sun"; box.querySelector(".hv-cme-marks").textContent = CME_MARKS[r === "sun" ? "sun" : "l1"]; }
       box.querySelector(".hv-miss").classList.toggle("solo", !any);     // the Sun view: the Missions list alone, no rule under it
     };
     window.addEventListener("hso-rung", (e) => { showGroup(e.detail); sync(); });
@@ -3885,6 +3912,32 @@
       box.querySelector(".hv-miss .hv-note").hidden = !groups.length;
     };
     window.addEventListener("hso-missions", (e) => { present = e.detail; renderMissions(); sync(); });
+    // The CMEs group's status line and one CME's details, picked from a menu in the figure's label order (Helios's
+    // CMECard). DONKI's words (instrument names, source regions) are set as text, never as markup.
+    const renderCME = () => {
+      const g = box.querySelector('.hv-grp[data-for="cme"]');
+      if (!g || !scene.cmeInfo) return;
+      const info = scene.cmeInfo(), fr = st.cme ? info.fronts : [];
+      g.querySelector(".hv-cme-status").textContent = info.status;
+      const pick = g.querySelector(".hv-cme-pick"), det = g.querySelector(".hv-cme-detail");
+      const k = fr.map(f => f.id + "|" + f.title).join("\n");
+      if (pick.dataset.k !== k) {
+        pick.dataset.k = k;
+        pick.replaceChildren(...[["", `Details for a CME (${fr.length})`], ...fr.map(f => [f.id, f.title])].map(([v, t]) => { const op = document.createElement("option"); op.value = v; op.textContent = t; return op; }));
+      }
+      const f = fr.find(x => x.id === st.cmePick);
+      pick.value = f ? f.id : "";
+      pick.hidden = !fr.length;
+      det.hidden = !f;
+      if (f) {
+        const a = document.createElement("p");
+        a.textContent = f.detail; a.style.color = f.aim === "away" ? "#aeaeb6" : f.color;
+        const parts = [a];
+        if (f.enlil.length) { const b = document.createElement("p"); b.className = "runs"; b.textContent = f.enlil.join("\n"); parts.push(b); }
+        det.replaceChildren(...parts);
+      }
+    };
+    window.addEventListener("hso-cme", renderCME);
     let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
@@ -3904,6 +3957,11 @@
       box.querySelector(".hv-belt-cap").textContent = st.belts === "off" ? "NASA's AE-8 (electrons > 1 MeV) and AP-8 (protons > 10 MeV) models, cut through the dipole's equator and the noon–midnight plane."
         : `${st.belts === "electron" ? "AE-8: electrons above 1 MeV" : "AP-8: protons above 10 MeV"}. Solar maximum or minimum by the date. Brighter is more flux.`;
       if (scene.setSkyLine) scene.setSkyLine(st.sky);
+      scene.setView("cmeMode", st.cmeMode);
+      each("[data-cmemode]", b => b.setAttribute("aria-pressed", String(b.dataset.cmemode === st.cmeMode)));
+      const cmeCap = box.querySelector(".hv-cme-cap");
+      if (cmeCap) cmeCap.textContent = CME_MODE_CAP[st.cmeMode];
+      renderCME();
       each("[data-sky]", b => b.setAttribute("aria-pressed", String(b.dataset.sky === st.sky)));
       const skyCap = box.querySelector(".hv-sky-cap");
       if (skyCap) skyCap.textContent = SKY_CAP[st.sky];
@@ -3921,6 +3979,7 @@
       const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
       const sk = e.target.closest("[data-sky]"); if (sk && SKIES.includes(sk.dataset.sky)) { st.sky = sk.dataset.sky; sync(); }
+      const cm = e.target.closest("[data-cmemode]"); if (cm && CME_MODES.includes(cm.dataset.cmemode)) { st.cmeMode = cm.dataset.cmemode; sync(); }
       if (e.target.closest(".hv-mh")) { st.mOpen = !st.mOpen; sync(); }
       // Show all and Hide all act on the missions listed, the ones this view draws
       const all = e.target.closest("[data-mall]");
@@ -3933,6 +3992,7 @@
     });
     box.addEventListener("change", (e) => {
       const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); }
+      const pk = e.target.closest(".hv-cme-pick"); if (pk) { st.cmePick = pk.value; sync(); }
       const m = e.target.closest("[data-mission]");
       if (m) {
         const hid = new Set(hiddenOf(st.hidden));

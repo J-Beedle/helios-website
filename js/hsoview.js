@@ -230,7 +230,8 @@
     const show = { topo: false, mp: true, bs: true, lines: true, ref: false, lightDay: true, hpModel: true, bodies: true,
                    jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
                    mBS: true, mMPB: true, mMaven: true, mMoons: true,     // the Mars rung's layers
-                   hgMP: true, hgBS: true, hgEq: true, hgOrb: true };    // the Mercury rung's
+                   hgMP: true, hgBS: true, hgEq: true, hgOrb: true,     // the Mercury rung's
+                   cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true };   // CMEs (DONKI), Sun and L1 views
 
     // ── the missions switched off in View's Missions list (Helios's HSOMissionFilter, 2026-11-23). A mission that is off
     //    has no icon, label, orbit, click target, field line or footpoint in any view; with MMS off the formation inset
@@ -1186,6 +1187,218 @@
       ge.addColorStop(0, rgba(0x8fd0ff)); ge.addColorStop(1, rgba(0x8fd0ff, 0));
       circle(ctx, e[0], e[1], 4.5, ge); circle(ctx, e[0], e[1], 2.5, rgba(0x5b9cff));
       text(ctx, "Earth", e[0], e[1] - 11, `600 9px ${MONO}`, rgba(0x8fd0ff));
+      drawCMEFronts(ctx, sunQ, r, [sunQ[0] - capHW, capY - 8, sunQ[0] + capHW, capY + 8]);
+    }
+
+    // ── CMEs from NASA CCMC's DONKI (js/cme.js; Helios's CMELayer): each CME's front on the Sun view, the shocks DONKI
+    //    records at L1 and WSA–Enlil's arrivals at Earth on the L1 view. Live page only (window.CME). ──
+    let cmeModel = null, cmeKey = null;
+    const CME_WHITE = 0xFFFFFF, CME_AMBER = 0xFFC83D, CME_PALE = 0xFFE39A, CME_SHOCK = 0xFF7A5C;
+    const cmeTone = (f) => (f.aim === "inCone" ? CME_AMBER : f.aim === "glancing" ? CME_PALE : CME_WHITE);
+    const cmeMode = () => (show.cmeMode === "constantSpeed" ? "constantSpeed" : "drag");
+    /** The months the scene needs, asked for as the time moves (two requests a month, kept in this browser). */
+    function cmeLoad() {
+      if (!window.CME || !show.cme) return null;
+      if (!cmeModel) cmeModel = CME.model(() => { cmeKey = null; request(); });
+      cmeModel.want(epochMs(time));
+      return cmeModel;
+    }
+    const cmeShown = (m, ms) => CME.shown(CME.fronts(m.cmes, ms, cmeMode()), !!show.cmeEarthOnly);
+    /** Tells the View panel when what it lists has changed (the status, the fronts, hourly for their distances). */
+    function cmeTell(m, ms, ids) {
+      const key = [rung, show.cme, m ? m.status : "-", cmeMode(), show.cmeEarthOnly, Math.floor(ms / 3600e3), ids, m ? m.cmes.length + "/" + m.shocks.length : ""].join("|");
+      if (key === cmeKey) return;
+      cmeKey = key;
+      window.dispatchEvent(new CustomEvent("hso-cme"));
+    }
+    const boxHit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const boxDist = (p, r) => Math.hypot(Math.max(r[0] - p[0], 0, p[0] - r[2]), Math.max(r[1] - p[1], 0, p[1] - r[3]));
+
+    /** The fronts in flight (CMELayer.drawFronts): a shell for each, the cap of DONKI's cone carried outward. Aimed at
+     *  or near Earth: a dashed near rim, a dotted far rim, a faint fill (Earth inside the cone), the bands and an arrow
+     *  from the Sun. Six labels at most, aimed ones first; the rest a thin rim and a dot. `capRect`: the Sun's caption. */
+    function drawCMEFronts(ctx, sunQ, sunR, capRect) {
+      const m = cmeLoad();
+      if (!m) { cmeTell(null, epochMs(time), ""); return; }
+      const ms = epochMs(time), AUr = S.solar.au_RE, toward = P.basis.toward;
+      const pt = (r) => P.pt([AUr + r[0], r[1], r[2]]);
+      const line = (pts) => { for (let i = 0; i < pts.length; i++) { const q = pt(pts[i]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); } };
+      const fronts = cmeShown(m, ms);
+      // where a label may not go: the Sun out to its corona, its caption, each planet, Earth, each craft and its name,
+      // the axes' corner and the legend line
+      const keepR = sunR * 1.25 + 6, top = (P.top || 0) + 6, rects = [capRect, [0, P.H - 84, 150, P.H], [10, P.H - 98, 470, P.H - 80]];
+      const box = (q) => [q[0] - 48, q[1] - 20, q[0] + 48, q[1] + 8];
+      rects.push(box(P.earth));
+      for (const pl of S.solar.planets) if (pl.name !== "Earth") rects.push(box(pt(pl.pos)));
+      for (const h of S.solar.fleet) if (shows(HELIO_MISSION[h.name])) { const q = pt(h.pos); rects.push([q[0] - 32, q[1] - 9, q[0] + 32, q[1] + 30]); }
+      const drawn = fronts.map(f => ({ f, apex: pt(f.apex), depth: dot(f.axis, toward) })), byId = new Map(drawn.map(d => [d.f.id, d]));
+      const ordered = CME.labelPriority(fronts), prio = ["inCone", "glancing", "away"].flatMap(a => ordered.filter(f => f.aim === a));
+      const taken = [], labels = [], labeled = new Set();
+      for (const f of prio) {
+        if (labeled.size >= 6) break;
+        if (f.distance_AU > CME.FULL_AU) continue;
+        const d = byId.get(f.id);
+        const line1 = CME.shortLabel(f.cme) + (CME.sourceMismatch(f.cme) ? ` · ⚠ source ${Math.round(CME.sourceOffset(f.cme))}° off` : "");
+        const line2 = f.earthInCone ? CME.earthLine(f, ms) : f.aim === "glancing" ? CME.glancingLine(f) : null;
+        ctx.font = `600 9px ${MONO}`;
+        let w = ctx.measureText(line1).width;
+        if (line2) { ctx.font = `500 8.5px ${MONO}`; w = Math.max(w, ctx.measureText(line2).width); }
+        w += 8;
+        const h = line2 ? 25 : 13;
+        let dx = d.apex[0] - sunQ[0], dy = d.apex[1] - sunQ[1];
+        const l = Math.hypot(dx, dy);
+        if (l < 1) { dx = 1; dy = 0; } else { dx /= l; dy /= l; }
+        const reach = w / 2 * Math.abs(dx) + h / 2 * Math.abs(dy) + 9, side = w / 2 * Math.abs(dy) + h / 2 * Math.abs(dx) + 9;
+        // beyond the nose, beside it either way, inside it
+        for (const c of [[d.apex[0] + dx * reach, d.apex[1] + dy * reach], [d.apex[0] - dy * side, d.apex[1] + dx * side],
+                         [d.apex[0] + dy * side, d.apex[1] - dx * side], [d.apex[0] - dx * reach, d.apex[1] - dy * reach]]) {
+          const rc = [c[0] - w / 2, c[1] - h / 2, c[0] + w / 2, c[1] + h / 2];
+          if (rc[0] < 6 || rc[1] < top || rc[2] > P.W - 6 || rc[3] > P.H - 80) continue;
+          if (taken.some(t => boxHit(t, rc)) || rects.some(t => boxHit(t, rc)) || boxDist(sunQ, rc) <= keepR) continue;
+          taken.push(rc); labeled.add(f.id); labels.push({ f, c, line1, line2 });
+          break;
+        }
+      }
+      // far shells first, so nearer ones paint over them
+      for (const d of drawn.slice().sort((a, b) => a.depth - b.depth)) {
+        const f = d.f, full = f.distance_AU <= CME.FULL_AU, earth = f.earthInCone && full, aimed = f.aim !== "away" && full, tone = cmeTone(f);
+        // past 1.2 AU faint; unlabeled a little fainter; a shell heading away from the viewer a little fainter
+        const s = CME.distanceFade(f.distance_AU) * (labeled.has(f.id) || aimed ? 1 : 0.55) * (0.8 + 0.2 * d.depth);
+        if (earth) {
+          const mesh = f.mesh(toward, 4, 20);
+          for (const [quads, a] of [[mesh.far, 0.06], [mesh.near, 0.14]]) {
+            ctx.beginPath();
+            for (const q of quads) { line(q); ctx.closePath(); }
+            ctx.fillStyle = rgba(tone, a * s); ctx.fill();
+          }
+        }
+        const out = f.outline(toward);
+        const nearPath = () => { ctx.beginPath(); for (const r of out.near) line(r); if (out.limb.length) line(out.limb); };
+        if (!(labeled.has(f.id) || aimed)) {                // neither labeled nor aimed: one thin rim and a dot at the nose
+          nearPath(); stroke(ctx, rgba(tone, 0.5 * s), 0.8);
+          circle(ctx, d.apex[0], d.apex[1], 1.5, rgba(tone, 0.7 * s));
+          continue;
+        }
+        ctx.beginPath(); for (const r of out.far) line(r);
+        stroke(ctx, rgba(tone, (aimed ? 0.4 : 0.25) * s), 1, [1.5, 3]);
+        nearPath(); stroke(ctx, rgba(tone, (earth ? 1 : aimed ? 0.85 : 0.6) * s), earth ? 2.4 : aimed ? 1.6 : 1.1, earth ? [10, 3] : [6, 3], "round");
+        // how far off the sketch may be (aimed shells only): the front early and late, and the cone's edge 11° out
+        if (show.cmeBands && aimed) {
+          for (const rk of f.bandAt(ms) || []) {
+            if (!(rk > CME.START_KM)) continue;
+            const e = f.moved(rk).outline(toward);
+            ctx.beginPath(); for (const r of e.near) line(r); if (e.limb.length) line(e.limb);
+            stroke(ctx, rgba(tone, 0.38 * s), 0.8);
+          }
+          ctx.beginPath(); line(f.widened(CME.EDGE_SPREAD_DEG).rim()); stroke(ctx, rgba(tone, 0.34 * s), 0.8, [1, 4]);
+        }
+        // the direction: Sun → nose with an arrowhead; ⊙ / ⊗ when the axis points nearly along the line of sight
+        let vx = d.apex[0] - sunQ[0], vy = d.apex[1] - sunQ[1];
+        const L = Math.hypot(vx, vy), [ax, ay] = d.apex;
+        if (L > keepR + 14) {
+          vx /= L; vy /= L;
+          if (aimed) { ctx.beginPath(); ctx.moveTo(sunQ[0] + vx * keepR, sunQ[1] + vy * keepR); ctx.lineTo(ax - vx * 6, ay - vy * 6); stroke(ctx, rgba(tone, 0.55 * s), 1); }
+          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax - vx * 9 - vy * 4.5, ay - vy * 9 + vx * 4.5); ctx.lineTo(ax - vx * 9 + vy * 4.5, ay - vy * 9 - vx * 4.5); ctx.closePath();
+          ctx.fillStyle = rgba(tone, 0.95 * s); ctx.fill();
+        } else {
+          ctx.beginPath(); ctx.arc(ax, ay, 5, 0, TAU); stroke(ctx, rgba(tone, 0.9 * s), 1.2);
+          if (d.depth > 0) circle(ctx, ax, ay, 1.5, rgba(tone, 0.9 * s));
+          else { ctx.beginPath(); ctx.moveTo(ax - 3.5, ay - 3.5); ctx.lineTo(ax + 3.5, ay + 3.5); ctx.moveTo(ax - 3.5, ay + 3.5); ctx.lineTo(ax + 3.5, ay - 3.5); stroke(ctx, rgba(tone, 0.9 * s), 1); }
+        }
+      }
+      for (const { f, c, line1, line2 } of labels) {
+        const tone = cmeTone(f);
+        if (!line2) { text(ctx, line1, c[0], c[1], `600 9px ${MONO}`, rgba(tone, 0.95)); continue; }
+        text(ctx, line1, c[0], c[1] - 6, `600 9px ${MONO}`, rgba(tone, 0.95));
+        text(ctx, line2, c[0], c[1] + 6.5, `500 8.5px ${MONO}`, rgba(tone, 0.85));
+      }
+      // where WSA–Enlil says a drawn CME reaches a craft or Mars: a dashed ring in the CME's color, from 36 h before to
+      // 6 h after, at most two a place
+      if (show.cmeArrivals) {
+        const places = new Map();
+        for (const h of S.solar.fleet) if (shows(HELIO_MISSION[h.name])) places.set(h.name === "Parker SP" ? "Parker Solar Probe" : h.name, h.pos);
+        const mars = S.solar.planets.find(p => p.name === "Mars");
+        if (mars) places.set("Mars", mars.pos);
+        const used = new Map();
+        for (const f of fronts) for (const e of CME.enlilElsewhere(f.cme)) {
+          const r = places.get(e.fleetName), dt = e.arrival - ms, k = used.get(e.fleetName) || 0;
+          if (!r || dt > 36 * 3600e3 || dt < -6 * 3600e3 || k >= 2) continue;
+          used.set(e.fleetName, k + 1);
+          const q = pt(r), tone = cmeTone(f), rad = 11 + 4 * k;
+          ctx.beginPath(); ctx.arc(q[0], q[1], rad, 0, TAU); stroke(ctx, rgba(tone, dt >= 0 ? 0.9 : 0.5), 1.2, [3, 3]);
+          text(ctx, `WSA–Enlil: CME ${CME.short(f.cme.start)} predicted here ${CME.short(e.arrival)} UT${e.glancing ? " (glancing)" : ""}`,
+               q[0] + rad + 5, q[1] - 12 - 11 * k, `500 8.5px ${MONO}`, rgba(tone, dt >= 0 ? 0.9 : 0.6), "left");
+        }
+      }
+      // the legend's short form, bottom left; the View panel says the rest
+      let msg;
+      if (m.status === "idle" || m.status === "loading") msg = "CMEs: reading DONKI…";
+      else if (m.status === "beforeCatalog") msg = "CMEs: none. DONKI's CME analyses begin in 2010.";
+      else if (m.status === "unreachable" && !m.cmes.length) msg = "CMEs: DONKI unreachable";
+      else if (!fronts.length) msg = !m.cmes.length ? `CMEs: no CME analyses for this period (DONKI ${m.span})`
+        : show.cmeEarthOnly ? "CMEs: none aimed at or near Earth in flight at this instant (the others hidden)" : "CMEs: no DONKI CME front between 21.5 R☉ and 2 AU at this instant";
+      else {
+        const a = fronts.filter(f => f.aim !== "away").length;
+        msg = `${fronts.length} CME front${fronts.length === 1 ? "" : "s"} (DONKI)` + (a ? ` · ${a} aimed at or near Earth, amber` : " · none aimed at Earth") + (show.cmeEarthOnly ? " · the others hidden" : "");
+      }
+      text(ctx, msg, 16, P.H - 90, `9px ${MONO}`, "rgba(255,255,255,0.7)", "left");   // above the axes and their "GSE"
+      cmeTell(m, ms, fronts.map(f => f.id).join(","));
+    }
+
+    const cmeRel = (dt) => {
+      const mn = Math.round(Math.abs(dt) / 60e3);
+      if (mn < 1) return "now";
+      const s = mn >= 60 ? `${Math.floor(mn / 60)} h ${String(mn % 60).padStart(2, "0")} min` : `${mn} min`;
+      return dt > 0 ? "in " + s : s + " ago";
+    };
+    const cmeHM = (dt) => { const mn = Math.round(dt / 60e3); return mn >= 60 ? `${Math.floor(mn / 60)} h ${String(mn % 60).padStart(2, "0")} min` : `${mn} min`; };
+    /** The L1 view's marks within ± 6 h (CMELayer.drawArrivals): a shock DONKI records at L1 as an orange ring at the
+     *  craft that saw it (a time and a place; DONKI records no orientation), WSA–Enlil's predicted arrival as a dashed
+     *  white ring at Earth. `craft`: fleetNow()'s entries. */
+    function drawCMEArrivals(ctx, craft) {
+      const m = cmeLoad();
+      const ms = epochMs(time);
+      if (!m) { cmeTell(null, ms, ""); return; }
+      const marks = CME.arrivals(m.shocks, m.cmes, ms), stacked = new Map(), firstObs = marks.find(x => x.kind === "observed");
+      for (const mk of marks) {
+        const dt = mk.time - ms, near = Math.max(0.35, 1 - Math.abs(dt) / (6 * 3600e3)), observed = mk.kind === "observed", future = dt > 60e3;
+        let x0 = [0, 0, 0], where = "Earth";
+        if (observed) {
+          x0 = [1.5e6 / 6371.2, 0, 0]; where = "nominal L1";
+          for (const sc of mk.spacecraft) { const hit = craft.find(x => x.f.id.toLowerCase() === sc.toLowerCase()); if (hit) { x0 = hit.p; where = sc; break; } }
+        }
+        const c = P.pt(x0), color = observed ? CME_SHOCK : CME_WHITE;
+        if (observed) {
+          ctx.beginPath(); ctx.arc(c[0], c[1], 13, 0, TAU);
+          if (!future) { ctx.fillStyle = rgba(color, 0.18 * near); ctx.fill(); }
+          stroke(ctx, rgba(color, (future ? 0.6 : 0.95) * near), future ? 1.2 : 2.2);
+          ctx.beginPath(); ctx.arc(c[0], c[1], 19, 0, TAU); stroke(ctx, rgba(color, 0.45 * near), 1);   // something passed here
+        } else {
+          ctx.beginPath(); ctx.arc(c[0], c[1], 17, 0, TAU); stroke(ctx, rgba(color, 0.75 * near), 1.4, [5, 4]);
+        }
+        let head, sub;
+        if (observed) {
+          head = `${future ? "Shock recorded at L1" : "Shock observed at L1"} · ${CME.stamp(mk.time)} UT (${cmeRel(dt)})`;
+          sub = `DONKI IPS · ${mk.source} · ring at ${where} · time and place only, no orientation`;
+        } else {
+          head = `WSA–Enlil prediction · shock at Earth ${CME.stamp(mk.time)} UT (${cmeRel(dt)})`;
+          sub = mk.source.replace("WSA–Enlil prediction ", "") + " · model" + (mk.glancing ? " · glancing blow" : "");
+          if (firstObs) { const d = firstObs.time - mk.time; sub += ` · observed at L1 ${d >= 0 ? `${cmeHM(d)} later` : `${cmeHM(-d)} earlier`}`; }
+        }
+        const k = stacked.get(where) || 0;
+        stacked.set(where, k + 1);
+        // stacked above the mark; at Earth a little higher, clear of the names of the craft about it, on a dark backing
+        const x = clamp(c[0], 200, P.W - 200), y = Math.max(c[1] - (observed ? 48 : 95) - k * 30, (P.top || 0) + 40 + k * 30);
+        ctx.font = `600 9.5px ${MONO}`;
+        let w = ctx.measureText(head).width;
+        ctx.font = `8.5px ${MONO}`;
+        w = Math.max(w, ctx.measureText(sub).width) + 12;
+        ctx.beginPath(); ctx.roundRect(x - w / 2, y - 14, w, 28, 5); ctx.fillStyle = "rgba(8,8,12,0.72)"; ctx.fill();
+        text(ctx, head, x, y - 6, `600 9.5px ${MONO}`, rgba(color, 0.95));
+        text(ctx, sub, x, y + 6.5, `8.5px ${MONO}`, "rgba(255,255,255,0.65)");
+      }
+      if (!marks.length && m.status === "unreachable") text(ctx, "Shocks: DONKI unreachable", 16, P.H - 90, `9px ${MONO}`, "rgba(255,255,255,0.5)", "left");
+      cmeTell(m, ms, marks.map(x => x.kind + x.time).join(","));
     }
 
     // ── the Interstellar rung (Helios's InterstellarRung and InterstellarLayers): the Sun out to the Voyagers, about 205 AU
@@ -3360,6 +3573,7 @@
       const thMarks = drawThemis(ctx, fl.map(x => x.q).concat(mmsMarks));
       drawFleet(ctx, fl, thMarks.concat(mmsMarks));
       drawL1Lags(ctx);
+      if (rung === "l1") drawCMEArrivals(ctx, flAll);
       if (sun) text(ctx, "☀ Sun", sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6, `600 10px ${MONO}`, "#FFE08A");
       if (show.mp) labelAlong(ctx, G.mp, "MAGNETOPAUSE", B.south ? rgba(DS.gold, 0.9) : rgba(0x8fd0ff, 0.9), 0.30);
       if (show.bs) labelAlong(ctx, G.bs, "BOW SHOCK", rgba(0x34d27b, 0.85), 0.265);
@@ -3734,6 +3948,34 @@
       setPlaying(on) { if (!!on !== playing) { playing = !!on; request(); } },
       /** The sky data's requests and bytes since the page opened. */
       get skyStats() { return skyModel ? skyModel.stats() : null; },
+      /** What the View panel's CMEs (DONKI) group lists: a status sentence, and on the Sun view each front shown, in
+       *  label order (aimed at Earth first), with its fit and its WSA–Enlil runs in plain lines. */
+      cmeInfo() {
+        const ms = epochMs(time), m = show.cme && window.CME ? cmeModel : null;
+        let status;
+        if (!window.CME) return { status: "", fronts: [] };
+        if (!show.cme) status = "Off: nothing is read or drawn.";
+        else if (!m || m.status === "idle" || m.status === "loading") status = "Reading DONKI…";
+        else if (m.status === "beforeCatalog") status = "Nothing shown: DONKI's CME analyses begin in 2010.";
+        else if (m.status === "unreachable" && !m.cmes.length && !m.shocks.length) status = "DONKI unreachable: nothing shown.";
+        const fronts = m && m.cmes.length && rung === "sun" && !status ? CME.labelPriority(cmeShown(m, ms)) : [];
+        if (!status) {
+          const span = m.span ? ` (DONKI ${m.span})` : "";
+          if (!m.cmes.length && !m.shocks.length) status = `No CME analyses for this period${span}.`;
+          else {
+            if (rung === "sun") {
+              status = `${fronts.length} of ${m.cmes.length} CMEs with a cone fit shown${span}.`;
+              if (m.undrawable > 0) status += ` ${m.undrawable} more have no direction (a plane-of-sky fit) and are not drawn.`;
+            } else {
+              const mk = CME.arrivals(m.shocks, m.cmes, ms), ob = mk.filter(x => x.kind === "observed").length, pr = mk.length - ob;
+              status = `Within ± 6 h: ${ob} shock${ob === 1 ? "" : "s"} observed at L1 and ${pr} WSA–Enlil prediction${pr === 1 ? "" : "s"}${span}.`;
+            }
+            if (m.status === "unreachable") status += " A month could not be read.";
+          }
+        }
+        return { status, fronts: fronts.map(f => ({ id: f.id, title: CME.menuTitle(f), aim: f.aim, color: rgba(cmeTone(f)), detail: CME.detail(f),
+                                                    enlil: CME.enlilLines(f).filter(l => f.aim !== "away" || !/^(Kp:|Smallest|Duration:)/.test(l)) })) };
+      },
       /** The missions switched off in View's Missions list (Helios's HSOMission raw values). */
       setHiddenMissions(list) { hiddenM = new Set(list); feetNow = null; request(); },
       get hiddenMissions() { return [...hiddenM]; },
