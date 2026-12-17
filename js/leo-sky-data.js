@@ -9,7 +9,8 @@
  *   - a full frame is one ranged GET of the start of its .pgm.gz (THEMIS 160 KB, REGO 448 KB; then 1.15 × what the
  *     site's last frame took, in 16 KB steps, 64 KB at least), inflated only until the first PGM image is complete;
  *   - the files of a network-hour come from ONE listing request (an hour less than 3 h old is asked again after
- *     5 min, as files are posted late); the hourly montages of a network-day from one listing;
+ *     5 min, as files are posted late); the hourly montages of a network-day from one listing, and its daily
+ *     keograms (the keogram window) from another;
  *   - a failure says whether it was the network's (worth asking again within a minute or so) or an answer (no file:
  *     held 30 min): miss(key) → "transient" | "notFound".
  *
@@ -418,6 +419,59 @@
     montageDays.set(key, p);
     return p.then(o => o && o.bySite);
   }
+  // ───────────────────────── daily keograms (KeogramClient.dailyKeograms, the keogram window) ─────────────────────────
+  const KEOGRAM_DATASET = { themis: "THEMIS_ASI_DAILY_KEOGRAM_JPG", rego: "REGO_DAILY_KEOGRAM_JPG",
+                            trexRGB: "TREX_RGB_DAILY_KEOGRAM", smile: "SMILE_ASI_DAILY_KEOGRAM" };
+  const keogramDays = new Map();       // "<dataset>|<day ms>" → { fetched, recent, bySite } | Promise
+  /** "20240511__atha_themis02_full-keogram.pgm.jpg" → { day, site, rank }, or null. */
+  function keogramName(name) {
+    const m = /^(\d{8})__([a-z0-9]{4})_([^_]+)_.*keogram/i.exec(name);
+    return m ? { day: m[1], site: m[2].toLowerCase(), rank: cameraRank(m[3]) } : null;
+  }
+  /** Every site's daily keogram for the UT day holding `ms`, from one listing: { site: url }, or null when UCalgary did
+   *  not answer. Two cameras at a site: the higher-numbered unit, then the first name (as the montages). A day less than
+   *  36 h past its end is asked again after 21 min, as summaries are posted after local dawn. */
+  function keogramList(net, ms) {
+    const ds = KEOGRAM_DATASET[net];
+    if (!ds) return Promise.resolve(null);
+    const d = dayStart(ms), key = `${ds}|${d}`, old = keogramDays.get(key), now = Date.now();
+    if (old && !(old instanceof Promise) && (!old.recent || now - old.fetched < 21 * MIN)) return Promise.resolve(old.bySite);
+    if (old instanceof Promise) return old.then(o => o && o.bySite);
+    const ymd = new Date(d).toISOString().slice(0, 10).replace(/-/g, "");
+    const p = urlList(ds, d, d + 864e5 - 1000).then((urls) => {
+      const bySite = {}, rank = {};
+      for (const u of urls) {
+        const name = u.slice(u.lastIndexOf("/") + 1), k = keogramName(name);
+        if (!k || k.day !== ymd) continue;
+        const had = bySite[k.site];
+        if (had && (rank[k.site] > k.rank || (rank[k.site] === k.rank && had.slice(had.lastIndexOf("/") + 1) <= name))) continue;
+        bySite[k.site] = u; rank[k.site] = k.rank;
+      }
+      const o = { fetched: Date.now(), recent: Date.now() - (d + 864e5) < 36 * HOUR, bySite };
+      keogramDays.set(key, o);
+      if (keogramDays.size > 32) keogramDays.delete(keogramDays.keys().next().value);
+      return o;
+    }, () => { if (old) { keogramDays.set(key, old); return old; } keogramDays.delete(key); return null; });
+    keogramDays.set(key, p);
+    return p.then(o => o && o.bySite);
+  }
+  /** A listing the page already holds (hso-live.js reads the four for the moment's day), kept as if asked here so the
+   *  keogram window does not ask again. */
+  function seedKeogramList(net, ms, bySite) {
+    const ds = KEOGRAM_DATASET[net];
+    if (!ds || !bySite) return;
+    const d = dayStart(ms), key = `${ds}|${d}`;
+    if (!keogramDays.has(key)) keogramDays.set(key, { fetched: Date.now(), recent: Date.now() - (d + 864e5) < 36 * HOUR, bySite: Object.assign({}, bySite) });
+  }
+  /** One daily keogram image through the gate → Blob. Throws a Miss (kind "cancelled" when `signal` dropped it). */
+  async function keogramImage(url, signal) {
+    if (!/^https:\/\/data\.phys\.ucalgary\.ca\//.test(url)) throw new Miss("notFound", "not a UCalgary file");
+    const r = await gated(url, { signal }, 30000);
+    const blob = await r.blob();
+    count("keograms", blob.size);
+    return blob;
+  }
+
   const montages = new Map(), montageMisses = new Map();
   /** At most 160 montages and 64 MB of their pixels (THEMIS ~1 MB, TREx RGB ~1.4 MB each), the oldest hours out first. */
   const MAX_MONTAGES = 160, MAX_MONTAGE_BYTES = 64 << 20;
@@ -624,10 +678,11 @@
     NETWORKS: ["themis", "rego", "trexRGB", "smile"],
     configure(o) { if (o.onBytes) onBytes = o.onBytes; if (o.onChange) onChange = o.onChange; },
     rawListing, frame, frameMiss, montageList, montage, montageMiss: (url) => montageMisses.get(url),
+    keogramList, seedKeogramList, keogramImage,
     installation, lookupFor, regoCal, cloudHour,
     resting: () => ({ ucalgary: Math.max(0, rest.ucalgary - Date.now()), aurorax: Math.max(0, rest.aurorax - Date.now()) }),
     stats: () => JSON.parse(JSON.stringify(stats)),
-    _test: { pick, cameraRank, minuteStamp, parseClouds, inflateFirstImage, decodeFlat, adaptivePrefix, gated, retryAfterS,
+    _test: { pick, cameraRank, keogramName, minuteStamp, parseClouds, inflateFirstImage, decodeFlat, adaptivePrefix, gated, retryAfterS,
              sizes: () => ({ frames: frames.size, frameBytes, montages: montages.size, montageBytes }) },
   };
   root.LeoSkyData = api;

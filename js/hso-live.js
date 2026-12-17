@@ -2910,15 +2910,24 @@
     const d = new Date(AT), ym = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
     const keo = await keoP;
     const asi = sites.map((s) => {
-      let nets = s.cams.filter(c => ym >= c[1] && ym <= c[2]).map(c => c[0]);
+      const inService = s.cams.filter(c => ym >= c[1] && ym <= c[2]).map(c => c[0]);
+      let nets = inService.slice();
       const urls = {};
       for (const net of Object.keys(KEO_DATASET)) if (keo[net] && keo[net][s.code]) urls[net] = keo[net][s.code];
       // where UCalgary answered for a network, its cameras in service that month are the ones that published a keogram
       // that day (Helios: in service at the instant, and once the listing is in, with a keogram that UT day)
       nets = nets.filter(net => !keo[net] || urls[net]);
       for (const net of Object.keys(urls)) if (!nets.includes(net)) delete urls[net];
-      return { code: s.code, name: s.name, lat: s.lat, lon: s.lon, nets, keo: urls, ...(s.placements ? { placements: s.placements } : {}) };   // placements: where a moved camera stood (js/leo-sky.js position)
+      // inService: every camera in service that month, keogram or not (the hover card and the keogram window's chips);
+      // cams: the site's camera table (asi-sites.json: network, first month, last month), for the window's spans
+      return { code: s.code, name: s.name, lat: s.lat, lon: s.lon, nets, inService, cams: s.cams, keo: urls,
+               ...(s.placements ? { placements: s.placements } : {}) };   // placements: where a moved camera stood (js/leo-sky.js position)
     }).filter(s => s.nets.length);
+    // for the LEO view's legend and hover card and the keogram window (js/keogram.js), all for this UT day: which
+    // networks' listings answered, the networks with a camera in service across the table, and the listings themselves
+    const asiDay = Math.floor(AT / 864e5) * 864e5;
+    const asiListed = Object.fromEntries(Object.keys(KEO_DATASET).map(n => [n, !!keo[n]]));
+    const asiNets = Object.keys(KEO_DATASET).filter(n => sites.some(s => s.cams.some(c => c[0] === n && ym >= c[1] && ym <= c[2])));
     // the stars: the demo's list is in GSE at its own moment; turned back to J2000 and on to GSE at this one
     const demoMs = Date.UTC(2015, 9, 16, 13, 7, 2), R = mul(j2000ToGSEApprox(AT), T_(j2000ToGSEApprox(demoMs)));
     const sv = new DataView(starsBuf), out = new DataView(new ArrayBuffer(starsBuf.byteLength));
@@ -2929,6 +2938,7 @@
     }
     const S = {
       epoch: HALF, mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, frames, planets, solar, asi,
+      asiDay, asiListed, asiNets, keoLists: keo,
       ...(await driverP.then(({ kp, al, nowSrc }) => {
         const mk = m1.cols[3][i0], k = kp ?? (isFinite(mk) && mk >= 0 && mk <= 9 ? mk : 2);    // Kp 0 is a value, not a gap
         return { kp: +k.toFixed(2), al: al === null ? null : +al.toFixed(0), kpSrc: kp !== null ? (NOW ? "NOAA" : "OMNI2") : isFinite(mk) ? "MEC" : "assumed",
