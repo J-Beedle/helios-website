@@ -25,14 +25,59 @@
   const sm = (lat, mlt, r, north) => { const la = (north ? lat : -lat) * DEG, ph = (mlt - 12) * Math.PI / 12; return [r * Math.cos(la) * Math.cos(ph), r * Math.cos(la) * Math.sin(ph), r * Math.sin(la)]; };
   const onDisk = (p, c, R) => { const u = dot(p, VIEW_GSM.right), v = dot(p, VIEW_GSM.down), w = dot(p, VIEW_GSM.toward); return w < 0 && u * u + v * v < 1 ? null : [c[0] + R * u, c[1] + R * v]; };
 
+  /** The model's inputs. SW fixes them, so they are the same for every canvas. */
+  let inputs = null;
+  const modelInputs = () => {
+    if (!inputs) {
+      const al = M.starkovAL(SW.kp);
+      inputs = { al, thetaD: M.starkov(0, 12, al), thetaN: M.starkov(0, 0, al), mp: M.linMeridian(SW), bs: M.jelinek(SW.pd, SW.mach) };
+    }
+    return inputs;
+  };
+  const layoutFor = (W, H) => {
+    const k = Math.min(H / 44, W / 34), earth = [W * 0.58, H * 0.5];
+    return { W, H, k, earth, wide: W >= 1100, narrow: W < 700, P: (x, z) => [earth[0] - x * k, earth[1] - z * k],
+             xLeft: earth[0] / k, xRight: -(W - earth[0]) / k, zTop: earth[1] / k };
+  };
+  /** The model's grid covers what the canvas shows. The model is rebuilt only when the grid changes. */
+  const gridFor = (L) => ({ x0: Math.max(-70, Math.floor(L.xRight) - 3), x1: 22, zmax: Math.min(36, Math.ceil(L.zTop) + 1), h: L.k < 13 ? 0.4 : 0.25 });
+  const gridKey = (g) => [g.x0, g.zmax, g.h].join();
+
+  /** The latest model build: { key, done: Promise of the model (null if a newer grid replaced it), E once built }.
+   *  The solve takes 0.1–0.2 s on a laptop, so it runs in slices (Meridian's solveInSlices) and the page stays
+   *  responsive. */
+  let build = null;
+  const modelFor = (grid) => {
+    const key = gridKey(grid);
+    if (build && build.key === key) return build;
+    const rec = { key, E: null }, stale = () => build !== rec;
+    build = rec;
+    rec.done = new Promise((resolve) => setTimeout(resolve, 0))
+      .then(() => {
+        if (stale()) return null;
+        const I = modelInputs();
+        const E = HX.Meridian({ mp: I.mp, bs: I.bs, grid, thetaD: I.thetaD, thetaN: I.thetaN, dPsi: DPSI, dx: DX });
+        return E.solveInSlices(520, 40, stale).then((done) => done ? E : null);
+      })
+      .then((E) => {
+        if (!E) return null;
+        // the shells that take no part: lines inside them are drawn at rest, and the moving lines join and leave them there
+        E.psiDS = E.p.psiXd - 2 * DPSI; E.psiNS = Math.min(E.dipole(-6.6, 0), E.at(-7, 0));
+        E.rest = E.contoursAt([-1 / 1.6, -1 / 2.3, -1 / 3.3, -1 / 4.6, E.psiDS, E.psiNS, 1 / 4.6, 1 / 3.3, 1 / 2.3, 1 / 1.6]);
+        rec.E = E;
+        return E;
+      });
+    return rec;
+  };
+
   class Hero {
     constructor(canvas, tex) {
       this.canvas = canvas; this.tex = tex;
-      const al = M.starkovAL(SW.kp);
+      const I = modelInputs(), al = I.al;
       this.oval = [];
       for (let i = 0; i < 96; i++) { const t = i / 4; this.oval.push([t, 90 - M.starkov(1, t, al), 90 - M.starkov(0, t, al)]); }
-      this.thetaD = M.starkov(0, 12, al); this.thetaN = M.starkov(0, 0, al);
-      this.mp = M.linMeridian(SW); this.bs = M.jelinek(SW.pd, SW.mach);
+      this.thetaD = I.thetaD; this.thetaN = I.thetaN;
+      this.mp = I.mp; this.bs = I.bs;
       this.E = null; this.fade = 0; this.pulse = -9; this.lastPhase = 0; this.cost = 4;
       this.belts = null;
       const im = new Image();
@@ -54,34 +99,23 @@
       return c;
     }
 
-    layout(W, H) {
-      const k = Math.min(H / 44, W / 34), earth = [W * 0.58, H * 0.5];
-      return { W, H, k, earth, wide: W >= 1100, narrow: W < 700, P: (x, z) => [earth[0] - x * k, earth[1] - z * k],
-               xLeft: earth[0] / k, xRight: -(W - earth[0]) / k, zTop: earth[1] / k };
-    }
-
     resize(st) {
-      const L = this.L = this.layout(st.w, st.h);
+      const L = this.L = layoutFor(st.w, st.h);
       this.dpr = st.dpr;
       this.stat = document.createElement("canvas");
       this.stat.width = Math.round(st.w * st.dpr); this.stat.height = Math.round(st.h * st.dpr);
       this.drawStatic();
-      // the model's grid covers what this canvas shows; it is rebuilt only when that changes
-      const grid = { x0: Math.max(-70, Math.floor(L.xRight) - 3), x1: 22, zmax: Math.min(36, Math.ceil(L.zTop) + 1), h: L.k < 13 ? 0.4 : 0.25 };
-      const key = [grid.x0, grid.zmax, grid.h].join();
+      const grid = gridFor(L), key = gridKey(grid);
       if (key === this.gridKey) { this.streaks = this.makeStreaks(); return; }
       this.gridKey = key;
-      clearTimeout(this.building);
-      this.building = setTimeout(() => {                         // after the first picture is on screen
-        const E = HX.Meridian({ mp: this.mp, bs: this.bs, grid, thetaD: this.thetaD, thetaN: this.thetaN, dPsi: DPSI, dx: DX });
-        E.solve(520);
-        // the shells that take no part: lines inside them are drawn at rest, and the moving lines join and leave them there
-        E.psiDS = E.p.psiXd - 2 * DPSI; E.psiNS = Math.min(E.dipole(-6.6, 0), E.at(-7, 0));
-        E.rest = E.contoursAt([-1 / 1.6, -1 / 2.3, -1 / 3.3, -1 / 4.6, E.psiDS, E.psiNS, 1 / 4.6, 1 / 3.3, 1 / 2.3, 1 / 1.6]);
-        this.E = E; this.t0 = null;
-        this.streaks = this.makeStreaks();
-        this.stage.redraw();
-      }, 30);
+      const m = modelFor(grid);
+      if (m.E) { this.useModel(m.E); return; }                  // built while the page loaded: the first picture has the lines
+      m.done.then((E) => { if (E && this.gridKey === key) { this.useModel(E); this.stage.redraw(); } });
+    }
+
+    useModel(E) {
+      this.E = E; this.t0 = null;
+      this.streaks = this.makeStreaks();
     }
 
     /** The solar wind as streaks: each is one parcel's path through the model's flow, sampled evenly in time. */
@@ -311,10 +345,18 @@
   }
 
   window.HeliosHero = {
-    /** The same call as the first hero's; the geometry file is not needed now. */
+    /** Starts building the field model for the canvas's present size. The page calls it before it waits for its
+     *  fonts, so the model is ready for the first picture. */
+    prepare(canvas) {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      return w && h ? modelFor(gridFor(layoutFor(w, h))) : null;
+    },
+    /** The same call as the first hero's; the geometry file is not needed now. The Earth's picture downloads while the
+     *  model is built, and the figure starts when both are ready. */
     async start(canvas, _geometryURL, textureURL) {
-      const tex = await window.FK.pixels(textureURL);
-      return new Hero(canvas, tex);
+      const tex = window.FK.pixels(textureURL), m = this.prepare(canvas);
+      const [pixels] = await Promise.all([tex, m && m.done]);
+      return new Hero(canvas, pixels);
     },
   };
 })();

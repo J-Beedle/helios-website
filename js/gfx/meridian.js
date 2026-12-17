@@ -26,6 +26,12 @@
   "use strict";
   const { clamp, lerp, smooth, M } = window.HX;
   const GAMMA = 5 / 3;
+  /** Runs f as a new task once the browser has had its turn, without setTimeout's 4-ms floor. */
+  const nextTask = (() => {
+    const ch = new MessageChannel(), queue = [];
+    ch.port1.onmessage = () => queue.shift()();
+    return (f) => { queue.push(f); ch.port2.postMessage(0); };
+  })();
 
   /** cfg: mp [[x, z ≥ 0], …] the magnetopause from the nose tailward; bs { R, lam, mach }; grid { x0, x1, zmax, h };
    *  thetaD, thetaN the open–closed boundary's colatitudes at noon and midnight [deg]; dPsi the flux between drawn
@@ -296,7 +302,24 @@
       }
       for (const q of ghosts) { const gB = P.psiXd + P.e0 * q[1]; psi[q[0]] = gB + (gB - E.at(q[3], q[4])) * q[5]; }
     };
-    E.solve = (sweeps = 500) => { E.relax(sweeps, 2 / (1 + Math.sin(Math.PI / Math.max(nx, nz)))); E.compose(); };
+    /** The over-relaxation factor that converges fastest for Laplace's equation on a grid this size. */
+    E.omega = 2 / (1 + Math.sin(Math.PI / Math.max(nx, nz)));
+    E.solve = (sweeps = 500) => { E.relax(sweeps, E.omega); E.compose(); };
+    /** solve(sweeps) in slices of `slice` sweeps, each its own task, so the page stays responsive while it runs. The
+     *  result is the same: relax picks up where it left off. Resolves to true when done, or to false if stop() turns
+     *  true first. */
+    E.solveInSlices = (sweeps, slice, stop = () => false) => new Promise((resolve) => {
+      let left = sweeps;
+      const step = () => {
+        if (stop()) { resolve(false); return; }
+        const n = Math.min(slice, left);
+        E.relax(n, E.omega); left -= n;
+        if (left > 0) { nextTask(step); return; }
+        E.compose();
+        resolve(true);
+      };
+      nextTask(step);
+    });
 
     /** Ψ at a point, bilinear on the grid. */
     E.at = (x, z) => {
