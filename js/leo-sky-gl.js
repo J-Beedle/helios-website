@@ -154,14 +154,22 @@
     return s;
   }
 
-  /** A renderer on its own canvas, or null where WebGL2 cannot be had (the page then draws no full-resolution mosaic).
+  /** A renderer on its own canvas, or null where WebGL2 cannot be had (the page then draws no sky picture, and
+   *  `LeoSkyGL.failure` says why, for the legend).
    *  A lost context (the GPU reset, or the browser reclaiming it) draws nothing until it is restored; then the program,
    *  buffers and textures are made again, every slot is sent again, and `opts.onRestored()` asks for a frame. */
   function create(opts = {}) {
     const canvas = (typeof document !== "undefined") ? document.createElement("canvas") : null;
     if (!canvas) return null;
     const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
-    if (!gl) return null;
+    if (!gl) {
+      // WebGL 1 on a canvas of its own (dropped at once) tells "WebGL is off" from "WebGL2 is missing"
+      const g1 = document.createElement("canvas").getContext("webgl"), lose = g1 && g1.getExtension("WEBGL_lose_context");
+      if (lose) lose.loseContext();
+      api.failure = g1 ? "This browser offers WebGL 1 but not WebGL2." : "This browser has WebGL turned off.";
+      console.warn("LEO sky: no WebGL2 context.", api.failure);
+      return null;
+    }
     const camData = new Float32Array(MAX_CAMS * CAM_VEC4 * 4);
     // ── slots (LEOGlobeGPU.SkySlots): textures arrays whose slices are kept by image serial / lookup id ──
     const imgSlots = { tex: null, w: 0, h: 0, n: 0, keys: [] }, lutSlots = { tex: null, N: 0, n: 0, keys: [] };
@@ -175,7 +183,12 @@
         gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
         gl.linkProgram(prog);
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-      } catch (e) { console.warn("LEO sky: WebGL2 program failed", e); prog = null; return false; }
+      } catch (e) {
+        console.warn("LEO sky: WebGL2 program failed", e);
+        const first = String((e && e.message) || e).split("\n").map(l => l.trim()).find(Boolean) || "no log";
+        api.failure = `The sky shader failed in this browser: ${first.length > 90 ? first.slice(0, 89) + "…" : first}`;
+        prog = null; return false;
+      }
       const U = (n) => gl.getUniformLocation(prog, n);
       loc = { geom: U("uGeom"), right: U("uRight"), down: U("uDown"), toward: U("uToward"), sky: U("uSky"),
               img: U("uImg"), lut: U("uLut"), tables: U("uTables") };
@@ -200,6 +213,7 @@
       tablesTex = null; tablesKey = null; imgScale.clear();
     }
     if (!init()) return null;
+    api.failure = null;
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost = true; forget(); }, false);
     canvas.addEventListener("webglcontextrestored", () => { forget(); lost = !init(); if (!lost && opts.onRestored) opts.onRestored(); }, false);
     function ensureImages(w, h, n) {
@@ -334,7 +348,7 @@
     return { draw, release, canvas, gl, MAX_CAMS, lost: () => lost || gl.isContextLost() };
   }
 
-  const api = { create, MAX_CAMS };
+  const api = { create, MAX_CAMS, failure: null };   // failure: why the last create() gave null (a plain sentence)
   root.LeoSkyGL = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
