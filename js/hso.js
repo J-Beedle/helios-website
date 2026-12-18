@@ -3908,7 +3908,8 @@
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hpModel"><span>Heliosphere model<small>Parker's Rankine heliopause and a spherical termination shock</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="bodies"><span>Dwarf planets and interstellar objects<small>Pluto, Eris, Makemake, Haumea, Sedna, Arrokoth, the Kuiper belt, 1I, 2I and 3I</small></span></label></div>` : ""}
+        <label class="hv-row"><input type="checkbox" data-view="bodies"><span>Dwarf planets and interstellar objects<small>Pluto, Eris, Makemake, Haumea, Sedna, Arrokoth, the Kuiper belt, 1I, 2I and 3I</small></span></label>
+        <p class="hv-note"><i class="hv-k k-ill"></i>Both surfaces are schematic away from the Voyager crossings.</p></div>` : ""}
         ${window.Jupiter ? `<div class="hv-grp" data-for="jupiter"><p class="hv-h">Jupiter</p>
         <label class="hv-row"><input type="checkbox" data-view="jBounds"><span>Magnetopause and bow shock<small>Joy et al. 2002</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jSheet"><span>Current sheet<small>Khurana &amp; Schwarzl 2005</small></span></label>
@@ -3926,10 +3927,22 @@
         <label class="hv-row"><input type="checkbox" data-view="hgBS"><span>Bow shock<small>Winslow et al. 2013</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hgEq"><span>Magnetic equator<small>11.3° north, under the offset dipole</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hgOrb"><span>Spacecraft orbits<small>MESSENGER's measured path and BepiColombo's orbit</small></span></label></div>` : ""}
+        <div class="hv-kinds"><p><i class="hv-k k-data"></i><span><b>Archive data.</b> Orbits, data windows, the solar wind and sky images, from the public archives.</span></p><p><i class="hv-k k-model"></i><span><b>Models.</b> Boundaries, field lines, belts and the oval. A spacecraft's region is the model's answer, not a measurement.</span></p></div>
       </div>`;
     host.appendChild(box);
     const btn = box.querySelector(".hv-btn"), panel = box.querySelector(".hv-panel");
     const each = (sel, fn) => box.querySelectorAll(sel).forEach(fn);
+    // What each layer is (2026-12-17): archive data (a filled dot) or a model (a ring). The mark's shape says which,
+    // and the key at the foot of the panel names the two. A layer that is neither (a marker, a blend) has no mark.
+    {
+      const mark = (k) => `<i class="hv-k k-${k}" title="${k === "data" ? "Archive data" : "A model"}"></i>`;
+      const HEADS = { "Missions": "data", "Field lines": "model", "Boundaries": "model", "Radiation belts": "model", "Sky images": "data" };
+      const ROWS = { lines: "model", ref: "model", mp: "model", bs: "model", hpModel: "model", bodies: "data",
+                     jBounds: "model", jSheet: "model", jTorus: "model", jTubes: "model", jOvals: "model", jLines: "model",
+                     mBS: "model", mMPB: "model", mMaven: "data", mMoons: "data", hgMP: "model", hgBS: "model", hgEq: "model", hgOrb: "data" };
+      each(".hv-h", (el) => { const k = HEADS[el.textContent]; if (k) el.insertAdjacentHTML("beforeend", mark(k)); });
+      each(".hv-row input[data-view]", (el) => { const k = ROWS[el.dataset.view], to = el.nextElementSibling && el.nextElementSibling.querySelector("small"); if (k && to) to.insertAdjacentHTML("afterbegin", mark(k)); });
+    }
     // The panel lists only what the view on screen draws: the Earth views' field lines and boundaries, or the Mars,
     // Jupiter or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
     let group = "earth", rungNow = "mag";
@@ -3997,6 +4010,8 @@
       g.querySelector(".hv-corona-opts").classList.toggle("off", !st.corona);
     };
     window.addEventListener("hso-corona", renderCorona);
+    // a click on the Sun, on the Sun view: the coronagraph discs on and the view turned to them (the button below)
+    window.addEventListener("hso-sun-click", () => { if (scene.rung !== "sun") return; st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); });
     let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
@@ -4080,6 +4095,109 @@
    * do (HSOScreen: FloatingPanel + SpacecraftDataPanel). A window opens 540 × 752 pt, cascading 44 pt from the last, on
    * ±30 min around the event; one opened while the time machine is away from the event is pinned to that time.
    */
+  // ───────────────────────── the Coronagraphs window (2026-12-17) ─────────────────────────
+  /** Windows that are not a spacecraft's: the name and color for the bar and the dock. */
+  const PANELS = { corona: { name: "Coronagraphs", col: "#d8663a" } };
+  const winMeta = (k) => (Object.hasOwn(CRAFT, k) ? CRAFT[k] : PANELS[k]);
+  const tintHex = (n) => `#${n.toString(16).padStart(6, "0")}`;
+  const CORONA_MORE = { kcor: " Daytime at Mauna Loa, in clear skies.", punch: " Its pictures reach Helioviewer six to eight weeks late.",
+                        ccor1: " NOAA SWPC keeps the last day only.", ccor2: " NOAA SWPC keeps the last day only." };
+  const coronaBlurb = (ch) => `${ch.name}: the corona out to ${ch.wide ? `${ch.field}° from the Sun` : `${ch.field} R☉`}, seen from ${ch.key === "kcor" ? "the ground" : ch.view === "Earth" ? "Earth orbit" : ch.view}.${CORONA_MORE[ch.key] || ""}`;
+  /** The white-light coronagraphs' pictures at the view's time, flat and north-up as Helioviewer and NOAA SWPC render
+   *  them: SOHO LASCO C2 and C3, STEREO COR1 and COR2, MLSO K-Cor, PUNCH, and for the last day NOAA's CCOR-1 and CCOR-2.
+   *  A click on the Sun opens it beside SDO's window. The pictures are the ones the Sun view hangs as discs
+   *  (js/corona.js, through the view's coronaFrames), so each is read once for both. They are drawn, never read. */
+  function CoronaWindow(host) {
+    const el = host.el;
+    el.classList.add("fw", "sunw", "corw");
+    el.innerHTML = `<div class="fw-bar">
+        <span class="tl"><button class="tl-c" aria-label="Close"></button><button class="tl-m" aria-label="Minimize"></button><button class="tl-z" aria-label="Fill the screen"></button></span>
+        <span class="sun-name"><i class="sw" style="--c:${PANELS.corona.col}"></i>Coronagraphs<em>the corona in white light</em></span>
+      </div>
+      <div class="sun-tools">
+        <span class="sun-chips"></span>
+        <label class="sun-quad" title="Running difference: only what brightened since the frame before"><input type="checkbox">Difference</label>
+      </div>
+      <div class="sun-body"><div class="cor-grid"></div></div>
+      <div class="sun-foot"><span class="sun-blurb"></span><span class="sun-src">Helioviewer · NOAA SWPC</span></div>
+      <span class="fw-grip" aria-hidden="true"></span>`;
+    const grid = $(".cor-grid", el), chipsEl = $(".sun-chips", el), blurbEl = $(".sun-blurb", el);
+    const st = { one: null, diff: false };                   // one: a coronagraph's key, or null for all of them
+    const W = { n: "corona", el, host };
+    const tiles = new Map();                                 // channel key → { cell, cv, name, cap, drawn }
+    let dead = false, lastChips = "", lastGrid = "";
+    function draw() {
+      if (dead) return;
+      const sc = host.scene(), list = sc && sc.coronaFrames ? sc.coronaFrames().list : [];
+      if (st.one && !list.some(x => x.ch.key === st.one)) st.one = null;
+      // all of them: the ones with a picture, or still finding one; the rest are named in the footer
+      const none = st.one ? [] : list.filter(x => !x.im && !/finding/.test(x.line));
+      const shown = st.one ? list.filter(x => x.ch.key === st.one) : list.filter(x => !none.includes(x));
+      const chipKey = `${list.map(x => x.ch.key).join()}|${st.one}`;
+      if (chipKey !== lastChips) {
+        lastChips = chipKey;
+        chipsEl.innerHTML = `<button data-ch="" style="--tint:#9aa0aa" aria-pressed="${!st.one}" title="Every coronagraph with pictures at this time">All</button>`
+          + list.map(x => `<button data-ch="${x.ch.key}" style="--tint:${tintHex(x.ch.tint)}" aria-pressed="${st.one === x.ch.key}" title="${esc(coronaBlurb(x.ch))}">${esc(x.ch.label)}</button>`).join("");
+      }
+      // the columns that make the square tiles largest in the room there is
+      const n = shown.length, gw = grid.clientWidth || 400, gh = grid.clientHeight || 400;
+      let cols = 1, side = 0;
+      for (let c = 1; c <= Math.max(1, Math.min(n, 5)); c++) { const sd = Math.min(gw / c, gh / Math.ceil(n / c)); if (sd > side + 0.5) { side = sd; cols = c; } }
+      grid.style.gridTemplateColumns = `repeat(${cols}, ${Math.floor(side)}px)`;
+      const gridKey = shown.map(x => x.ch.key).join();
+      if (gridKey !== lastGrid) {
+        lastGrid = gridKey; grid.textContent = ""; tiles.clear();
+        for (const x of shown) {
+          const cell = document.createElement("button");
+          cell.type = "button"; cell.className = "cor-cell"; cell.dataset.ch = x.ch.key;
+          cell.innerHTML = `<canvas width="512" height="512"></canvas><b style="color:${tintHex(x.ch.tint)}"></b><span></span>`;
+          grid.appendChild(cell);
+          tiles.set(x.ch.key, { cell, cv: $("canvas", cell), name: $("b", cell), cap: $("span", cell), drawn: "" });
+        }
+        if (!n) grid.innerHTML = `<p class="sun-note">No coronagraph has a picture within 3 h of this time.</p>`;
+      }
+      for (const x of shown) {
+        const T = tiles.get(x.ch.key), diff = st.diff && !!x.diff, pic = diff ? x.diff : x.im;
+        const line = x.line.startsWith(`${x.ch.name}: `) ? x.line.slice(x.ch.name.length + 2) : x.line;
+        T.name.textContent = diff ? `${x.ch.label} · difference` : x.ch.label;
+        T.cap.textContent = st.diff && pic && !diff ? `${line} No earlier frame yet for a difference.` : line;
+        T.cell.title = st.one ? "Back to every coronagraph" : `${x.ch.name}: show it alone`;
+        T.cell.classList.toggle("empty", !pic);
+        const key = `${x.key}|${diff ? "d" : "p"}|${pic ? 1 : 0}`;
+        if (key === T.drawn) continue;
+        T.drawn = key;
+        const g = T.cv.getContext("2d");
+        g.fillStyle = "#000"; g.fillRect(0, 0, 512, 512);
+        if (pic) {
+          const w = pic.naturalWidth || pic.width, h = pic.naturalHeight || pic.height, k = Math.min(512 / w, 512 / h);
+          g.drawImage(pic, (512 - w * k) / 2, (512 - h * k) / 2, w * k, h * k);
+        }
+      }
+      const one = st.one ? shown[0] : null;
+      blurbEl.textContent = one ? coronaBlurb(one.ch)
+        : `North is up and the Sun is at the center of each picture. A picture does not say how far away a feature is.${none.length ? ` No picture near this time: ${none.map(x => x.ch.label).join(", ")}.` : ""}`;
+      blurbEl.title = blurbEl.textContent;
+    }
+    el.addEventListener("click", (e) => {
+      const chip = e.target.closest(".sun-chips button"), cell = e.target.closest(".cor-cell");
+      if (chip) st.one = chip.dataset.ch || null;
+      else if (cell) st.one = st.one ? null : cell.dataset.ch;
+      else return;
+      draw();
+    });
+    $(".sun-quad input", el).addEventListener("change", (e) => { st.diff = e.target.checked; const sc = host.scene(); if (sc && sc.coronaPanel) sc.coronaPanel(true, st.diff); draw(); });
+    const onFrames = () => draw();
+    window.addEventListener("hso-corona-frames", onFrames);
+    const sized = window.ResizeObserver ? new ResizeObserver(() => draw()) : null;   // the tiles fit the window as it is resized
+    if (sized) sized.observe(grid);
+    W.redraw = draw;
+    W.onTime = draw;
+    W.destroy = () => { dead = true; if (sized) sized.disconnect(); window.removeEventListener("hso-corona-frames", onFrames); const sc = host.scene(); if (sc && sc.coronaPanel) sc.coronaPanel(false); };
+    { const sc = host.scene(); if (sc && sc.coronaPanel) sc.coronaPanel(true, st.diff); }
+    draw();
+    return W;
+  }
+
   function Stage(D, S, stars) {
     const root = $("#stage");
     if (!root) return;
@@ -4095,6 +4213,7 @@
       ...liveClicks((k) => open(k, scrubbed ? scene.time : null), body, () => scene, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } }),
       onMMS: (n, t) => open(n, scrubbed ? t : null),
       onOther: (name, t) => {
+        if (name === "Sun" && LIVE && window.CORONA) { sunClicked(t); return true; }
         if (NOWM) { const k = representative(name); if (k && nowOK(k)) open(k, scrubbed ? t : null); else nowNote(name); return true; }
         const key = representative(name);
         // live: a craft that is drawn but has no window here says so; the view's own fallback names the old demo's three craft
@@ -4181,11 +4300,11 @@
       if (LIVE) splitHandle();
       syncURL();
     }
-    const nameOf = (k) => CRAFT[k].name;
+    const nameOf = (k) => winMeta(k).name;
     function minimize(W) {
       W.el.hidden = true;
       const p = document.createElement("button");
-      p.className = "dock-pill"; p.style.setProperty("--c", CRAFT[W.n || W.want].col);
+      p.className = "dock-pill"; p.style.setProperty("--c", winMeta(W.n || W.want).col);
       p.innerHTML = `<i class="sw"></i>${nameOf(W.n || W.want)}${W.pinned != null ? ` · ${clock(W.pinned).slice(0, 5)}` : ""}`;
       p.setAttribute("aria-label", `Restore the ${nameOf(W.n || W.want)} window`);
       p.addEventListener("click", () => restore(W));
@@ -4261,7 +4380,18 @@
     }
     /** Real time: GOES (SWPC's feeds through LaTiS, minutes behind), SDO (its latest frames), and SOLAR-1 and IMAP (NOAA's
      *  real-time feed) have data for the present. */
-    const nowOK = (n) => n === "sdo" || n === "solar1" || n === "imap" || (Object.hasOwn(CRAFT, n) && CRAFT[n].mission === "goes");
+    const nowOK = (n) => n === "sdo" || n === "corona" || n === "solar1" || n === "imap" || (Object.hasOwn(CRAFT, n) && CRAFT[n].mission === "goes");
+    /** A click on the Sun (2026-12-17): SDO's window at the left and the Coronagraphs window at the right, the Sun
+     *  between them; on the Sun view the coronagraph discs go on and the view turns to them (the View panel's "Corona
+     *  framing"). A window already open stays where it is. */
+    function sunClicked(t) {
+      const [bw, bh] = bounds(), w = clamp(Math.round(bw * 0.3), 340, 540), h = Math.min(w + 104, bh - 16), top = clamp(Math.round((bh - h) / 2), 8, Math.max(8, bh - h - 8));
+      const pin = scrubbed ? t : null, has = (k, p) => wins.some(x => (x.n || x.want) === k && x.pinned === p);
+      const narrow = bw < 2 * w + 40;                        // a phone: the two cascade as any windows do
+      open("corona", null, has("corona", null) || narrow ? null : { l: Math.max(12, bw - w - 12), t: top, w, h });
+      open("sdo", pin, has("sdo", pin) || narrow ? null : { l: 12, t: top, w, h });
+      window.dispatchEvent(new CustomEvent("hso-sun-click"));
+    }
     function open(n, pinned = null, rect = null) {
       if (NOWM && !nowOK(n)) { nowNote(n); return null; }
       const same = wins.find(w => (w.n || w.want) === n && w.pinned === pinned);
@@ -4272,6 +4402,7 @@
       const st = { wm: 30 };
       const W = n === "sdo"
         ? SunWindow({ el, pinned, now: NOWM, time: () => scene.time, scrubbed: () => scrubbed, span: () => ev.span })
+        : n === "corona" ? CoronaWindow({ el, scene: () => scene })
         : DataWindow(D, n, {
           el, S, pinned, span: () => spanOf(pinned, st.wm), moment: () => pinned ?? (NOWM ? home() : ev.crossing), widen: (w, dw) => widen(w, dw),
           setRange: (w, m) => { if (!w.view.span) st.wm = m; const [a, b] = spanOf(pinned, m, w.view.span); w.app.fullBurst = false; w.app.home = [a, b]; w.app.setFocus(a, b); },
@@ -4279,12 +4410,12 @@
       Object.assign(W, { want: n, pinned, r: {}, max: null, pill: null });
       // real time: a window fetches again while it is on screen — GOES every two minutes (SWPC's feeds move by the minute),
       // SOLAR-1 and IMAP every ten (NOAA's day-long real-time files are 2–3 MB each)
-      if (NOWM && pinned == null && n !== "sdo") W.timer = setInterval(() => { if (!W.el.hidden && !document.hidden) W.reload(); }, CRAFT[n].mission === "l1" ? 600e3 : 120e3);
+      if (NOWM && pinned == null && n !== "sdo" && n !== "corona") W.timer = setInterval(() => { if (!W.el.hidden && !document.hidden) W.reload(); }, CRAFT[n].mission === "l1" ? 600e3 : 120e3);
       wins.push(W);
       syncURL();
       // where it opens: the app's cascade, inside the screen
       const [bw, bh] = bounds(), k = (wins.length - 1) % 6;
-      const w = Math.min(540, bw - 16), h = Math.min(n === "sdo" ? w + 104 : 752, bh - 16);
+      const w = Math.min(540, bw - 16), h = Math.min(n === "sdo" || n === "corona" ? w + 104 : 752, bh - 16);
       let l0 = 55 + 44 * k;
       if (NOWM) {                                            // real time: beside the Now panel, which floats above the windows
         const np = $(".now-panel", body), q = np && np.getBoundingClientRect();
@@ -4337,7 +4468,7 @@
       });
       $(".tl-c", el).addEventListener("click", () => close(W));
       $(".tl-m", el).addEventListener("click", () => minimize(W));
-      const solo_ = LIVE && n !== "sdo";                      // the SDO window fills the screen instead (no tab of its own)
+      const solo_ = LIVE && n !== "sdo" && n !== "corona";    // the SDO and Coronagraphs windows fill the screen instead (no tab of their own)
       if (solo_) { const z_ = $(".tl-z", el); z_.setAttribute("aria-label", "Open in a new tab"); z_.title = "Open this window in a tab of its own (drag the bar to the top edge to fill the screen)"; }
       $(".tl-z", el).addEventListener("click", () => {
         if (solo_) return openSolo(W);
@@ -4398,7 +4529,7 @@
       for (const k of (new URLSearchParams(location.search).get("open") || "").split(",").filter(Boolean).slice(0, 6)) {
         const key = /^\d$/.test(k) ? +k : k;
         if (typeof key === "number" && D.m.event.noMMS) continue;   // before MMS: no MMS windows
-        if (Object.hasOwn(CRAFT, key)) open(key);
+        if (Object.hasOwn(CRAFT, key) || (Object.hasOwn(PANELS, key) && window.CORONA)) open(key);
       }
       // ?keogram=<site>: a click on a keogram beyond the loaded timeline moved the page's time; its window opens again
       // (Helios keeps the window when it loads a track around that instant). Read once, then taken off the address.

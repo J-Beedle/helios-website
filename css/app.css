@@ -434,6 +434,21 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hso-row.rungs .hp-menu button.on { background: rgba(240, 240, 250, 0.1); color: #fff; cursor: pointer; }
 .hp-menu button[aria-checked="true"]::before { content: "✓"; position: absolute; left: 9px; color: #e3e3eb; }
 
+/* ── what a layer is: archive data (a filled dot), a model (a ring) or a schematic (a diamond), 2026-12-17 ── */
+.hv-k { display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; margin: 0 6px 1px 0; border: 1.5px solid currentColor; border-radius: 50%; vertical-align: middle; }
+.hv-k.k-data { background: currentColor; }
+.hv-k.k-ill { width: 6px; height: 6px; border-radius: 1px; transform: rotate(45deg); }
+.hv-h .hv-k { margin: 0 0 1px 7px; }
+.hv-row .hv-k { margin-right: 5px; }
+.hv-kinds { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(240, 240, 250, 0.1); color: #919199; font-size: 10.5px; line-height: 1.45; }
+.hv-kinds p { display: flex; align-items: flex-start; margin: 0 0 5px; }
+.hv-kinds .hv-k { margin-top: 4px; }
+.hv-kinds p:last-child { margin-bottom: 0; }
+.hv-kinds b { color: #cdcdd5; font-weight: 600; }
+.la-about a { color: #e8e9ed; text-decoration-color: rgba(240, 240, 250, 0.32); text-underline-offset: 2px; }
+.la-about a:hover, .la-about a:focus-visible { text-decoration-color: #e8e9ed; }
+.la-about .la-routes { margin-top: 8px; }
+
 /* An all-sky imager's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel): header, keogram,
    the all-sky frame under the cursor, the camera's acknowledgment */
 .kw { position: absolute; z-index: 30; right: 14px; top: 96px; display: flex; flex-direction: column; width: min(580px, calc(100% - 28px)); max-height: calc(100% - 110px);
@@ -500,3 +515,13 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hso-card.st .st-note { font-size: 8.5px; }
 .hso-card.st .st-overlay { color: #c7c7c7; font-weight: 600; }
 .hso-card.st .st-click { color: #e3e3eb; font-weight: 600; }
+
+/* the Coronagraphs window (js/hso.js CoronaWindow, 2026-12-17): one tile per coronagraph, in the Sun window's frame */
+.cor-grid { position: absolute; inset: 0; display: grid; align-content: center; justify-content: center; overflow: hidden; background: #000; }
+.cor-cell { position: relative; min-width: 0; padding: 0; border: 0; background: #000; color: inherit; font: inherit; aspect-ratio: 1; cursor: pointer; }
+.cor-cell canvas { display: block; width: 100%; height: 100%; }
+.cor-cell b { position: absolute; left: 6px; top: 5px; font: 700 9.5px/1 ui-monospace, "SF Mono", Menlo, monospace; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.cor-cell span { position: absolute; left: 6px; right: 6px; bottom: 5px; color: rgba(255, 255, 255, 0.82); font: 500 9.5px/1.25 ui-monospace, "SF Mono", Menlo, monospace; text-align: left; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.cor-cell.empty span { top: 50%; bottom: auto; translate: 0 -50%; color: #7d818b; text-align: center; }
+.cor-cell:focus-visible { outline: 2px solid #f7c55c; outline-offset: -2px; }
+.cor-grid .sun-note { grid-column: 1 / -1; }

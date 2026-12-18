@@ -57,7 +57,7 @@
   /** GroundStationGeometry: dark (−12°), and dark enough for the cameras to record (−10°; they start at about −11°). */
   const DARK_DEG = -12, IMAGER_DEG = -10;
   const COLUMN_LEAD_S = 30, SHEET_CAP = 18, KEO_HEIGHT = 196;
-  const C = { well: "#050506", hair: "rgba(240,240,250,0.10)", muted: "#6C6C74", sec: "#AEAEB6", sec2: "#919199", gold: "#FFC44D", green: "#34D27B" };
+  const C = { well: "#050506", none: "#1D1D22", hair: "rgba(240,240,250,0.10)", muted: "#6C6C74", sec: "#AEAEB6", sec2: "#919199", gold: "#FFC44D", green: "#34D27B" };
   const MONO = 'ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace';
   const UI = 'Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
 
@@ -208,8 +208,26 @@
     }
     return out;
   }
-  /** The footer's brightness line (KeogramPanel.brightnessNote). */
-  function brightnessNote(gain, hasBright, on) {
+  /** The share of the camera's pixels at full white (≥ 250) in UCalgary's file. */
+  function saturatedShare(hist) {
+    let total = 0, top = 0;
+    for (let v = 0; v < hist.length; v++) { total += hist[v]; if (v >= 250) top += hist[v]; }
+    return total ? top / total : 0;
+  }
+  /** The runs of columns the camera ran, as [first, one past the last]. */
+  function dataRuns(has) {
+    const runs = [];
+    for (let x = 0, a = -1; x <= has.length; x++) {
+      const on = x < has.length && has[x];
+      if (on && a < 0) a = x;
+      if (!on && a >= 0) { runs.push([a, x]); a = -1; }
+    }
+    return runs;
+  }
+  /** The footer's brightness line (KeogramPanel.brightnessNote). A file with a tenth or more of its pixels at full
+   *  white says so: on a storm night the aurora is brighter than the scale UCalgary's summary files use. */
+  function brightnessNote(gain, hasBright, on, sat = 0) {
+    if (!hasBright && gain < STRETCH.minGain && sat >= 0.1) return `As published: ${Math.round(sat * 100)} % of the file is at full white. The aurora was brighter than the summary file's scale.`;
     if (!hasBright) return gain < STRETCH.minGain ? "As published: the file already reaches white" : "As published";
     return on ? `Brightened ×${gain.toFixed(1)}: the day's brightest 0.5 % shown as white` : "As published";
   }
@@ -379,14 +397,14 @@
         const img = g.getImageData(0, 0, cv.width, cv.height), has = maskBlank(img.data, cv.width, cv.height);
         g.putImageData(img, 0, 0);
         // the brightened copy (KeogramStretch), when the file does not already use its range
-        const gain = stretchGain(brightnessHistogram(img.data, cv.width, cv.height, has));
+        const hist = brightnessHistogram(img.data, cv.width, cv.height, has), gain = stretchGain(hist), sat = saturatedShare(hist);
         let bright = null;
         if (gain >= STRETCH.minGain) {
           bright = document.createElement("canvas");
           bright.width = cv.width; bright.height = cv.height;
           bright.getContext("2d").putImageData(new ImageData(brighten(img.data, gain), cv.width, cv.height), 0, 0);
         }
-        st.days.set(id, { state: "ready", canvas: cv, bright, gain, has, file: url.slice(url.lastIndexOf("/") + 1) });
+        st.days.set(id, { state: "ready", canvas: cv, bright, gain, sat, has, file: url.slice(url.lastIndexOf("/") + 1) });
         for (const k of st.days.keys()) { if (st.days.size <= 6) break; if (k !== id) st.days.delete(k); }
       } catch (e) {
         if (signal.aborted) st.days.delete(id); else st.days.set(id, { state: "failed" });
@@ -463,7 +481,8 @@
       const W = keoCv.clientWidth || 520, H = KEO_HEIGHT, g = sizeCanvas(keoCv, W, H), plot = plotRect(W, H);
       const win = nightWindow(day.has, st.night), len = spanOf(win), d0 = dayStart(ms);
       g.clearRect(0, 0, W, H);
-      g.fillStyle = C.well; g.fillRect(plot.x, plot.y, plot.w, plot.h);
+      // the hours with no images are dark gray, so they do not read as a dark sky (the file paints them white)
+      g.fillStyle = C.none; g.fillRect(plot.x, plot.y, plot.w, plot.h);
       const r = imageRect(win, plot);
       g.save(); g.beginPath(); g.rect(plot.x, plot.y, plot.w, plot.h); g.clip();
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "medium";
@@ -474,7 +493,11 @@
       if (sp && canScrub()) {
         for (const p of outsideParts(win, (sp[0] - d0) / 1000, (sp[1] - d0) / 1000)) {
           const xa = xAt(p.a, win, plot), xb = xAt(p.b, win, plot);
-          g.fillStyle = "rgba(0,0,0,0.5)"; g.fillRect(xa, plot.y, xb - xa, plot.h);
+          g.fillStyle = "rgba(0,0,0,0.5)";                 // over the picture only: the hours with no images stay gray
+          for (const [ca, cb] of dataRuns(day.has)) {
+            const x0 = Math.max(xa, r.x + ca / day.has.length * r.w), x1 = Math.min(xb, r.x + cb / day.has.length * r.w);
+            if (x1 > x0) g.fillRect(x0, plot.y, x1 - x0, plot.h);
+          }
           const ex = p.a <= win.t0 ? xb : xa;
           g.save(); g.setLineDash([3, 3]); g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1;
           g.beginPath(); g.moveTo(ex, plot.y); g.lineTo(ex, plot.y + plot.h); g.stroke(); g.restore();
@@ -665,10 +688,10 @@
       // the footer: the camera's acknowledgment, and the file on screen
       const ack = $(".kw-ack");
       setText(ack, ACK[net]); ack.title = ACK[net];
-      setText($(".kw-src:not(.kw-gain)"), "Source: data.phys.ucalgary.ca" + (d && d.state === "ready" ? ` · ${d.file}` : ""));
+      setText($(".kw-src:not(.kw-gain)"), "Source: data.phys.ucalgary.ca" + (d && d.state === "ready" ? ` · ${d.file} · gray: no images` : ""));
       const gl = $(".kw-gain"), ready = !!(d && d.state === "ready");
       gl.hidden = !ready;
-      if (ready) setText(gl, brightnessNote(d.gain, !!d.bright, st.bright));
+      if (ready) setText(gl, brightnessNote(d.gain, !!d.bright, st.bright, d.sat));
     }
     let raf = 0, lastW = 0;
     const tick = () => {
@@ -718,7 +741,7 @@
     get current() { return openWin; },
     open, cardLines, legendStatus, sunLine, dataLine, sunElevationDeg, spans, camSpan, inServiceOnDay, networksAt, coordText,
     LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG,
-    _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect,
+    _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, saturatedShare, dataRuns, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect,
              missingReason, notImagingText, signed0, FIRST_LIGHT },
   };
   root.Keogram = api;

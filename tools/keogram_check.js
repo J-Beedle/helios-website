@@ -49,6 +49,12 @@ function near(v, ref, tol, what) { ok(Math.abs(v - ref) <= tol, `${what}: ${v} v
     eq(T.brightnessNote(4.94, true, false), "As published", "footer when off");
     eq(T.brightnessNote(1, false, true), "As published: the file already reaches white", "footer when there is nothing to brighten");
     eq(T.brightnessNote(3, false, true), "As published", "footer when a brightened copy could not be made");
+    eq(T.brightnessNote(1, false, true, 0.533), "As published: 53 % of the file is at full white. The aurora was brighter than the summary file's scale.", "footer for a saturated file (LUCK REGO, 2024-05-11)");
+    eq(T.brightnessNote(1, false, true, 0.04), "As published: the file already reaches white", "a few white pixels are not called saturated");
+    near(T.saturatedShare(hist([[40, 100], [250, 60], [255, 40]])), 0.5, 1e-9, "the share at 250 and above");
+    eq(T.saturatedShare(new Array(256).fill(0)), 0, "an empty histogram has no saturated share");
+    eq(JSON.stringify(T.dataRuns(Uint8Array.from([0, 1, 1, 0, 0, 1]))), "[[1,3],[5,6]]", "runs of the columns the camera ran");
+    eq(JSON.stringify(T.dataRuns(new Uint8Array(4))), "[]", "no runs when the camera never ran");
   }
 
   console.log("blank columns (KeogramImage.process)");

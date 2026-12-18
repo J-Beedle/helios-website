@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Helios · A virtual observatory for the Sun–Earth system</title>
-  <meta name="description" content="Helios is a Mac app that brings the heliophysics fleet into one place: every spacecraft in context, its data a click away, and the code behind every plot.">
+  <meta name="description" content="Helios brings the heliophysics fleet into one place, in your browser and on the Mac: spacecraft orbits, public archive data and published boundary models, at any moment since 2001.">
   <meta name="theme-color" content="#000000">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Helios · A virtual observatory for the Sun–Earth system">
-  <meta property="og:description" content="The heliophysics fleet in one place, from the aurora to the Sun.">
+  <meta property="og:description" content="The heliophysics fleet in one place, from the aurora to the Sun. Explore it in your browser.">
   <meta property="og:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/site.css?v=43">  <!-- /chrome:meta -->
+  <link rel="stylesheet" href="css/site.css?v=45">  <!-- /chrome:meta -->
   <link rel="preload" href="assets/data/hero-geometry.json" as="fetch" crossorigin>
 </head>
 <body>
@@ -67,6 +67,7 @@
       <li><a href="#learn">Videos</a></li>
       <li><a href="#built">Development</a></li>
       <li><a href="#about">About</a></li>
+      <li><a href="#cite">Cite and report</a></li>
       <li><a href="#beta">Public beta</a></li>
     </ul>
     <p class="small">Helios 1.0 · public beta for macOS</p>
@@ -76,15 +77,18 @@
     <section class="panel hero" id="top" aria-label="Helios">
       <div class="media"><canvas id="hero" role="img" aria-label="Earth's magnetosphere in the solar wind, with the spacecraft that study it"></canvas></div>
       <div class="copy">
-        <span class="eyebrow reveal">Helios 1.0 · macOS</span>
+        <span class="eyebrow reveal">In your browser · on the Mac</span>
         <h1 class="reveal d1">A virtual observatory for the <span style="white-space: nowrap">Sun–Earth</span> system</h1>
+        <p class="lede reveal d2">Spacecraft orbits, public archive data and published boundary models, at any moment since 2001.</p>
         <div class="actions reveal d2">
-          <button class="btn" data-play="overview"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg>Watch the overview</button>
-          <a class="link" href="#beta"><span class="ring"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h7M5.5 2l3 3-3 3" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></span>Join the public beta</a>
+          <a class="btn" href="app.html">Explore in browser<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 7h11M8 3l4 4-4 4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></a>
+          <a class="link" href="#beta"><span class="ring"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h7M5.5 2l3 3-3 3" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></span>Join the macOS beta</a>
         </div>
+        <p class="hero-try reveal d2">Start with an example: <a href="app.html?open=1&amp;t=2024-05-11T14:41:00Z">the Gannon storm of 11 May 2024</a>, with MMS1 at the compressed magnetopause.</p>
       </div>
       <div class="hero-note reveal d2">
-        <div class="note" id="note-hero"><div><p data-gfx="classic">The noon–midnight plane seen from dusk, for a solar-wind pressure of 2&nbsp;nPa and an IMF B<sub>z</sub> of −3&nbsp;nT. Magnetopause: Lin et al. (2010), with the Petrinec &amp; Russell (1996) tail. Bow shock: Jelínek et al. (2012). Field lines: IGRF and T89. Auroral oval: Starkov, at Kp&nbsp;3. The solar wind slows in the magnetosheath. Spacecraft are placed to show where each mission works.</p><p data-gfx="new">The noon–midnight plane seen from dusk, for a solar-wind pressure of 2&nbsp;nPa, an IMF B<sub>z</sub> of −3&nbsp;nT and Kp&nbsp;3. Magnetopause: Lin et al. (2010), with the Petrinec &amp; Russell (1996) tail. Bow shock: Jelínek et al. (2012). The solar wind takes the Rankine–Hugoniot jump at the shock and flows around the magnetopause; its field lines (gold) ride with it, since each is drawn as the set of parcels that left together. Every field line is a contour of one flux function, so none can cross: they reconnect at the nose, are carried over the poles as open lines (violet) and return as closed ones (blue). Faint closed lines near Earth take no part. The violet glow is AE-8's outer radiation belt; the oval is Starkov's, and its poleward edge is where the open field ends. A kinematic model, not a simulation: in three dimensions about one line in eight reconnects and the rest slide around the flanks. Spacecraft are placed to show where each mission works.</p></div></div>
+        <div class="note" id="note-hero"><div><p data-gfx="classic">The noon–midnight plane seen from dusk, for a solar-wind pressure of 2&nbsp;nPa and an IMF B<sub>z</sub> of −3&nbsp;nT. Magnetopause: Lin et al. (2010), with the Petrinec &amp; Russell (1996) tail. Bow shock: Jelínek et al. (2012). Field lines: IGRF and T89. Auroral oval: Starkov, at Kp&nbsp;3. The solar wind slows in the magnetosheath. Spacecraft are placed to show where each mission works.</p><p data-gfx="new">The noon–midnight plane seen from dusk, for a solar-wind pressure of 2&nbsp;nPa, an IMF B<sub>z</sub> of −3&nbsp;nT and Kp&nbsp;3. Magnetopause: Lin et al. (2010), with the Petrinec &amp; Russell (1996) tail. Bow shock: Jelínek et al. (2012). The solar wind takes the Rankine–Hugoniot jump at the shock and flows around the magnetopause; its field lines (gold) ride with it, since each is drawn as the set of parcels that left together. Every field line is a contour of one flux function, so none can cross: they reconnect at the nose, are carried over the poles as open lines (violet) and return as closed ones (blue). Faint closed lines near Earth take no part. The violet glow is AE-8's outer radiation belt; the oval is Starkov's, and its poleward edge is where the open field ends. A kinematic model, not a simulation. It is two-dimensional, so every solar-wind line that reaches the nose reconnects. In three dimensions most of the solar wind's field slides around the flanks instead. Spacecraft are placed to show where each mission works.</p></div></div>
+        <span class="kind k-ill">Illustration, not data</span>
         <button class="link" aria-expanded="false" aria-controls="note-hero"><span class="ring"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.4"/></svg></span>About this figure</button>
       </div>
     </section>
@@ -93,8 +97,9 @@
       <div class="media"><video muted loop playsinline preload="none" poster="assets/video/observatory-poster.jpg" data-src="assets/video/observatory.mp4"></video></div>
       <div class="copy">
         <span class="eyebrow reveal">Heliophysics System Observatory</span>
-        <h2 class="reveal d1">See the solar system through NASA's eyes</h2>
-        <p class="reveal d2">Utilize more than 30 spacecraft with over two decades of data, alongside models of Earth's bow shock, magnetopause, and radiation belts, to explore the solar system. Start with all-sky imagers on the ground, trace field lines up to the spacecraft overhead, then drag the time slider to watch the orbits and solar wind conditions change.</p>
+        <h2 class="reveal d1">Explore spacecraft observations together</h2>
+        <p class="reveal d2">Follow more than 30 spacecraft through over two decades of public data. Models of Earth's bow shock, magnetopause and radiation belts are drawn around them. Start with all-sky imagers on the ground, trace field lines up to the spacecraft overhead, then drag the time slider to watch the orbits and the solar wind change.</p>
+        <p class="kinds reveal d2"><span class="kind k-data">Archive data: orbits, solar wind, images</span><span class="kind k-model">Models: boundaries, field lines, belts</span></p>
         <div class="actions reveal d2">
           <a class="btn" href="app.html">Launch Helios Live<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 7h11M8 3l4 4-4 4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></a>
           <a class="link" href="#learn" data-video="hso"><span class="ring"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h7M5.5 2l3 3-3 3" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></span>HSO tutorial</a>
@@ -109,7 +114,8 @@
       <div class="copy">
         <span class="eyebrow reveal">The fleet</span>
         <h2 class="reveal d1">43 spacecraft from 27 missions</h2>
-        <p class="reveal d2">Helios brings NASA's Heliophysics System Observatory and its partner missions together into one place. Follow MMS, THEMIS, and ESA's Cluster through the magnetosphere, the Van Allen Probes and GOES in the radiation belts, Wind, ACE, and SOLAR-1 in the solar wind, and ARTEMIS P1 and P2 at the Moon. Then go all the way to the Sun with Parker Solar Probe, which has flown through the Sun's outer atmosphere, and SDO, which images its surface. At Mars, follow MAVEN, Tianwen-1, MRO and the rovers; at Jupiter, Juno and Galileo. Every mission's data is a click away.</p>
+        <p class="reveal d2">Helios brings NASA's Heliophysics System Observatory and its partner missions together into one place. Follow MMS, THEMIS, and ESA's Cluster through the magnetosphere, the Van Allen Probes and GOES in the radiation belts, Wind, ACE, and SOLAR-1 in the solar wind, and ARTEMIS P1 and P2 at the Moon. Then go all the way to the Sun with Parker Solar Probe, which has flown through the Sun's outer atmosphere, and SDO, which images its surface. At Mars, follow MAVEN, Tianwen-1, MRO and the rovers; at Jupiter, Juno and Galileo. Click a spacecraft to open its data window where the archives hold data for it. The products and dates available vary by mission.</p>
+        <p class="kinds reveal d2"><span class="kind k-data">Archive data: orbits and data panels</span><span class="kind k-model">Models: magnetopause and bow shock</span></p>
         <div class="actions reveal d2">
           <button class="link" aria-expanded="false" aria-controls="note-fleet"><span class="ring"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.4"/></svg></span>About this view</button>
         </div>
@@ -140,24 +146,26 @@
         <h2 class="reveal d1">Energizing the <span class="nowrap">near-Earth</span> environment</h2>
         <p class="reveal d2">As the solar wind streams outward from the Sun, it drags the Sun's magnetic field with it. Driven against the Earth's magnetic field, the two can break and reconfigure through magnetic reconnection, which energizes the surrounding plasma and lets solar-wind energy into the near-Earth system. The solar wind then drags the newly opened field lines over the poles and into the magnetotail. There they pile up until reconnection is triggered in the tail too, driving energized plasma toward Earth and down into the upper atmosphere, where it fuels the aurora.</p>
         <p class="reveal d2">Helios follows this process at every scale: reconnection with MMS, the changing magnetosphere with THEMIS and Cluster, and the aurora through imagers on the ground.</p>
+        <p class="kinds reveal d2"><span class="kind k-ill">Illustration: a kinematic model, not a simulation</span></p>
         <div class="actions reveal d2">
           <button class="btn" data-play="overview"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg>Watch the overview</button>
           <button class="link" aria-expanded="false" aria-controls="note-dungey"><span class="ring"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.4"/></svg></span>About this animation</button>
         </div>
-        <div class="note" id="note-dungey"><div><p data-gfx="classic">The Dungey cycle (Dungey 1961) with a substorm, in the noon–midnight plane, the Sun to the left. Gold lines are the Sun's southward field, pale blue lines Earth's closed field, and violet lines open field. Reconnection at the nose opens field lines, and the solar wind lays them along the tail lobes. As the lobes fill they squeeze the plasma sheet (orange) and the current sheet at its center. Then a near-Earth X-line forms. The oldest open lines reconnect there: the closed parts snap back toward Earth, the cut-loose parts fly off down the tail, and plasma jets earthward along the field into the auroral oval. A schematic; no field line crosses another.</p><p data-gfx="new">The Dungey cycle (Dungey 1961) with a substorm, in the noon–midnight plane, the Sun to the left, drawn as you watch. Gold lines are the Sun's southward field, pale blue lines Earth's closed field, violet lines open field, and orange lines field cut loose from both. Every line is a contour of one flux function and each carries the same flux, so none can cross and the number of violet lines is the open flux. Dayside reconnection adds to it and tail reconnection takes from it (Cowley &amp; Lockwood 1992): through the growth phase the lobes fill and the plasma sheet thins, then an X-line forms about 22&nbsp;R<sub>E</sub> down the tail, pinches off a plasmoid (Hones 1979) and closes open flux about three times faster than the day side opens it, before retreating down the tail as the plasma sheet refills. The loop is about three hours at a dayside voltage of 50&nbsp;kV; the solar wind and the outflow from the tail's X-line are drawn slower than that scale, and in three dimensions only about one of its field lines in eight reconnects. A kinematic model, not a simulation.</p></div></div>
+        <div class="note" id="note-dungey"><div><p data-gfx="classic">The Dungey cycle (Dungey 1961) with a substorm, in the noon–midnight plane, the Sun to the left. Gold lines are the Sun's southward field, pale blue lines Earth's closed field, and violet lines open field. Reconnection at the nose opens field lines, and the solar wind lays them along the tail lobes. As the lobes fill they squeeze the plasma sheet (orange) and the current sheet at its center. Then a near-Earth X-line forms. The oldest open lines reconnect there: the closed parts snap back toward Earth, the cut-loose parts fly off down the tail, and plasma jets earthward along the field into the auroral oval. A schematic; no field line crosses another.</p><p data-gfx="new">The Dungey cycle (Dungey 1961) with a substorm, in the noon–midnight plane, the Sun to the left, drawn as you watch. Gold lines are the Sun's southward field, pale blue lines Earth's closed field, violet lines open field, and orange lines field cut loose from both. Every line is a contour of one flux function and each carries the same flux, so none can cross and the number of violet lines is the open flux. Dayside reconnection adds to it and tail reconnection takes from it (Cowley &amp; Lockwood 1992): through the growth phase the lobes fill and the plasma sheet thins, then an X-line forms about 22&nbsp;R<sub>E</sub> down the tail, pinches off a plasmoid (Hones 1979) and closes open flux about three times faster than the day side opens it, before retreating down the tail as the plasma sheet refills. The loop is about three hours at an assumed dayside voltage of 50&nbsp;kV. The solar wind and the outflow from the tail's X-line are drawn slower than that scale. The picture is two-dimensional, so every solar-wind line that reaches the nose reconnects. In three dimensions most of the solar wind's field slides around the flanks instead. A kinematic model, not a simulation.</p></div></div>
       </div>
     </section>
 
     <section class="panel" id="aurora">
-      <div class="media"><video muted loop playsinline preload="none" poster="assets/video/aurora-poster.jpg" data-src="assets/video/aurora.mp4"></video></div>
+      <div class="media"><video muted loop playsinline preload="none" poster="assets/video/aurora-poster.jpg?v=2" data-src="assets/video/aurora.mp4?v=2"></video></div>
       <div class="copy">
         <span class="eyebrow reveal">All-sky cameras</span>
         <h2 class="reveal d1">The aurora, minute by minute</h2>
-        <p class="reveal d2">All-sky cameras from THEMIS, REGO and TREx sit on the Earth and step through time with the spacecraft overhead, with optional field line footpoint tracing down to eligible cameras.</p>
+        <p class="reveal d2">All-sky cameras from THEMIS, REGO and TREx sit on the Earth and step through time with the spacecraft overhead, with optional field line footpoint tracing down to eligible cameras. The TREx RGB cameras show the sky in true color.</p>
+        <p class="kinds reveal d2"><span class="kind k-data">Archive data: all-sky camera images</span></p>
         <div class="actions reveal d2">
           <button class="link" aria-expanded="false" aria-controls="note-aurora"><span class="ring"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.4"/></svg></span>About this movie</button>
         </div>
-        <div class="note" id="note-aurora"><div><p>11 May 2024, 06:02–06:37 UT, during the Mother's Day storm: THEMIS and TREx all-sky cameras over Canada, one frame a minute from Helios's low-Earth-orbit view. Each camera is scaled to its own sky, so green marks sky brighter than that camera's median.</p></div></div>
+        <div class="note" id="note-aurora"><div><p>11 May 2024, 05:00–09:00 UT, during the Mother's Day storm. Six TREx RGB all-sky cameras over Canada, in true color, one frame a minute from Helios Live's low-Earth-orbit view. The colors are on the University of Calgary's own summary scale. A camera's disc is missing in the minutes it has no frame. A camera marked cloudy is one the University of Calgary's classifier calls cloudy. Some of the blue at the northern sites is twilight, which lasts all night there in May. The model auroral oval is left out.</p></div></div>
       </div>
     </section>
 
@@ -202,14 +210,13 @@
     </section>
 
     <section class="numbers" id="numbers" aria-label="Helios in numbers">
-      <span class="eyebrow reveal">Faster to science</span>
+      <span class="eyebrow reveal">Helios in numbers</span>
       <ul>
         <li class="reveal"><strong>43</strong><span>Spacecraft in Helios's views</span></li>
         <li class="reveal d1"><strong>27</strong><span>Missions, from MMS to Parker Solar Probe</span></li>
         <li class="reveal d1"><strong>15+</strong><span>Archives and tools brought into one app</span></li>
-        <li class="reveal d2"><strong>500×</strong><span>Faster ion pitch-angle spectra than PySPEDAS*</span></li>
+        <li class="reveal d2"><strong>2001</strong><span>The earliest year Helios Live opens, through today</span></li>
       </ul>
-      <small>* MMS HPCA H⁺ pitch-angle spectra for one burst interval on 11 May 2024: 0.07&nbsp;s in Helios and 38&nbsp;s in PySPEDAS 1.6.1, each on one core of an Apple M3 Max. Speed-ups differ from one calculation to the next.</small>
     </section>
 
     <section class="more" id="more">
@@ -282,6 +289,23 @@
       </div>
     </section>
 
+    <section class="citeblock" id="cite">
+      <div class="citeblock-wrap">
+        <div class="reveal">
+          <span class="eyebrow">Cite Helios</span>
+          <h3>If you found Helios helpful</h3>
+          <p>Cite the relevant mission data, instrument teams, and archives. Helios Live lists these under About the data, and the Helios app lists them in Settings under Data &amp; Credits. If you would like to cite Helios directly, you can utilize the following:</p>
+          <p class="cite-text">Beedle, J. (2026). <i>Helios: a virtual observatory for the Sun–Earth system</i> (version 1.0, public beta) [Computer software]. https://j-beedle.github.io/helios-website/</p>
+        </div>
+        <div class="reveal d1">
+          <span class="eyebrow">Report an issue</span>
+          <h3>Found something wrong?</h3>
+          <p>For any issues you encounter with how Helios displays, utilizes, or processes the data, models, or observations, please contact the following address: <a href="mailto:helios-physics@dotmail.com">helios-physics@dotmail.com</a>. For the Mac app, you can also use Send Beta Feedback in TestFlight.</p>
+          <p>Methods and tests: <a href="models.html">the models and their papers</a> · <a href="https://github.com/J-Beedle/helios-website/tree/main/tools">the check scripts</a>.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="beta" id="beta">
       <div class="beta-wrap">
         <img class="app-icon reveal" src="assets/img/app-icon.png" alt="The Helios app icon" width="256" height="256" loading="lazy">
@@ -317,15 +341,17 @@
     <div class="credits">
       <div>
         <h4>Data</h4>
-        <p>MMS Science Data Center (LASP) · CDAWeb and SSCWeb (NASA SPDF) · NOAA SWPC and NCEI · ESA Cluster Science Archive · JPL Horizons · AMDA (CDPP) · Helioviewer · UC Berkeley · University of Calgary · University of Iowa · WDC for Geomagnetism, Kyoto</p>
+        <p><a href="https://lasp.colorado.edu/mms/sdc/public/">MMS Science Data Center</a> (LASP) · <a href="https://cdaweb.gsfc.nasa.gov/">CDAWeb</a> and <a href="https://sscweb.gsfc.nasa.gov/">SSCWeb</a> (NASA SPDF) · <a href="https://www.swpc.noaa.gov/">NOAA SWPC</a> and <a href="https://www.ncei.noaa.gov/">NCEI</a> · <a href="https://www.cosmos.esa.int/web/csa">ESA Cluster Science Archive</a> · <a href="https://ssd.jpl.nasa.gov/horizons/">JPL Horizons</a> · <a href="https://amda.irap.omp.eu/">AMDA</a> (CDPP) · <a href="https://helioviewer.org/">Helioviewer</a> · <a href="https://themis.ssl.berkeley.edu/">UC Berkeley</a> · <a href="https://data.phys.ucalgary.ca/">University of Calgary</a> · <a href="https://space.physics.uiowa.edu/">University of Iowa</a> · <a href="https://wdc.kugi.kyoto-u.ac.jp/">WDC for Geomagnetism, Kyoto</a></p>
+        <p>Available products and dates vary by mission. <a href="app.html">Helios Live</a> lists every source under About the data.</p>
       </div>
       <div>
         <h4>Methods and imagery</h4>
-        <p>Analysis methods adapted from PySPEDAS and SPEDAS using Claude Code, and extensively tested to ensure accurate translations. Earth imagery from NASA's Blue Marble. Artemis II photographs from the NASA Image and Video Library. Every model, code base and data source is cited where it is used.</p>
+        <p>Analysis methods are adapted from <a href="https://github.com/spedas/pyspedas">PySPEDAS</a> and SPEDAS using Claude Code. The <a href="models.html">Models page</a> names each model and its paper. Earth imagery from NASA's Blue Marble. Artemis II photographs from the NASA Image and Video Library.</p>
       </div>
       <div>
         <h4>About</h4>
         <p>Helios is built by Dr. Jason Beedle. It is developed independently and is not supported or endorsed by NASA, NOAA, ESA or any institution.</p>
+        <p class="foot-links"><a href="#cite">Cite Helios</a> · <a href="https://github.com/J-Beedle/helios-website/issues/new">Report an issue</a></p>
       </div>
     </div>
     <p class="fine">© 2026 Helios · Helios 1.0 public beta for macOS</p>

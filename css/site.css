@@ -725,7 +725,8 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .sun-grid.quad { grid-template: 1fr 1fr / 1fr 1fr; }
 .sun-cell { position: relative; min-width: 0; min-height: 0; }
 .sun-cell b { position: absolute; left: 6px; top: 5px; z-index: 1; color: rgba(255, 255, 255, 0.8); font: 700 9.5px/1 ui-monospace, "SF Mono", Menlo, monospace; }
-.sun-img { position: absolute; inset: 0; display: grid; place-items: center; }
+/* one definite cell, so the picture's 100% height is the cell's and a wide window cannot push it over the footer */
+.sun-img { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
 .sun-img img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .sun-note { margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: #7d818b; font-size: 11px; text-align: center; }
 .sun-spin { width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, 0.16); border-top-color: rgba(255, 255, 255, 0.7); border-radius: 50%; animation: sun-spin 0.9s linear infinite; }
@@ -1059,3 +1060,34 @@ html[data-gfx-mode="new"] #scale > .wrap { grid-template-columns: 1fr; row-gap: 
 html[data-gfx-mode="new"] #scale .frame.wide { aspect-ratio: 21 / 9; }
 @media (max-width: 700px) { html[data-gfx-mode="new"] #scale .frame.wide { aspect-ratio: 4 / 5; } }
 
+
+/* ── what a picture is: archive data, a model or an illustration (2026-12-17). The mark's shape says which, so the
+   label never rests on color: a filled dot is data, a ring a model, a diamond an illustration. ── */
+.kind { display: inline-flex; align-items: center; gap: 9px; color: var(--ink-2); font: 500 11px/1.5 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.kind::before { content: ""; flex: none; width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
+.kind.k-data::before { background: currentColor; }
+.kind.k-ill::before { width: 7px; height: 7px; border-radius: 1px; transform: rotate(45deg); }
+.copy p.kinds, .kinds { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 22px 0 0; max-width: var(--measure); }
+.hero-note .kind { margin-bottom: 12px; }
+
+/* the home page's first screen: the browser demo first */
+.hero .copy p.lede { margin-top: 20px; max-width: 33em; color: var(--ink); }
+.hero .copy p.hero-try { margin-top: 22px; max-width: 36em; color: var(--ink-2); font-size: 14.5px; line-height: 1.6; }
+.hero-try a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.hero-try a:hover, .hero-try a:focus-visible { text-decoration-color: var(--ink); }
+
+/* the footer's credits link to the archives */
+.site-foot .credits a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.site-foot .credits a:hover, .site-foot .credits a:focus-visible { color: var(--ink); text-decoration-color: var(--line-2); }
+.credits p + p { margin-top: 8px; }
+.site-foot .credits .foot-links a { color: var(--ink-2); }
+
+/* cite and report */
+.citeblock { padding: clamp(64px, 10vh, 110px) var(--gutter); border-top: 1px solid var(--line); background: var(--bg-2); }
+.citeblock-wrap { max-width: 1320px; margin: 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px clamp(36px, 5.5vw, 96px); }
+.citeblock .eyebrow { margin-bottom: 14px; }
+.citeblock p { margin: 12px 0 0; color: var(--ink-2); max-width: var(--measure); }
+.citeblock a { text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.citeblock a:hover { text-decoration-color: var(--ink); }
+.citeblock .cite-text { padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font-size: 14.5px; line-height: 1.55; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+@media (max-width: 800px) { .citeblock-wrap { grid-template-columns: 1fr; } }

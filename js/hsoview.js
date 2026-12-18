@@ -1199,13 +1199,19 @@
     //    PUNCH's wide field on the Thomson surface. A disc is not where a CME is: each lies somewhere along its observer's
     //    line of sight. Live page only (window.CORONA); off by default, and off it asks for nothing. ──
     let coronaModel = null, coronaKey = null, coronaLayer = null, coronaLayerKey = "", playRate = 600;
+    // The Coronagraphs window (js/hso.js, 2026-12-17) shows the same pictures flat. While it is open every coronagraph
+    // with pictures at the time is read, whichever the View panel has on, and whichever view is up.
+    let coronaPanelOn = false, coronaPanelDiff = false;
+    const CORONA_ALL = { lasco: true, stereo: true, kcor: true, ccor: true, punch: true };
+    const coronaWant = (m, ms) => m.want({ ms, chans: CORONA.channels(coronaPanelOn ? CORONA_ALL : coronaOpts(), ms), difference: !!show.coronaDiff || coronaPanelDiff,
+                                           playing, rate: playRate, follow: show.coronaFollow !== false });
     const coronaOpts = () => ({ lasco: show.coronaLasco !== false, stereo: show.coronaStereo !== false, kcor: show.coronaKcor !== false, ccor: show.coronaCcor !== false, punch: show.coronaPunch !== false });
     const craftPos = (name) => { const h = S.solar && S.solar.fleet ? S.solar.fleet.find(x => x.name === name) : null; return h ? h.pos : null; };
     const craftKnown = (ch) => !ch.craft || !!craftPos(ch.craft);
     const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], vMul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
     function coronaLoad() {
-      if (!window.CORONA || !show.corona) { if (coronaModel) coronaModel.clear(); return null; }
-      if (!coronaModel) coronaModel = CORONA.model(() => { coronaKey = null; request(); });
+      if (!window.CORONA || !(show.corona || coronaPanelOn)) { if (coronaModel) coronaModel.clear(); return null; }
+      if (!coronaModel) coronaModel = CORONA.model(() => { coronaKey = null; request(); if (coronaPanelOn) window.dispatchEvent(new CustomEvent("hso-corona-frames")); });
       return coronaModel;
     }
     /** Tells the View panel when its lines have changed. */
@@ -1220,7 +1226,8 @@
       const m = coronaLoad();
       if (!m) { coronaTell(null); return null; }
       const ms = epochMs(time), chans = CORONA.channels(coronaOpts(), ms), toward = P.basis.toward, RE = CORONA.RE_KM;
-      m.want({ ms, chans, difference: !!show.coronaDiff, playing, rate: playRate, follow: show.coronaFollow !== false });
+      coronaWant(m, ms);
+      if (!show.corona) { coronaTell(null); return null; }   // read for the Coronagraphs window only: no discs
       const pt = (p) => P.pt([AU + p[0] / RE, p[1] / RE, p[2] / RE]);      // km from the Sun → the screen
       const hung = [];
       for (const ch of chans) {
@@ -3955,7 +3962,7 @@
       cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? feetNow.model : ""}`
         : h ? (h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
-        : h.ring.kind === "sun" ? "The Sun · open SDO's images" : `Open ${h.ring.name} data window`) : "";
+        : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images") : `Open ${h.ring.name} data window`) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
       const prev = hover;
@@ -4205,6 +4212,24 @@
       setPlaying(on, rate) { if (Number.isFinite(rate) && rate > 0) playRate = rate; if (!!on !== playing) { playing = !!on; request(); } },
       /** The sky data's requests and bytes since the page opened. */
       get skyStats() { return skyModel ? skyModel.stats() : null; },
+      /** The Coronagraphs window is on screen (or closed); `difference`: it shows running differences. */
+      coronaPanel(on, difference) {
+        coronaPanelOn = !!on; coronaPanelDiff = !!on && !!difference; coronaKey = null;
+        if (!on && !show.corona && coronaModel) coronaModel.clear();
+        request();
+      },
+      /** For that window: each coronagraph with pictures at the view's time, as { ch, line, key, ms, im, diff }. im: the
+       *  nearest picture read, as its source rendered it (north-up); diff: its running difference, when one is made. */
+      coronaFrames() {
+        if (!window.CORONA) return { ms: 0, list: [] };
+        const ms = epochMs(time), chans = CORONA.channels(CORONA_ALL, ms), m = coronaPanelOn ? coronaLoad() : null;
+        if (m && rung !== "sun") coronaWant(m, ms);          // the Sun view asks as it draws; any other view asks here
+        const lines = m ? m.lines(chans, ms, () => true) : chans.map(ch => `${ch.name}: finding the frame…`);
+        return { ms, list: chans.map((ch, i) => {
+          const sh = m ? m.sheet(ch, ms, false) : null, d = m && coronaPanelDiff ? m.sheet(ch, ms, true) : null;
+          return { ch, line: lines[i], key: sh ? sh.frame.key : null, ms: sh ? sh.frame.ms : null, im: sh ? sh.frame.im : null, diff: d && d.before != null ? d.canvas : null };
+        }) };
+      },
       /** What the View panel's Coronagraphs group lists: one line per coronagraph. */
       coronaInfo() {
         if (!window.CORONA) return { lines: [] };
