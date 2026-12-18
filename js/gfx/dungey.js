@@ -104,13 +104,18 @@
       const key = [grid.zmax, grid.h].join();
       if (key === this.gridKey) { this.streaks = this.makeStreaks(); return; }
       this.gridKey = key;
-      clearTimeout(this.building);
-      this.building = setTimeout(() => {
+      // built in slices so the page, and the hero above, keep moving; the old model is drawn until the new one is done
+      const job = this.building = {}, stale = () => this.building !== job;
+      setTimeout(() => {
+        if (stale()) return;
         const E = HX.Meridian({ mp: this.mp, bs: this.bs, grid, thetaD: 11, thetaN: 19, dPsi: DPSI, dx: DX, xIn: X_IN });
-        this.E = E; this.apply(stateAt(((this.stage.t % T) + T) % T));
-        E.solve(560);
-        this.streaks = this.makeStreaks();
-        this.stage.redraw();
+        this.apply(stateAt(((this.stage.t % T) + T) % T), E);
+        E.solveInSlices(560, 40, stale).then((done) => {
+          if (!done) return;
+          this.E = E;
+          this.streaks = this.makeStreaks();
+          this.stage.redraw();
+        });
       }, 30);
     }
 
@@ -121,8 +126,8 @@
      *  loose is carried away at the outflow's speed, so the flux there is the X-line's value at the time that line
      *  was cut; beyond the first of them is the plasmoid, made at onset of the closed lines that crossed the sheet
      *  beyond the X-line. */
-    apply(S) {
-      const E = this.E, p = E.p, top = E.dipole(X_IN, 0), A = 8;
+    apply(S, E = this.E) {
+      const p = E.p, top = E.dipole(X_IN, 0), A = 8;
       const fall = (x, q) => Math.pow(1 + (X_IN - x) / A, -q), fN = fall(-130, S.q), fN0 = fall(-130, 0.5);
       const base = (x) => S.psiFar + (top - S.psiFar) * clamp((fall(Math.min(x, X_IN), S.q) - fN) / (1 - fN), 0, 1);
       const DO = 1.1 * (top - K_FREEZE) * (fall(X_NEAR, 0.5) - fN0) / (1 - fN0);     // the plasmoid's flux

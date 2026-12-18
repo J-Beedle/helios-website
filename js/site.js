@@ -160,6 +160,7 @@
   // ── the hero figure ──
   const canvas = $("#hero");
   if (canvas && window.HeliosHero) {
+    if (window.HeliosHero.prepare) window.HeliosHero.prepare(canvas);   // the field model builds while the fonts load
     const fonts = document.fonts ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]) : Promise.resolve();
     fonts.then(() => window.HeliosHero.start(canvas, "assets/data/hero-geometry.json", "assets/img/earth-equirect.jpg"))
       .catch(err => console.error("Helios hero:", err));
