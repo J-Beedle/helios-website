@@ -41,10 +41,14 @@ function near(v, ref, tol, what) { ok(Math.abs(v - ref) <= tol, `${what}: ${v} v
     const out = T.brighten(rgba, 5);
     eq([...out.slice(0, 4)].join(), "0,0,0,0", "a blank column stays transparent");
     eq([...out.slice(4, 8)].join(), "100,150,50,255", "R, G and B scaled alike, alpha kept");
-    eq([...out.slice(16, 20)].join(), "255,200,225,255", "values past white clip at 255");
+    eq([...out.slice(16, 20)].join(), "255,200,225,255", "a largest channel at the limit reaches white");
+    eq([...T.brighten(Uint8ClampedArray.from([20, 60, 30, 255]), 5)].join(), "85,255,128,255", "a pixel the gain would clip keeps its hue (1 : 3 : 1.5)");
+    eq([...T.brighten(Uint8ClampedArray.from([10, 40, 20, 255]), 5)].join(), "50,200,100,255", "under the clip: the plain gain");
+    eq([...T.brighten(Uint8ClampedArray.from([200, 200, 200, 255]), 5)].join(), "255,255,255,255", "gray past white is white");
     eq(T.brightnessNote(4.94, true, true), "Brightened ×4.9: the day's brightest 0.5 % shown as white", "footer when on");
     eq(T.brightnessNote(4.94, true, false), "As published", "footer when off");
     eq(T.brightnessNote(1, false, true), "As published: the file already reaches white", "footer when there is nothing to brighten");
+    eq(T.brightnessNote(3, false, true), "As published", "footer when a brightened copy could not be made");
   }
 
   console.log("blank columns (KeogramImage.process)");
@@ -94,6 +98,7 @@ function near(v, ref, tol, what) { ok(Math.abs(v - ref) <= tol, `${what}: ${v} v
     eq(T.secAtX(272, win, plot), 27180, "the middle");
     for (const s of [17400, 20000, 33333.5, 36960]) near(T.secAtX(T.xAt(s, win, plot), win, plot), s, 1e-6, `x ↔ time at ${s} s`);
     eq(T.secAtX(0, win, plot), 17400, "left of the plot: clamped"); eq(T.secAtX(999, win, plot), 36960, "right of it: clamped");
+    eq(T.secAtX(999, { t0: 0, t1: 86400 }, plot), 86399, "the whole day's right edge stays in the day");
     const r = T.imageRect(win, plot);
     for (const c of [0, 145, 200, 719]) near(r.x + (c + 0.5) * r.w / 720, T.xAt(120 * c + 30, win, plot), 1e-9, `column ${c} centered at 120c + 30 s`);
     const whole = T.imageRect({ t0: 0, t1: 86400 }, plot);

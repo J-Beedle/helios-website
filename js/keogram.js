@@ -194,12 +194,23 @@
   function brighten(rgba, gain) {
     const lut = new Uint8ClampedArray(256), out = new Uint8ClampedArray(rgba.length);
     for (let v = 0; v < 256; v++) lut[v] = Math.round(v * gain);
-    for (let i = 0; i < rgba.length; i += 4) { out[i] = lut[rgba[i]]; out[i + 1] = lut[rgba[i + 1]]; out[i + 2] = lut[rgba[i + 2]]; out[i + 3] = rgba[i + 3]; }
+    const clipAbove = Math.floor(255 / Math.max(gain, 1));
+    for (let i = 0; i < rgba.length; i += 4) {
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2], m = Math.max(r, g, b);
+      if (m <= clipAbove) { out[i] = lut[r]; out[i + 1] = lut[g]; out[i + 2] = lut[b]; }
+      else {
+        // a pixel the gain would clip keeps its hue: its largest channel goes to white, the others keep their ratio
+        // to it (KeogramStretch.brightened)
+        const k = 255 / m;
+        out[i] = Math.round(r * k); out[i + 1] = Math.round(g * k); out[i + 2] = Math.round(b * k);
+      }
+      out[i + 3] = rgba[i + 3];
+    }
     return out;
   }
   /** The footer's brightness line (KeogramPanel.brightnessNote). */
   function brightnessNote(gain, hasBright, on) {
-    if (!hasBright) return "As published: the file already reaches white";
+    if (!hasBright) return gain < STRETCH.minGain ? "As published: the file already reaches white" : "As published";
     return on ? `Brightened ×${gain.toFixed(1)}: the day's brightest 0.5 % shown as white` : "As published";
   }
   const firstCol = (has) => { const i = has.indexOf(1); return i < 0 ? null : i; };
@@ -225,7 +236,9 @@
   const spanOf = (win) => Math.max(win.t1 - win.t0, 60);
   /** x of `sec` s after 00:00 UT, and back (clamped to the plot). */
   const xAt = (sec, win, plot) => plot.x + (sec - win.t0) / spanOf(win) * plot.w;
-  const secAtX = (x, win, plot) => win.t0 + clamp((x - plot.x) / plot.w, 0, 1) * (win.t1 - win.t0);
+  /** Seconds of the UT day at a plot x. Never 86400: the plot's right edge with the whole day shown is 23:59:59, not the
+   *  next day's 00:00 (a click there moved the page to the next day's keogram). */
+  const secAtX = (x, win, plot) => Math.min(win.t0 + clamp((x - plot.x) / plot.w, 0, 1) * (win.t1 - win.t0), 86399);
   /** Where the whole-day image is drawn: it starts 30 s before 00:00 (column c's middle, 120c + 30 s, at its center). */
   const imageRect = (win, plot) => ({ x: plot.x - plot.w * (win.t0 + COLUMN_LEAD_S) / spanOf(win), w: plot.w * 86400 / spanOf(win) });
   /** The hour ticks: every 1, 2, 3, 4 or 6 h, the first that leaves 34 px a label; "24" at the day's end. */
@@ -313,7 +326,12 @@
     const $ = (s) => el.querySelector(s);
     const keoCv = $(".kw-k canvas"), frameCv = $(".kw-frame canvas"), empty = $(".kw-empty"), fm = $(".kw-fm");
 
-    const st = { picked: null, night: true, bright: true, reload: 0, availKey: "", dayTask: "", ac: null,
+    // Night and Brighten are remembered (a click beyond the timeline reloads the page, and the window with it);
+    // the opener can name the camera that was picked (`o.picked`), for the same reason
+    const pref = (k) => { try { return localStorage.getItem(k) !== "0"; } catch (e) { return true; } };
+    const keep = (k, on) => { try { localStorage.setItem(k, on ? "1" : "0"); } catch (e) { /* this visit only */ } };
+    const st = { picked: (site.cams || []).some(c => c[0] === o.picked) ? o.picked : null,
+                 night: pref("helios-keogram-night"), bright: pref("helios-keogram-bright"), reload: 0, availKey: "", dayTask: "", ac: null,
                  days: new Map(), have: new Map(), sheets: new Map(), listed: new Map(), failedSheets: new Set(),
                  strip: { loaded: 0, total: 0 }, dirty: true, lastMs: NaN, lastSent: 0, tile: null, closed: false };
     const dayID = (net, dk) => `${net}|${code}|${dk}`, sheetID = (id, h) => `${id}|${h}`;
@@ -368,7 +386,7 @@
           bright.width = cv.width; bright.height = cv.height;
           bright.getContext("2d").putImageData(new ImageData(brighten(img.data, gain), cv.width, cv.height), 0, 0);
         }
-        st.days.set(id, { state: "ready", canvas: cv, bright, gain: bright ? gain : 1, has, file: url.slice(url.lastIndexOf("/") + 1) });
+        st.days.set(id, { state: "ready", canvas: cv, bright, gain, has, file: url.slice(url.lastIndexOf("/") + 1) });
         for (const k of st.days.keys()) { if (st.days.size <= 6) break; if (k !== id) st.days.delete(k); }
       } catch (e) {
         if (signal.aborted) st.days.delete(id); else st.days.set(id, { state: "failed" });
@@ -392,7 +410,11 @@
       let next = 0;
       const worker = async () => {
         while (next < pending.length && !signal.aborted) {
-          const h = pending[next++], m = await D.montage(hours[h], signal);
+          const h = pending[next++];
+          let m = await D.montage(hours[h], signal);
+          // The request is shared with the LEO view's sky pictures. When they asked first and then dropped it, this
+          // caller got their null: asked again under this window's own signal (twice at most).
+          for (let again = 0; !m && again < 2 && !signal.aborted && D.montageMiss(hours[h]) === "cancelled"; again++) m = await D.montage(hours[h], signal);
           if (signal.aborted) return;
           st.strip.loaded++;
           if (m) { st.sheets.set(sheetID(id, h), m); st.failedSheets.delete(sheetID(id, h)); } else st.failedSheets.add(sheetID(id, h));
@@ -526,7 +548,7 @@
       dragOn = false;
       const t = timeAtEvent(e), sp = span();
       if (t == null || e.type === "pointercancel") return;
-      if (sp && (t < sp[0] || t > sp[1]) && o.jump) o.jump(t); else o.scrub(sp ? clamp(t, sp[0], sp[1]) : t);
+      if (sp && (t < sp[0] || t > sp[1]) && o.jump) o.jump(t, st.picked); else o.scrub(sp ? clamp(t, sp[0], sp[1]) : t);
     };
     keoCv.addEventListener("pointerup", release);
     keoCv.addEventListener("pointercancel", release);
@@ -588,8 +610,9 @@
       }).join("");
     }
     chips.addEventListener("click", (e) => { const b = e.target.closest("[data-net]"); if (b) { st.picked = b.dataset.net; touch(); } });
-    night.addEventListener("change", () => { st.night = night.checked; touch(); });
-    bright.addEventListener("change", () => { st.bright = bright.checked; touch(); });
+    night.checked = st.night; bright.checked = st.bright;
+    night.addEventListener("change", () => { st.night = night.checked; keep("helios-keogram-night", st.night); touch(); });
+    bright.addEventListener("change", () => { st.bright = bright.checked; keep("helios-keogram-bright", st.bright); touch(); });
     const reload = () => { st.days.clear(); st.sheets.clear(); st.listed.clear(); st.have.clear(); st.failedSheets.clear(); st.tile = null; st.reload++; touch(); };
     $(".kw-re").addEventListener("click", reload);
     $(".kw-again").addEventListener("click", reload);

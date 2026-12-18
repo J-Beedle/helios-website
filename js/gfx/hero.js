@@ -47,6 +47,8 @@
    *  The solve takes 0.1–0.2 s on a laptop, so it runs in slices (Meridian's solveInSlices) and the page stays
    *  responsive. */
   let build = null;
+  /** How long the first picture waits for the model once the fonts are in [ms]. A laptop needs 0.1–0.25 s. */
+  const MODEL_WAIT = 350;
   const modelFor = (grid) => {
     const key = gridKey(grid);
     if (build && build.key === key) return build;
@@ -67,6 +69,9 @@
         rec.E = E;
         return E;
       });
+    // a failed build is reported once, here; the page may ask for the model long before anything waits for it, and a
+    // rejection nobody has caught yet is reported by the browser as unhandled
+    rec.done.catch((e) => console.error("Helios hero field model:", e));
     return rec;
   };
 
@@ -110,7 +115,8 @@
       this.gridKey = key;
       const m = modelFor(grid);
       if (m.E) { this.useModel(m.E); return; }                  // built while the page loaded: the first picture has the lines
-      m.done.then((E) => { if (E && this.gridKey === key) { this.useModel(E); this.stage.redraw(); } });
+      m.done.then((E) => { if (E && this.gridKey === key) { this.useModel(E); this.stage.redraw(); } })
+        .catch(() => {});                                       // reported in modelFor; the figure stays, without its lines
     }
 
     useModel(E) {
@@ -355,8 +361,15 @@
      *  model is built, and the figure starts when both are ready. */
     async start(canvas, _geometryURL, textureURL) {
       const tex = window.FK.pixels(textureURL), m = this.prepare(canvas);
-      const [pixels] = await Promise.all([tex, m && m.done]);
+      // The model is waited for, so the first picture has its lines, but not for long: on a slow phone the solve can
+      // take over a second, and the Earth should not wait for it. Past MODEL_WAIT, or if the model fails, the figure
+      // starts without lines and they are added when the model is done (resize, above).
+      const model = m && Promise.race([m.done.catch(() => null), new Promise((r) => setTimeout(r, MODEL_WAIT))]);
+      const [pixels] = await Promise.all([tex, model]);
       return new Hero(canvas, pixels);
     },
+    /** The model build under way or finished (a promise that never rejects), or null when none was asked for. The
+     *  reconnection figure further down the page waits for it before it builds its own, so the two do not take turns. */
+    building() { return build ? build.done.catch(() => null) : null; },
   };
 })();

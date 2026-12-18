@@ -428,6 +428,19 @@
     const m = /^(\d{8})__([a-z0-9]{4})_([^_]+)_.*keogram/i.exec(name);
     return m ? { day: m[1], site: m[2].toLowerCase(), rank: cameraRank(m[3]) } : null;
   }
+  /** A listing's keograms for the day `ymd` ("20240511"), one per site: the higher-numbered camera unit, then the first
+   *  name (KeogramClient.bySite). The page's own listing (hso-live.js) uses it too, so the two never disagree. */
+  function keogramBySite(urls, ymd) {
+    const bySite = {}, rank = {};
+    for (const u of urls) {
+      const name = u.slice(u.lastIndexOf("/") + 1), k = keogramName(name);
+      if (!k || k.day !== ymd) continue;
+      const had = bySite[k.site];
+      if (had && (rank[k.site] > k.rank || (rank[k.site] === k.rank && had.slice(had.lastIndexOf("/") + 1) <= name))) continue;
+      bySite[k.site] = u; rank[k.site] = k.rank;
+    }
+    return bySite;
+  }
   /** Every site's daily keogram for the UT day holding `ms`, from one listing: { site: url }, or null when UCalgary did
    *  not answer. Two cameras at a site: the higher-numbered unit, then the first name (as the montages). A day less than
    *  36 h past its end is asked again after 21 min, as summaries are posted after local dawn. */
@@ -439,14 +452,7 @@
     if (old instanceof Promise) return old.then(o => o && o.bySite);
     const ymd = new Date(d).toISOString().slice(0, 10).replace(/-/g, "");
     const p = urlList(ds, d, d + 864e5 - 1000).then((urls) => {
-      const bySite = {}, rank = {};
-      for (const u of urls) {
-        const name = u.slice(u.lastIndexOf("/") + 1), k = keogramName(name);
-        if (!k || k.day !== ymd) continue;
-        const had = bySite[k.site];
-        if (had && (rank[k.site] > k.rank || (rank[k.site] === k.rank && had.slice(had.lastIndexOf("/") + 1) <= name))) continue;
-        bySite[k.site] = u; rank[k.site] = k.rank;
-      }
+      const bySite = keogramBySite(urls, ymd);
       const o = { fetched: Date.now(), recent: Date.now() - (d + 864e5) < 36 * HOUR, bySite };
       keogramDays.set(key, o);
       if (keogramDays.size > 32) keogramDays.delete(keogramDays.keys().next().value);
@@ -678,7 +684,7 @@
     NETWORKS: ["themis", "rego", "trexRGB", "smile"],
     configure(o) { if (o.onBytes) onBytes = o.onBytes; if (o.onChange) onChange = o.onChange; },
     rawListing, frame, frameMiss, montageList, montage, montageMiss: (url) => montageMisses.get(url),
-    keogramList, seedKeogramList, keogramImage,
+    keogramList, seedKeogramList, keogramImage, keogramBySite,
     installation, lookupFor, regoCal, cloudHour,
     resting: () => ({ ucalgary: Math.max(0, rest.ucalgary - Date.now()), aurorax: Math.max(0, rest.aurorax - Date.now()) }),
     stats: () => JSON.parse(JSON.stringify(stats)),

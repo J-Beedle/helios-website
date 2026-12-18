@@ -266,13 +266,13 @@
   let missionsIndex = null;
   /** A data window's loading card (the start-up screen's, app-page.js loadingCard): each fetch begun since the window
    *  asked, its archive's answer as it comes, and a bar. Live only; elsewhere the one line. Returns a stop function. */
-  function fetchCard(box, name) {
+  function fetchCard(box, name, mineToo = null) {
     if (!SRC || SRC.taskSeq == null) { box.textContent = `Loading ${name}…`; return () => {}; }
     const seq0 = SRC.taskSeq, esc_ = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>' };
     const said = { loading: "fetching", ok: "done", none: "no data", error: "failed" };
     const draw = (all) => {
-      const mine = all.filter(([, , q]) => q > seq0), done = mine.filter(([, v]) => v !== "loading").length;
+      const mine = all.filter(([k, , q]) => q > seq0 || (mineToo && mineToo.test(k))), done = mine.filter(([, v]) => v !== "loading").length;
       box.innerHTML = `<span class="ld-card light"><b class="ld-h">Fetching ${esc_(name)}</b>`
         + `<span class="ld-sub">${mine.length ? `Requesting data from the following sources: ${done} out of ${mine.length} fetched` : "Asking the archives for this window's data."}</span>`
         + `<span class="ld-bar"><u style="width:${mine.length ? (100 * done / mine.length).toFixed(0) : 4}%"></u></span>`
@@ -2549,11 +2549,22 @@
       [A.a, A.b] = host.span(); A.home = [A.a, A.b];
     }
     W.app = A;
-    if (LIVE) window.addEventListener("hso-progress", (e) => { if (e.detail.n === W.n) W.redraw(); });
+    let queued = false, lastDraw = -Infinity;             // a redraw waiting for the next frame; when the last one ran
+    // A fetching bar is drawn with the whole figure, so its progress redraws the figure: a few times a second, not once
+    // a frame as the bytes come in (EDP's 14 MB redrew a five-row figure 58 times in 2.7 s, 2.6 s of drawing, 2026-12-17).
+    // A redraw for any other reason is not held back.
+    const BAR_MS = 250;
+    let barTimer = null;
+    const barRedraw = () => {
+      if (barTimer || queued) return;
+      const wait = lastDraw + BAR_MS - performance.now();
+      if (wait <= 0) W.redraw(); else barTimer = setTimeout(() => { barTimer = null; W.redraw(); }, wait);
+    };
+    if (LIVE) window.addEventListener("hso-progress", (e) => { if (e.detail.n === W.n) barRedraw(); });
     if (LIVE) setInterval(() => {                            // the indeterminate bars move between the progress events
       const Cd = D.craft[W.n];
       if (!Cd || !Cd.lazyBusy || el.hidden) return;
-      if (Object.keys(Cd.lazyBusy).some(g => Cd.lazyBusy[g] && !(Cd.lazyDone && Cd.lazyDone[g]))) W.redraw();
+      if (Object.keys(Cd.lazyBusy).some(g => Cd.lazyBusy[g] && !(Cd.lazyDone && Cd.lazyDone[g]))) barRedraw();
     }, 120);
     if (LIVE) window.addEventListener("hso-burst", (e) => {     // live: the burst data arrived after the window drew
       if (W.n !== e.detail) return;
@@ -2690,13 +2701,12 @@
         : f && L.mark ? { a: f.a, b: f.b, live: false } : null;
       C.bands = W.bands; C.paint = W.paint;
     }
-    let queued = false;
     W.redraw = () => {
       if (queued || !W.n) return;
       queued = true;
       requestAnimationFrame(() => { queued = false; W.drawNow(); });
     };
-    W.drawNow = () => { if (W.n && !el.hidden) { ensureLazy(); sync(); W.panel.draw(); placeBadges(); } };
+    W.drawNow = () => { if (W.n && !el.hidden) { lastDraw = performance.now(); ensureLazy(); sync(); W.panel.draw(); placeBadges(); } };
     // ── the info badges (Helios's BurstIndicatorLayer): beside the bar's "Burst" label where burst is hatched, and beside
     //    the E subplot. A card opens on hover, focus or a click and says what the figure draws there. ──
     const fwBody = $(".fw-body", el), badges = {};
@@ -2862,7 +2872,8 @@
       if (k === W.n) return;
       const Cr = CRAFT[k], busy = $(".panel-loading", el);
       let stopCard = null;
-      if (!D.craft[k]) { busy.hidden = false; stopCard = fetchCard(busy, Cr.name); }
+      // (an MMS probe whose data began before the window opened, at the address's asking: its own fetches listed too)
+      if (!D.craft[k]) { busy.hidden = false; stopCard = fetchCard(busy, Cr.name, Cr.mission === "mms" && SRC && SRC.early && SRC.early(k) ? new RegExp(`^MMS${k} `) : null); }
       try { if (Cr.mission === "mms") await loadCraft(D, k); else await loadMission(D, k); }
       catch (e) { if (stopCard) stopCard(); busy.textContent = `${Cr.name}'s data could not be loaded.`; busy.hidden = false; return; }
       if (stopCard) stopCard();
@@ -4391,9 +4402,11 @@
       }
       // ?keogram=<site>: a click on a keogram beyond the loaded timeline moved the page's time; its window opens again
       // (Helios keeps the window when it loads a track around that instant). Read once, then taken off the address.
-      const kq = new URLSearchParams(location.search).get("keogram"), kSite = LIVE && kq && (S.asi || []).find(x => x.code === kq.toLowerCase());
+      // ?keogram=atha or atha:trexRGB (the camera that was picked).
+      const kq = new URLSearchParams(location.search).get("keogram"), [kCode, kCam] = (kq || "").split(":");
+      const kSite = LIVE && kq && (S.asi || []).find(x => x.code === kCode.toLowerCase());
       if (kq) { const u = new URL(location.href); u.searchParams.delete("keogram"); history.replaceState(history.state, "", u); }
-      if (kSite) keogramPanel(body, scene, kSite, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } });
+      if (kSite) keogramPanel(body, scene, kSite, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } }, kCam);
     }
     if (D.m.event.noMMS) {                                 // before MMS: no MMS to click or compare; the other missions answer
       const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none";
@@ -4445,16 +4458,17 @@
   /** Live: a station's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel), following the view's time.
    *  `time`: the time machine — its span [s after T0] and move(t); a click on the keogram beyond the span moves the page's
    *  time to that instant (?t=…), as Helios loads a track around it. */
-  function keogramPanel(host, scene, site, S, time) {
+  function keogramPanel(host, scene, site, S, time, picked) {
     if (!window.Keogram) return;
     window.Keogram.open(host, site, {
+      picked,
       now: () => T0 + scene.time * 1000,
       span: time ? () => [T0 + time.span[0] * 1000, T0 + time.span[1] * 1000] : null,
       scrub: time && time.move ? (ms) => time.move((ms - T0) / 1000) : null,
-      jump: time && time.move ? (ms) => {
+      jump: time && time.move ? (ms, cam) => {
         const u = new URL(location.href);
         u.searchParams.set("t", new Date(Math.round(ms / 1000) * 1000).toISOString().replace(/\.\d+Z$/, "Z"));
-        u.searchParams.set("keogram", site.code);
+        u.searchParams.set("keogram", cam ? `${site.code}:${cam}` : site.code);
         location.assign(u);
       } : null,
       lists: S && S.keoLists, listsDay: S && S.asiDay,

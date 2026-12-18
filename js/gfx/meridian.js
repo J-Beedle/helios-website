@@ -308,15 +308,19 @@
     /** solve(sweeps) in slices of `slice` sweeps, each its own task, so the page stays responsive while it runs. The
      *  result is the same: relax picks up where it left off. Resolves to true when done, or to false if stop() turns
      *  true first. */
-    E.solveInSlices = (sweeps, slice, stop = () => false) => new Promise((resolve) => {
+    E.solveInSlices = (sweeps, slice, stop = () => false) => new Promise((resolve, reject) => {
       let left = sweeps;
       const step = () => {
-        if (stop()) { resolve(false); return; }
-        const n = Math.min(slice, left);
-        E.relax(n, E.omega); left -= n;
-        if (left > 0) { nextTask(step); return; }
-        E.compose();
-        resolve(true);
+        // a slice runs in a task of its own, outside this promise: an error there has to be passed on by hand, or the
+        // promise never settles and whoever waits for the model waits for good
+        try {
+          if (stop()) { resolve(false); return; }
+          const n = Math.min(slice, left);
+          E.relax(n, E.omega); left -= n;
+          if (left > 0) { nextTask(step); return; }
+          E.compose();
+          resolve(true);
+        } catch (e) { reject(e); }
       };
       nextTask(step);
     });

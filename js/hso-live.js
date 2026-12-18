@@ -451,12 +451,21 @@
       if (!V) throw new Error(`no ${name}`);
       const size = { 1: 1, 2: 2, 4: 4, 8: 8, 11: 1, 12: 2, 14: 4, 21: 4, 22: 8, 31: 8, 33: 8, 41: 1, 44: 4, 45: 8 }[V.type];
       const n = V.maxRec + 1, recBytes = size * V.elems, out = new Float64Array(n * V.elems).fill(NaN);
+      // A block's records are contiguous here and in `out`: its value k goes to out[first × elems + k]. The reader is
+      // picked once per variable, not once per value; floats in this machine's byte order are copied through a typed
+      // array (the numbers getFloat32/getFloat64 give), and TT2000 is split without a BigInt (tt2000Parts, the same ms).
+      const isFloat = V.type === 21 || V.type === 44 || V.type === 22 || V.type === 45 || V.type === 31;
+      const one = V.type === 33 ? (dv, o) => tt2000Parts(dv.getInt32(o + (little ? 4 : 0), little), dv.getUint32(o + (little ? 0 : 4), little))
+        : size === 8 ? (V.type === 8 ? (dv, o) => Number(dv.getBigInt64(o, little)) : (dv, o) => dv.getFloat64(o, little))
+        : V.type === 21 || V.type === 44 ? (dv, o) => dv.getFloat32(o, little) : size === 4 ? (dv, o) => dv.getInt32(o, little)
+        : size === 2 ? (dv, o) => dv.getInt16(o, little) : (dv, o) => dv.getInt8(o);
       const put = (dv, at, first, count) => {
-        for (let r = 0; r < count; r++) for (let e = 0; e < V.elems; e++) {
-          const o = at + (r * V.elems + e) * size, i = (first + r) * V.elems + e;
-          out[i] = V.type === 33 ? tt2000(dv.getBigInt64(o, little)) : size === 8 ? (V.type === 8 ? Number(dv.getBigInt64(o, little)) : dv.getFloat64(o, little))
-            : V.type === 21 || V.type === 44 ? dv.getFloat32(o, little) : size === 4 ? dv.getInt32(o, little) : size === 2 ? dv.getInt16(o, little) : dv.getInt8(o);
+        const m = count * V.elems, base = first * V.elems, off = dv.byteOffset + at;
+        if (isFloat && little === LITTLE_ENDIAN && off % size === 0) {
+          out.set(size === 4 ? new Float32Array(dv.buffer, off, m) : new Float64Array(dv.buffer, off, m), base);
+          return;
         }
+        for (let k = 0; k < m; k++) out[base + k] = one(dv, at + k * size);
       };
       const walk = async (vxr) => {
         for (let off = vxr; off;) {
@@ -483,10 +492,26 @@
   }
   /** TT2000 (ns from J2000 TT) → UTC ms: TT − 32.184 s − the leap seconds then in force. */
   function tt2000(ns) {
-    const ms = Number(ns / 1000000n) + Number(ns % 1000000n) / 1e6, utcGuess = Date.UTC(2000, 0, 1, 12) + ms;   // the microseconds kept
-    const leap = [[Date.UTC(2017, 0, 1), 37], [Date.UTC(2015, 6, 1), 36], [Date.UTC(2012, 6, 1), 35], [Date.UTC(2009, 0, 1), 34], [Date.UTC(2006, 0, 1), 33], [0, 32]];
-    const dat = leap.find(([t0]) => utcGuess - 69e3 >= t0)[1];
-    return utcGuess - 32184 - dat * 1000;
+    return ttUTC(Number(ns / 1000000n) + Number(ns % 1000000n) / 1e6);   // the microseconds kept
+  }
+  const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+  const TT_LEAP = [[Date.UTC(2017, 0, 1), 37], [Date.UTC(2015, 6, 1), 36], [Date.UTC(2012, 6, 1), 35], [Date.UTC(2009, 0, 1), 34], [Date.UTC(2006, 0, 1), 33], [0, 32]];
+  const TT_J2000 = Date.UTC(2000, 0, 1, 12);
+  function ttUTC(ms) {
+    const utcGuess = TT_J2000 + ms;
+    let k = 0; while (!(utcGuess - 69e3 >= TT_LEAP[k][0])) k++;
+    return utcGuess - 32184 - TT_LEAP[k][1] * 1000;
+  }
+  /** tt2000 of the int64 hi·2³² + lo (hi signed, lo unsigned), in doubles: 2³² = 4294·10⁶ + 967296, so ns = (4294·hi)·10⁶ + X
+   *  with X = 967296·hi + lo below 2⁵³; the whole ms and the ns left over are the integers BigInt's / and % give, so the
+   *  result is the same number to the last bit. Before J2000 (hi < 0, where BigInt division truncates toward zero) the
+   *  BigInt way itself. */
+  function tt2000Parts(hi, lo) {
+    if (hi < 0) return tt2000((BigInt(hi) << 32n) + BigInt(lo));
+    const X = 967296 * hi + lo;
+    let q = Math.floor(X / 1e6), r = X - q * 1e6;
+    if (r < 0) { q--; r += 1e6; } else if (r >= 1e6) { q++; r -= 1e6; }
+    return ttUTC((4294 * hi + q) + r / 1e6);
   }
   const fpiTablesMemo = new Map();
   /** The tables flown over [a, b]: { t (s after T0), idx, tables[[32]] } from the fast L2 moments files. */
@@ -611,7 +636,10 @@
                                ...(st ? [`${sc}_${sp}_bulkv_spintone_gse_brst`] : []), `${sc}_${sp}_temppara_brst`, `${sc}_${sp}_tempperp_brst`];
     // a moment MEC has not reached (positions from SSCWeb): MMS's L2 files are very likely not out either, so HAPI is
     // asked directly — it says so at once, where the subset service takes seconds to
-    const recent = !!(await mec().then(g => g[0].computed, () => false));
+    // (MMS1's MEC alone settles it when it has records: mec() then gives them, and they are not computed. The view's
+    // MMS2–4 positions are not waited for.)
+    const m1 = mec() && mec1P ? await mec1P.catch(() => null) : null;
+    const recent = m1 && m1.n ? false : !!(await mec().then(g => g[0].computed, () => false));
     // CDAWeb's CDF subsets (gzip inside, one request each, the energy table of every record in the same file): a
     // quarter of the bytes of HAPI's CSV and its full float32 digits. HAPI stays as the way back where a subset fails.
     // the survey products first in line: the window opens on them, and the subset service takes requests one by one
@@ -638,12 +666,29 @@
       const E = r.extra && r.extra[name];
       if (!E || E.length !== r.n * 32) return null;
       const tables = [], keys = new Map(), T = [], idx = [];
+      // a record whose 32 energies equal one of the last two records' (burst alternates two tables) takes its table
+      // (or its rejection) without the rounding and the key: the same result, a string fewer a record
+      const last = [[-1, -1], [-1, -1]];                    // [record, table index or −1] for the last two records read
       for (let i = 0; i < r.n; i++) {
-        const row = Array.from(E.subarray(i * 32, i * 32 + 32), x => +x.toFixed(2));
-        if (!row.every(x => x > 0)) continue;
-        const k = row.join(",");
-        if (!keys.has(k)) { keys.set(k, tables.length); tables.push(row); }
-        T.push(r.t[i]); idx.push(keys.get(k));
+        let hit = null;
+        for (const L of last) {
+          if (L[0] < 0) continue;
+          let same = true;
+          for (let c = 0; c < 32; c++) if (E[i * 32 + c] !== E[L[0] * 32 + c]) { same = false; break; }
+          if (same) { hit = L; break; }
+        }
+        let ti = -1;
+        if (hit) ti = hit[1];
+        else {
+          const row = Array.from(E.subarray(i * 32, i * 32 + 32), x => +x.toFixed(2));
+          if (row.every(x => x > 0)) {
+            const k = row.join(",");
+            if (!keys.has(k)) { keys.set(k, tables.length); tables.push(row); }
+            ti = keys.get(k);
+          }
+        }
+        last[1] = last[0]; last[0] = [i, ti];
+        if (ti >= 0) { T.push(r.t[i]); idx.push(ti); }
       }
       return T.length && tables.length < 250 ? { t: T, idx, tables } : null;
     };
@@ -2344,10 +2389,15 @@
       try {
         const r = await get(`${UC_API}?name=${ds}&start=${d}T00:00:00&end=${d}T23:59:59`, undefined, 15000);
         if (!r.ok) { out[net] = null; return; }
+        const urls = ((await r.json()).urls || []).filter(u => /^https:\/\/data\.phys\.ucalgary\.ca\//.test(u));
+        // Two cameras at a site: the same pick as the keogram window's own listing (the higher-numbered unit), not
+        // whichever the listing happens to name last.
+        const bySite = window.LeoSkyData && window.LeoSkyData.keogramBySite;
+        if (bySite) { out[net] = bySite(urls, d.replace(/-/g, "")); return; }
         const map = {};
-        for (const u of (await r.json()).urls || []) {
+        for (const u of urls) {
           const m = /\/\d{8}__([a-z0-9]{4})_[^/]*-keogram[^/]*$/i.exec(u);
-          if (m && /^https:\/\/data\.phys\.ucalgary\.ca\//.test(u)) map[m[1].toLowerCase()] = u;
+          if (m) map[m[1].toLowerCase()] = u;
         }
         out[net] = map;
       } catch (e) { out[net] = null; }
@@ -2687,7 +2737,7 @@
   }
 
   // ───────────────────────── the scene ─────────────────────────
-  let mecP = null;
+  let mecP = null, mec1P = null;                           // (mec1P: MMS1's own MEC, the first of mec()'s four)
   /** MMS1's MEC for ±43 h (the track, the frames, Kp and the dipole tilt) and MMS2–4's positions for the formation. */
   function mec() {
     if (mecP) return mecP;
@@ -2698,7 +2748,7 @@
     if (AT < MMS_SINCE) return (mecP = Promise.resolve(framesOnly(a, b)));
     if (NOW) return (mecP = mecFromSSC(a, b, k0, k1));      // the present: MEC's files are weeks away, so not asked
     mecP = Promise.all([
-      track("MMS ephemeris (MEC)", hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
+      mec1P = track("MMS ephemeris (MEC)", hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
         "mms1_mec_quat_eci_to_geo", "mms1_mec_quat_eci_to_sm", "mms1_mec_r_gse", "mms1_mec_quat_eci_to_gse"], a, b, 4)
         .then(r => (r.n ? mecCols(r) : Object.assign(none, { empty: true })), () => Object.assign(none, { empty: true }))),
       ...[2, 3, 4].map(n => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], k0, k1).catch(() => null)),
@@ -3189,7 +3239,11 @@
     if (V.some(v => v.n !== ep.n)) throw new Error(`${id}: ragged variables`);
     const keepI = []; for (let i = 0; i < ep.n; i++) if (ep.data[i] >= a && ep.data[i] <= b) keepI.push(i);
     const n = keepI.length, cols = [];
-    for (const v of V) for (let e = 0; e < v.elems; e++) cols.push(Float64Array.from(keepI, i => { const x = v.data[i * v.elems + e]; return Math.abs(x) >= 1e30 || !isFinite(x) ? NaN : x; }));
+    for (const v of V) for (let e = 0; e < v.elems; e++) {
+      const c = new Float64Array(n), d = v.data, m = v.elems;
+      for (let k = 0; k < n; k++) { const x = d[keepI[k] * m + e]; c[k] = Math.abs(x) >= 1e30 || !isFinite(x) ? NaN : x; }
+      cols.push(c);
+    }
     const ex = {};
     for (const name of extra) { const v = await cdf.variable(name).catch(() => null); if (v && v.n === ep.n) { const o = new Float64Array(n * v.elems); keepI.forEach((i, k) => o.set(v.data.subarray(i * v.elems, (i + 1) * v.elems), k * v.elems)); ex[name] = o; } }
     return { t: Float64Array.from(keepI, i => sec(ep.data[i])), cols, n, extra: ex };
@@ -3451,6 +3505,8 @@
     get taskSeq() { return taskN; }, tasks: taskList,
     load: () => context(),
     craft: (n) => (craftCache[n] = craftCache[n] || mms(n)),
+    /** Whether an MMS probe's data began before its window opened (an address that opens it: see below). */
+    early: (n) => !!early[n],
     /** Drops a window's fetched data, so the next ask fetches again (the present's GOES windows, every few minutes). */
     forget: (key) => { delete craftCache[key]; },
     mission: (key) => (craftCache[key] = craftCache[key] || (/^th/.test(key) ? themis(key) : key === "omni" ? omniWindow() : key === "idx" ? indicesWindow() : /^(ace|wind|dscovr)$/.test(key) ? l1Window(key) : key === "solar1" ? solar1Window() : key === "imap" ? imapWindow() : key === "maven" ? mavenWindow() : key === "sta" ? stereoWindow() : /^g\d\d$/.test(key) ? goesWindow(key)
@@ -3473,4 +3529,13 @@
     amda: (id, param, a, b, label) => track(label || id, amda(id, param, a, b)),
     positions: () => mec().then((got) => Object.fromEntries(got.map((g, k) => [k + 1, g && g.n ? { t: g.t, r: Array.from({ length: g.n }, (_, i) => [g.cols[0][i], g.cols[1][i], g.cols[2][i]]), computed: !!got[0].computed } : null]))),
   };
+  // An MMS window the address opens (app.html?open=1,3, or ?solo=2) asks for its data now, beside the view's own (MEC,
+  // OMNI, the fleet's positions), where it used to wait for all of them: the window opens only once the view has its
+  // scene. The same requests, asked earlier; its loading card lists them (hso.js fetchCard).
+  const early = {};
+  if (!NOW && AT >= MMS_SINCE) {
+    const app = document.body && document.body.classList.contains("helios-app");
+    const keys = [...(app ? (q.get("open") || "").split(",").slice(0, 6) : []), q.get("solo") || ""].filter(k => /^[1-4]$/.test(k));
+    for (const k of new Set(keys)) { early[k] = true; window.HSO_SOURCE.craft(+k).catch(() => {}); }
+  }
 })();

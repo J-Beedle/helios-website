@@ -106,17 +106,20 @@
       this.gridKey = key;
       // built in slices so the page, and the hero above, keep moving; the old model is drawn until the new one is done
       const job = this.building = {}, stale = () => this.building !== job;
-      setTimeout(() => {
-        if (stale()) return;
+      // …and after the hero's own model, when one is being built: slices of two models take turns, and this figure is
+      // below the fold while the hero is the first thing on the page
+      const hero = window.HeliosHero && window.HeliosHero.building ? window.HeliosHero.building() : null;
+      new Promise((resolve) => setTimeout(resolve, 30)).then(() => hero).then(() => {
+        if (stale()) return null;
         const E = HX.Meridian({ mp: this.mp, bs: this.bs, grid, thetaD: 11, thetaN: 19, dPsi: DPSI, dx: DX, xIn: X_IN });
         this.apply(stateAt(((this.stage.t % T) + T) % T), E);
-        E.solveInSlices(560, 40, stale).then((done) => {
+        return E.solveInSlices(560, 40, stale).then((done) => {
           if (!done) return;
           this.E = E;
           this.streaks = this.makeStreaks();
           this.stage.redraw();
         });
-      }, 30);
+      }).catch((e) => console.error("Helios reconnection figure's field model:", e));
     }
 
     /** Puts a loop time's state into the model's parameters: the flux along the neutral sheet, and its thickness.
