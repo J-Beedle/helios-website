@@ -2853,6 +2853,58 @@
     }
     const leoCv = document.createElement("canvas");
     let leoCache = null, stationMarks = [], dragging = false;
+    // The LEO globe's finer map (4096 × 2048: NASA Blue Marble: Next Generation, August 2004, its tones moved to the small
+    // map's). Asked for the first time the LEO globe is drawn, and not on a small or low-memory device: decoded it is 33 MB.
+    let texFine = null, texFineAsked = false;
+    function askFineMap() {
+      if (texFineAsked) return;
+      texFineAsked = true;
+      if (Math.max(screen.width, screen.height) < 900 || (navigator.deviceMemory || 8) < 4) return;
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+          const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+          texFine = { w: im.width, h: im.height, d: g.getImageData(0, 0, im.width, im.height).data };
+          c.width = c.height = 0;
+          leoCache = null; request();
+        } catch (e) { console.warn("[leo] finer Earth map not used:", e); }
+      };
+      im.src = "assets/img/earth-equirect-4k.jpg";
+    }
+    // The part of the LEO globe that is on the canvas, drawn at the screen's own pixels (globeImage draws the whole disc,
+    // which a zoomed view would have to stretch). x0, y0, w, h: the window [CSS px]; res: canvas pixels per CSS px;
+    // smooth: blend the four nearest map pixels (the map is magnified once zoomed in), else take the nearest.
+    function globeWindow(cvs, x0, y0, w, h, res, e, r, b, axis, prime, east, T, night, smooth) {
+      const cw = Math.max(1, Math.round(w * res)), ch = Math.max(1, Math.round(h * res));
+      cvs.width = cw; cvs.height = ch;
+      const gc = cvs.getContext("2d"), img = gc.createImageData(cw, ch), d = img.data, td = T.d, tw = T.w, th = T.h, rp = r * res;
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        const u = (x0 + (x + 0.5) / res - e[0]) / r, v = (y0 + (y + 0.5) / res - e[1]) / r, rr = u * u + v * v;
+        if (rr > 1) continue;
+        const wz = Math.sqrt(1 - rr);
+        const n0 = u * b.right[0] + v * b.down[0] + wz * b.toward[0], n1 = u * b.right[1] + v * b.down[1] + wz * b.toward[1], n2 = u * b.right[2] + v * b.down[2] + wz * b.toward[2];
+        const lat = Math.asin(clamp(n0 * axis[0] + n1 * axis[1] + n2 * axis[2], -1, 1));
+        const lon = Math.atan2(n0 * east[0] + n1 * east[1] + n2 * east[2], n0 * prime[0] + n1 * prime[1] + n2 * prime[2]);
+        let mr, mg, mb;
+        if (smooth) {
+          const fx = (lon + Math.PI) / TAU * tw - 0.5, fy = (Math.PI / 2 - lat) / Math.PI * th - 0.5, xf = Math.floor(fx), yf = Math.floor(fy), tx = fx - xf, ty = fy - yf;
+          const xa = ((xf % tw) + tw) % tw, xb = (xa + 1) % tw, ya = clamp(yf, 0, th - 1), yb = clamp(yf + 1, 0, th - 1);   // longitude wraps, latitude clamps
+          const k00 = 4 * (ya * tw + xa), k10 = 4 * (ya * tw + xb), k01 = 4 * (yb * tw + xa), k11 = 4 * (yb * tw + xb), a = (1 - tx) * (1 - ty), bq = tx * (1 - ty), c = (1 - tx) * ty, dq = tx * ty;
+          mr = td[k00] * a + td[k10] * bq + td[k01] * c + td[k11] * dq; mg = td[k00 + 1] * a + td[k10 + 1] * bq + td[k01 + 1] * c + td[k11 + 1] * dq; mb = td[k00 + 2] * a + td[k10 + 2] * bq + td[k01 + 2] * c + td[k11 + 2] * dq;
+        } else {
+          const k = 4 * (Math.min(th - 1, Math.floor((Math.PI / 2 - lat) / Math.PI * th)) * tw + Math.min(tw - 1, Math.floor((lon + Math.PI) / TAU * tw)));
+          mr = td[k]; mg = td[k + 1]; mb = td[k + 2];
+        }
+        const lit = clamp((n0 + 0.10) / 0.35, 0, 1), shade = night + (1 - night) * lit;
+        let cr = mr / 255 * shade, cg = mg / 255 * shade, cb = mb / 255 * shade;
+        if (lit > 0.05) { const air = 0.35 * (1 - wz) * (1 - wz) * lit; cr += air * 0.35; cg += air * 0.55; cb += air; }
+        const o2 = 4 * (y * cw + x);
+        d[o2] = cr * 255; d[o2 + 1] = cg * 255; d[o2 + 2] = cb * 255;
+        d[o2 + 3] = 255 * clamp((1 - Math.sqrt(rr)) * rp + 0.5, 0, 1);
+      }
+      gc.putImageData(img, 0, 0);
+    }
     // the station card's: the footpoints each camera sees (drawFeet), and the card's last contents
     let feetNotes = new Map(), stationKey = "";
     function drawLEO(ctx, dpr) {
@@ -2861,14 +2913,21 @@
       glow.addColorStop(0, "rgba(111,192,255,0.30)"); glow.addColorStop(1, "rgba(111,192,255,0)");
       circle(ctx, e[0], e[1], r * 1.12, glow);
       if (tex) {
-        const res = Math.min(dragging ? 1 : dpr, 2), size = Math.min(1400, Math.ceil(2 * r * res));
-        const key = [size, P.basis.toward.map(v => v.toFixed(5)).join(), P.basis.right.map(v => v.toFixed(5)).join()].join("|");
-        if (!leoCache || leoCache.key !== key) {
-          const F = earthFrame();
-          globeImage(leoCv, size, P.basis, F.axis, F.prime, F.east, tex, 0.16);
-          leoCache = { key };
+        askFineMap();
+        // only the part of the disc on the canvas, at up to 2 MP (0.6 MP while the globe is being dragged)
+        const x0 = Math.max(0, Math.floor(e[0] - r - 1)), y0 = Math.max(0, Math.floor(e[1] - r - 1));
+        const w = Math.min(P.W, Math.ceil(e[0] + r + 1)) - x0, h = Math.min(P.H, Math.ceil(e[1] + r + 1)) - y0;
+        if (w > 0 && h > 0) {
+          const T = texFine || tex, cap = dragging ? 0.6e6 : 2e6;
+          const res = Math.min(dragging ? 1 : Math.min(dpr, 2), Math.sqrt(cap / (w * h)));
+          const key = [x0, y0, w, h, r.toFixed(2), res.toFixed(3), T.w, dragging ? 0 : 1, e[0].toFixed(2), e[1].toFixed(2), P.basis.toward.map(v => v.toFixed(5)).join(), P.basis.right.map(v => v.toFixed(5)).join()].join("|");
+          if (!leoCache || leoCache.key !== key) {
+            const F = earthFrame();
+            globeWindow(leoCv, x0, y0, w, h, res, e, r, P.basis, F.axis, F.prime, F.east, T, 0.16, !dragging);
+            leoCache = { key };
+          }
+          ctx.drawImage(leoCv, x0, y0, w, h);
         }
-        ctx.drawImage(leoCv, e[0] - r, e[1] - r, 2 * r, 2 * r);
       } else circle(ctx, e[0], e[1], r, "#1d3b66");
       // live: the all-sky mosaic over the map, under the oval and the marks (Helios lays it in the globe's own pass)
       const mosaicOn = drawMosaic(ctx, dpr);
