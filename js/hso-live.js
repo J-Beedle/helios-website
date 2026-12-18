@@ -1990,6 +1990,91 @@
     return { sv, bu: null, kind: "psp", label, empty, banner, notes };
   }
 
+  // ───────────────────────── Solar Orbiter (not yet in Helios) ─────────────────────────
+  // ESA/NASA, launched 2020-02-10 04:03 UTC. CDAWeb: MAG's 1-minute L2 field in RTN (B_RTN, as pyspedas's solo.mag reads
+  // it), SWA-PAS's L2 ground moments (N, V_RTN, T) and COHOWeb's hourly position (HELIO1HR, as for STEREO-A and Parker
+  // Solar Probe). CDPP/AMDA: RPW's electron density from the spacecraft potential (solo-rpw-density10s, 2020-06-15 to
+  // 2025-04-24). AMDA's solo-mag-8s answered only fill values on every date tried (2023 to 2026, checked 2026-12-15), and
+  // its solo-mag-hr is 0.1-s data in the spacecraft frame, so the field is CDAWeb's alone. CDAWeb's three datasets and
+  // their parameters checked 2026-12-16 (HAPI info): B_RTN [nT, fill NaN]; N [cm⁻³], V_RTN [km/s], T [eV] (fill −1e31,
+  // listed in that order among the others); RAD_AU, SE_LAT, SE_LON.
+  const SOLO_LAUNCH = Date.UTC(2020, 1, 10, 4, 3);
+  const SOLO_RPW = [Date.UTC(2020, 5, 15), Date.UTC(2025, 3, 24, 0, 3)];   // AMDA's solo-rpw-density10s, checked 2026-12-15
+  /** Where each named parameter's first column falls in a HAPI CSV row (time left out), from the dataset's info for the
+   *  parameters asked. The columns come in the dataset's own order; CDAWeb refuses a request that lists them in another
+   *  (HAPI error 1411, checked 2026-12-16), so ask in that order too. `fallback` when there is no info. */
+  function hapiOffsets(info, names, fallback) {
+    if (!info || !Array.isArray(info.parameters)) return fallback;
+    const at = {}; let k = 0;
+    for (const p of info.parameters.slice(1)) {                       // the first is always the time
+      if (!p || typeof p.name !== "string") return fallback;
+      at[p.name] = k;
+      k += Array.isArray(p.size) ? p.size.reduce((x, y) => x * y, 1) : 1;
+    }
+    return names.every(n => n in at) ? names.map(n => at[n]) : fallback;
+  }
+  async function soloWindow() {
+    const [a, b] = window_, nil = { t: new Float64Array(0), cols: [], n: 0 }, label = "Solar Orbiter";
+    if (b < SOLO_LAUNCH) {
+      const ended = "Solar Orbiter launched on 2020-02-10. Pick a moment after then for its data.";
+      track(label, Promise.resolve({ empty: true }));
+      return { sv: {}, bu: null, kind: "solo", label, empty: true, ended, banner: "Solar Orbiter launched on 2020-02-10.", notes: ended };
+    }
+    const ids = { mag: "SOLO_L2_MAG-RTN-NORMAL-1-MINUTE", pas: "SOLO_L2_SWA-PAS-GRND-MOM", pos: "SOLO_HELIO1HR_POSITION" };
+    const [m, pas, rpw, pos, ...infos] = await Promise.all([
+      track("Solar Orbiter MAG field (RTN, 1 min)", hapi(ids.mag, ["B_RTN"], a, b, true)).catch(() => nil),
+      track("Solar Orbiter SWA-PAS proton moments", hapi(ids.pas, ["N", "V_RTN", "T"], a, b, true)).catch(() => nil),
+      // only where AMDA has it: past its end the request could only come back empty, and AMDA answers slowly
+      b >= SOLO_RPW[0] && a <= SOLO_RPW[1] ? track("Solar Orbiter RPW electron density (AMDA)", amda("solo-rpw-density10s", "solo_rpw10s_ne", a, b)).catch(() => nil) : nil,
+      track("Solar Orbiter distance from the Sun (CDAWeb HELIO1HR)", hapi(ids.pos, ["RAD_AU"], a - 3600e3, b + 3600e3, true)).catch(() => nil),
+      hapiInfo(ids.mag, "B_RTN", true).catch(() => null), hapiInfo(ids.pas, "N,V_RTN,T", true).catch(() => null),
+    ]);
+    const [magStop, pasStop] = infos.map(stopDay), sv = {}, pos_ = (x) => isFinite(x) && x > 0;
+    const [iN, iV, iT] = hapiOffsets(infos[1], ["N", "V_RTN", "T"], [0, 1, 4]);
+    if (m.n) {
+      const b4 = new Float32Array(m.n * 4);
+      for (let i = 0; i < m.n; i++) { const v = [0, 1, 2].map(c => m.cols[c][i]), ok = v.every(x => isFinite(x) && Math.abs(x) < 1e5); for (let c = 0; c < 3; c++) b4[i * 4 + c] = ok ? v[c] : NaN; b4[i * 4 + 3] = ok ? Math.hypot(...v) : NaN; }
+      if (b4.some(isFinite)) sv.fgm = set({ t: [f64(m.t), 1], b: [b4, 4] });
+    }
+    if (pas.n) {
+      const n = pas.n, c = (k, i) => pas.cols[k][i], N = new Float32Array(n), V = new Float32Array(n * 3), S = new Float32Array(n), T = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const v = [c(iV, i), c(iV + 1, i), c(iV + 2, i)], ok = v.every(x => isFinite(x) && Math.abs(x) < 1e4);
+        N[i] = pos_(c(iN, i)) && c(iN, i) < 1e5 ? c(iN, i) : NaN;
+        for (let k = 0; k < 3; k++) V[i * 3 + k] = ok ? v[k] : NaN;
+        S[i] = ok ? Math.hypot(...v) : NaN;
+        T[i] = pos_(c(iT, i)) && c(iT, i) < 1e6 ? c(iT, i) : NaN;               // eV
+      }
+      if ([N, S, T].some(x => x.some(isFinite))) sv.dis = set({ t: [f64(pas.t), 1], n: [N, 1], v: [V, 3], speed: [S, 1], tp: [T, 1] });
+    }
+    if (rpw.n) {
+      const N = Float32Array.from(rpw.cols[0], x => (pos_(x) && x < 1e5 ? x : NaN));
+      if (N.some(isFinite)) sv.rpw = set({ t: [f64(rpw.t), 1], n: [N, 1] });
+    }
+    if (pos.n) {
+      const R = Float32Array.from(pos.cols[0], x => (pos_(x) && x < 2 ? x : NaN));
+      if (R.some(isFinite)) sv.orb = set({ t: [f64(pos.t), 1], r: [R, 1] });
+    }
+    const data = ["fgm", "dis", "rpw"].some(k => sv[k]), empty = !data, ago = (d) => d && Date.parse(d + "T23:59:59Z") < a;
+    // the files' first days, from `info` (2020-04-15 and 2020-07-07 when read on 2026-12-16): between launch and then
+    // there is nothing to wait for, so the banner says when the data begin, not where they end
+    const startDay = (j, d) => (j && typeof j.startDate === "string" && /^\d{4}-\d\d-\d\d/.test(j.startDate) ? j.startDate.slice(0, 10) : d);
+    const magStart = startDay(infos[0], "2020-04-15"), pasStart = startDay(infos[1], "2020-07-07"), before = (d) => b < Date.parse(d + "T00:00:00Z");
+    const ends = [magStop && `${magStop} (MAG)`, pasStop && `${pasStop} (SWA-PAS)`].filter(Boolean).join(", ");
+    const banner = empty && before(magStart) ? `No Solar Orbiter data for this moment: its field data begin on ${magStart} and its plasma moments on ${pasStart}.`
+      : empty ? `No Solar Orbiter data for this moment${ends ? `. CDAWeb's L2 files run to ${ends} so far` : ""}.`
+      : !sv.fgm && ago(magStop) ? `No field for this moment yet: CDAWeb's MAG files run to ${magStop} so far.`
+      : !sv.dis && ago(pasStop) ? `No plasma moments for this moment yet: CDAWeb's SWA-PAS files run to ${pasStop} so far.`
+      : !sv.dis && before(pasStart) ? `No plasma moments for this moment: SWA-PAS's moments begin on ${pasStart}.` : null;
+    const notes = ["Solar Orbiter in its orbit about the Sun (the Sun view shows where), at the spacecraft's own time.",
+      sv.fgm ? "Magnetic field in RTN coordinates, 1 minute (MAG L2, via CDAWeb). RTN: R from the Sun, T along the Sun's rotation, N completing the set." : "",
+      sv.dis ? "Nᵢ, Vᵢ (RTN) and the proton temperature are SWA-PAS ground moments (L2, via CDAWeb)." : "",
+      sv.rpw ? "Nₑ is RPW's electron density from the spacecraft potential, 10 s, via CDPP/AMDA." : "",
+      sv.orb ? "r is the distance from the Sun, hourly (COHOWeb's HELIO1HR, via CDAWeb)." : "",
+      ends ? `CDAWeb's L2 files run to ${ends}.` : ""].filter(Boolean).join(" ");
+    return { sv, bu: null, kind: "solo", label, empty, banner, notes };
+  }
+
   // ───────────────────────── MESSENGER at Mercury (Helios's fetchMESSENGER), from the PDS through CDPP/AMDA ─────────────────────────
   // Spans read from AMDA's HAPI info on 2026-11-27: the 1-s MAG average (MAG RDR, MSO, center-stamped) from 2011-03-23
   // 15:36 to 2015-04-30 15:08, FIPS's proton moments and H⁺ spectra from 2011-03-23/26 to the last day, the PDS trajectory
@@ -2083,7 +2168,7 @@
       return [0, 1, 2].map(k => rad * (P[k] * Math.cos(nu) + Q[k] * Math.sin(nu)));
     });
   }
-  /** PSP's position at the moment (J2000 ecliptic, AU) from HELIO1HR's hourly rows, interpolated between the two about
+  /** A craft's position at the moment (J2000 ecliptic, AU) from HELIO1HR's hourly rows (Parker Solar Probe's, Solar Orbiter's), interpolated between the two about
    *  it (at perihelion it turns 6° an hour), and its osculating orbit. The velocity is the five-point derivative of the
    *  positions, its step chosen so the craft turns ~0.25 rad over it: shorter loses to the file's 4-decimal distances,
    *  longer to the curvature (a step of 6 h at perihelion would put the aphelion ~0.1 AU short). */
@@ -2497,6 +2582,14 @@
     const L = (q_ + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG, e = (23.439 - 0.00000036 * d) * DEG;
     return { u: [Math.cos(L), Math.cos(e) * Math.sin(L), Math.sin(e) * Math.sin(L)], eps: e };
   }
+  /** Whether M, a rotation read from one of MEC's ECI → GSE quaternions, must be transposed to take J2000 to GSE: the
+   *  way that lands the Sun on +X and the ecliptic pole on +Z. The Sun alone cannot tell at an equinox, where it lies on
+   *  the axis the two ways share: for about a day either side the wrong way scored higher, and 2025-03-20 tilted the
+   *  ecliptic 47° on the Sun view. */
+  function transposed(M, ms) {
+    const s = sunJ2000(ms), pole = [0, -Math.sin(s.eps), Math.cos(s.eps)], lands = (A) => app(A, s.u)[0] + app(A, pole)[2];
+    return lands(T_(M)) > lands(M);
+  }
   /** J2000 → GSE from the Sun and the ecliptic pole alone (rows: X to the Sun, Y, Z the ecliptic pole). */
   function j2000ToGSEApprox(ms) {
     const { u: X, eps } = sunJ2000(ms), Z = [0, -Math.sin(eps), Math.cos(eps)];
@@ -2778,6 +2871,8 @@
     const staP = track("STEREO-A position (CDAWeb HELIO1HR)", hapi("STA_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3)).catch(() => null);
     // Parker Solar Probe the same way (PSP_HELIO1HR_POSITION, predicted to 2029-01 as of 2026-11-27): ±50 hours, for the
     // position at the moment and the velocity its osculating orbit needs (pspOrbit)
+    // Solar Orbiter the same way (SOLO_HELIO1HR_POSITION), from its launch
+    const soloP = AT >= SOLO_LAUNCH ? track("Solar Orbiter position (CDAWeb HELIO1HR)", hapi("SOLO_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3)).catch(() => null) : Promise.resolve(null);
     const pspP = AT >= PSP_LAUNCH ? track("Parker Solar Probe position (CDAWeb HELIO1HR)", hapi("PSP_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3)).catch(() => null) : Promise.resolve(null);
     const [[m1, ...others], sites, starsBuf, fleetA, fleetB, fleetC, fleetD] = await Promise.all([
       mec(),
@@ -2810,9 +2905,10 @@
       formT.push(t);
       op.forEach((o, k) => { const p = posAt(o, t); rel[k + 2].push(r3([0, 1, 2].map(c => p[c] - p1[c]), 2)); });
     }
-    // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X
+    // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X and the ecliptic
+    // pole on +Z (transposed())
     const i0 = nearest(m1.t, HALF), q = (c, i) => rot(m1.cols[c][i], m1.cols[c + 1][i], m1.cols[c + 2][i], m1.cols[c + 3][i]);
-    const sun = sunJ2000(AT).u, M0 = q(5, i0), flip = app(T_(M0), sun)[0] > app(M0, sun)[0];
+    const M0 = q(5, i0), flip = transposed(M0, AT);
     const eciTo = (c, i) => (flip ? T_(q(c, i)) : q(c, i));
     const J2G = eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
     for (let t = KEEP[0]; t <= KEEP[1]; t += 300) {
@@ -2906,6 +3002,13 @@
       const view = (ecl) => r3(app(J2G, eclToEq(ecl).map(v => v * RE_AU)), 0);   // J2000 ecliptic AU → GSE axes, R_E
       solar.fleet.push({ name: "Parker SP", pos: view(psp.pos), au: +Math.hypot(...psp.pos).toFixed(3), loop: psp.loop.map(view) });
     }
+    // Solar Orbiter: its position and osculating orbit, as Parker Solar Probe's (a Venus or Earth flyby bends the real
+    // orbit away from the drawn one within days of it)
+    const solo = pspOrbit(await soloP);
+    if (solo) {
+      const view = (ecl) => r3(app(J2G, eclToEq(ecl).map(v => v * RE_AU)), 0);
+      solar.fleet.push({ name: "Solar Orbiter", pos: view(solo.pos), au: +Math.hypot(...solo.pos).toFixed(3), loop: solo.loop.map(view) });
+    }
     // the all-sky imagers running that month (Helios's site list)
     const d = new Date(AT), ym = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
     const keo = await keoP;
@@ -2985,9 +3088,9 @@
           hapi(`MMS${n}_FGM_BRST_L2@0`, [`${sc}_fgm_b_dmpa_brst_l2`], a - 100, b + 100, true),
           this.mecOK ? null : hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`${sc}_mec_quat_eci_to_dbcs`, `${sc}_mec_quat_eci_to_gse`], a - 60e3, b + 60e3, true).catch(() => null),
         ])).then(([dist, mom, fgm, mecq]) => {
-          if (mecq && mecq.n) {                              // DBCS → GSE = (ECI → GSE)(ECI → DBCS)ᵀ, turned the way that puts the Sun on +X
+          if (mecq && mecq.n) {                              // DBCS → GSE = (ECI → GSE)(ECI → DBCS)ᵀ, turned as transposed() says
             const i = nearest(mecq.t, t), q = (c) => rot(mecq.cols[c][i], mecq.cols[c + 1][i], mecq.cols[c + 2][i], mecq.cols[c + 3][i]);
-            const sun = sunJ2000(T0 + t * 1000).u, G0 = q(4), flip = app(T_(G0), sun)[0] > app(G0, sun)[0];
+            const G0 = q(4), flip = transposed(G0, T0 + t * 1000);
             const G = flip ? T_(G0) : G0, Dm = flip ? T_(q(0)) : q(0), M = mul(G, T_(Dm));
             if (M.every(isFinite)) { this.dbcsToGSE = [M.slice(0, 3), M.slice(3, 6), M.slice(6, 9)]; this.mecOK = true; }
           }
@@ -3341,7 +3444,7 @@
     /** Drops a window's fetched data, so the next ask fetches again (the present's GOES windows, every few minutes). */
     forget: (key) => { delete craftCache[key]; },
     mission: (key) => (craftCache[key] = craftCache[key] || (/^th/.test(key) ? themis(key) : key === "omni" ? omniWindow() : key === "idx" ? indicesWindow() : /^(ace|wind|dscovr)$/.test(key) ? l1Window(key) : key === "solar1" ? solar1Window() : key === "imap" ? imapWindow() : key === "maven" ? mavenWindow() : key === "sta" ? stereoWindow() : /^g\d\d$/.test(key) ? goesWindow(key)
-      : /^rbsp[ab]$/.test(key) ? rbspWindow(key) : key === "arase" ? araseWindow() : key === "geotail" ? geotailWindow() : /^ts[12]$/.test(key) ? tracersWindow(key) : key === "psp" ? pspWindow() : key === "messenger" ? messengerWindow() : cluster(key))
+      : /^rbsp[ab]$/.test(key) ? rbspWindow(key) : key === "arase" ? araseWindow() : key === "geotail" ? geotailWindow() : /^ts[12]$/.test(key) ? tracersWindow(key) : key === "psp" ? pspWindow() : key === "solo" ? soloWindow() : key === "messenger" ? messengerWindow() : cluster(key))
       .catch((e) => { delete craftCache[key]; throw e; })),
     scene,
     vdf: (n, sp) => vdfStore(n, sp),
