@@ -137,10 +137,11 @@ function near(v, ref, tol, what) { ok(Math.abs(v - ref) <= tol, `${what}: ${v} v
     eq(K.inServiceOnDay(atha, Date.UTC(2005, 10, 30, 23)).join(), "", "before the first camera: none");
     const lines = K.cardLines({ site: atha, lat: 54.6, lon: -113.64, elev: -48.2, status: "ready", day: "2024-05-11",
                                 nets: ["themis", "trexRGB", "smile"], have: ["themis", "trexRGB"], notes: ["Cloudy"], clickable: true });
-    eq(lines.map(l => l.k).join(), "spans,coords,sun,data,note,overlay,click", "the card's lines, in order");
+    eq(lines.map(l => l.k).join(), "spans,coords,sun,data,note,overlay,explore,click", "the card's lines, in order");
+    eq(lines[6].text, "To explore this data further, please visit data.phys.ucalgary.ca", "the line that sends people to UCalgary");
     eq(lines[1].text, "54.60°N 113.64°W", "coordinates"); eq(lines[2].text, "Sun -48° · dark", "the Sun"); ok(lines[2].dark, "dark: green");
     eq(lines[3].text, "Keogram 2024-05-11 UT: THEMIS · TREx", "the day's keograms");
-    eq(lines[6].text, "Click for the keogram", "the last line");
+    eq(lines[7].text, "Click for the keogram", "the last line");
     const conj = K.cardLines({ site: atha, lat: 54.6, lon: -113.64, elev: -30, status: "ready", day: "2008-02-26", nets: ["themis"], have: ["themis"],
                                notes: [{ text: "Conjugate: THEMIS-E north foot in view", color: "rgba(111,224,255,1)" }], clickable: false });
     eq(conj.filter(l => l.k === "overlay").map(l => `${l.text}|${l.color}`).join(), "Conjugate: THEMIS-E north foot in view|rgba(111,224,255,1)", "a colored overlay note");
@@ -150,7 +151,8 @@ function near(v, ref, tol, what) { ok(Math.abs(v - ref) <= tol, `${what}: ${v} v
     eq(K.dataLine("offline", "2024-05-11", ["themis"], null), "Keogram listing unavailable (offline?)", "offline");
     eq(K.dataLine("loading", "2024-05-11", ["themis"], null), "Checking the day's keograms…", "loading");
     const chbg = K.cardLines({ site: { code: "chbg", cams: [["themis", 200512, 201812]] }, lat: 49.81, lon: -74.42, elev: 2, status: null, nets: ["themis"], have: null, clickable: false });
-    eq(chbg.map(l => l.k).join(), "spans,coords,sun", "no listing, no note, not clickable"); ok(!chbg[2].dark, "daylight: gold");
+    eq(chbg.map(l => l.k).join(), "spans,coords,sun,explore", "no listing, no note, not clickable: still the UCalgary line");
+    eq(K.NETS.map(n => K.PAGE[n] || "").filter(u => /^https:\/\/data\.phys\.ucalgary\.ca\/data\/datasets\/[a-z_]+\.html$/.test(u)).length, K.NETS.length, "every network has its dataset page"); ok(!chbg[2].dark, "daylight: gold");
     eq(K.legendStatus({ day: "2004-01-01", ms: Date.UTC(2004, 0, 1), nets: [], status: "ready", counts: {} }), "2004-01-01 UT · no all-sky cameras before Dec 2005", "before first light");
     eq(K.legendStatus({ day: "2020-01-01", ms: Date.UTC(2020, 0, 1), nets: [], status: "ready", counts: {} }), "2020-01-01 UT · no camera in service", "none in service");
     eq(K.legendStatus({ day: "2024-05-11", ms: 0, nets: ["themis"], status: "offline", counts: {} }), "2024-05-11 UT · UCalgary unreachable", "offline");

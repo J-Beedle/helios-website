@@ -47,6 +47,16 @@
     trexRGB: "Spanswick, E., & Donovan, E. (2023). Transition Region Explorer - RGB Dataset [Data set]. University of Calgary. https://doi.org/10.11575/4P8E-1K65 — TREx RGB is a University of Calgary project funded primarily via the Canada Foundation for Innovation and the Canadian Space Agency, operated by Space Environment Canada with the support of the CSA.",
     smile: "Spanswick, E., & Donovan, E. (2025). SMILE All Sky Imager Dataset [Data set]. University of Calgary. https://doi.org/10.11575/QKVX-TH24 — the SMILE All-Sky Imager array is a University of Calgary project funded primarily by the Canadian Space Agency.",
   };
+  /** AllSkyNetwork.datasetPage: each network's page on UCalgary's Open Science Platform, with its PI, DOI and how to cite
+   *  it (read 2026-12-18). Their data policy asks users to name the platform as the source and to send people there. */
+  const PAGE = {
+    themis: "https://data.phys.ucalgary.ca/data/datasets/themis_asi.html",
+    rego: "https://data.phys.ucalgary.ca/data/datasets/rego.html",
+    trexRGB: "https://data.phys.ucalgary.ca/data/datasets/trex_rgb.html",
+    smile: "https://data.phys.ucalgary.ca/data/datasets/smile.html",
+  };
+  /** AllSkyNetwork.exploreLine: the line on the station card and in the keogram window. */
+  const EXPLORE = "To explore this data further, please visit data.phys.ucalgary.ca";
   /** AllSkySite.note: a caveat worth a line in the tooltip. */
   const NOTE = {
     atha: "Skymaps before 2019-10-02 place the THEMIS camera at 54.72°N 113.31°W; later ones at the observatory, 54.60°N 113.64°W.",
@@ -127,7 +137,7 @@
     return got.length ? `Keogram ${day} UT: ${got.map(n => SHORT[n]).join(" · ")}` : `No keogram on ${day} UT`;
   }
   /** Every line of LEOStationCard, top to bottom: [{ k, text }] (k: "spans", "coords", "sun" (+ dark), "data", "note",
-   *  "overlay" (+ color), "click"). The first line, the code and name, is the caller's. `notes`: what an overlay adds
+   *  "overlay" (+ color), "explore", "click"). The first line, the code and name, is the caller's. `notes`: what an overlay adds
    *  (the camera's sky, the footpoints it sees), each a string or { text, color }. */
   function cardLines(o) {
     const out = [{ k: "spans", text: spans(o.site) }, { k: "coords", text: coordText(o.lat, o.lon) },
@@ -135,6 +145,7 @@
     if (o.status) out.push({ k: "data", text: dataLine(o.status, o.day, o.nets, o.have) });
     if (NOTE[o.site.code]) out.push({ k: "note", text: NOTE[o.site.code] });
     for (const n of o.notes || []) out.push(typeof n === "string" ? { k: "overlay", text: n } : { k: "overlay", text: n.text, color: n.color });
+    out.push({ k: "explore", text: EXPLORE });
     if (o.clickable) out.push({ k: "click", text: "Click for the keogram" });
     return out;
   }
@@ -339,7 +350,7 @@
           <p class="kw-fp" hidden><progress max="1" value="0"></progress><span></span></p><p class="kw-fh"></p>
         </div>
       </div>
-      <div class="kw-foot"><p class="kw-ack"></p><p class="kw-src"></p><p class="kw-src kw-gain"></p></div>`;
+      <div class="kw-foot"><p class="kw-explore">To explore this data further, please visit <a target="_blank" rel="noopener">data.phys.ucalgary.ca</a></p><p class="kw-ack"></p><p class="kw-src"></p><p class="kw-src kw-gain"></p></div>`;
     host.appendChild(el);
     const $ = (s) => el.querySelector(s);
     const keoCv = $(".kw-k canvas"), frameCv = $(".kw-frame canvas"), empty = $(".kw-empty"), fm = $(".kw-fm");
@@ -686,8 +697,9 @@
       if (showP) { const pr = fp.querySelector("progress"); pr.max = st.strip.total; pr.value = st.strip.loaded; setText(fp.querySelector("span"), `${st.strip.loaded}/${st.strip.total} h of frames`); }
       setText($(".kw-fh"), canScrub() ? "Play the HSO timebar to animate; click the keogram to jump." : "Pinned to this window's time.");
       // the footer: the camera's acknowledgment, and the file on screen
-      const ack = $(".kw-ack");
+      const ack = $(".kw-ack"), page = $(".kw-explore a");
       setText(ack, ACK[net]); ack.title = ACK[net];
+      if (page.getAttribute("href") !== PAGE[net]) { page.setAttribute("href", PAGE[net]); page.title = PAGE[net]; }
       setText($(".kw-src:not(.kw-gain)"), "Source: data.phys.ucalgary.ca" + (d && d.state === "ready" ? ` · ${d.file} · gray: no images` : ""));
       const gl = $(".kw-gain"), ready = !!(d && d.state === "ready");
       gl.hidden = !ready;
@@ -740,7 +752,7 @@
     /** Checks: the window open now ({ close, el, _state }), or null. */
     get current() { return openWin; },
     open, cardLines, legendStatus, sunLine, dataLine, sunElevationDeg, spans, camSpan, inServiceOnDay, networksAt, coordText,
-    LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG,
+    LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG, PAGE, EXPLORE,
     _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, saturatedShare, dataRuns, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect,
              missingReason, notImagingText, signed0, FIRST_LIGHT },
   };
