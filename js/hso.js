@@ -3925,6 +3925,7 @@
         <div class="hv-seg two" role="group" aria-label="Which CMEs are drawn"><button data-on="cmeEarthOnly" data-val="0" title="Every CME in the catalog near this time">All CMEs</button><button data-on="cmeEarthOnly" data-val="1" title="Only the CMEs with Earth inside their cone, or within 20° outside it">Earth-directed</button></div>
         </div>
         <p class="hv-cme-status"></p>
+        <p class="hv-cme-src">Catalog: <a href="https://ccmc.gsfc.nasa.gov/tools/DONKI/" target="_blank" rel="noopener">DONKI, at NASA CCMC</a></p>
         <select class="hv-cme-pick" aria-label="Details for a CME"></select>
         <div class="hv-cme-detail" hidden></div>
         <details class="hv-more"><summary>More</summary>
@@ -4029,6 +4030,11 @@
         a.textContent = f.detail; a.style.color = f.aim === "away" ? "#aeaeb6" : f.color;
         const parts = [a];
         if (f.enlil.length) { const b = document.createElement("p"); b.className = "runs"; b.textContent = f.enlil.join("\n"); parts.push(b); }
+        if (f.link) {                                       // the CME's own page in DONKI
+          const p = document.createElement("p"), l = document.createElement("a");
+          p.className = "hv-cme-link"; l.href = f.link; l.target = "_blank"; l.rel = "noopener"; l.textContent = "This CME in DONKI";
+          p.append(l); parts.push(p);
+        }
         det.replaceChildren(...parts);
       }
     };

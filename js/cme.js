@@ -447,7 +447,9 @@
       if (!e || typeof e.activityID !== "string" || start == null) continue;
       const analyses = list(e.cmeAnalyses), analysis = choose(analyses);
       if (!analysis) { undrawable++; continue; }
-      cmes.push({ id: e.activityID, start, source: typeof e.sourceLocation === "string" ? e.sourceLocation : "", analysis, analysisCount: analyses.length,
+      // link: the CME's own DONKI page, kept only when it is on CCMC's hosts
+      const link = typeof e.link === "string" && /^https:\/\/(ccmc|webtools\.ccmc|kauai\.ccmc)\.gsfc\.nasa\.gov\/DONKI\//.test(e.link) ? e.link : "";
+      cmes.push({ id: e.activityID, start, link, source: typeof e.sourceLocation === "string" ? e.sourceLocation : "", analysis, analysisCount: analyses.length,
                   instruments: list(e.instruments).map(i => i && i.displayName).filter(x => typeof x === "string"), runs: runsOf(analyses) });
     }
     return { cmes: cmes.sort((a, b) => a.start - b.start), undrawable };
@@ -482,7 +484,9 @@
   /** A kept month is good for good when it was read 45 days or more after the month ended, else for 6 h. */
   const isFresh = (m, now = Date.now()) => m.fetched - nextMonth(m.start) > 45 * DAY || now - m.fetched < 6 * H;
 
-  const STORE = "helios-live-donki-v1", KEEP_MONTHS = 48;
+  // v2 (2026-12-18): each CME keeps its DONKI page link, so months stored by v1 are read again
+  const STORE = "helios-live-donki-v2", KEEP_MONTHS = 48;
+  try { if (root.caches) caches.delete("helios-live-donki-v1").catch(() => {}); } catch (e) { /* no Cache API */ }
   const store = (async () => { try { return root.caches ? await caches.open(STORE) : null; } catch (e) { return null; } })();
   const keyOf = (m) => `${BASE}helios-month-v1/${span(m)[0]}`;     // a name for this browser's copy, never requested
   async function readKept(m) {

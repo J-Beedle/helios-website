@@ -55,8 +55,9 @@
     trexRGB: "https://data.phys.ucalgary.ca/data/datasets/trex_rgb.html",
     smile: "https://data.phys.ucalgary.ca/data/datasets/smile.html",
   };
-  /** AllSkyNetwork.exploreLine: the line on the station card and in the keogram window. */
+  /** AllSkyNetwork.exploreLine: the line on the station card and in the keogram window, linked to UCalgary's platform. */
   const EXPLORE = "To explore this data further, please visit data.phys.ucalgary.ca";
+  const HOME = "https://data.phys.ucalgary.ca/";
   /** AllSkySite.note: a caveat worth a line in the tooltip. */
   const NOTE = {
     atha: "Skymaps before 2019-10-02 place the THEMIS camera at 54.72°N 113.31°W; later ones at the observatory, 54.60°N 113.64°W.",
@@ -350,7 +351,9 @@
           <p class="kw-fp" hidden><progress max="1" value="0"></progress><span></span></p><p class="kw-fh"></p>
         </div>
       </div>
-      <div class="kw-foot"><p class="kw-explore">To explore this data further, please visit <a target="_blank" rel="noopener">data.phys.ucalgary.ca</a></p><p class="kw-ack"></p><p class="kw-src"></p><p class="kw-src kw-gain"></p></div>`;
+      <div class="kw-foot"><p class="kw-explore">To explore this data further, please visit <a href="${HOME}" target="_blank" rel="noopener">data.phys.ucalgary.ca</a></p>
+        <p class="kw-links"><a class="kw-l-keo" target="_blank" rel="noopener" hidden>This day's keogram</a><a class="kw-l-mon" target="_blank" rel="noopener" hidden>This hour's montage</a><a class="kw-l-page" target="_blank" rel="noopener"></a></p>
+        <p class="kw-ack"></p><p class="kw-src"></p><p class="kw-src kw-gain"></p></div>`;
     host.appendChild(el);
     const $ = (s) => el.querySelector(s);
     const keoCv = $(".kw-k canvas"), frameCv = $(".kw-frame canvas"), empty = $(".kw-empty"), fm = $(".kw-fm");
@@ -361,7 +364,7 @@
     const keep = (k, on) => { try { localStorage.setItem(k, on ? "1" : "0"); } catch (e) { /* this visit only */ } };
     const st = { picked: (site.cams || []).some(c => c[0] === o.picked) ? o.picked : null,
                  night: pref("helios-keogram-night"), bright: pref("helios-keogram-bright"), reload: 0, availKey: "", dayTask: "", ac: null,
-                 days: new Map(), have: new Map(), sheets: new Map(), listed: new Map(), failedSheets: new Set(),
+                 days: new Map(), have: new Map(), sheets: new Map(), listed: new Map(), hourURLs: new Map(), failedSheets: new Set(),
                  strip: { loaded: 0, total: 0 }, dirty: true, lastMs: NaN, lastSent: 0, tile: null, closed: false };
     const dayID = (net, dk) => `${net}|${code}|${dk}`, sheetID = (id, h) => `${id}|${h}`;
     const touch = () => { st.dirty = true; };
@@ -415,7 +418,7 @@
           bright.width = cv.width; bright.height = cv.height;
           bright.getContext("2d").putImageData(new ImageData(brighten(img.data, gain), cv.width, cv.height), 0, 0);
         }
-        st.days.set(id, { state: "ready", canvas: cv, bright, gain, sat, has, file: url.slice(url.lastIndexOf("/") + 1) });
+        st.days.set(id, { state: "ready", canvas: cv, bright, gain, sat, has, url, file: url.slice(url.lastIndexOf("/") + 1) });
         for (const k of st.days.keys()) { if (st.days.size <= 6) break; if (k !== id) st.days.delete(k); }
       } catch (e) {
         if (signal.aborted) st.days.delete(id); else st.days.set(id, { state: "failed" });
@@ -429,6 +432,7 @@
       if (signal.aborted || !bySite) return;
       const hours = bySite[code] || {};
       st.listed.set(id, new Set(Object.keys(hours).map(Number)));
+      st.hourURLs.set(id, hours);
       const cursor = clamp(Math.floor((o.now() - dayStart(ms)) / HOUR), 0, 23);
       const order = Object.keys(hours).map(Number).sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor) || a - b);
       const pending = order.filter(h => !st.sheets.has(sheetID(id, h)));
@@ -647,7 +651,7 @@
     night.checked = st.night; bright.checked = st.bright;
     night.addEventListener("change", () => { st.night = night.checked; keep("helios-keogram-night", st.night); touch(); });
     bright.addEventListener("change", () => { st.bright = bright.checked; keep("helios-keogram-bright", st.bright); touch(); });
-    const reload = () => { st.days.clear(); st.sheets.clear(); st.listed.clear(); st.have.clear(); st.failedSheets.clear(); st.tile = null; st.reload++; touch(); };
+    const reload = () => { st.days.clear(); st.sheets.clear(); st.listed.clear(); st.hourURLs.clear(); st.have.clear(); st.failedSheets.clear(); st.tile = null; st.reload++; touch(); };
     $(".kw-re").addEventListener("click", reload);
     $(".kw-again").addEventListener("click", reload);
     $(".kw-x").addEventListener("click", () => close());
@@ -696,10 +700,20 @@
       fp.hidden = !showP;
       if (showP) { const pr = fp.querySelector("progress"); pr.max = st.strip.total; pr.value = st.strip.loaded; setText(fp.querySelector("span"), `${st.strip.loaded}/${st.strip.total} h of frames`); }
       setText($(".kw-fh"), canScrub() ? "Play the HSO timebar to animate; click the keogram to jump." : "Pinned to this window's time.");
-      // the footer: the camera's acknowledgment, and the file on screen
-      const ack = $(".kw-ack"), page = $(".kw-explore a");
+      // the footer: UCalgary's platform, the files on screen (the day's keogram, the hour's montage the frame is cut
+      // from) and the network's page, then the camera's acknowledgment
+      const ack = $(".kw-ack");
       setText(ack, ACK[net]); ack.title = ACK[net];
-      if (page.getAttribute("href") !== PAGE[net]) { page.setAttribute("href", PAGE[net]); page.title = PAGE[net]; }
+      const link = (a, href, text) => {
+        a.hidden = !href;
+        if (!href) return;
+        if (a.getAttribute("href") !== href) { a.setAttribute("href", href); a.title = href; }
+        if (text) setText(a, text);
+      };
+      link($(".kw-l-keo"), d && d.state === "ready" ? d.url : null);
+      const hourly = st.hourURLs.get(id), hr = clamp(Math.floor((ms - dayStart(ms)) / HOUR), 0, 23);
+      link($(".kw-l-mon"), hourly && hourly[hr] ? hourly[hr] : null);
+      link($(".kw-l-page"), PAGE[net], `About ${LABEL[net]}`);
       setText($(".kw-src:not(.kw-gain)"), "Source: data.phys.ucalgary.ca" + (d && d.state === "ready" ? ` · ${d.file} · gray: no images` : ""));
       const gl = $(".kw-gain"), ready = !!(d && d.state === "ready");
       gl.hidden = !ready;
@@ -752,7 +766,7 @@
     /** Checks: the window open now ({ close, el, _state }), or null. */
     get current() { return openWin; },
     open, cardLines, legendStatus, sunLine, dataLine, sunElevationDeg, spans, camSpan, inServiceOnDay, networksAt, coordText,
-    LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG, PAGE, EXPLORE,
+    LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG, PAGE, EXPLORE, HOME,
     _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, saturatedShare, dataRuns, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect,
              missingReason, notImagingText, signed0, FIRST_LIGHT },
   };

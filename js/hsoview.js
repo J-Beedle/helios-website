@@ -2852,7 +2852,8 @@
       return c[0] + c[1] * Math.cos(15 * (t + c[4]) * DEG) + c[2] * Math.cos(15 * (2 * t + c[5]) * DEG) + c[3] * Math.cos(15 * (3 * t + c[6]) * DEG);
     }
     const leoCv = document.createElement("canvas");
-    let leoCache = null, stationMarks = [], dragging = false;
+    let leoCache = null, stationMarks = [], dragging = false, legendLinks = [];   // legendLinks: the LEO legend's links, {x, y, w, h, url}
+    const UC_HOME = "https://data.phys.ucalgary.ca/", UC_LIVE = "https://aurorax.space/realtimeViewer";
     // The LEO globe's finer map (4096 × 2048: NASA Blue Marble: Next Generation, August 2004, its tones moved to the small
     // map's). Asked for the first time the LEO globe is drawn, and not on a small or low-memory device: decoded it is 33 MB.
     let texFine = null, texFineAsked = false;
@@ -2872,10 +2873,69 @@
       };
       im.src = "assets/img/earth-equirect-4k.jpg";
     }
+    // Deep zoom: the same map at its full 1-arcminute grid (21600 × 10800, about 1.9 km a pixel), toned like the 4K map,
+    // as 512 tiles of 675 px (11.25°) in assets/img/earth-tiles/RR-CC.jpg. Once the 4K map is magnified, the tiles under
+    // the view are fetched (at most 6 at a time) and the globe is drawn from them; a pixel whose tiles have not come
+    // yet takes the 4K map. At most 48 tiles are kept (about 87 MB decoded), the least recently used going first. At the
+    // LEO view's 8× the window covers about 20 tiles.
+    const DT = 675, DCOLS = 32, DROWS = 16, DW = DT * DCOLS, DH = DT * DROWS, DKEEP = 48, DMAX = 36;
+    const detail = new Array(DCOLS * DROWS).fill(null), detailUsed = new Int32Array(DCOLS * DROWS);
+    let detailAsked = new Set(), detailInFlight = 0, detailGen = 0, detailTick = 0;
+    const detailQueue = [];
+    function pumpDetail() {
+      while (detailInFlight < 6 && detailQueue.length) {
+        const k = detailQueue.shift();
+        if (detail[k]) continue;
+        detailInFlight++;
+        const im = new Image();
+        im.onload = () => {
+          detailInFlight--;
+          try {
+            const c = document.createElement("canvas"); c.width = DT; c.height = DT;
+            const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+            detail[k] = g.getImageData(0, 0, DT, DT).data;
+            detailUsed[k] = ++detailTick;
+            const held = [];
+            for (let i = 0; i < detail.length; i++) if (detail[i]) held.push(i);
+            if (held.length > DKEEP) {
+              held.sort((a, b) => detailUsed[a] - detailUsed[b]);
+              for (const i of held.slice(0, held.length - DKEEP)) { detail[i] = null; detailAsked.delete(i); }
+            }
+            detailGen++; leoCache = null; request();
+          } catch (e) { console.warn("[leo] map tile not used:", e); }
+          pumpDetail();
+        };
+        im.onerror = () => { detailInFlight--; pumpDetail(); };
+        im.src = `assets/img/earth-tiles/${String(Math.floor(k / DCOLS)).padStart(2, "0")}-${String(k % DCOLS).padStart(2, "0")}.jpg`;
+      }
+    }
+    /** The tiles under the window, from a 25 × 25 grid of its points on the disc (none when more than DMAX: the view is
+     *  wide enough for the 4K map). Asks for the missing ones; returns whether the tile map is to be used. */
+    function wantDetail(x0, y0, w, h, e, r, b, axis, prime, east) {
+      if (Math.max(screen.width, screen.height) < 900 || (navigator.deviceMemory || 8) < 4) return false;   // as the 4K map
+      const need = new Set();
+      for (let j = 0; j <= 24; j++) for (let i = 0; i <= 24; i++) {
+        const u = (x0 + w * i / 24 - e[0]) / r, v = (y0 + h * j / 24 - e[1]) / r, rr = u * u + v * v;
+        if (rr > 1) continue;
+        const wz = Math.sqrt(1 - rr);
+        const n0 = u * b.right[0] + v * b.down[0] + wz * b.toward[0], n1 = u * b.right[1] + v * b.down[1] + wz * b.toward[1], n2 = u * b.right[2] + v * b.down[2] + wz * b.toward[2];
+        const lat = Math.asin(clamp(n0 * axis[0] + n1 * axis[1] + n2 * axis[2], -1, 1));
+        const lon = Math.atan2(n0 * east[0] + n1 * east[1] + n2 * east[2], n0 * prime[0] + n1 * prime[1] + n2 * prime[2]);
+        const row = clamp(Math.floor((Math.PI / 2 - lat) / Math.PI * DROWS), 0, DROWS - 1), col = clamp(Math.floor((lon + Math.PI) / TAU * DCOLS), 0, DCOLS - 1);
+        need.add(row * DCOLS + col);
+        if (need.size > DMAX) return false;
+      }
+      for (const k of need) {
+        detailUsed[k] = ++detailTick;
+        if (!detail[k] && !detailAsked.has(k)) { detailAsked.add(k); detailQueue.push(k); }
+      }
+      pumpDetail();
+      return need.size > 0;
+    }
     // The part of the LEO globe that is on the canvas, drawn at the screen's own pixels (globeImage draws the whole disc,
     // which a zoomed view would have to stretch). x0, y0, w, h: the window [CSS px]; res: canvas pixels per CSS px;
     // smooth: blend the four nearest map pixels (the map is magnified once zoomed in), else take the nearest.
-    function globeWindow(cvs, x0, y0, w, h, res, e, r, b, axis, prime, east, T, night, smooth) {
+    function globeWindow(cvs, x0, y0, w, h, res, e, r, b, axis, prime, east, T, night, smooth, D) {
       const cw = Math.max(1, Math.round(w * res)), ch = Math.max(1, Math.round(h * res));
       cvs.width = cw; cvs.height = ch;
       const gc = cvs.getContext("2d"), img = gc.createImageData(cw, ch), d = img.data, td = T.d, tw = T.w, th = T.h, rp = r * res;
@@ -2886,13 +2946,29 @@
         const n0 = u * b.right[0] + v * b.down[0] + wz * b.toward[0], n1 = u * b.right[1] + v * b.down[1] + wz * b.toward[1], n2 = u * b.right[2] + v * b.down[2] + wz * b.toward[2];
         const lat = Math.asin(clamp(n0 * axis[0] + n1 * axis[1] + n2 * axis[2], -1, 1));
         const lon = Math.atan2(n0 * east[0] + n1 * east[1] + n2 * east[2], n0 * prime[0] + n1 * prime[1] + n2 * prime[2]);
-        let mr, mg, mb;
-        if (smooth) {
+        let mr, mg, mb, got = false;
+        if (D) {
+          // the tile map, its four nearest pixels blended (each may sit in another tile); else the 4K map below
+          const gx = (lon + Math.PI) / TAU * DW - 0.5, gy = (Math.PI / 2 - lat) / Math.PI * DH - 0.5, xf = Math.floor(gx), yf = Math.floor(gy), tx = gx - xf, ty = gy - yf;
+          const xa = ((xf % DW) + DW) % DW, xb = (xa + 1) % DW, ya = clamp(yf, 0, DH - 1), yb = clamp(yf + 1, 0, DH - 1);
+          const ra = (ya / DT) | 0, rb = (yb / DT) | 0, ca = (xa / DT) | 0, cb2 = (xb / DT) | 0;
+          const t00 = D[ra * DCOLS + ca], t10 = D[ra * DCOLS + cb2], t01 = D[rb * DCOLS + ca], t11 = D[rb * DCOLS + cb2];
+          if (t00 && t10 && t01 && t11) {
+            const ia = 4 * ((ya - ra * DT) * DT + (xa - ca * DT)), ib = 4 * ((ya - ra * DT) * DT + (xb - cb2 * DT));
+            const ic = 4 * ((yb - rb * DT) * DT + (xa - ca * DT)), id = 4 * ((yb - rb * DT) * DT + (xb - cb2 * DT));
+            const a = (1 - tx) * (1 - ty), bq = tx * (1 - ty), c = (1 - tx) * ty, dq = tx * ty;
+            mr = t00[ia] * a + t10[ib] * bq + t01[ic] * c + t11[id] * dq;
+            mg = t00[ia + 1] * a + t10[ib + 1] * bq + t01[ic + 1] * c + t11[id + 1] * dq;
+            mb = t00[ia + 2] * a + t10[ib + 2] * bq + t01[ic + 2] * c + t11[id + 2] * dq;
+            got = true;
+          }
+        }
+        if (!got && smooth) {
           const fx = (lon + Math.PI) / TAU * tw - 0.5, fy = (Math.PI / 2 - lat) / Math.PI * th - 0.5, xf = Math.floor(fx), yf = Math.floor(fy), tx = fx - xf, ty = fy - yf;
           const xa = ((xf % tw) + tw) % tw, xb = (xa + 1) % tw, ya = clamp(yf, 0, th - 1), yb = clamp(yf + 1, 0, th - 1);   // longitude wraps, latitude clamps
           const k00 = 4 * (ya * tw + xa), k10 = 4 * (ya * tw + xb), k01 = 4 * (yb * tw + xa), k11 = 4 * (yb * tw + xb), a = (1 - tx) * (1 - ty), bq = tx * (1 - ty), c = (1 - tx) * ty, dq = tx * ty;
           mr = td[k00] * a + td[k10] * bq + td[k01] * c + td[k11] * dq; mg = td[k00 + 1] * a + td[k10 + 1] * bq + td[k01 + 1] * c + td[k11 + 1] * dq; mb = td[k00 + 2] * a + td[k10 + 2] * bq + td[k01 + 2] * c + td[k11 + 2] * dq;
-        } else {
+        } else if (!got) {
           const k = 4 * (Math.min(th - 1, Math.floor((Math.PI / 2 - lat) / Math.PI * th)) * tw + Math.min(tw - 1, Math.floor((lon + Math.PI) / TAU * tw)));
           mr = td[k]; mg = td[k + 1]; mb = td[k + 2];
         }
@@ -2920,10 +2996,13 @@
         if (w > 0 && h > 0) {
           const T = texFine || tex, cap = dragging ? 0.6e6 : 2e6;
           const res = Math.min(dragging ? 1 : Math.min(dpr, 2), Math.sqrt(cap / (w * h)));
-          const key = [x0, y0, w, h, r.toFixed(2), res.toFixed(3), T.w, dragging ? 0 : 1, e[0].toFixed(2), e[1].toFixed(2), P.basis.toward.map(v => v.toFixed(5)).join(), P.basis.right.map(v => v.toFixed(5)).join()].join("|");
+          // the tile map once a 4K map pixel would cover more than about 1.3 screen pixels, and not while dragging
+          const F0 = earthFrame();
+          const useD = !dragging && r * res > 1.3 * 4096 / TAU && wantDetail(x0, y0, w, h, e, r, P.basis, F0.axis, F0.prime, F0.east);
+          const key = [x0, y0, w, h, r.toFixed(2), res.toFixed(3), T.w, dragging ? 0 : 1, useD ? detailGen : -1, e[0].toFixed(2), e[1].toFixed(2), P.basis.toward.map(v => v.toFixed(5)).join(), P.basis.right.map(v => v.toFixed(5)).join()].join("|");
           if (!leoCache || leoCache.key !== key) {
             const F = earthFrame();
-            globeWindow(leoCv, x0, y0, w, h, res, e, r, P.basis, F.axis, F.prime, F.east, T, 0.16, !dragging);
+            globeWindow(leoCv, x0, y0, w, h, res, e, r, P.basis, F.axis, F.prime, F.east, T, 0.16, !dragging, useD ? detail : null);
             leoCache = { key };
           }
           ctx.drawImage(leoCv, x0, y0, w, h);
@@ -3048,6 +3127,7 @@
         text(ctx, "Sun", b2[0] + ux * 14, b2[1] + uy * 14, `600 9px ${MONO}`, rgba(DS.gold, 0.85));
       }
       // the legend
+      legendLinks = [];
       if (P.W >= 420) {
         // Helios's LEO legend: the two marks, the networks in service that day, the day's keograms (LEOGlobe.statusLine)
         // and what a click does; then the web's oval line, and with the mosaic its captions
@@ -3078,8 +3158,13 @@
             if (cur) wrapped.push([cur, ramp && !wrapped.some(l => l[1])]);
           }
         }
-        const x = 12, h = (cap ? 74 + 6 + 11 * wrapped.length : 74) + dy, y = P.H - 80 - h;   // above the GSE axis glyph (its "GSE" at H − 67) and the time bar
-        roundRect(ctx, x, y, w, h, 8); ctx.fillStyle = "rgba(11,11,14,0.86)"; ctx.fill(); stroke(ctx, rgba(DS.hairline, 0.12), 1);
+        // the cameras' source, linked (UCalgary asks to be named and linked to; its real-time viewer shows network mosaics)
+        const credit = [["University of Calgary · ", null], ["data.phys.ucalgary.ca", UC_HOME], [" · ", null], ["real-time mosaics", UC_LIVE]];
+        ctx.font = `600 9px ${MONO}`;
+        const creditW = credit.reduce((a, [s]) => a + ctx.measureText(s).width, 0);
+        const w2 = Math.min(P.W - 24, Math.max(w, creditW + 20));
+        const x = 12, h = (cap ? 74 + 6 + 11 * wrapped.length : 74) + dy + 22, y = P.H - 80 - h;   // above the GSE axis glyph (its "GSE" at H − 67) and the time bar
+        roundRect(ctx, x, y, w2, h, 8); ctx.fillStyle = "rgba(11,11,14,0.86)"; ctx.fill(); stroke(ctx, rgba(DS.hairline, 0.12), 1);
         text(ctx, "ALL-SKY IMAGERS", x + 10, y + 13, `700 9.5px ${MONO}`, rgba(DS.textSecondary), "left");
         circle(ctx, x + 14, y + 30, 4, rgba(NET.themis)); ctx.beginPath(); ctx.arc(x + 14, y + 30, 4, 0, TAU); stroke(ctx, "rgba(255,255,255,0.85)", 0.8);
         text(ctx, "imaging now", x + 23, y + 30, `9.5px ${MONO}`, rgba(DS.textBright), "left");
@@ -3109,6 +3194,21 @@
             }
             text(ctx, s, tx, ly, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
           });
+        }
+        {
+          const ly = y + h - 11;
+          ctx.beginPath(); ctx.moveTo(x + 10, ly - 11); ctx.lineTo(x + w2 - 10, ly - 11); stroke(ctx, rgba(DS.hairline, 0.12), 1);
+          let lx2 = x + 10;
+          ctx.font = `600 9px ${MONO}`;
+          for (const [s, url] of credit) {
+            const tw = ctx.measureText(s).width;
+            text(ctx, s, lx2, ly, `600 9px ${MONO}`, rgba(url ? DS.textBright : DS.textSecondary), "left");
+            if (url) {
+              ctx.fillStyle = rgba(DS.textBright, 0.6); ctx.fillRect(lx2, ly + 5.5, tw, 0.8);
+              legendLinks.push({ x: lx2 - 2, y: ly - 8, w: tw + 4, h: 16, url });
+            }
+            lx2 += tw;
+          }
         }
       }
     }
@@ -3816,6 +3916,7 @@
         return near ? { ring: near.ring } : null;
       }
       if (rung === "leo") {
+        for (const L of legendLinks) if (x >= L.x && x <= L.x + L.w && y >= L.y && y <= L.y + L.h) return { link: L };
         for (const m of stationMarks) if (Math.hypot(m.q[0] - x, m.q[1] - y) < 8) return { ring: { kind: "station", name: m.s.name, code: m.s.code, m } };
         return null;
       }
@@ -3934,7 +4035,7 @@
       cv.style.cursor = h ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
       cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? feetNow.model : ""}`
-        : h ? (h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
+        : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images") : `Open ${h.ring.name} data window`) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
@@ -3953,6 +4054,7 @@
       if (was.moved || e.type === "pointercancel") return;
       const h = hit(was.px, was.py);
       if (!h) return;
+      if (h.link) { window.open(h.link.url, "_blank", "noopener"); return; }
       if (h.ring && (h.ring.kind === "jup" || h.ring.kind === "mars" || h.ring.kind === "mercury")) { if (h.ring.act) h.ring.act(); return; }
       if (h.earth) o.onEarth(time);
       else if (h.dot) o.onMMS(h.dot.n, time);
@@ -4243,7 +4345,7 @@
             if (m.status === "unreachable") status += " A month could not be read.";
           }
         }
-        return { status, fronts: fronts.map(f => ({ id: f.id, title: CME.menuTitle(f), aim: f.aim, color: rgba(cmeTone(f)), detail: CME.detail(f),
+        return { status, fronts: fronts.map(f => ({ id: f.id, title: CME.menuTitle(f), aim: f.aim, color: rgba(cmeTone(f)), detail: CME.detail(f), link: (f.cme && f.cme.link) || "",
                                                     enlil: CME.enlilLines(f).filter(l => f.aim !== "away" || !/^(Kp:|Smallest|Duration:)/.test(l)) })) };
       },
       /** The missions switched off in View's Missions list (Helios's HSOMission raw values). */
