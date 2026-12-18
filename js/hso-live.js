@@ -202,16 +202,55 @@
   /** One HAPI request as CSV: the rows inside [a, b] (CDAWeb answers an empty interval with the nearest record), their
    *  times in seconds after T0, and each column after Time; fill values (|x| ≥ 1e30) become NaN. */
   const hapiKeep = (u8) => u8.length > 0 && (u8[0] !== 123 || /1201|no data/i.test(textOf(u8.subarray(0, 600))));   // data, or "no data": not an error
+  // CDAWeb renumbers a dataset's `@N` parts now and then: by 2026-12-08 IMAP_IALIRT_L1_REALTIME's field had gone from @1 to
+  // @2 and SWAPI from @2 to @3, and the old ids were answered with HAPI 1407. As Helios's HAPIBatcher.subdataset: a request
+  // turned down that way looks for the part holding every variable it asked for (info on @0…@9, one at a time), the part
+  // found is used for the rest of the visit, and a search that finds none is not repeated for 10 minutes.
+  const PART_SEARCH_AGAIN_MS = 600e3;
+  const movedTo = new Map(), partSearches = new Map();
+  const partKey = (id, params) => `${id.slice(0, id.lastIndexOf("@"))}|${[...params].sort().join(",")}`;
+  class MovedPart extends Error {}
+  function partHolding(id, params) {
+    const key = partKey(id, params), stem = id.slice(0, id.lastIndexOf("@"));
+    const old = partSearches.get(key);
+    if (old && !(old.none && Date.now() - old.at > PART_SEARCH_AGAIN_MS)) return old.p;
+    const rec = { at: Date.now(), none: false, p: null };
+    rec.p = (async () => {
+      for (let n = 0; n <= 9; n++) {
+        const cand = `${stem}@${n}`;
+        if (cand === id) continue;
+        const r = await get(`${HAPI}/info?id=${encodeURIComponent(cand)}`, undefined, 20000).catch(() => null);
+        if (!r || !r.ok) continue;
+        const names = new Set(((await r.json().catch(() => ({}))).parameters || []).map(p => p.name));
+        if (params.every(p => names.has(p))) return cand;
+      }
+      rec.none = true;
+      return null;
+    })();
+    partSearches.set(key, rec);
+    return rec.p;
+  }
   async function hapi(id, params, a, b, first, openEnd, P = null) {
     await relay;
+    if (id.includes("@")) id = movedTo.get(partKey(id, params)) || id;
     const url = `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${iso(a)}&time.max=${iso(b)}`;
-    const u8 = await kept(url, () => slot(async () => {
-      const r = await get(url, P && P.signal ? { signal: P.signal } : undefined, 45000, P && P.add);   // P: progress, and a cancel
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
-      const body = await bodyOf(r); bytes += body.length; emit();
-      return body;
-    }, first), hapiKeep);
+    let u8;
+    try {
+      u8 = await kept(url, () => slot(async () => {
+        const r = await get(url, P && P.signal ? { signal: P.signal } : undefined, 45000, P && P.add);   // P: progress, and a cancel
+        if ((r.status === 400 || r.status === 404) && id.includes("@") && /\b140[67]\b/.test(await r.text().catch(() => ""))) throw new MovedPart(id);
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
+        const body = await bodyOf(r); bytes += body.length; emit();
+        return body;
+      }, first), hapiKeep);
+    } catch (e) {
+      if (!(e instanceof MovedPart)) throw e;
+      const part = await partHolding(id, params);
+      if (!part) throw new Error(`${id}: CDAWeb no longer has ${params.join(", ")} under this id`);
+      movedTo.set(partKey(id, params), part);
+      return hapi(part, params, a, b, first, openEnd, P);
+    }
     return parseCSV(id, u8 ? textOf(u8) : null, a, openEnd ? b - 1e-3 : b);
   }
   function parseCSV(id, text, a, b) {
@@ -1252,8 +1291,9 @@
     if (P.length) used.push("SWAPI L3a proton fits (1 min)");
     if (!Bv.length || !P.length) {
       const [im, ip] = await Promise.all([
-        Bv.length ? nil : track("IMAP I-ALiRT field", hapi("IMAP_IALIRT_L1_REALTIME@1", ["mag_B_GSE"], a, b, true)).catch(() => nil),
-        P.length ? nil : track("IMAP I-ALiRT SWAPI", hapi("IMAP_IALIRT_L1_REALTIME@2", ["swapi_pseudo_proton_density", "swapi_pseudo_proton_speed", "swapi_pseudo_proton_temperature"], a, b, true)).catch(() => nil),
+        // the parts as renumbered by 2026-12-08 (Helios's IMAPData.ialirtMag / ialirtSwapi); a later renumbering is found by hapi()
+        Bv.length ? nil : track("IMAP I-ALiRT field", hapi("IMAP_IALIRT_L1_REALTIME@2", ["mag_B_GSE"], a, b, true)).catch(() => nil),
+        P.length ? nil : track("IMAP I-ALiRT SWAPI", hapi("IMAP_IALIRT_L1_REALTIME@3", ["swapi_pseudo_proton_density", "swapi_pseudo_proton_speed", "swapi_pseudo_proton_temperature"], a, b, true)).catch(() => nil),
       ]);
       for (let i = 0; i < im.n; i++) { const xyz = [0, 1, 2].map(c => im.cols[c][i]); if (xyz.every(x => isFinite(x) && Math.abs(x) < 1e4)) Bv.push([im.t[i], ...xyz]); }
       for (let i = 0; i < ip.n; i++) { const tK = ok(ip.cols[2][i], 1, 1e8); P.push([ip.t[i], ok(ip.cols[0][i], 0, 500), NaN, NaN, NaN, ok(ip.cols[1][i], 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]); }

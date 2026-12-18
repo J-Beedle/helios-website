@@ -3981,6 +3981,8 @@
       each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "sunside" && (cards.cme || cards.corona))); any = any || !g.hidden; });
       each(".hs-card", c => { c.hidden = !cards[c.dataset.for]; });
       if (side) side.hidden = !(cards.cme || cards.corona);
+      // off the Sun view the figure draws its IMF clock and Formation insets in that corner: the cards sit above them
+      if (side) side.classList.toggle("lift", r !== "sun");
       each(".hv-side-note", n => { n.textContent = `${cards.cme && cards.corona ? "CMEs and coronagraphs have their own panels" : "CMEs have their own panel"} at the lower right of this view.`; });
       each(".hv-cme-sun", el => { el.hidden = r !== "sun"; });
       each(".hv-cme-marks", el => { el.textContent = CME_MARKS[r === "sun" ? "sun" : "l1"]; });
