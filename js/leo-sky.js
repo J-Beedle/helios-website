@@ -9,7 +9,8 @@
  *     checked against their skymaps at sites TREx RGB does not have. Red line: REGO.
  *   - At rest, an hour's montages are asked for once the time has held the hour 0.4 s (a scrub across the night fetches
  *     nothing on the way); the minute's full frames (THEMIS and REGO) once it has held the minute 0.6 s. While playing,
- *     tiles only, and the next hour's montages once playback will reach it within 10 s.
+ *     tiles only, and the next hour's montages once playback will reach it within 10 s (in 23 UT, the next day's
+ *     listing and hour-0 montages; the last picture stays up past 00 UT until the new day's draws).
  *   - A THEMIS tile is put back into counts above dark by its camera-hour's montage scale and drawn on the frames'
  *     stretch; REGO, TREx RGB and SMILE tiles are drawn as UCalgary rendered them.
  *   - Cloudy (UCalgary's classifier, through AuroraX) and moonlit cameras are drawn under clearer ones and kept out of
@@ -25,6 +26,9 @@
   const REST_BEFORE_FETCH = 400, RAW_REST = 600, CLOUD_REST = 400, CLOUD_BACKOFF = 60e3, CLOUD_RETRY = 300e3, PREFETCH_LEAD_S = 10;
   const RAW_RETRY = 60e3, RAW_NOT_FOUND = 1800e3, MONTAGE_RETRY = 60e3, MONTAGE_NOT_FOUND = 600e3, LOOKUP_RETRY = 90e3, LOOKUP_NOT_FOUND = 3600e3;
   const MOONLIT_FRACTION = 0.25, FIRST_LIGHT = Date.UTC(2005, 11, 1);
+  /** Past 00 UT while playing, the last day's picture stays up to 10 data minutes while the new day's comes in
+   *  (Helios's `midnightCarrySeconds`). */
+  const MIDNIGHT_HOLD = 10 * 60e3;
   const NAME = { themis: "THEMIS", trexRGB: "TREx", smile: "SMILE", rego: "REGO" };
   const TABLE_ROW = { themis: 0, trexRGB: 1, smile: 1, rego: 2 };
   const R_E = 6371.2;
@@ -88,13 +92,16 @@
     // ── lookups (once per installation), frames, REGO calibrations, cloud hours ──
     const lookups = new Map(), lookupMiss = new Map(), lookupAsk = new Set();
     const rawFrames = new Map(), rawMiss = new Map(), rawAsk = new Map();
-    const regoCals = new Map(), regoAsked = new Set();   // "<serial>|<day ms>": a calibration changes on dated files
+    // "<serial>|<day ms>" (a calibration changes on dated files): the answer; asked now; not asked again before (ms)
+    const regoCals = new Map(), regoAsked = new Set(), regoCalMiss = new Map();
     const clouds = new Map(), cloudFailed = new Map();
     let cloudInflight = null, cloudRest = null, cloudLastFailure = 0;
     // the pump's clocks
     let restHour = null, rawRest = null, prefetchFor = null, lastPump = null, rate = 0;
     // the mosaic and what the next one keeps
-    let mosaicKey = "", mosaic = null, rawImages = new Map(), rawImagesStamp = "";
+    let mosaicKey = "", mosaic = null, rawImages = new Map(), rawImagesStamp = "", scaleVersion = 0;
+    // the last mosaic that drew a camera, and its line: shown on past 00 UT while playing until the new day's draws
+    let lastDrawn = null;
     const kept = { camScales: {}, tops: {}, softs: {}, scales: {}, skies: "", clear: new Set(), montageScales: new Map() };
 
     const camKey = (c) => `${c.net}:${c.site}`;
@@ -204,8 +211,24 @@
       return "loading";
     }
 
-    /** Asks for what the minute needs and is missing (Helios's pumpSky + pumpMosaic). */
-    function pump(t, playing, cams, hour, dayMs) {
+    /** REGO camera `serial`'s calibration for the day: an answer is kept (null included); a failure to read it is
+     *  asked again after a minute (it used to be kept as "no calibration" for the session). */
+    async function askCal(serial, dayMs, ms) {
+      const calKey = `${serial}|${dayMs}`, held = regoCalMiss.get(calKey);
+      if (regoCals.has(calKey) || regoAsked.has(calKey) || (held && Date.now() < held)) return;
+      regoAsked.add(calKey);
+      try {
+        const cal = await D.regoCal(serial, ms);
+        regoCals.set(calKey, cal || null); regoCalMiss.delete(calKey);
+        while (regoCals.size > 64) regoCals.delete(regoCals.keys().next().value);
+      } catch (e) {
+        regoCalMiss.set(calKey, Date.now() + RAW_RETRY);
+      } finally { regoAsked.delete(calKey); }
+    }
+
+    /** Asks for what the minute needs and is missing (Helios's pumpSky + pumpMosaic). `nextCams`: while playing in
+     *  hour 23, the cameras of the next day's hour 0 (its listing asked for by update). */
+    function pump(t, playing, cams, hour, dayMs, nextCams) {
       const now = Date.now();
       if (playing && lastPump) {
         const dWall = (now - lastPump.wall) / 1000, dData = (t - lastPump.t) / 1000;
@@ -225,43 +248,58 @@
           fetchMontages = false;
         }
       }
-      // montages: this hour, and while playing the next once playback will reach it within 10 s
+      // montages: this hour, and while playing the next once playback will reach it within 10 s — past 23 UT, the next
+      // day's hour 0 for its own cameras (the day's change used to blank the sky until that day's listing and tiles
+      // came in)
+      let next = null;
       if (fetchMontages) {
-        const hours = [hourStart];
-        if (playing && hour < 23) {
-          if (prefetchFor === hourStart + HOUR) hours.push(hourStart + HOUR);
-          else if (rate > 0 && (hourStart + HOUR - t) / 1000 / rate < PREFETCH_LEAD_S) { hours.push(hourStart + HOUR); prefetchFor = hourStart + HOUR; }
+        if (playing) {
+          if (prefetchFor === hourStart + HOUR || (rate > 0 && (hourStart + HOUR - t) / 1000 / rate < PREFETCH_LEAD_S)) {
+            prefetchFor = hourStart + HOUR;
+            next = hour < 23 ? { h: hourStart + HOUR, day: dayMs, cams } : { h: dayMs + DAY, day: dayMs + DAY, cams: nextCams || [] };
+          }
         } else prefetchFor = null;
-        const wanted = [];
-        for (const h of hours) for (const c of cams) wanted.push({ c, h, key: `${camKey(c)}|${h}` });
+        const wanted = cams.map(c => ({ c, h: hourStart, day: dayMs, key: `${camKey(c)}|${hourStart}` }));
+        if (next) for (const c of next.cams) wanted.push({ c, h: next.h, day: next.day, key: `${camKey(c)}|${next.h}` });
         cancelMontages(new Set(wanted.map(w => w.key)));
         for (const w of wanted) {
           if (montages.has(w.key) || montageAsk.has(w.key)) continue;
           const miss = montageMiss.get(w.key);
           if (miss && now < miss) { if (!playing && w.h === hourStart) later(miss - now + 50); continue; }
-          const l = lists.get(`${w.c.net}|${dayMs}`), url = l && l.bySite && l.bySite[w.c.site] && l.bySite[w.c.site][(w.h - dayMs) / HOUR];
+          const l = lists.get(`${w.c.net}|${w.day}`), url = l && l.bySite && l.bySite[w.c.site] && l.bySite[w.c.site][(w.h - w.day) / HOUR];
           if (!url) continue;
           const ac = new AbortController();
           montageAsk.set(w.key, ac);
           D.montage(url, ac.signal).then((px) => {
             if (montageAsk.get(w.key) === ac) montageAsk.delete(w.key);
             if (ac.signal.aborted) return;
-            if (!px) { montageMiss.set(w.key, Date.now() + (D.montageMiss(url) === "notFound" ? MONTAGE_NOT_FOUND : MONTAGE_RETRY)); bump(); return; }
+            if (!px) {
+              // dropped for an earlier caller that no longer wanted it (the request is shared): asked again at once
+              const why = D.montageMiss(url);
+              if (why !== "cancelled") montageMiss.set(w.key, Date.now() + (why === "notFound" ? MONTAGE_NOT_FOUND : MONTAGE_RETRY));
+              bump(); return;
+            }
             const m = SM().montagePixels(px.rgba, px.w, px.h, w.c.net);
             if (m) storeMontage(w.key, m);
             bump();
+          }).catch(() => {                                   // never left asked: asked again after a minute
+            if (montageAsk.get(w.key) === ac) montageAsk.delete(w.key);
+            if (!ac.signal.aborted) { montageMiss.set(w.key, Date.now() + MONTAGE_RETRY); bump(); }
           });
         }
       }
-      // lookups: THEMIS first (a cold start has its primary cameras up before the others take a share)
+      // lookups: THEMIS first (a cold start has its primary cameras up before the others take a share); the next day's
+      // with its hour-0 montages
       const lookupHeld = (k) => { const m = lookupMiss.get(k); return m && now < m; };
       const themisPending = cams.some(c => c.net === "themis" && !lookups.has(`${camKey(c)}|${dayMs}`) && !lookupHeld(`${camKey(c)}|${dayMs}`));
-      for (const c of cams) {
-        const k = `${camKey(c)}|${dayMs}`;
+      const lookupWant = cams.map(c => ({ c, day: dayMs }));
+      if (next && next.day !== dayMs) for (const c of next.cams) lookupWant.push({ c, day: next.day });
+      for (const { c, day } of lookupWant) {
+        const k = `${camKey(c)}|${day}`;
         if (lookups.has(k) || lookupAsk.has(k) || lookupHeld(k)) continue;
         if (c.net !== "themis" && themisPending) continue;
         lookupAsk.add(k);
-        D.lookupFor(c.net, c.site, dayMs + 12 * HOUR).then((l) => {
+        D.lookupFor(c.net, c.site, day + 12 * HOUR).then((l) => {
           lookupAsk.delete(k);
           if (l) { lookups.set(k, l); lookupMiss.delete(k); } else lookupMiss.set(k, Date.now() + LOOKUP_NOT_FOUND);
           bump();
@@ -280,20 +318,22 @@
       for (const c of wantRaw) {
         const key = `${camKey(c)}|${stamp}`, m = rawMiss.get(key);
         if (m && now < m) { if (m - now <= RAW_RETRY) later(m - now + 50); continue; }
-        if (rawFrames.has(key) || rawAsk.has(key)) continue;
+        const have = rawFrames.get(key);
+        if (have && c.net === "rego" && have.serial != null) {   // a calibration that could not be read: asked again
+          const ck = `${have.serial}|${dayMs}`, held = regoCalMiss.get(ck);
+          if (!regoCals.has(ck) && !regoAsked.has(ck)) {
+            if (held && now < held) later(held - now + 50);
+            else askCal(have.serial, dayMs, minuteStart).then(() => later(80));
+          }
+        }
+        if (have || rawAsk.has(key)) continue;
         const ac = new AbortController();
         rawAsk.set(key, ac);
         D.frame(c.net, c.site, minuteStart, { signal: ac.signal }).then(async (f) => {
           if (rawAsk.get(key) === ac) rawAsk.delete(key);
           const why = f ? null : D.frameMiss(c.net, c.site, minuteStart);
-          // REGO: the camera's calibration, once per serial (kept even if the minute moved on)
-          const calKey = f && f.serial != null ? `${f.serial}|${dayMs}` : null;
-          if (f && c.net === "rego" && calKey && !regoCals.has(calKey) && !regoAsked.has(calKey)) {
-            regoAsked.add(calKey);
-            const cal = await D.regoCal(f.serial, minuteStart);
-            regoCals.set(calKey, cal || null);
-            while (regoCals.size > 64) regoCals.delete(regoCals.keys().next().value);
-          }
+          // REGO: the camera's calibration, once per serial and day (kept even if the minute moved on)
+          if (f && c.net === "rego" && f.serial != null) await askCal(f.serial, dayMs, minuteStart);
           if (f) { rawFrames.set(key, f); while (rawFrames.size > 160) rawFrames.delete(rawFrames.keys().next().value); }
           else if (!ac.signal.aborted && why !== "cancelled") rawMiss.set(key, Date.now() + (why === "notFound" ? RAW_NOT_FOUND : RAW_RETRY));
           if (f || !ac.signal.aborted) later(80);           // frames that land within a moment of each other make one mosaic
@@ -324,8 +364,11 @@
       const block = clouds.get(Math.floor(t / HOUR) * HOUR) || null;
       const lit = LS() ? LS().illuminatedFraction(t) : 0;
       const skies = inputs.map(i => skyCondition(i.c, t, block, lit));
-      const key = `${line}|${dayMs}|${hour}|${minute}|${!!block}|` + inputs.map((i, k) =>
-        `${camKey(i.c)}@${i.lookup.id}${i.raw ? "R" : "M"}${i.pending ? "p" : ""}${i.cal ? "C" : ""}${skies[k].condition}`).join(",");
+      // the montages in hand and the montage scales measured are in the key: a THEMIS montage that came in after the
+      // camera's frame measures its scale only when the mosaic is built again (review of 2026-12-16)
+      const key = `${line}|${dayMs}|${hour}|${minute}|${!!block}|v${scaleVersion}|` + inputs.map((i, k) =>
+        `${camKey(i.c)}@${i.lookup.id}${i.raw ? "R" : "M"}${i.montage ? "m" : ""}${i.before ? "b" : ""}${i.after ? "a" : ""}`
+        + `${i.pending ? "p" : ""}${i.cal ? "C" : ""}${skies[k].condition}`).join(",");
       if (key === mosaicKey) return;
       mosaicKey = key;
       const summary = { time: stamp, raw: 0, montage: 0, drawn: {}, themisTiles: 0, themisLow: null, themisHigh: null,
@@ -465,7 +508,11 @@
       });
       made.sort((a, b) => a.layer - b.layer || a.order - b.order);
       Object.assign(kept, { camScales: out.camScales, tops: out.tops, softs: out.softs, scales: out.scales, skies: skiesKey, clear: clearNow });
-      for (const [id, s] of out.montageScales) { const old = kept.montageScales.get(id); if (!old || s.measured || !old.measured) kept.montageScales.set(id, s); }
+      for (const [id, s] of out.montageScales) {
+        const old = kept.montageScales.get(id);
+        if (s.measured && !(old && old.measured)) scaleVersion++;   // a camera-hour measured for the first time
+        if (!old || s.measured || !old.measured) kept.montageScales.set(id, s);
+      }
       while (kept.montageScales.size > 400) kept.montageScales.delete(kept.montageScales.keys().next().value);
       mosaic = { cams: made, summary };
     }
@@ -546,11 +593,23 @@
       if (!D || !SM()) return { mosaic: null, cams: [], captions: { sky: "Sky images · could not load" }, tables: null };
       const t = u.ms, dayMs = Math.floor(t / DAY) * DAY, hour = new Date(t).getUTCHours(), minute = new Date(t).getUTCMinutes();
       for (const n of LINES[u.line]) listing(n, t);
+      // playing through 23 UT: the next day's listing now, and its hour-0 cameras for the montages asked ahead
+      let nextCams = null;
+      if (u.playing && hour === 23) {
+        for (const n of LINES[u.line]) listing(n, dayMs + DAY);
+        nextCams = candidates(dayMs + DAY, u.line, u.sites, u.inView, MAX_PLAYING, 0);
+      }
       const cams = candidates(t, u.line, u.sites, u.inView, u.playing ? MAX_PLAYING : MAX_REST, hour);
-      pump(t, u.playing, cams, hour, dayMs);
+      pump(t, u.playing, cams, hour, dayMs, nextCams);
       build(t, u.line, cams, u.playing, dayMs, hour, minute);
-      const day = mosaic && mosaic.summary && Math.floor(mosaic.summary.time / DAY) * DAY === dayMs ? mosaic : null;
-      return { mosaic: day, cams, captions: captions(t, u.line, cams, dayMs), tables: viewingTables(), version };
+      let shown = mosaic && mosaic.summary && Math.floor(mosaic.summary.time / DAY) * DAY === dayMs ? mosaic : null;
+      if (shown && shown.cams.length) lastDrawn = { mosaic: shown, line: u.line };
+      else if (u.playing && lastDrawn && lastDrawn.line === u.line && t - dayMs < MIDNIGHT_HOLD
+               && Math.floor(lastDrawn.mosaic.summary.time / DAY) * DAY === dayMs - DAY
+               && (cams.length > 0 || LINES[u.line].some(n => !lists.has(`${n}|${dayMs}`)))) {
+        shown = lastDrawn.mosaic;                         // the day just changed: the last picture until the new day's draws
+      }
+      return { mosaic: shown, cams, captions: captions(t, u.line, cams, dayMs), tables: viewingTables(), version };
     }
     /** A station's sky note at the minute drawn (the hover card), or null. */
     const note = (site) => (mosaic && mosaic.summary.notes[site]) || null;

@@ -4081,7 +4081,7 @@
     // the view, and its time bar
     const scene = window.HSOView({
       root: body, S, stars, orbit: D.ctx.orbit, omni: D.ctx.omni, clock, stamp: (t) => `${clock(t).slice(0, 5)} UTC`, ...viewOpts(),
-      ...liveClicks((k) => open(k, scrubbed ? scene.time : null), body, () => scene),
+      ...liveClicks((k) => open(k, scrubbed ? scene.time : null), body, () => scene, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } }),
       onMMS: (n, t) => open(n, scrubbed ? t : null),
       onOther: (name, t) => {
         if (NOWM) { const k = representative(name); if (k && nowOK(k)) open(k, scrubbed ? t : null); else nowNote(name); return true; }
@@ -4389,6 +4389,11 @@
         if (typeof key === "number" && D.m.event.noMMS) continue;   // before MMS: no MMS windows
         if (Object.hasOwn(CRAFT, key)) open(key);
       }
+      // ?keogram=<site>: a click on a keogram beyond the loaded timeline moved the page's time; its window opens again
+      // (Helios keeps the window when it loads a track around that instant). Read once, then taken off the address.
+      const kq = new URLSearchParams(location.search).get("keogram"), kSite = LIVE && kq && (S.asi || []).find(x => x.code === kq.toLowerCase());
+      if (kq) { const u = new URL(location.href); u.searchParams.delete("keogram"); history.replaceState(history.state, "", u); }
+      if (kSite) keogramPanel(body, scene, kSite, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } });
     }
     if (D.m.event.noMMS) {                                 // before MMS: no MMS to click or compare; the other missions answer
       const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none";
@@ -4437,47 +4442,27 @@
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=39" } } : {};
   }
-  /** Live: a station's daily keogram (UCalgary's summary JPEG, 00–24 UT) over the HSO view, Helios's KeogramPanel in
-   *  brief, with a cursor at the view's time; a tab for each network that published one that day. */
-  const NET_LABEL = { themis: "THEMIS", rego: "REGO", trexRGB: "TREx RGB", smile: "SMILE" };
-  function keogramPanel(host, scene, site) {
-    const old = host.querySelector(".kg");
-    if (old) old.remove();
-    const nets = Object.keys(site.keo || {});
-    const el = document.createElement("div");
-    el.className = "kg";
-    const day = new Date(SRC.at).toISOString().slice(0, 10), dayStart = Date.parse(day + "T00:00:00Z");
-    if (!nets.length) {
-      el.innerHTML = `<div class="kg-h"><b>${site.code.toUpperCase()}</b><span>${esc(site.name)}</span><button class="kg-x" aria-label="Close">×</button></div><p class="kg-c">No keogram published for ${day}: the camera did not image that night, or UCalgary did not answer.</p>`;
-    } else {
-      el.innerHTML = `<div class="kg-h"><b>${site.code.toUpperCase()}</b><span>${esc(site.name)} · ${day} · 00–24 UT</span><button class="kg-x" aria-label="Close">×</button></div>
-        ${nets.length > 1 ? `<div class="kg-tabs">${nets.map((n, i) => `<button data-net="${esc(n)}" class="${i ? "" : "on"}">${esc(NET_LABEL[n] || n)}</button>`).join("")}</div>` : ""}
-        <div class="kg-img"><img alt="${esc(site.name)} keogram" src="${esc(site.keo[nets[0]])}"><i class="kg-cur"></i></div>
-        <div class="kg-ax">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span style="left:${h / 24 * 100}%">${String(h).padStart(2, "0")}</span>`).join("")}</div>
-        <p class="kg-c">${esc(NET_LABEL[nets[0]] || nets[0])} daily keogram · University of Calgary · the line is the view's time</p>`;
-      el.querySelectorAll("[data-net]").forEach(b => b.addEventListener("click", () => {
-        el.querySelectorAll("[data-net]").forEach(x => x.classList.toggle("on", x === b));
-        el.querySelector("img").src = site.keo[b.dataset.net];
-        el.querySelector(".kg-c").textContent = `${NET_LABEL[b.dataset.net] || b.dataset.net} daily keogram · University of Calgary · the line is the view's time`;
-      }));
-    }
-    el.querySelector(".kg-x").addEventListener("click", () => el.remove());
-    host.appendChild(el);
-    const cur = el.querySelector(".kg-cur");
-    const tick = () => {
-      if (!el.isConnected) return;
-      if (cur) {
-        const f = (T0 + scene.time * 1000 - dayStart) / 864e5;
-        cur.hidden = f < 0 || f > 1;
-        cur.style.left = `${clamp(f, 0, 1) * 100}%`;
-      }
-      requestAnimationFrame(tick);
-    };
-    tick();
+  /** Live: a station's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel), following the view's time.
+   *  `time`: the time machine — its span [s after T0] and move(t); a click on the keogram beyond the span moves the page's
+   *  time to that instant (?t=…), as Helios loads a track around it. */
+  function keogramPanel(host, scene, site, S, time) {
+    if (!window.Keogram) return;
+    window.Keogram.open(host, site, {
+      now: () => T0 + scene.time * 1000,
+      span: time ? () => [T0 + time.span[0] * 1000, T0 + time.span[1] * 1000] : null,
+      scrub: time && time.move ? (ms) => time.move((ms - T0) / 1000) : null,
+      jump: time && time.move ? (ms) => {
+        const u = new URL(location.href);
+        u.searchParams.set("t", new Date(Math.round(ms / 1000) * 1000).toISOString().replace(/\.\d+Z$/, "Z"));
+        u.searchParams.set("keogram", site.code);
+        location.assign(u);
+      } : null,
+      lists: S && S.keoLists, listsDay: S && S.asiDay,
+    });
   }
   /** The live view's extra handlers: Earth opens OMNI, an imager its keogram. */
-  function liveClicks(openKey, host, getScene) {
-    return LIVE ? { onEarth: () => openKey("idx"), onStation: (site) => keogramPanel(host, getScene(), site) } : {};
+  function liveClicks(openKey, host, getScene, S, time) {
+    return LIVE ? { onEarth: () => openKey("idx"), onStation: (site) => keogramPanel(host, getScene(), site, S, time) } : {};
   }
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const stamp = (t) => { const d = new Date(T0 + t * 1000); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()} · ${clock(t).slice(0, 5)} UTC`; };
@@ -4544,6 +4529,7 @@
     const ev = D.m.event;
     const app = { a: ev.focus[0], b: ev.focus[1], home: ev.focus.slice(), hover: null, hoverY: null, sel: null };
     let win = null, strip = null, scene = null, todo = new Set();
+    const keoTime = { span: ev.span, move: null };          // the keogram window's time machine (its move set with the time bar's)
     const flush = () => {
       if (todo.has("panel")) win.drawNow(); else if (todo.has("over")) win.panel.overlay();
       if (todo.has("strip")) strip.draw();
@@ -4611,7 +4597,7 @@
       if (!S) throw new Error("no scene");
       scene = window.HSOView({
         root: $("#scene-body"), S, stars, orbit: D.ctx.orbit, omni: D.ctx.omni, clock, stamp: (t) => `${clock(t).slice(0, 5)} UTC`, ...viewOpts(),
-        ...liveClicks((k) => { openPanel(); win.setCraft(k); }, $("#scene-body"), () => scene),
+        ...liveClicks((k) => { openPanel(); win.setCraft(k); }, $("#scene-body"), () => scene, S, keoTime),
         onMMS: (n) => { openPanel(); win.setCraft(n); },
         onOther: (name) => {
           const key = representative(name);
@@ -4642,6 +4628,7 @@
     const half = () => (app.b - app.a) / 2;
     const moveTo = (t) => { const h = half(); app.setFocus(t - h, t + h); };
     const stop = () => { playing = null; playBtn.classList.remove("on"); playBtn.setAttribute("aria-label", "Play"); };
+    keoTime.move = (t) => { stop(); moveTo(t); };
     slider.addEventListener("input", () => { stop(); moveTo(+slider.value); });
     playBtn.addEventListener("click", () => {
       if (playing) return stop();

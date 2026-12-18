@@ -600,7 +600,72 @@ function cornerError(f, s) {
   // A camera the skymap misplaces is moved (SNAP's skymaps put it at 62.52° N; it is at 63.56° N).
   const snap = fields(62.52, -110.89, 64);
   const ls = S.lookup(S.decodeSkymap(encodeStrided(snap, 2), { ...metaOf(snap, 2), site: "snap" }));
-  ok(!!ls && Math.abs(ls.siteLatDeg - 63.56) < 1e-9 && ls.id.endsWith("|fix1|s2"), "SNAP moved to 63.56° N");
+  ok(!!ls && Math.abs(ls.siteLatDeg - 63.56) < 1e-9 && ls.id.endsWith("|fix2|s2"), "SNAP moved to 63.56° N");
+  // MCGR moved 1.18° west (2026-12-16): the picture is moved, not turned. A camera at the corrected site seen through
+  // its own skymap gives the same lookup as the misplaced skymap moved there (one turn about the axis normal to both
+  // positions twisted it 1.05°: 0.57 px at this frame's rim, and 9783 cells drawn by one lookup only). The few cells
+  // left at the rim come from the file's 0.001° steps.
+  const mcgrAt = (lat, lon, site) => S.lookup(S.decodeSkymap(encodeStrided(fields(lat, lon, 64), 2), { ...metaOf(fields(lat, lon, 64), 2), site }));
+  const lm = mcgrAt(62.95, -154.42, "mcgr"), ld = mcgrAt(62.9532, -155.5961, "here");
+  ok(!!lm && lm.id.endsWith("|fix2|s2") && Math.abs(lm.siteLatDeg - 62.9532) < 1e-12 && Math.abs(lm.siteLonDeg + 155.5961) < 1e-12, "MCGR moved to 62.9532° N 155.5961° W");
+  const cm = compare(ld, lm);
+  ok(cm.onlyOne <= cm.both / 1000 && cm.worst <= 0.02, `MCGR moved = a camera at the new site: worst ${cm.worst.toFixed(4)} px, ${cm.onlyOne} of ${cm.both} cells drawn by one only`);
+}
+
+console.log("Moving a misplaced camera (UCalgarySkymapClient.rotation)");
+{
+  /** The point `g` [deg] from (lat, lon) toward azimuth `az` [deg, east of north] → [lat, lon]. */
+  const toward = (lat, lon, az, g) => {
+    const p = lat * D, a = az * D, gg = g * D;
+    const p2 = Math.asin(Math.sin(p) * Math.cos(gg) + Math.cos(p) * Math.sin(gg) * Math.cos(a));
+    return [p2 / D, lon + Math.atan2(Math.sin(a) * Math.sin(gg) * Math.cos(p), Math.cos(gg) - Math.sin(p) * Math.sin(p2)) / D];
+  };
+  /** Bearing [deg, 0…360] and central angle [deg] from (lat1, lon1) to (lat2, lon2). */
+  const bearing = (a, b) => {
+    const p1 = a[0] * D, p2 = b[0] * D, dl = (b[1] - a[1]) * D;
+    const az = Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) / D;
+    const g = Math.acos(Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl))) / D;
+    return { az: (az + 360) % 360, g };
+  };
+  const azDiff = (x, y) => Math.abs(((x - y + 540) % 360) - 180);
+  const g = S.gammaMax(5, 110) / D;                             // 6.682°: the edge of a 110-km lookup
+  near(g, 6.682, 5e-4, "the 110-km edge at 5°");
+  for (const [name, from, to] of [["MCGR", [62.95, -154.42], [62.9532, -155.5961]], ["SNAP", [62.52, -110.89], [63.56, -110.87]]]) {
+    const move = S.sphereRotation(from, to), site = move(from[0], from[1]);
+    near(site[0], to[0], 1e-9, `${name} site lat`); near(site[1], to[1], 1e-9, `${name} site lon`);
+    let worstAz = 0, worstG = 0;
+    for (const az of [0, 90, 180, 270]) {
+      const b = bearing(to, move(...toward(from[0], from[1], az, g)));
+      worstAz = Math.max(worstAz, azDiff(b.az, az)); worstG = Math.max(worstG, Math.abs(b.g - g));
+    }
+    ok(worstAz <= 1e-6, `${name}: points ${g.toFixed(3)}° out keep their azimuth (worst ${worstAz.toExponential(1)}°)`);
+    ok(worstG <= 1e-9, `${name}: and their distance (worst ${worstG.toExponential(1)}°)`);
+  }
+  // The single great-circle turn used until 2026-12-16, for comparison: MCGR's picture turned 1.047°; SNAP (moved
+  // north, 0.02° in longitude) barely changes, so it still moves as it did.
+  const oneTurn = (a, b) => {
+    const u = S.unit(a[0], a[1]), v = S.unit(b[0], b[1]);
+    const ax = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const s = Math.hypot(...ax), c = dot(u, v), k = ax.map(x => x / s);
+    return (lat, lon) => {
+      const p = S.unit(lat, lon), kxp = [k[1] * p[2] - k[2] * p[1], k[2] * p[0] - k[0] * p[2], k[0] * p[1] - k[1] * p[0]], kp = dot(k, p) * (1 - c);
+      const r = [0, 1, 2].map(i => p[i] * c + kxp[i] * s + k[i] * kp);
+      return [Math.asin(r[2]) / D, Math.atan2(r[1], r[0]) / D];
+    };
+  };
+  const twist = azDiff(bearing([62.9532, -155.5961], oneTurn([62.95, -154.42], [62.9532, -155.5961])(...toward(62.95, -154.42, 0, g))).az, 0);
+  near(twist, 1.047, 0.002, "the old single turn twisted MCGR by");
+  let snapWorst = 0;
+  const now = S.sphereRotation([62.52, -110.89], [63.56, -110.87]), then = oneTurn([62.52, -110.89], [63.56, -110.87]);
+  for (let az = 0; az < 360; az += 15) {
+    const p = toward(62.52, -110.89, az, g), a = now(...p), b = then(...p);
+    snapWorst = Math.max(snapWorst, bearing(a, b).g);
+  }
+  ok(snapWorst < 0.005, `SNAP as before: within ${snapWorst.toFixed(4)}° of the old move at the rim`);
+  const same = S.sphereRotation([60, -110], [60, -110]);
+  ok(same(61, -111)[0] === 61 && same(61, -111)[1] === -111, "no move: the identity");
+  const wrap = S.sphereRotation([60, 179.5], [60, -179.5]), w = wrap(60, 179.5);
+  ok(Math.abs(w[0] - 60) < 1e-9 && Math.abs(w[1] + 179.5) < 1e-9, "a move across 180° takes the short way");
 }
 
 console.log("The website's \"dir\" skymaps against the skymaps themselves (real installations)");
@@ -710,5 +775,43 @@ const timings = [];
   if (slow.length) console.log("  NOTE: a 512 × 512 build took more than 300 ms here: ship each installation's lookup table (encodeLookup) instead of its skymap, or build it in a Worker.");
 }
 
-console.log(`\n${passes} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+(async () => {
+  console.log("The website's adaptive raw-frame prefix (js/leo-sky-data.js: inflateFirstImage, adaptivePrefix)");
+  // What a frame took must be measured, not the bytes fed: the prefix asked next is 1.15 × that, so an overstated
+  // measure kept every THEMIS site at the 160 KB cap where 98–114 KB were needed (review of 2026-12-16). Node's own
+  // DecompressionStream is the page's inflater here; zlib finds the smallest prefix that holds frame 0.
+  // $ASI_FRAME_PREFIXES: a directory of real .pgm.gz prefixes to measure as well (THEMIS 160 KB, REGO 448 KB).
+  const LD = require("../js/leo-sky-data.js"), T = LD._test, fs = require("fs"), path = require("path");
+  const smallest = (gz) => {
+    let lo = 64, hi = gz.length;
+    const has = (n) => !!S.parseFirstPGM(new Uint8Array(zlib.gunzipSync(gz.subarray(0, n), { finishFlush: zlib.constants.Z_SYNC_FLUSH })));
+    if (!has(hi)) return null;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (has(m)) hi = m; else lo = m; }
+    return hi;
+  };
+  const cases = [["themis 256²", "themis", zlib.gzipSync(Buffer.concat([pgm(256, 256, 11), pgm(256, 256, 12)]))],
+                 ["rego 512²", "rego", zlib.gzipSync(Buffer.concat([pgm(512, 512, 21), pgm(512, 512, 22)]))]];
+  const dir = process.env.ASI_FRAME_PREFIXES;
+  if (dir && fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter(x => x.endsWith(".gz")).sort()) {
+    const b = fs.readFileSync(path.join(dir, f));
+    cases.push([f, b.length > (160 << 10) ? "rego" : "themis", b]);
+  }
+  for (const [name, net, gzAll] of cases) {
+    const cap = { themis: 160 << 10, rego: 448 << 10 }[net], gz = new Uint8Array(gzAll.subarray(0, Math.min(gzAll.length, cap)));
+    const need = smallest(Buffer.from(gz));
+    if (need == null) { ok(false, `${name}: frame 0 within the first ${cap} bytes`); continue; }
+    const { bytes, consumed } = await T.inflateFirstImage(gz);
+    ok(!!S.parseFirstPGM(bytes), `${name}: frame 0 inflated`);
+    ok(consumed >= 0.97 * need && consumed <= need + 8192, `${name}: measured ${consumed} bytes, ${need} needed (within one 8 KB step)`);
+    const next = T.adaptivePrefix(net, consumed);
+    ok(next < cap || Math.ceil(need * 1.15) > cap - (16 << 10), `${name}: next prefix ${next} under the ${cap} cap`);
+    ok(!!S.parseFirstPGM((await T.inflateFirstImage(gz.subarray(0, next))).bytes), `${name}: frame 0 from that prefix`);
+    if (dir) console.log(`  ${name}: measured ${consumed} of ${need} needed → next prefix ${next >> 10} KB`);
+  }
+  eq(T.adaptivePrefix("themis", 0), 160 << 10, "nothing measured yet: the first prefix");
+  eq(T.adaptivePrefix("themis", 20000), 64 << 10, "64 KB at least");
+  eq(T.adaptivePrefix("rego", 400 << 10), 448 << 10, "the cap at most");
+
+  console.log(`\n${passes} passed, ${fails} failed`);
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.log("  FAIL the async checks threw:", e); process.exit(1); });

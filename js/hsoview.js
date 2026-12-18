@@ -26,6 +26,7 @@
   const HELIO = { Juno: 0xF2C572, MAVEN: 0xFF9C7A, "STEREO-A": 0xE5533A, "Parker SP": 0xFFB066, "Solar Orbiter": 0xB07CFF };   // HeroOrbitCanvas.helioColor (STEREO-A red, as its coronagraph)
   const NET = { themis: 0x6CF0A8, rego: 0xFF6E6E, trexRGB: 0x7CC8FF, smile: 0xC8A2FF };
   const NET_NAME = { themis: "THEMIS", rego: "REGO", trexRGB: "TREx", smile: "SMILE" };
+  const NETS_ALL = ["themis", "rego", "trexRGB", "smile"];
   const CRAFT_RISE = 15, GROUP_RISE = 34;
 
   // ───────────────────────── the boundaries (MagnetosphereModel.swift) ─────────────────────────
@@ -2845,6 +2846,8 @@
     }
     const leoCv = document.createElement("canvas");
     let leoCache = null, stationMarks = [], dragging = false;
+    // the station card's: the footpoints each camera sees (drawFeet), and the card's last contents
+    let feetNotes = new Map(), stationKey = "";
     function drawLEO(ctx, dpr) {
       const e = P.earth, r = P.scale, lift = 1 + 110 / 6371.2;
       const glow = ctx.createRadialGradient(e[0], e[1], r * 0.98, e[0], e[1], r * 1.12);
@@ -2909,7 +2912,7 @@
         const M0 = frameAt("geo", time), g = 4.5 * DEG, at = (la, lo) => mul(M0, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         for (const s of S.asi) {
           const la = s.lat * DEG, lo = s.lon * DEG, n = at(la, lo);
-          if (dot(n, P.basis.toward) <= 0.02 || !(Math.asin(clamp(n[0], -1, 1)) / DEG < -12)) continue;
+          if (dot(n, P.basis.toward) <= 0.02 || !(Math.asin(clamp(n[0], -1, 1)) / DEG < -10)) continue;
           ctx.beginPath();
           for (let k = 0; k <= 48; k++) {
             const az = k / 48 * TAU, la2 = Math.asin(Math.sin(la) * Math.cos(g) + Math.cos(la) * Math.sin(g) * Math.cos(az));
@@ -2922,40 +2925,78 @@
         }
         drawSky(ctx);
       }
-      // the all-sky imagers running that day: filled where the sky is dark enough to image (Sun below −10°; live: −12°, Helios's)
+      // the all-sky imagers, as Helios's LEOStationMark: only sites with a camera in service, and once the day's listing is
+      // in, only those with a keogram that UT day (hso-live.js filters S.asi). Filled: the Sun more than 10° below the
+      // horizon there (GroundStationGeometry.imagerSunElevationDeg) AND the day's listing has the camera's keogram; hollow
+      // otherwise, its rim bright where it is dark enough. A site takes the color of its first camera with a keogram that
+      // day, else of its first in service.
       const M = frameAt("geo", time), taken = [];
       stationMarks = [];
       // with the mosaic, on the surface where the mosaic is laid (Helios, 2026-12-12); else at 110 km
-      const markLift = mosaicOn ? 1 : lift, ms = o.epochMs ? o.epochMs(time) : 0;
+      const markLift = mosaicOn ? 1 : lift, ms = o.epochMs ? o.epochMs(time) : 0, listed = S.asiListed || null;
+      const hovered = hover && hover.station;
       for (const s of S.asi) {
-        const p = mosaicOn && window.LeoSky ? LeoSky.position(s, s.nets.includes(skyNetFor(s)) ? skyNetFor(s) : s.nets[0], ms) : s;
+        const p = mosaicOn && window.LeoSky ? LeoSky.position(s, s.nets.includes(skyNetFor(s)) ? skyNetFor(s) : s.nets[0], ms)
+          : window.LeoSky && ms ? LeoSky.position(s, s.nets[0], ms) : s;
         const la = p.lat * DEG, lo = p.lon * DEG, n = mul(M, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         if (dot(n, P.basis.toward) <= 0.02) continue;
-        const q = P.pt(n.map(v => v * markLift)), elev = Math.asin(clamp(n[0], -1, 1)) / DEG, imaging = elev < (o.sky ? -12 : -10);
-        stationMarks.push({ s, q, elev, imaging, color: NET[s.nets[0]] ?? NET.themis, tag: mosaicOn && skyModel ? skyModel.conditionOf(s.code) : null });
+        const q = P.pt(n.map(v => v * markLift)), elev = Math.asin(clamp(n[0], -1, 1)) / DEG, dark = elev < -10;
+        // have: the cameras with a keogram that UT day, of those whose listing answered; null when none of them did
+        const nets = s.inService || s.nets, answered = listed ? nets.filter(k => listed[k]) : [];
+        const have = answered.length ? answered.filter(k => s.keo && s.keo[k]) : null;
+        const first = nets.find(k => !have || have.includes(k)) || nets[0];
+        stationMarks.push({ s, q, n, lat: p.lat, lon: p.lon, elev, dark, imaging: dark && !!have && have.length > 0, have, nets,
+                            color: NET[first] ?? NET.themis, tag: mosaicOn && skyModel ? skyModel.conditionOf(s.code) : null });
+      }
+      // each imaging camera's field of view, on the ground like the picture it outlines (LEOGlobe.drawFOV): faint, the rim
+      // carrying the shape. While sky images are drawn none is (each camera shows its own footprint), but a hovered
+      // station still shows its own.
+      const imagesShown = mosaicOn || (o.sky && skyLine === "white");
+      for (const m of stationMarks) {
+        const hov = m.s.code === hovered;
+        if (!(m.imaging || hov) || (imagesShown && !hov)) continue;
+        const nets = m.have || m.nets, regoOnly = nets.length > 0 && nets.every(k => k === "rego");
+        const g = window.SkyMosaic ? (regoOnly ? SkyMosaic.gammaMax(SkyMosaic.minElevationDeg("rego"), 230) : SkyMosaic.gammaMax(SkyMosaic.minElevationDeg("themis"), 110)) : 6.68 * DEG;
+        const la = m.lat * DEG, lo = m.lon * DEG, at = (a, b) => mul(M, [Math.cos(a) * Math.cos(b), Math.cos(a) * Math.sin(b), Math.sin(a)]);
+        ctx.beginPath();
+        let pen = false;
+        for (let k = 0; k <= 48; k++) {
+          const az = k / 48 * TAU, la2 = Math.asin(Math.sin(la) * Math.cos(g) + Math.cos(la) * Math.sin(g) * Math.cos(az));
+          const lo2 = lo + Math.atan2(Math.sin(az) * Math.sin(g) * Math.cos(la), Math.cos(g) - Math.sin(la) * Math.sin(la2)), v = at(la2, lo2);
+          if (P.depth(v) < 0.02) { pen = false; continue; }
+          const q = P.pt(v.map(c => c * markLift));
+          if (pen) ctx.lineTo(...q); else { ctx.moveTo(...q); pen = true; }
+        }
+        ctx.fillStyle = rgba(m.color, m.imaging ? 0.05 : 0.03); ctx.fill(); stroke(ctx, rgba(m.color, m.imaging ? 0.30 : 0.18), 0.7);
       }
       for (const m of stationMarks) {
-        const rr = hover && hover.station === m.s.code ? 6 : 4.2;
+        const rr = m.s.code === hovered ? 6 : 4.2;
         ctx.beginPath(); ctx.arc(m.q[0], m.q[1], rr, 0, TAU);
         if (m.imaging) { ctx.fillStyle = rgba(m.color); ctx.fill(); stroke(ctx, "rgba(255,255,255,0.85)", 0.8); }
-        else { ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill(); stroke(ctx, rgba(m.color, 0.45), 1.2); }
+        else { ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill(); stroke(ctx, rgba(m.color, m.dark ? 0.9 : 0.45), 1.2); }
         taken.push([m.q[0] - 5, m.q[1] - 5, 10, 10]);
       }
+      // codes, greedily: the hovered site, then imaging and THEMIS sites claim their places first; a label that would
+      // overlap a marker or an earlier label tries the other side, then above and below, and is otherwise left out — the
+      // hover card names every site anyway
       ctx.font = `600 8.5px ${MONO}`;
-      const order = stationMarks.slice().sort((a, b) => (a.imaging ? 0 : 2) + (a.s.nets[0] === "themis" ? 0 : 1) - ((b.imaging ? 0 : 2) + (b.s.nets[0] === "themis" ? 0 : 1)));
+      const rank = (m) => (m.s.code === hovered ? 0 : 4) + (m.imaging ? 0 : 2) + (m.nets[0] === "themis" ? 0 : 1);
+      const order = stationMarks.slice().sort((a, b) => rank(a) - rank(b) || (a.s.code < b.s.code ? -1 : a.s.code > b.s.code ? 1 : 0));
       for (const m of order) {
         const code = m.s.code.toUpperCase() + (m.tag === "cloudy" ? " cloudy" : ""), w = ctx.measureText(code).width, h = 9, p = m.q;
         for (const rc of [[p[0] + 7, p[1] - h / 2], [p[0] - 7 - w, p[1] - h / 2], [p[0] - w / 2, p[1] - 7 - h], [p[0] - w / 2, p[1] + 7]]) {
           if (rc[0] < 4 || rc[1] < 4 || rc[0] + w > P.W - 4 || rc[1] + h > P.H - 4) continue;
           if (taken.some(t => rc[0] < t[0] + t[2] && rc[0] + w > t[0] && rc[1] < t[1] + t[3] && rc[1] + h > t[1])) continue;
           ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.95)"; ctx.shadowBlur = 3;
-          text(ctx, code, rc[0], rc[1] + h / 2, `600 8.5px ${MONO}`, m.imaging ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)", "left");
+          text(ctx, code, rc[0], rc[1] + h / 2, `600 8.5px ${MONO}`, m.imaging || m.s.code === hovered ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)", "left");
           ctx.restore();
           taken.push([rc[0] - 1.5, rc[1] - 1, w + 3, h + 2]);
           break;
         }
       }
+      feetNotes = new Map();
       if (o.feet && window.FieldLines && fieldModel !== "off") drawFeet(ctx, taken);
+      stationCard();
       // the way to the Sun, at the limb
       const sq = P.pt([1, 0, 0]), dx = sq[0] - e[0], dy = sq[1] - e[1], ln = Math.hypot(dx, dy);
       if (ln > r * 0.6) {
@@ -2968,10 +3009,21 @@
       }
       // the legend
       if (P.W >= 420) {
-        const lines = ["ALL-SKY IMAGERS", "imaging now   daylight", `${stationMarks.length} in view · ${S.asi.length} that day`, "Drag to turn the globe"];
+        // Helios's LEO legend: the two marks, the networks in service that day, the day's keograms (LEOGlobe.statusLine)
+        // and what a click does; then the web's oval line, and with the mosaic its captions
+        const nets = S.asiNets || NETS_ALL.filter(k => S.asi.some(s => (s.inService || s.nets).includes(k)));
+        const dayMs = S.asiDay ?? (o.epochMs ? Math.floor(o.epochMs(time) / 864e5) * 864e5 : null);
+        const status = S.asiListed && window.Keogram && dayMs != null ? Keogram.legendStatus({
+          day: new Date(dayMs).toISOString().slice(0, 10), ms: dayMs, nets,
+          status: nets.some(k => S.asiListed[k]) ? "ready" : "offline",
+          counts: Object.fromEntries(nets.map(k => [k, S.asi.filter(s => s.keo && s.keo[k]).length])) }) : null;
+        const rows = [status, o.onStation ? "Click a station for its keogram" : "Hover a station for its details"].filter(Boolean);
+        const dy = 16 * rows.length;
         // with the mosaic: what is drawn, its scale (a ramp for white light and the red line) and the cameras' skies,
         // each wrapped to the box (Helios's skyCaption, scaleText and conditionText)
-        const cap = mosaicOn && skyNow ? skyNow.captions : null, w = cap ? Math.min(P.W - 24, 380) : 230;
+        const cap = mosaicOn && skyNow ? skyNow.captions : null;
+        ctx.font = `8.5px ${MONO}`;
+        const w = cap ? Math.min(P.W - 24, 380) : Math.min(P.W - 24, Math.max(230, 20 + Math.max(...rows.map(r => ctx.measureText(r).width))));
         const wrapped = [];
         if (cap) {
           ctx.font = `8.5px ${MONO}`;
@@ -2986,24 +3038,25 @@
             if (cur) wrapped.push([cur, ramp && !wrapped.some(l => l[1])]);
           }
         }
-        const x = 12, h = cap ? 74 + 6 + 11 * wrapped.length : o.sky ? 90 : 74, y = P.H - 80 - h;   // above the GSE axis glyph (its "GSE" at H − 67) and the time bar
+        const x = 12, h = (cap ? 74 + 6 + 11 * wrapped.length : o.sky ? 90 : 74) + dy, y = P.H - 80 - h;   // above the GSE axis glyph (its "GSE" at H − 67) and the time bar
         roundRect(ctx, x, y, w, h, 8); ctx.fillStyle = "rgba(11,11,14,0.86)"; ctx.fill(); stroke(ctx, rgba(DS.hairline, 0.12), 1);
-        text(ctx, lines[0], x + 10, y + 13, `700 9.5px ${MONO}`, rgba(DS.textSecondary), "left");
+        text(ctx, "ALL-SKY IMAGERS", x + 10, y + 13, `700 9.5px ${MONO}`, rgba(DS.textSecondary), "left");
         circle(ctx, x + 14, y + 30, 4, rgba(NET.themis)); ctx.beginPath(); ctx.arc(x + 14, y + 30, 4, 0, TAU); stroke(ctx, "rgba(255,255,255,0.85)", 0.8);
         text(ctx, "imaging now", x + 23, y + 30, `9.5px ${MONO}`, rgba(DS.textBright), "left");
-        ctx.beginPath(); ctx.arc(x + 112, y + 30, 4, 0, TAU); ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill(); stroke(ctx, rgba(NET.themis, 0.45), 1.2);
-        text(ctx, "daylight", x + 121, y + 30, `9.5px ${MONO}`, rgba(DS.textBright), "left");
+        ctx.beginPath(); ctx.arc(x + 112, y + 30, 4, 0, TAU); ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill(); stroke(ctx, rgba(NET.themis, 0.9), 1.2);
+        text(ctx, "not imaging now", x + 121, y + 30, `9.5px ${MONO}`, rgba(DS.textBright), "left");
         let lx = x + 10;
-        ctx.font = `9px ${MONO}`;                           // the networks recording that day (TREx and SMILE too, as in Helios)
-        for (const k of ["themis", "rego", "trexRGB", "smile"].filter(k => k === "themis" || S.asi.some(s => s.nets.includes(k)))) {
+        ctx.font = `9px ${MONO}`;                           // the networks with a camera in service that day, each in its marker color
+        for (const k of NETS_ALL.filter(k => nets.includes(k))) {
           circle(ctx, lx + 4, y + 46, 3.5, rgba(NET[k])); text(ctx, NET_NAME[k], lx + 11, y + 46, `9px ${MONO}`, rgba(DS.textSecondary), "left");
           lx += 11 + ctx.measureText(NET_NAME[k]).width + 14;
         }
+        rows.forEach((r, i) => text(ctx, r, x + 10, y + 62 + 16 * i, `8.5px ${MONO}`, rgba(i === rows.length - 1 ? DS.textMuted : DS.textSecondary2), "left"));
         const feetBy = fieldModel === "t89" ? `T89 Kp ${(S.kp ?? 2).toFixed(1)}` : fieldModel === "igrf" ? "feet IGRF alone" : "no feet traced";
-        text(ctx, o.feet ? (S.al != null ? `oval AL ${S.al} nT · ${feetBy}` : `Kp ${(S.kp ?? 2).toFixed(1)}: oval Starkov · ${feetBy}`) : `Kp ${(S.kp ?? 2).toFixed(1)} oval (Starkov 1994) · drag to turn`, x + 10, y + 62, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
+        text(ctx, o.feet ? (S.al != null ? `oval AL ${S.al} nT · ${feetBy}` : `Kp ${(S.kp ?? 2).toFixed(1)}: oval Starkov · ${feetBy}`) : `Kp ${(S.kp ?? 2).toFixed(1)} oval (Starkov 1994) · drag to turn`, x + 10, y + 62 + dy, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
         if (cap) {
           wrapped.forEach(([s, ramp], i) => {
-            const ly = y + 80 + 11 * i;
+            const ly = y + 80 + dy + 11 * i;
             let tx = x + 10;
             if (ramp) {                                     // the ramp the stretch maps onto: gray, or gist_heat for the red line
               for (let k = 0; k < 40; k++) {
@@ -3017,8 +3070,8 @@
             text(ctx, s, tx, ly, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
           });
         } else if (o.sky && skyLine === "white") {
-          for (let i = 0; i < 40; i++) { ctx.fillStyle = skyColor(i / 39); ctx.fillRect(x + 10 + i * 2, y + 74, 2, 7); }
-          text(ctx, `sky: ${skyShown} THEMIS camera${skyShown === 1 ? "" : "s"}, 1 min`, x + 96, y + 78, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
+          for (let i = 0; i < 40; i++) { ctx.fillStyle = skyColor(i / 39); ctx.fillRect(x + 10 + i * 2, y + 74 + dy, 2, 7); }
+          text(ctx, `sky: ${skyShown} THEMIS camera${skyShown === 1 ? "" : "s"}, 1 min`, x + 96, y + 78 + dy, `8.5px ${MONO}`, rgba(DS.textMuted), "left");
         }
       }
     }
@@ -3151,27 +3204,31 @@
         }
       }
       // the cameras that see a foot: the nearest per foot gets its field of view in the craft's color; every one a ring
-      const hits = new Map(), best = new Map();
+      // each camera where it stood then (FieldLineOverlay.conjugates: Athabasca's THEMIS camera sat 25 km off until 2019)
+      const hits = new Map(), best = new Map(), fms = o.epochMs ? o.epochMs(time) : 0;
+      const sitePos = new Map(S.asi.map(st => [st.code, window.LeoSky && fms ? LeoSky.position(st, st.nets[0], fms) : st]));
       for (const c of now.craft) for (const hemi of ["north", "south"]) {
         const f = c.line[hemi];
         if (!f) continue;
         for (const st of S.asi) {
-          const g = central(f.lat, f.lon, st.lat, st.lon);
+          const sp = sitePos.get(st.code), g = central(f.lat, f.lon, sp.lat, sp.lon);
           if (g > FOV_DEG) continue;
           if (!hits.has(st.code)) hits.set(st.code, { st, colors: [] });
           const hcol = hits.get(st.code).colors;
           if (!hcol.includes(c.color)) hcol.push(c.color);
           const k = `${c.id}|${hemi}`;
           if (!best.has(k) || g < best.get(k).g) best.set(k, { g, code: st.code, color: c.color });
+          if (!feetNotes.has(st.code)) feetNotes.set(st.code, []);
+          feetNotes.get(st.code).push({ label: c.label, hemi, g, color: c.color });
         }
       }
       const circled = new Map();
       for (const v of best.values()) if (!circled.has(v.code)) circled.set(v.code, v.color);
       for (const { st, colors } of hits.values()) {
-        const c0 = footPt(Mg, st.lat, st.lon);
+        const sp = sitePos.get(st.code), c0 = footPt(Mg, sp.lat, sp.lon);
         if (!c0.vis) continue;
         if (circled.has(st.code)) {
-          const col = circled.get(st.code), la = st.lat * DEG, lo = st.lon * DEG, gr = FOV_DEG * DEG;
+          const col = circled.get(st.code), la = sp.lat * DEG, lo = sp.lon * DEG, gr = FOV_DEG * DEG;
           ctx.beginPath();
           for (let k = 0; k <= 60; k++) {
             const az = k / 60 * TAU, la2 = Math.asin(Math.sin(la) * Math.cos(gr) + Math.cos(la) * Math.sin(gr) * Math.cos(az));
@@ -3263,7 +3320,7 @@
     function drawMosaic(ctx, dpr) {
       skyNow = null;
       if (!o.sky || skyLine === "off" || !window.LeoSky || !window.SkyMosaic || !window.LeoSkyData || !window.LeoSkyGL || !o.epochMs) return false;
-      if (skyGL === undefined) skyGL = LeoSkyGL.create();
+      if (skyGL === undefined) skyGL = LeoSkyGL.create({ onRestored: request });
       if (!skyGL) return false;
       if (!skyModel) { skyModel = LeoSky.create({ request }); LeoSkyData.configure({ onChange: request }); }
       const Mg = frameAt("geo", time);
@@ -3279,7 +3336,7 @@
         const c = skyGL.draw({ W: Math.round(P.W * dpr), H: Math.round(P.H * dpr), cx: P.earth[0] * dpr, cy: P.earth[1] * dpr, r: P.scale * dpr,
                                right: B.e, down: B.n.map(v => -v), toward: B.s, blend: show.skyBlend !== false, correct: false,
                                tables: skyNow.tables, cams: m.cams });
-        ctx.drawImage(c, 0, 0, P.W, P.H);
+        if (c) ctx.drawImage(c, 0, 0, P.W, P.H);                 // null while the GPU context is lost (redrawn when restored)
       }
       return true;
     }
@@ -3806,6 +3863,7 @@
       return best && best.d < 26 ? best : null;
     }
     function showCard(h) {
+      if (card.classList.contains("st")) { card.classList.remove("st"); stationKey = ""; }
       if (!h) { card.hidden = true; return; }
       const p = trackP[h.i], [name, col] = region(p, G.B), w = 158, hh = 58;
       card.innerHTML = `<p class="hc-r" style="--c:${rgba(col)}"><i></i>${name}</p>` +
@@ -3817,6 +3875,38 @@
       card.style.left = `${clamp(x, 6, P.W - w - 6)}px`;
       card.style.top = `${clamp(h.q[1] - 8, hh / 2 + 6, P.H - hh / 2 - 6) - hh / 2}px`;
       card.hidden = false;
+    }
+    /** The station hover card (Helios's LEOStationCard): which site, which cameras, and why its marker is filled or not.
+     *  Redrawn with the globe, so it follows the mark while the view turns or plays. */
+    function stationCard() {
+      const code = rung === "leo" && hover && hover.station, m = code ? stationMarks.find(x => x.s.code === code) : null;
+      if (!m || !window.Keogram) {
+        if (card.classList.contains("st")) { card.classList.remove("st"); card.hidden = true; stationKey = ""; }
+        return;
+      }
+      const listed = S.asiListed, sky = skyModel && skyModel.note(code), notes = sky ? [{ text: sky, color: "rgba(199,199,199,1)" }] : [];
+      // the footpoints this camera sees (FieldLineOverlayModel.stationNotes): nearest first, four at most, each in its
+      // craft's color; the elevation the camera sees 110 km at, tan e = (cos γ − R/(R+h)) / sin γ
+      const feet = (feetNotes.get(code) || []).slice().sort((a, b) => a.g - b.g), kR = 6371.2 / (6371.2 + 110);
+      for (const f of feet.slice(0, 4)) {
+        const el = Math.atan2(Math.cos(f.g * DEG) - kR, Math.sin(f.g * DEG)) / DEG;
+        notes.push({ text: `Conjugate: ${f.label} ${f.hemi} foot in view — ${f.g.toFixed(1)}° from its zenith, at ${el.toFixed(0)}° elevation (${fieldModel === "t89" ? "T89" : "IGRF"})`, color: rgba(f.color) });
+      }
+      if (feet.length > 4) notes.push({ text: `…and ${feet.length - 4} more footpoints`, color: rgba(DS.textMuted) });
+      const lines = Keogram.cardLines({
+        site: { code, cams: m.s.cams || [] }, lat: m.lat, lon: m.lon, elev: m.elev, nets: m.nets, have: m.have,
+        status: listed ? (m.nets.some(k => listed[k]) ? "ready" : "offline") : null,
+        day: S.asiDay != null ? new Date(S.asiDay).toISOString().slice(0, 10) : "", notes, clickable: !!o.onStation });
+      const html = `<p class="st-h"><i style="background:${rgba(m.color)}"></i><b>${esc(code.toUpperCase())}</b><span>${esc(m.s.name)}</span></p>` +
+        lines.map(l => `<p class="st-${l.k}"${l.k === "sun" ? ` style="color:${rgba(l.dark ? DS.green : DS.gold)}"` : l.color ? ` style="color:${l.color}"` : ""}>${esc(l.text)}</p>`).join("");
+      if (html !== stationKey) { card.innerHTML = html; stationKey = html; }
+      card.classList.add("st"); card.style.borderColor = rgba(m.color, 0.5); card.hidden = false;
+      // right of the mark, or left where that leaves the view; kept 8 px inside it (LEOGlobe.cardPosition)
+      const w = card.offsetWidth, h = card.offsetHeight;
+      let x = m.q[0] + 16;
+      if (x + w > P.W - 8) x = m.q[0] - 16 - w;
+      card.style.left = `${clamp(x, 8, Math.max(8, P.W - w - 8))}px`;
+      card.style.top = `${clamp(m.q[1] - h / 2, 8, Math.max(8, P.H - h - 8))}px`;
     }
     let drag = null, toastTimer = 0;
     function say(msg, ms = 2600) {
@@ -3864,14 +3954,14 @@
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
       cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? feetNow.model : ""}`
         : h ? (h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
-        ? `${h.ring.name} · ${h.ring.m.s.nets.map(k => NET_NAME[k]).join(" + ")} · Sun ${h.ring.m.elev.toFixed(0)}° · ${h.ring.m.imaging ? "imaging" : "daylight"}`
-          + (skyModel && skyModel.note(h.ring.code) ? ` · ${skyModel.note(h.ring.code)}` : "")
+        ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "sun" ? "The Sun · open SDO's images" : `Open ${h.ring.name} data window`) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
       const prev = hover;
       hover = h && h.ring ? { ring: h.ring, station: h.ring.code } : null;
-      showCard(h || rung === "leo" || rung === "sun" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury" ? null : nearestOrbit(x, y));
+      if (rung === "leo" && hover) stationCard();          // the station card (redrawn with the globe too)
+      else showCard(h || rung === "leo" || rung === "sun" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury" ? null : nearestOrbit(x, y));
       if ((prev && prev.ring) !== (hover && hover.ring)) request();
     });
     const end = (e) => {
@@ -3951,7 +4041,7 @@
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") craftCard.hidden = true; });
       cv.addEventListener("pointerdown", () => { craftCard.hidden = true; });
     }
-    cv.addEventListener("pointerleave", () => { if (!drag) { card.hidden = true; if (hover) { hover = null; request(); } } });
+    cv.addEventListener("pointerleave", () => { if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } } });
 
     // ── the view presets (Top · XY, Side · XZ, Front · YZ, 3D), eased like the app's ──
     const PRESETS = { top: [0, 0], side: [0, Math.PI / 2], front: [Math.PI / 2, Math.PI / 2], "3d": [-0.5, 0.95] };
@@ -4105,6 +4195,8 @@
     return {
       get time() { return time; },
       setTime(t) { time = t; request(); },
+      /** Checks (live): the LEO view's station marks as last drawn — code, canvas x/y (CSS px), filled or not, Sun elevation. */
+      get stationMarks() { return stationMarks.map(m => ({ code: m.s.code, x: m.q[0], y: m.q[1], imaging: m.imaging, dark: m.dark, elev: m.elev })); },
       setView(key, on) { show[key] = on; request(); },
       /** The LEO view's sky images: "off", "white" (THEMIS), "color" (TREx RGB and SMILE) or "red" (REGO). */
       setSkyLine(l) { if (["off", "white", "color", "red"].includes(l) && l !== skyLine) { skyLine = l; request(); } },

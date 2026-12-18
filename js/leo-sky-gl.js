@@ -154,39 +154,54 @@
     return s;
   }
 
-  /** A renderer on its own canvas, or null where WebGL2 cannot be had (the page then draws no full-resolution mosaic). */
-  function create() {
+  /** A renderer on its own canvas, or null where WebGL2 cannot be had (the page then draws no full-resolution mosaic).
+   *  A lost context (the GPU reset, or the browser reclaiming it) draws nothing until it is restored; then the program,
+   *  buffers and textures are made again, every slot is sent again, and `opts.onRestored()` asks for a frame. */
+  function create(opts = {}) {
     const canvas = (typeof document !== "undefined") ? document.createElement("canvas") : null;
     if (!canvas) return null;
     const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
     if (!gl) return null;
-    let prog;
-    try {
-      prog = gl.createProgram();
-      gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
-      gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
-      gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-    } catch (e) { console.warn("LEO sky: WebGL2 program failed", e); return null; }
-    const U = (n) => gl.getUniformLocation(prog, n);
-    const loc = { geom: U("uGeom"), right: U("uRight"), down: U("uDown"), toward: U("uToward"), sky: U("uSky"),
-                  img: U("uImg"), lut: U("uLut"), tables: U("uTables") };
-    const vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const aPos = gl.getAttribLocation(prog, "aPos");
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-    const ubo = gl.createBuffer(), camData = new Float32Array(MAX_CAMS * CAM_VEC4 * 4);
-    gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
-    gl.bufferData(gl.UNIFORM_BUFFER, camData.byteLength, gl.DYNAMIC_DRAW);
-    gl.uniformBlockBinding(prog, gl.getUniformBlockIndex(prog, "Cams"), 0);
-
+    const camData = new Float32Array(MAX_CAMS * CAM_VEC4 * 4);
     // ── slots (LEOGlobeGPU.SkySlots): textures arrays whose slices are kept by image serial / lookup id ──
     const imgSlots = { tex: null, w: 0, h: 0, n: 0, keys: [] }, lutSlots = { tex: null, N: 0, n: 0, keys: [] };
     let tablesTex = null, tablesKey = null, lastUsed = Date.now();
+    let prog = null, loc = null, vao = null, ubo = null, lost = false;
+    /** The program, the triangle and the uniform buffer; the textures are made when first wanted. → false on failure. */
+    function init() {
+      try {
+        prog = gl.createProgram();
+        gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
+        gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      } catch (e) { console.warn("LEO sky: WebGL2 program failed", e); prog = null; return false; }
+      const U = (n) => gl.getUniformLocation(prog, n);
+      loc = { geom: U("uGeom"), right: U("uRight"), down: U("uDown"), toward: U("uToward"), sky: U("uSky"),
+              img: U("uImg"), lut: U("uLut"), tables: U("uTables") };
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const aPos = gl.getAttribLocation(prog, "aPos");
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      ubo = gl.createBuffer();
+      gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
+      gl.bufferData(gl.UNIFORM_BUFFER, camData.byteLength, gl.DYNAMIC_DRAW);
+      gl.uniformBlockBinding(prog, gl.getUniformBlockIndex(prog, "Cams"), 0);
+      return true;
+    }
+    /** Forgets every GPU object (they died with the context): the slots and tables are sent again when next drawn. */
+    function forget() {
+      Object.assign(imgSlots, { tex: null, w: 0, h: 0, n: 0, keys: [] });
+      Object.assign(lutSlots, { tex: null, N: 0, n: 0, keys: [] });
+      tablesTex = null; tablesKey = null; imgScale.clear();
+    }
+    if (!init()) return null;
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost = true; forget(); }, false);
+    canvas.addEventListener("webglcontextrestored", () => { forget(); lost = !init(); if (!lost && opts.onRestored) opts.onRestored(); }, false);
     function ensureImages(w, h, n) {
       if (imgSlots.tex && imgSlots.w >= w && imgSlots.h >= h && imgSlots.n >= n) return false;
       if (imgSlots.tex) gl.deleteTexture(imgSlots.tex);
@@ -271,9 +286,10 @@
      * right, down, toward (unit vectors, Earth-fixed), blend, correct, tables (Float32Array 92 × networks),
      * cams: [{ image {width, height, rgba, serial}, lookup {id, size, uv}, k: the six vec4 of the camera (see the
      * shader; image/lookup slots and the half-float scale are filled in here) }] } — the cameras already in layer
-     * order, lowest first. Returns the canvas.
+     * order, lowest first. Returns the canvas, or null while the context is lost.
      */
     function draw(o) {
+      if (lost || gl.isContextLost() || !prog) return null;
       lastUsed = Date.now();
       if (canvas.width !== o.W || canvas.height !== o.H) { canvas.width = o.W; canvas.height = o.H; }
       gl.viewport(0, 0, o.W, o.H);
@@ -308,12 +324,14 @@
     }
     /** Lets the GPU memory go (the app releases its slots 10 s after the last mosaic). */
     function release() {
-      if (imgSlots.tex) gl.deleteTexture(imgSlots.tex);
-      if (lutSlots.tex) gl.deleteTexture(lutSlots.tex);
+      if (!lost) {
+        if (imgSlots.tex) gl.deleteTexture(imgSlots.tex);
+        if (lutSlots.tex) gl.deleteTexture(lutSlots.tex);
+      }
       imgSlots.tex = null; lutSlots.tex = null; imgScale.clear();
     }
     setInterval(() => { if (imgSlots.tex && Date.now() - lastUsed > 10000) release(); }, 5000);
-    return { draw, release, canvas, gl, MAX_CAMS };
+    return { draw, release, canvas, gl, MAX_CAMS, lost: () => lost || gl.isContextLost() };
   }
 
   const api = { create, MAX_CAMS };

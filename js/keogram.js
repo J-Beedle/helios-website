@@ -1,0 +1,703 @@
+/* Helios Live's keogram window, as Helios draws it (MMSTrackerMac/Screens/KeogramPanel.swift, MMSTrackerCore
+ * KeogramClient/KeogramLayout/MontageLayout/AllSkySites; docs/KEOGRAMS.md), and the text of the LEO view's station
+ * hover card (LEOGlobe.swift LEOStationCard) and legend line.
+ *
+ * A keogram is a whole night in one picture: from each all-sky frame only the north–south line of pixels through the
+ * zenith is kept, and those lines are laid side by side in time — x is UT, y runs from the southern horizon (bottom)
+ * to the northern (top). Playback is a cursor sliding across a still image; the moving picture is the all-sky frame
+ * under it, cut from the camera's hourly montage.
+ *
+ *   - UCalgary's daily summaries paint the hours a camera was not running white. A column is blank when ≥ 98 % of its
+ *     pixels are near-white (R, G and B ≥ 235); blank columns are made transparent, so the dark plot shows instead,
+ *     and recorded: the night's extent and "was it imaging at the cursor" both come from the image itself.
+ *   - Night (on by default) crops the keogram to the hours the camera ran, ±20 min, never under 3 h.
+ *   - Brighten (on by default; KeogramStretch): UCalgary's summaries use little of the 8-bit range (ATHA THEMIS
+ *     2024-05-11: brightest pixel 53 of 255), so each day's keogram is multiplied by one gain that shows its brightest
+ *     0.5 % as white, at most 8×. A pixel's brightness is the largest of R, G and B, so color keograms keep their hues.
+ *   - Column c is the camera's mean over [120c, 120c + 60) s, drawn centered at 120c + 30 s (KeogramLayout
+ *     .columnLeadSeconds).
+ *   - A click or drag moves the HSO time machine there (a drag at most 20 times a second); a click released outside the
+ *     loaded timeline moves the page's time to that instant.
+ *   - The all-sky frame is the cursor minute's tile of the hour's montage (10 × 6 one-minute tiles). The day's montages
+ *     are fetched once as a strip, nearest the cursor first, three at a time, 18 kept.
+ *
+ * Every request goes through js/leo-sky-data.js's gate (≤ 3 in flight, ≤ 3 a second, UCalgary's rests honored).
+ * Pure parts are exported for tools/keogram_check.js.
+ */
+(function (root) {
+  "use strict";
+  const DAY = 864e5, HOUR = 3600e3, DEG = Math.PI / 180;
+  const NETS = ["themis", "rego", "trexRGB", "smile"];
+  /** AllSkyNetwork.label / .shortLabel; LEOPalette.color. */
+  const LABEL = { themis: "THEMIS ASI", rego: "REGO", trexRGB: "TREx RGB", smile: "SMILE ASI" };
+  const SHORT = { themis: "THEMIS", rego: "REGO", trexRGB: "TREx", smile: "SMILE" };
+  const COLOR = { themis: "#6CF0A8", rego: "#FF6E6E", trexRGB: "#7CC8FF", smile: "#C8A2FF" };
+  /** AllSkyNetwork.blurb: one line on what the camera sees (the chips' tooltips). */
+  const BLURB = {
+    themis: "THEMIS ground-based all-sky imager: an unfiltered (white-light) camera, 256 × 256 px every 3 s — NASA THEMIS with the University of Calgary.",
+    rego: "Redline Geospace Observatory: a 630.0 nm imager — the atomic-oxygen red line, emitted near 250 km and driven mostly by soft electron precipitation; every 3 s.",
+    trexRGB: "Transition Region Explorer RGB: a true-color imager — the green (557.7 nm) and red (630.0 nm) oxygen lines and blue N₂⁺ in one camera; every 3 s.",
+    smile: "SMILE all-sky imager array: color all-sky cameras operated by the University of Calgary, funded by the Canadian Space Agency.",
+  };
+  /** AllSkyNetwork.acknowledgment: what each data provider asks users to print, as published (read 2026-10-09; the
+   *  TREx RGB citation's year re-read 2026-12-07). */
+  const ACK = {
+    themis: "We acknowledge NASA contract NAS5-02099 and V. Angelopoulos for use of data from the THEMIS Mission. Specifically: S. Mende and E. Donovan for use of the ASI data, the CSA for logistical support in fielding and data retrieval from the GBO stations, and NSF for support of GIMNAST through grant AGS-1004736.",
+    rego: "Spanswick, E., & Donovan, E. (2014). Redline Geospace Observatory (REGO) dataset [Data set]. University of Calgary. https://doi.org/10.11575/Z7X6-5C42 — REGO is a University of Calgary project funded primarily via the Canada Foundation for Innovation and the Canadian Space Agency, operated by Space Environment Canada with the support of the CSA.",
+    trexRGB: "Spanswick, E., & Donovan, E. (2023). Transition Region Explorer - RGB Dataset [Data set]. University of Calgary. https://doi.org/10.11575/4P8E-1K65 — TREx RGB is a University of Calgary project funded primarily via the Canada Foundation for Innovation and the Canadian Space Agency, operated by Space Environment Canada with the support of the CSA.",
+    smile: "Spanswick, E., & Donovan, E. (2025). SMILE All Sky Imager Dataset [Data set]. University of Calgary. https://doi.org/10.11575/QKVX-TH24 — the SMILE All-Sky Imager array is a University of Calgary project funded primarily by the Canadian Space Agency.",
+  };
+  /** AllSkySite.note: a caveat worth a line in the tooltip. */
+  const NOTE = {
+    atha: "Skymaps before 2019-10-02 place the THEMIS camera at 54.72°N 113.31°W; later ones at the observatory, 54.60°N 113.64°W.",
+    kakt: "Kaktovik, Alaska (the UCalgary site list says “AB”).",
+  };
+  /** AllSkySites.firstLight: the first camera of any network (THEMIS ASI, December 2005). */
+  const FIRST_LIGHT = Date.UTC(2005, 11, 1);
+  /** GroundStationGeometry: dark (−12°), and dark enough for the cameras to record (−10°; they start at about −11°). */
+  const DARK_DEG = -12, IMAGER_DEG = -10;
+  const COLUMN_LEAD_S = 30, SHEET_CAP = 18, KEO_HEIGHT = 196;
+  const C = { well: "#050506", hair: "rgba(240,240,250,0.10)", muted: "#6C6C74", sec: "#AEAEB6", sec2: "#919199", gold: "#FFC44D", green: "#34D27B" };
+  const MONO = 'ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace';
+  const UI = 'Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+
+  // ───────────────────────── dates ─────────────────────────
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayStart = (ms) => Math.floor(ms / DAY) * DAY;
+  const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const hhmmss = (ms) => new Date(ms).toISOString().slice(11, 19);
+  const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
+  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+  /** String(format: "%+.0f"), as Helios prints a Sun elevation. */
+  const signed0 = (v) => { const r = Math.round(v); return (v < 0 || Object.is(r, -0) ? "-" : "+") + Math.abs(r); };
+
+  // ───────────────────────── the camera table (asi-sites.json cams: [network, first month, last month]) ─────────────────────────
+  const monthMs = (ym, next) => Date.UTC(Math.floor(ym / 100), (ym % 100) - 1 + (next ? 1 : 0), 1);
+  /** AllSkyCamera.from / .until (the first instant after its last month; null while it still records). */
+  const camFrom = (c) => monthMs(c[1]);
+  const camUntil = (c) => (c[2] >= 999900 ? null : monthMs(c[2], true));
+  /** AllSkyCamera.span: "THEMIS ASI 2005–2019", "SMILE ASI since 2024". */
+  function camSpan(c) {
+    const y0 = Math.floor(c[1] / 100), u = camUntil(c);
+    if (u == null) return `${LABEL[c[0]]} since ${y0}`;
+    const y1 = new Date(u - 1000).getUTCFullYear();
+    return y1 === y0 ? `${LABEL[c[0]]} ${y0}` : `${LABEL[c[0]]} ${y0}–${y1}`;
+  }
+  /** AllSkySite.spans: "THEMIS ASI since 2005 · TREx RGB since 2021". */
+  const spans = (site) => (site.cams || []).map(camSpan).join(" · ");
+  /** The site's cameras in service on the UT day of `ms` (KeogramPanel.inService). */
+  function inServiceOnDay(site, ms) {
+    const d0 = dayStart(ms);
+    return (site.cams || []).filter(c => camFrom(c) < d0 + DAY && (camUntil(c) == null || camUntil(c) > d0)).map(c => c[0]);
+  }
+  /** The cameras recording at the instant `ms` (AllSkySite.networks(at:)). */
+  const networksAt = (site, ms) => (site.cams || []).filter(c => ms >= camFrom(c) && (camUntil(c) == null || ms < camUntil(c))).map(c => c[0]);
+  /** Where the site's `net` camera stood at `ms` (AllSkySite.position; null `net`: its first camera recording then). */
+  function position(site, ms, net) {
+    const n = net || networksAt(site, ms)[0] || (site.cams && site.cams[0] && site.cams[0][0]) || "themis";
+    return root.LeoSky && root.LeoSky.position ? root.LeoSky.position(site, n, ms) : { lat: site.lat, lon: site.lon };
+  }
+  const coordText = (lat, lon) => `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? "N" : "S"} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? "E" : "W"}`;
+
+  // ───────────────────────── the Sun ─────────────────────────
+  /** The Sun's elevation [deg] at a ground point: the Astronomical Almanac's low-precision solar coordinates
+   *  (±0.01° from 1950 to 2050) and GMST. */
+  function sunElevationDeg(latDeg, lonDeg, ms) {
+    const n = ms / DAY + 2440587.5 - 2451545.0;
+    const L = 280.460 + 0.9856474 * n, g = (357.528 + 0.9856003 * n) * DEG;
+    const lam = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG, eps = (23.439 - 0.0000004 * n) * DEG;
+    const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+    const gmst = (18.697374558 + 24.06570982441908 * n) * 15 * DEG;
+    const H = gmst + lonDeg * DEG - ra, phi = latDeg * DEG;
+    return Math.asin(clamp(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H), -1, 1)) / DEG;
+  }
+  /** LEOStationCard.sunLine. */
+  function sunLine(el) {
+    const what = el < DARK_DEG ? "dark" : el < IMAGER_DEG ? "twilight, dark enough to record" : el < 0 ? "twilight" : "daylight";
+    return `Sun ${signed0(el)}° · ${what}`;
+  }
+
+  // ───────────────────────── the hover card and the legend ─────────────────────────
+  /** LEOStationCard.dataLine. status: "loading" | "offline" | "ready"; nets: the cameras in service; have: those with a
+   *  keogram that UT day (null: not known). */
+  function dataLine(status, day, nets, have) {
+    if (status === "offline") return "Keogram listing unavailable (offline?)";
+    if (status !== "ready") return "Checking the day's keograms…";
+    const got = nets.filter(n => have && have.includes(n));
+    return got.length ? `Keogram ${day} UT: ${got.map(n => SHORT[n]).join(" · ")}` : `No keogram on ${day} UT`;
+  }
+  /** Every line of LEOStationCard, top to bottom: [{ k, text }] (k: "spans", "coords", "sun" (+ dark), "data", "note",
+   *  "overlay" (+ color), "click"). The first line, the code and name, is the caller's. `notes`: what an overlay adds
+   *  (the camera's sky, the footpoints it sees), each a string or { text, color }. */
+  function cardLines(o) {
+    const out = [{ k: "spans", text: spans(o.site) }, { k: "coords", text: coordText(o.lat, o.lon) },
+                 { k: "sun", text: sunLine(o.elev), dark: o.elev < IMAGER_DEG }];
+    if (o.status) out.push({ k: "data", text: dataLine(o.status, o.day, o.nets, o.have) });
+    if (NOTE[o.site.code]) out.push({ k: "note", text: NOTE[o.site.code] });
+    for (const n of o.notes || []) out.push(typeof n === "string" ? { k: "overlay", text: n } : { k: "overlay", text: n.text, color: n.color });
+    if (o.clickable) out.push({ k: "click", text: "Click for the keogram" });
+    return out;
+  }
+  /** LEOGlobe.statusLine: the legend's line on the day's keograms. counts: { network: sites with a keogram }. */
+  function legendStatus(o) {
+    const day = o.day;
+    if (!o.nets.length) return o.ms < FIRST_LIGHT ? `${day} UT · no all-sky cameras before Dec 2005` : `${day} UT · no camera in service`;
+    if (o.status === "offline") return `${day} UT · UCalgary unreachable`;
+    if (o.status !== "ready") return `${day} UT · asking UCalgary…`;
+    const parts = NETS.filter(n => (o.counts[n] || 0) > 0).map(n => `${o.counts[n]} ${SHORT[n]}`);
+    return parts.length ? `${day} UT keograms: ${parts.join(" · ")}` : `${day} UT · no camera recorded that day`;
+  }
+
+  // ───────────────────────── the keogram image ─────────────────────────
+  /** KeogramImage.process: blank columns (≥ 98 % near-white) made transparent in `rgba` (w × h, RGBA) → hasData. */
+  function maskBlank(rgba, w, h) {
+    const has = new Uint8Array(w);
+    for (let x = 0; x < w; x++) {
+      let bright = 0;
+      for (let y = 0; y < h; y++) {
+        const i = (y * w + x) * 4;
+        if (rgba[i] >= 235 && rgba[i + 1] >= 235 && rgba[i + 2] >= 235) bright++;
+      }
+      if (bright * 50 >= h * 49) {
+        for (let y = 0; y < h; y++) { const i = (y * w + x) * 4; rgba[i] = rgba[i + 1] = rgba[i + 2] = rgba[i + 3] = 0; }
+      } else has[x] = 1;
+    }
+    return has;
+  }
+  /** KeogramStretch: the share of the camera's pixels at or below the value shown as white; the largest gain; the
+   *  smallest gain worth a second picture. */
+  const STRETCH = { percentile: 0.995, maxGain: 8, minGain: 1.05 };
+  /** KeogramStretch.gain: 255 over the percentile's value of a 256-bin brightness histogram, between 1 and maxGain. */
+  function stretchGain(hist) {
+    let total = 0;
+    for (const n of hist) total += n;
+    if (!total) return 1;
+    const need = total * STRETCH.percentile;
+    let seen = 0;
+    for (let v = 0; v < hist.length; v++) {
+      seen += hist[v];
+      if (seen >= need) return Math.min(STRETCH.maxGain, Math.max(1, 255 / Math.max(v, 1)));
+    }
+    return 1;
+  }
+  /** The brightness histogram (largest of R, G, B) of the columns the camera ran. */
+  function brightnessHistogram(rgba, w, h, has) {
+    const hist = new Array(256).fill(0);
+    for (let x = 0; x < w; x++) {
+      if (!has[x]) continue;
+      for (let y = 0; y < h; y++) { const i = (y * w + x) * 4; hist[Math.max(rgba[i], rgba[i + 1], rgba[i + 2])]++; }
+    }
+    return hist;
+  }
+  /** A copy of `rgba` with R, G and B multiplied by `gain` (KeogramStretch.table); alpha kept, so blank columns stay
+   *  transparent. */
+  function brighten(rgba, gain) {
+    const lut = new Uint8ClampedArray(256), out = new Uint8ClampedArray(rgba.length);
+    for (let v = 0; v < 256; v++) lut[v] = Math.round(v * gain);
+    for (let i = 0; i < rgba.length; i += 4) { out[i] = lut[rgba[i]]; out[i + 1] = lut[rgba[i + 1]]; out[i + 2] = lut[rgba[i + 2]]; out[i + 3] = rgba[i + 3]; }
+    return out;
+  }
+  /** The footer's brightness line (KeogramPanel.brightnessNote). */
+  function brightnessNote(gain, hasBright, on) {
+    if (!hasBright) return "As published: the file already reaches white";
+    return on ? `Brightened ×${gain.toFixed(1)}: the day's brightest 0.5 % shown as white` : "As published";
+  }
+  const firstCol = (has) => { const i = has.indexOf(1); return i < 0 ? null : i; };
+  const lastCol = (has) => { const i = has.lastIndexOf(1); return i < 0 ? null : i; };
+  /** KeogramStrip.window: [t0, t1] s after 00:00 UT shown across the width — the hours the camera ran ±20 min (never
+   *  under 3 h), or the whole day. */
+  function nightWindow(has, nightOnly) {
+    const spc = 86400 / Math.max(has.length, 1), f = firstCol(has), l = lastCol(has);
+    if (!nightOnly || f == null) return { t0: 0, t1: 86400 };
+    let a = f * spc - 1200, b = (l + 1) * spc + 1200;
+    if (b - a < 3 * 3600) { const m = (a + b) / 2; a = m - 5400; b = m + 5400; }
+    return { t0: Math.max(0, a), t1: Math.min(86400, b) };
+  }
+  /** KeogramLayout.column(atSecond:width:): the column nearest `sec` s after 00:00 UT, clamped to the day. */
+  function column(sec, width) {
+    if (width <= 0) return 0;
+    return clamp(Math.floor((sec + COLUMN_LEAD_S) / 86400 * width), 0, width - 1);
+  }
+  /** Day.imaging(atSecond:). */
+  const imagingAt = (has, sec) => has.length > 0 && has[column(sec, has.length)] === 1;
+  /** The plot inside a `W` × `H` canvas (KeogramStrip.plotRect). */
+  const plotRect = (W, H) => ({ x: 22, y: 6, w: Math.max(10, W - 30), h: Math.max(10, H - 26) });
+  const spanOf = (win) => Math.max(win.t1 - win.t0, 60);
+  /** x of `sec` s after 00:00 UT, and back (clamped to the plot). */
+  const xAt = (sec, win, plot) => plot.x + (sec - win.t0) / spanOf(win) * plot.w;
+  const secAtX = (x, win, plot) => win.t0 + clamp((x - plot.x) / plot.w, 0, 1) * (win.t1 - win.t0);
+  /** Where the whole-day image is drawn: it starts 30 s before 00:00 (column c's middle, 120c + 30 s, at its center). */
+  const imageRect = (win, plot) => ({ x: plot.x - plot.w * (win.t0 + COLUMN_LEAD_S) / spanOf(win), w: plot.w * 86400 / spanOf(win) });
+  /** The hour ticks: every 1, 2, 3, 4 or 6 h, the first that leaves 34 px a label; "24" at the day's end. */
+  function hourTicks(win, plotW) {
+    const span = spanOf(win), hours = span / 3600;
+    const step = [1, 2, 3, 4, 6].find(s => hours / s * 34 <= plotW) || 6;
+    const out = [];
+    for (let h = Math.ceil(win.t0 / 3600 / step) * step; h * 3600 <= win.t1 + 1; h += step) {
+      out.push({ h, label: pad(h % 24 === 0 && h > 0 ? 24 : h % 24) });
+    }
+    return out;
+  }
+  /** The parts of the window outside the time machine's span [s0, s1] (s after 00:00 UT). */
+  function outsideParts(win, s0, s1) {
+    const parts = [];
+    if (s0 > win.t0) parts.push({ a: win.t0, b: Math.min(s0, win.t1) });
+    if (s1 < win.t1) parts.push({ a: Math.max(s1, win.t0), b: win.t1 });
+    return parts.filter(p => p.b > p.a);
+  }
+  /** MontageLayout.tileRect: minute's tile in a 10 × 6 montage, origin top-left; null outside 0…59. */
+  function tileRect(minute, w, h) {
+    if (!(minute >= 0 && minute < 60) || w < 10 || h < 6) return null;
+    const tw = Math.floor(w / 10), th = Math.floor(h / 6);
+    return { x: (minute % 10) * tw, y: Math.floor(minute / 10) * th, w: tw, h: th };
+  }
+
+  // ───────────────────────── what the window says ─────────────────────────
+  /** KeogramPanel.missingReason: why a day has no keogram. `others`: the site's other cameras with one that day. */
+  function missingReason(o) {
+    let dark = false;
+    for (let s = 0; s < 86400 && !dark; s += 1200) dark = sunElevationDeg(o.lat, o.lon, o.dayMs + s * 1000) < IMAGER_DEG;
+    let why = !dark ? `The Sun never got 10° below the horizon at ${o.code} that UT day, and the cameras start at about −11° — summer: no night to image.`
+      : o.now - o.dayMs < 2 * DAY ? "UCalgary posts each night's summary after local dawn — this one may not be processed yet."
+      : "The camera did not run that night (maintenance, a weather shutdown, or the station was down).";
+    if (o.others && o.others.length) why += ` This site's ${o.others.map(n => LABEL[n]).join(" and ")} has one — pick it above.`;
+    return why;
+  }
+  /** KeogramPanel.notImagingText. */
+  function notImagingText(code, el, ms) {
+    const t = hhmm(ms);
+    if (el >= 0) return `Not imaging at ${t} UT — daylight at ${code} (Sun ${signed0(el)}°)`;
+    if (el > IMAGER_DEG) return `Not imaging at ${t} UT — twilight at ${code} (Sun ${signed0(el)}°)`;
+    return `Not imaging at ${t} UT — dark enough (Sun ${signed0(el)}°) but the camera was off`;
+  }
+
+  // ───────────────────────── the window ─────────────────────────
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+  let openWin = null;
+
+  /**
+   * Opens `site`'s keogram window over `host` (one at a time). o: {
+   *   now(): the instant on screen [ms]; span(): the time machine's [ms, ms], or null;
+   *   scrub(ms): move the time machine (null: read-only); jump(ms): move the page's time (outside the span);
+   *   lists, listsDay: the page's keogram listings for that UT day ({ network: { site: url } | null }) }.
+   */
+  function open(host, site, o) {
+    if (openWin) openWin.close();
+    const D = root.LeoSkyData;
+    if (o.lists && o.listsDay != null && D) for (const n of NETS) if (o.lists[n]) D.seedKeogramList(n, o.listsDay, o.lists[n]);
+    const code = site.code.toLowerCase(), CODE = code.toUpperCase();
+    const el = document.createElement("div");
+    el.className = "kw";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", `${CODE} keogram`);
+    el.innerHTML = `
+      <div class="kw-h">
+        <div class="kw-id"><p class="kw-t"><i class="kw-dot"></i><b>${esc(CODE)}</b><span>${esc(site.name)}</span></p><p class="kw-co"></p></div>
+        <div class="kw-chips"></div>
+        <label class="kw-night" title="Crop the keogram to the hours the camera ran; off shows the whole UT day"><input type="checkbox" checked> Night</label>
+        <label class="kw-night kw-bright" title="Scale the day's keogram so its brightest 0.5 % shows as white, with one scale for the whole day. Off shows UCalgary's file as published."><input type="checkbox" checked> Brighten</label>
+        <button class="kw-re" type="button" title="Ask UCalgary again" aria-label="Ask UCalgary again">↻</button>
+        <button class="kw-x" type="button" title="Close" aria-label="Close">×</button>
+      </div>
+      <div class="kw-k"><canvas></canvas><div class="kw-empty" hidden><p class="kw-et"></p><p class="kw-ed"></p><button type="button" class="kw-again" hidden>Ask again</button></div></div>
+      <div class="kw-f">
+        <div class="kw-frame"><canvas></canvas><p class="kw-fm"></p></div>
+        <div class="kw-fi">
+          <p class="kw-fl">ALL-SKY FRAME</p><p class="kw-ft"></p><p class="kw-fs"></p><p class="kw-fc"></p>
+          <p class="kw-fp" hidden><progress max="1" value="0"></progress><span></span></p><p class="kw-fh"></p>
+        </div>
+      </div>
+      <div class="kw-foot"><p class="kw-ack"></p><p class="kw-src"></p><p class="kw-src kw-gain"></p></div>`;
+    host.appendChild(el);
+    const $ = (s) => el.querySelector(s);
+    const keoCv = $(".kw-k canvas"), frameCv = $(".kw-frame canvas"), empty = $(".kw-empty"), fm = $(".kw-fm");
+
+    const st = { picked: null, night: true, bright: true, reload: 0, availKey: "", dayTask: "", ac: null,
+                 days: new Map(), have: new Map(), sheets: new Map(), listed: new Map(), failedSheets: new Set(),
+                 strip: { loaded: 0, total: 0 }, dirty: true, lastMs: NaN, lastSent: 0, tile: null, closed: false };
+    const dayID = (net, dk) => `${net}|${code}|${dk}`, sheetID = (id, h) => `${id}|${h}`;
+    const touch = () => { st.dirty = true; };
+
+    const network = (ms) => {
+      const inS = inServiceOnDay(site, ms);
+      if (st.picked && (!inS.length || inS.includes(st.picked))) return st.picked;
+      return autoNetwork(ms, inS);
+    };
+    function autoNetwork(ms, inS) {
+      const nets = inS.length ? inS : (site.cams || []).map(c => c[0]);
+      const have = st.have.get(isoDay(ms));
+      const first = have ? nets.find(n => have.has(n)) : null;
+      return first || nets[0] || "themis";
+    }
+
+    // which of the site's cameras have a keogram that UT day (the chips' dots); then the picked camera is locked in
+    async function loadAvailability(ms, inS, key) {
+      const day = isoDay(ms);
+      const answers = await Promise.all(inS.map(n => D.keogramList(n, ms).then(m => [n, m], () => [n, null])));
+      if (st.closed || st.availKey !== key) return;
+      if (answers.some(([, m]) => m)) st.have.set(day, new Set(answers.filter(([, m]) => m && m[code]).map(([n]) => n)));
+      if (st.picked == null) st.picked = autoNetwork(ms, inS);
+      touch();
+    }
+    // the keogram, then the day's frame strip — keyed on the day, so a scrub inside it only moves the cursor
+    async function loadDay(net, ms, id, signal) {
+      const cur = st.days.get(id);
+      if (cur && (cur.state === "ready" || cur.state === "missing")) return;
+      st.days.set(id, { state: "loading" }); touch();
+      const map = await D.keogramList(net, ms);
+      if (signal.aborted) { st.days.delete(id); return; }
+      if (!map) { st.days.set(id, { state: "failed" }); touch(); return; }
+      const url = map[code];
+      if (!url) { st.days.set(id, { state: "missing" }); touch(); return; }
+      try {
+        const blob = await D.keogramImage(url, signal);
+        const bmp = await createImageBitmap(blob);
+        const cv = document.createElement("canvas");
+        cv.width = bmp.width; cv.height = bmp.height;
+        const g = cv.getContext("2d", { willReadFrequently: true });
+        g.drawImage(bmp, 0, 0);
+        if (bmp.close) bmp.close();
+        const img = g.getImageData(0, 0, cv.width, cv.height), has = maskBlank(img.data, cv.width, cv.height);
+        g.putImageData(img, 0, 0);
+        // the brightened copy (KeogramStretch), when the file does not already use its range
+        const gain = stretchGain(brightnessHistogram(img.data, cv.width, cv.height, has));
+        let bright = null;
+        if (gain >= STRETCH.minGain) {
+          bright = document.createElement("canvas");
+          bright.width = cv.width; bright.height = cv.height;
+          bright.getContext("2d").putImageData(new ImageData(brighten(img.data, gain), cv.width, cv.height), 0, 0);
+        }
+        st.days.set(id, { state: "ready", canvas: cv, bright, gain: bright ? gain : 1, has, file: url.slice(url.lastIndexOf("/") + 1) });
+        for (const k of st.days.keys()) { if (st.days.size <= 6) break; if (k !== id) st.days.delete(k); }
+      } catch (e) {
+        if (signal.aborted) st.days.delete(id); else st.days.set(id, { state: "failed" });
+      }
+      touch();
+    }
+    async function loadStrip(net, ms, id, signal) {
+      const day = st.days.get(id);
+      if (!day || day.state !== "ready") { st.strip = { loaded: 0, total: 0 }; return; }
+      const bySite = await D.montageList(net, ms);
+      if (signal.aborted || !bySite) return;
+      const hours = bySite[code] || {};
+      st.listed.set(id, new Set(Object.keys(hours).map(Number)));
+      const cursor = clamp(Math.floor((o.now() - dayStart(ms)) / HOUR), 0, 23);
+      const order = Object.keys(hours).map(Number).sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor) || a - b);
+      const pending = order.filter(h => !st.sheets.has(sheetID(id, h)));
+      st.strip = { loaded: order.length - pending.length, total: order.length };
+      // the newest day's sheets kept; older days go first when over the cap
+      if (st.sheets.size + pending.length > SHEET_CAP) for (const k of [...st.sheets.keys()]) if (!k.startsWith(id + "|")) st.sheets.delete(k);
+      touch();
+      let next = 0;
+      const worker = async () => {
+        while (next < pending.length && !signal.aborted) {
+          const h = pending[next++], m = await D.montage(hours[h], signal);
+          if (signal.aborted) return;
+          st.strip.loaded++;
+          if (m) { st.sheets.set(sheetID(id, h), m); st.failedSheets.delete(sheetID(id, h)); } else st.failedSheets.add(sheetID(id, h));
+          touch();
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+    }
+    function sync(ms) {
+      const inS = inServiceOnDay(site, ms), dk = isoDay(ms);
+      const aKey = `${dk}|${st.reload}`;
+      if (aKey !== st.availKey && inS.length) { st.availKey = aKey; loadAvailability(ms, inS, aKey); }
+      const net = network(ms), tKey = `${net}|${dk}|${st.reload}`;
+      if (tKey !== st.dayTask) {
+        st.dayTask = tKey;
+        if (st.ac) st.ac.abort();
+        st.ac = null;
+        st.strip = { loaded: 0, total: 0 };
+        if (inS.includes(net)) {
+          const ac = (st.ac = new AbortController()), id = dayID(net, dk);
+          loadDay(net, ms, id, ac.signal).then(() => { if (!ac.signal.aborted) return loadStrip(net, ms, id, ac.signal); }).then(touch, touch);
+        }
+        touch();
+      }
+    }
+
+    // ── the keogram ──
+    const canScrub = () => !!o.scrub;
+    const span = () => (o.span ? o.span() : null);
+    function spanNote() {
+      if (!canScrub()) return "Keogram — UT across, south to north up";
+      return !o.jump ? "Click or drag to move the HSO time machine here"
+        : "Click or drag to move the HSO time machine here. Shaded = outside the loaded timeline: a click there moves the app's time to that instant.";
+    }
+    function sizeCanvas(cv, w, h) {
+      const dpr = Math.min(root.devicePixelRatio || 1, 2), W = Math.round(w * dpr), H = Math.round(h * dpr);
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      const g = cv.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return g;
+    }
+    function label(g, s, x, y, font, color, align = "center") {
+      g.font = font; g.fillStyle = color; g.textAlign = align; g.textBaseline = "middle"; g.fillText(s, x, y);
+    }
+    function drawKeogram(day, ms) {
+      const W = keoCv.clientWidth || 520, H = KEO_HEIGHT, g = sizeCanvas(keoCv, W, H), plot = plotRect(W, H);
+      const win = nightWindow(day.has, st.night), len = spanOf(win), d0 = dayStart(ms);
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = C.well; g.fillRect(plot.x, plot.y, plot.w, plot.h);
+      const r = imageRect(win, plot);
+      g.save(); g.beginPath(); g.rect(plot.x, plot.y, plot.w, plot.h); g.clip();
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "medium";
+      g.drawImage(st.bright && day.bright ? day.bright : day.canvas, r.x, plot.y, r.w, plot.h);
+      g.restore();
+      // the hours the time machine does not reach, shaded, with what a click there does
+      const sp = span();
+      if (sp && canScrub()) {
+        for (const p of outsideParts(win, (sp[0] - d0) / 1000, (sp[1] - d0) / 1000)) {
+          const xa = xAt(p.a, win, plot), xb = xAt(p.b, win, plot);
+          g.fillStyle = "rgba(0,0,0,0.5)"; g.fillRect(xa, plot.y, xb - xa, plot.h);
+          const ex = p.a <= win.t0 ? xb : xa;
+          g.save(); g.setLineDash([3, 3]); g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1;
+          g.beginPath(); g.moveTo(ex, plot.y); g.lineTo(ex, plot.y + plot.h); g.stroke(); g.restore();
+          const s = o.jump ? "outside the timeline · click to go there" : "outside the timeline";
+          g.font = `600 8.5px ${UI}`;
+          if (g.measureText(s).width + 12 < xb - xa) label(g, s, (xa + xb) / 2, plot.y + plot.h - 10, `600 8.5px ${UI}`, "rgba(255,255,255,0.75)");
+        }
+      }
+      g.strokeStyle = C.hair; g.lineWidth = 1; g.strokeRect(plot.x + 0.5, plot.y + 0.5, plot.w - 1, plot.h - 1);
+      // UT along the bottom; N and S on the meridian, the zenith mid-height
+      for (const t of hourTicks(win, plot.w)) {
+        const x = xAt(t.h * 3600, win, plot);
+        g.strokeStyle = C.muted; g.lineWidth = 0.8;
+        g.beginPath(); g.moveTo(x, plot.y + plot.h); g.lineTo(x, plot.y + plot.h + 3); g.stroke();
+        label(g, t.label, x, plot.y + plot.h + 10, `8.5px ${MONO}`, C.sec2);
+      }
+      label(g, "UT", plot.x - 10, plot.y + plot.h + 10, `600 8px ${MONO}`, C.muted);
+      label(g, "N", plot.x - 10, plot.y + 7, `700 9px ${MONO}`, C.sec);
+      label(g, "S", plot.x - 10, plot.y + plot.h - 7, `700 9px ${MONO}`, C.sec);
+      g.strokeStyle = C.muted; g.lineWidth = 0.8;
+      g.beginPath(); g.moveTo(plot.x - 4, plot.y + plot.h / 2); g.lineTo(plot.x, plot.y + plot.h / 2); g.stroke();
+      // the cursor: a gold line at the instant on screen, or where it is when off the cropped night
+      const tc = (ms - d0) / 1000, stamp = hhmmss(ms);
+      g.font = `600 9px ${MONO}`;
+      if (tc >= win.t0 && tc <= win.t1) {
+        const x = xAt(tc, win, plot);
+        g.beginPath(); g.moveTo(x, plot.y); g.lineTo(x, plot.y + plot.h);
+        g.strokeStyle = "rgba(0,0,0,0.55)"; g.lineWidth = 3; g.stroke();
+        g.strokeStyle = C.gold; g.lineWidth = 1.3; g.stroke();
+        g.beginPath(); g.moveTo(x - 4, plot.y); g.lineTo(x + 4, plot.y); g.lineTo(x, plot.y + 5); g.closePath(); g.fillStyle = C.gold; g.fill();
+        const tw = g.measureText(stamp).width, right = x + 6 + tw + 6 < plot.x + plot.w;
+        const bx = right ? x + 5 : x - 5 - tw - 6;
+        box(g, bx, plot.y + 4, tw + 6, 13);
+        label(g, stamp, bx + 3, plot.y + 10.5, `600 9px ${MONO}`, C.gold, "left");
+      } else {
+        const left = tc < win.t0, s = left ? `◂ ${stamp} UT` : `${stamp} UT ▸`, tw = g.measureText(s).width;
+        const bx = left ? plot.x + 4 : plot.x + plot.w - tw - 10;
+        box(g, bx, plot.y + 4, tw + 6, 13);
+        label(g, s, bx + 3, plot.y + 10.5, `600 9px ${MONO}`, C.gold, "left");
+      }
+    }
+    function box(g, x, y, w, h) {
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, y, w, h, 3); else g.rect(x, y, w, h);
+      g.fillStyle = "rgba(0,0,0,0.62)"; g.fill();
+    }
+    // a click or drag moves the time machine (at most 20 times a second); a release outside the span moves the page's time
+    let dragOn = false;
+    const timeAtEvent = (e) => {
+      const day = currentDay();
+      if (!day) return null;
+      const r = keoCv.getBoundingClientRect(), plot = plotRect(r.width, KEO_HEIGHT), ms = o.now();
+      return dayStart(ms) + 1000 * secAtX(e.clientX - r.left, nightWindow(day.has, st.night), plot);
+    };
+    keoCv.addEventListener("pointerdown", (e) => {
+      if (!canScrub() || e.button !== 0 || !currentDay()) return;
+      dragOn = true; keoCv.setPointerCapture(e.pointerId);
+      const t = timeAtEvent(e), sp = span();
+      if (t != null && (!sp || (t >= sp[0] && t <= sp[1]))) { st.lastSent = performance.now(); o.scrub(t); }
+      e.preventDefault();
+    });
+    keoCv.addEventListener("pointermove", (e) => {
+      if (!dragOn || performance.now() - st.lastSent <= 50) return;
+      const t = timeAtEvent(e), sp = span();
+      if (t == null) return;
+      st.lastSent = performance.now();
+      o.scrub(sp ? clamp(t, sp[0], sp[1]) : t);
+    });
+    const release = (e) => {
+      if (!dragOn) return;
+      dragOn = false;
+      const t = timeAtEvent(e), sp = span();
+      if (t == null || e.type === "pointercancel") return;
+      if (sp && (t < sp[0] || t > sp[1]) && o.jump) o.jump(t); else o.scrub(sp ? clamp(t, sp[0], sp[1]) : t);
+    };
+    keoCv.addEventListener("pointerup", release);
+    keoCv.addEventListener("pointercancel", release);
+
+    function currentDay() {
+      const ms = o.now(), d = st.days.get(dayID(network(ms), isoDay(ms)));
+      return d && d.state === "ready" ? d : null;
+    }
+
+    // ── the all-sky frame under the cursor ──
+    function frameContent(ms) {
+      const net = network(ms), id = dayID(net, isoDay(ms)), d = st.days.get(id);
+      const secs = (ms - dayStart(ms)) / 1000, hour = clamp(Math.floor(secs / 3600), 0, 23), minute = clamp(Math.floor((secs % 3600) / 60), 0, 59);
+      if (!d || d.state === "loading") return { loading: true };
+      if (d.state === "missing") return { msg: "No imaging that UT day" };
+      if (d.state === "failed") return { msg: "Not loaded" };
+      if (!imagingAt(d.has, secs)) {
+        const p = position(site, ms);
+        return { msg: notImagingText(CODE, sunElevationDeg(p.lat, p.lon, ms), ms) };
+      }
+      const sid = sheetID(id, hour), sheet = st.sheets.get(sid);
+      if (sheet) {
+        const r = tileRect(minute, sheet.w, sheet.h);
+        if (r) return { tile: { sid, minute, r, sheet }, px: `${r.w}×${r.h} px` };
+      }
+      const listed = st.listed.get(id);
+      if (listed && !listed.has(hour)) return { msg: `No summary frame for ${pad(hour)} UT` };
+      if (st.failedSheets.has(sid)) return { msg: "Not loaded" };
+      return { loading: true };
+    }
+    function drawTile(t) {
+      const side = frameCv.clientWidth || 150, g = sizeCanvas(frameCv, side, side);
+      const key = `${t.sid}|${t.minute}`;
+      if (!st.tile || st.tile.key !== key) {
+        const c = document.createElement("canvas");
+        c.width = t.r.w; c.height = t.r.h;
+        const img = new ImageData(t.r.w, t.r.h), src = t.sheet.rgba, W = t.sheet.w;
+        for (let y = 0; y < t.r.h; y++) img.data.set(src.subarray(((t.r.y + y) * W + t.r.x) * 4, ((t.r.y + y) * W + t.r.x + t.r.w) * 4), y * t.r.w * 4);
+        c.getContext("2d").putImageData(img, 0, 0);
+        st.tile = { key, c };
+      }
+      const s = Math.min(side / t.r.w, side / t.r.h), w = t.r.w * s, h = t.r.h * s;
+      g.fillStyle = "#000"; g.fillRect(0, 0, side, side);
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+      g.drawImage(st.tile.c, (side - w) / 2, (side - h) / 2, w, h);
+    }
+
+    // ── each frame: what changed is drawn ──
+    const chips = $(".kw-chips"), night = $(".kw-night:not(.kw-bright) input"), bright = $(".kw-bright input");
+    let chipsKey = "";
+    function renderChips(ms, net, inS) {
+      const have = st.have.get(isoDay(ms)), key = `${inS.join()}|${net}|${have ? [...have].join() : "?"}`;
+      if (key === chipsKey) return;
+      chipsKey = key;
+      chips.innerHTML = inS.map((n) => {
+        const has = have ? have.has(n) : null;
+        const tip = BLURB[n] + (has === true ? "\nKeogram available for this UT day." : has === false ? "\nNo keogram for this UT day." : "");
+        return `<button type="button" class="kw-chip${n === net ? " on" : ""}" data-net="${esc(n)}" style="--c:${COLOR[n]}" title="${esc(tip)}"><i class="${has === true ? "y" : has === false ? "n" : ""}"></i>${esc(SHORT[n])}</button>`;
+      }).join("");
+    }
+    chips.addEventListener("click", (e) => { const b = e.target.closest("[data-net]"); if (b) { st.picked = b.dataset.net; touch(); } });
+    night.addEventListener("change", () => { st.night = night.checked; touch(); });
+    bright.addEventListener("change", () => { st.bright = bright.checked; touch(); });
+    const reload = () => { st.days.clear(); st.sheets.clear(); st.listed.clear(); st.have.clear(); st.failedSheets.clear(); st.tile = null; st.reload++; touch(); };
+    $(".kw-re").addEventListener("click", reload);
+    $(".kw-again").addEventListener("click", reload);
+    $(".kw-x").addEventListener("click", () => close());
+
+    function render(ms) {
+      sync(ms);
+      const net = network(ms), inS = inServiceOnDay(site, ms), dk = isoDay(ms), id = dayID(net, dk), d = st.days.get(id);
+      const p = position(site, ms), el_ = sunElevationDeg(p.lat, p.lon, ms);
+      $(".kw-dot").style.background = COLOR[net];
+      $(".kw-id").title = NOTE[code] || BLURB[net];
+      setText($(".kw-co"), `${coordText(p.lat, p.lon)} · ${dk} UT`);
+      renderChips(ms, net, inS);
+      keoCv.title = spanNote();
+      keoCv.classList.toggle("scrub", canScrub());
+      // the keogram, or why there is none
+      let emptyState = null;
+      if (!inS.includes(net)) {
+        emptyState = { t: `No camera in service at ${CODE} on ${dk} UT`, d: spans(site) + (ms < FIRST_LIGHT ? " — the first all-sky cameras (THEMIS ASI) began in December 2005." : ".") };
+      } else if (!d || d.state === "loading") {
+        emptyState = { t: `Loading the ${LABEL[net]} keogram for ${dk} UT…`, d: "", busy: true };
+      } else if (d.state === "missing") {
+        const have = st.have.get(dk);
+        const others = (site.cams || []).map(c => c[0]).filter((n, i, a) => a.indexOf(n) === i && n !== net && have && have.has(n));
+        emptyState = { t: `No ${LABEL[net]} keogram for ${CODE} on ${dk} UT`, d: missingReason({ code: CODE, lat: p.lat, lon: p.lon, dayMs: dayStart(ms), now: Date.now(), others }) };
+      } else if (d.state === "failed") {
+        emptyState = { t: "Couldn't reach data.phys.ucalgary.ca", d: "Check the connection, then ask again.", retry: true };
+      }
+      empty.hidden = !emptyState; keoCv.hidden = !!emptyState;
+      if (emptyState) {
+        setText($(".kw-et"), emptyState.t); setText($(".kw-ed"), emptyState.d);
+        $(".kw-ed").hidden = !emptyState.d; $(".kw-again").hidden = !emptyState.retry;
+        empty.classList.toggle("busy", !!emptyState.busy);
+      } else drawKeogram(d, ms);
+      // the frame
+      const fc = frameContent(ms);
+      frameCv.hidden = !fc.tile; fm.hidden = !!fc.tile;
+      if (fc.tile) drawTile(fc.tile);
+      else { fm.classList.toggle("busy", !!fc.loading); setText(fm, fc.loading ? "" : fc.msg); }
+      setText($(".kw-ft"), `${hhmmss(ms)} UT`);
+      const fs = $(".kw-fs");
+      setText(fs, `Sun ${signed0(el_)}° at ${CODE}`);
+      fs.style.color = el_ < IMAGER_DEG ? C.green : C.gold;
+      setText($(".kw-fc"), fc.tile ? `The 1-minute summary frame (${fc.px}) from the camera's hourly montage — its stamp is in the corner.`
+        : "1-minute summary frames from the camera's hourly montages.");
+      const fp = $(".kw-fp"), showP = st.strip.total > 0 && st.strip.loaded < st.strip.total;
+      fp.hidden = !showP;
+      if (showP) { const pr = fp.querySelector("progress"); pr.max = st.strip.total; pr.value = st.strip.loaded; setText(fp.querySelector("span"), `${st.strip.loaded}/${st.strip.total} h of frames`); }
+      setText($(".kw-fh"), canScrub() ? "Play the HSO timebar to animate; click the keogram to jump." : "Pinned to this window's time.");
+      // the footer: the camera's acknowledgment, and the file on screen
+      const ack = $(".kw-ack");
+      setText(ack, ACK[net]); ack.title = ACK[net];
+      setText($(".kw-src:not(.kw-gain)"), "Source: data.phys.ucalgary.ca" + (d && d.state === "ready" ? ` · ${d.file}` : ""));
+      const gl = $(".kw-gain"), ready = !!(d && d.state === "ready");
+      gl.hidden = !ready;
+      if (ready) setText(gl, brightnessNote(d.gain, !!d.bright, st.bright));
+    }
+    let raf = 0, lastW = 0;
+    const tick = () => {
+      if (st.closed || !el.isConnected) { close(); return; }
+      const ms = o.now(), w = keoCv.clientWidth;
+      if (ms !== st.lastMs || st.dirty || w !== lastW) { st.lastMs = ms; st.dirty = false; lastW = w; render(ms); }
+      raf = requestAnimationFrame(tick);
+    };
+
+    // the window moves by its header
+    const head = $(".kw-h");
+    let move = null;
+    head.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("button, input, label")) return;
+      const r = el.getBoundingClientRect(), hr = host.getBoundingClientRect();
+      move = { dx: e.clientX - r.left, dy: e.clientY - r.top, hr };
+      head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener("pointermove", (e) => {
+      if (!move) return;
+      const hr = move.hr, w = el.offsetWidth, h = el.offsetHeight;
+      el.style.left = `${clamp(e.clientX - hr.left - move.dx, 0, Math.max(0, hr.width - w))}px`;
+      el.style.top = `${clamp(e.clientY - hr.top - move.dy, 0, Math.max(0, hr.height - Math.min(h, 60)))}px`;
+      el.style.right = "auto";
+    });
+    const endMove = () => { move = null; };
+    head.addEventListener("pointerup", endMove);
+    head.addEventListener("pointercancel", endMove);
+    el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+
+    function close() {
+      if (st.closed) return;
+      st.closed = true;
+      if (st.ac) st.ac.abort();
+      cancelAnimationFrame(raf);
+      el.remove();
+      if (openWin === api) openWin = null;
+    }
+    const api = { close, el, _state: st };
+    openWin = api;
+    tick();
+    return api;
+  }
+
+  const api = {
+    /** Checks: the window open now ({ close, el, _state }), or null. */
+    get current() { return openWin; },
+    open, cardLines, legendStatus, sunLine, dataLine, sunElevationDeg, spans, camSpan, inServiceOnDay, networksAt, coordText,
+    LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG,
+    _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect,
+             missingReason, notImagingText, signed0, FIRST_LIGHT },
+  };
+  root.Keogram = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof window !== "undefined" ? window : globalThis);

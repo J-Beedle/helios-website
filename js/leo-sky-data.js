@@ -2,12 +2,15 @@
  * KeogramClient's hourly montages, UCalgarySkymapClient, AuroraXCloudClient; docs/AURORA.md "Mosaic, round 5" to the
  * review of 2026-12-12). Every request goes through one gate, so the page is as gentle with UCalgary as the app:
  *
- *   - at most 3 requests in flight and 3 started in any second, shared by UCalgary's servers and AuroraX;
- *   - a 429, or a 503 with Retry-After, rests that service alone (UCalgary's images, or AuroraX) for the time asked;
+ *   - at most 3 requests in flight and 3 started in any second, shared by UCalgary's servers and AuroraX; a request
+ *     holds its place until its body is read;
+ *   - a 429, or a 503 with Retry-After, rests that service alone (UCalgary's images, or AuroraX) for the time asked,
+ *     30 s to 10 min; a timeout or a 5xx is asked once more after 2 s;
  *   - a full frame is one ranged GET of the start of its .pgm.gz (THEMIS 160 KB, REGO 448 KB; then 1.15 × what the
  *     site's last frame took, in 16 KB steps, 64 KB at least), inflated only until the first PGM image is complete;
  *   - the files of a network-hour come from ONE listing request (an hour less than 3 h old is asked again after
- *     5 min, as files are posted late); the hourly montages of a network-day from one listing;
+ *     5 min, as files are posted late); the hourly montages of a network-day from one listing, and its daily
+ *     keograms (the keogram window) from another;
  *   - a failure says whether it was the network's (worth asking again within a minute or so) or an answer (no file:
  *     held 30 min): miss(key) → "transient" | "notFound".
  *
@@ -51,38 +54,97 @@
     }
     if (waiting.length && inflight < MAX_INFLIGHT) setTimeout(pump, Math.max(5, 1000 - (now - starts[0])));
   }
-  class Miss extends Error { constructor(kind, why) { super(why); this.kind = kind; } }   // kind: "transient" | "notFound"
-  /** One request through the gate: resolves to the Response (ok, or an answer the caller reads), or throws a Miss. */
+  /** kind: "transient" | "notFound" | "cancelled"; `retry`: worth the gate's one more try (a timeout, a network
+   *  failure, a 5xx other than a 503 naming a Retry-After). */
+  class Miss extends Error { constructor(kind, why, retry = false) { super(why); this.kind = kind; this.retry = retry; } }
+  const REST_FLOOR_S = 30, REST_CEILING_S = 600, RETRY_DELAY = 2000;
+  /** Seconds from a Retry-After header, delta-seconds or an HTTP date (UCalgaryGate.retryAfter), or null. */
+  function retryAfterS(h) {
+    if (h == null) return null;
+    const s = String(h).trim();
+    if (/^\d+$/.test(s)) return +s;
+    const t = Date.parse(s);
+    return isFinite(t) ? (t - Date.now()) / 1000 : null;
+  }
+  /** The body of `r`, at most `limit` bytes (a 200 to a ranged request: the server ignored Range and sends the whole
+   *  file; only its start is read, then the transfer is dropped, as UCalgaryGate.body does). */
+  async function readBody(r, limit) {
+    if (!(limit > 0) || !r.body) return r.arrayBuffer();
+    const rd = r.body.getReader(), parts = [];
+    let n = 0;
+    while (n < limit) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; }
+    rd.cancel().catch(() => {});
+    const out = new Uint8Array(Math.min(n, limit));
+    let o = 0;
+    for (const p of parts) { if (o >= out.length) break; const q = p.subarray(0, out.length - o); out.set(q, o); o += q.length; }
+    return out.buffer;
+  }
+  /**
+   * One request through the gate (UCalgaryGate): resolves to a Response (ok, or an answer the caller reads) whose body
+   * has already been read, or throws a Miss.
+   *   - The body is read while the request holds its slot, so a slow download counts against the three in flight
+   *     (it used to free the slot once the headers came in).
+   *   - A request that waited for its turn is dropped, not sent, if it is no longer wanted or its service began a
+   *     rest meanwhile.
+   *   - A rest lasts the Retry-After named, 30 s at least and 10 min at most, and is never shortened.
+   *   - A timeout, a network failure or a 5xx is asked once more after 2 s, through the queue again. This does not
+   *     apply to a 429 or a rest, a 404, a request no longer wanted, or a POST (a search sent twice is two searches).
+   */
   function gated(url, init = {}, wait = 30000) {
     if (!allowed(url)) return Promise.reject(new Miss("notFound", "not a UCalgary URL"));
-    const svc = service(url);
-    if (Date.now() < rest[svc]) return Promise.reject(new Miss("transient", `${svc} resting`));
-    if (init.signal && init.signal.aborted) return Promise.reject(new Miss("cancelled", "no longer wanted"));
-    return new Promise((res, rej) => {
-      waiting.push(async () => {
-        // a request no longer wanted while it waited for its turn is dropped, not sent (AuroraOverlayModel.cancelMontages)
-        if (init.signal && init.signal.aborted) { inflight--; starts.pop(); pump(); rej(new Miss("cancelled", "no longer wanted")); return; }
-        const ac = new AbortController(), timer = setTimeout(() => ac.abort(), wait);
-        if (init.signal) init.signal.addEventListener("abort", () => ac.abort(), { once: true });
-        stats.requests++;
-        try {
-          const r = await fetch(url, Object.assign({}, init, { signal: ac.signal }));
-          if (r.status === 429 || (r.status === 503 && r.headers.get("retry-after"))) {
-            const s = +r.headers.get("retry-after");
-            rest[svc] = Date.now() + 1000 * (isFinite(s) && s > 0 ? Math.min(s, 600) : 30);
-            stats.refused++;
-            throw new Miss("transient", `HTTP ${r.status}`);
+    const svc = service(url), canRetry = !init.method || init.method === "GET";
+    const range = /^bytes=(\d+)-(\d+)$/.exec((init.headers && init.headers.Range) || "");
+    const refusal = () => (init.signal && init.signal.aborted ? new Miss("cancelled", "no longer wanted")
+      : Date.now() < rest[svc] ? new Miss("transient", `${svc} resting`) : null);
+    const once = () => {
+      const no = refusal();
+      if (no) return Promise.reject(no);
+      return new Promise((res, rej) => {
+        waiting.push(async () => {
+          // what changed while it waited for its turn (AuroraOverlayModel.cancelMontages; UCalgaryGate: "a cooldown
+          // that started while this request waited for its slot")
+          const late = refusal();
+          if (late) { inflight--; starts.pop(); pump(); rej(late); return; }
+          let timedOut = false;
+          const ac = new AbortController(), timer = setTimeout(() => { timedOut = true; ac.abort(); }, wait);
+          const drop = () => ac.abort();
+          if (init.signal) init.signal.addEventListener("abort", drop, { once: true });
+          stats.requests++;
+          try {
+            const r = await fetch(url, Object.assign({}, init, { signal: ac.signal }));
+            if (r.status === 429 || (r.status === 503 && r.headers.get("retry-after"))) {
+              const s = retryAfterS(r.headers.get("retry-after"));
+              const wait_s = Math.min(Math.max(s != null && isFinite(s) ? s : REST_FLOOR_S, REST_FLOOR_S), REST_CEILING_S);
+              rest[svc] = Math.max(rest[svc], Date.now() + 1000 * wait_s);
+              stats.refused++;
+              if (r.body) r.body.cancel().catch(() => {});
+              throw new Miss("transient", `HTTP ${r.status}`);
+            }
+            if (r.status === 404) { if (r.body) r.body.cancel().catch(() => {}); throw new Miss("notFound", "HTTP 404"); }
+            if (!r.ok && r.status !== 206 && r.status !== 202) {
+              if (r.body) r.body.cancel().catch(() => {});
+              throw new Miss("transient", `HTTP ${r.status}`, r.status >= 500);
+            }
+            const empty = r.status === 204 || r.status === 205;
+            const body = empty ? null : await readBody(r, range && r.status === 200 ? +range[2] + 1 : 0);
+            res(new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers }));
+          } catch (e) {
+            if (e instanceof Miss) rej(e);
+            else if (init.signal && init.signal.aborted) rej(new Miss("cancelled", "no longer wanted"));
+            else rej(new Miss("transient", timedOut ? `timed out after ${wait / 1000} s` : (e && e.message) || "network", true));
+          } finally {
+            clearTimeout(timer);
+            if (init.signal) init.signal.removeEventListener("abort", drop);
+            inflight--; pump();
           }
-          if (r.status === 404) throw new Miss("notFound", "HTTP 404");
-          if (!r.ok && r.status !== 206 && r.status !== 202) throw new Miss("transient", `HTTP ${r.status}`);
-          res(r);
-        } catch (e) {
-          rej(e instanceof Miss ? e : new Miss(init.signal && init.signal.aborted ? "cancelled" : "transient", e && e.message || "network"));
-        } finally {
-          clearTimeout(timer); inflight--; pump();
-        }
+        });
+        pump();
       });
-      pump();
+    };
+    return once().catch((e) => {
+      if (!(e instanceof Miss && e.retry && canRetry)) throw e;
+      stats.retried++;
+      return new Promise((r) => setTimeout(r, RETRY_DELAY)).then(once);
     });
   }
 
@@ -184,25 +246,42 @@
     return p;
   }
 
+  /** One turn of the event loop (a message, so a browser does not stretch it to 4 ms as it does nested timers). */
+  const nextTask = (typeof MessageChannel === "function" && typeof document !== "undefined")
+    ? () => new Promise((res) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); res(); }; c.port2.postMessage(0); })
+    : () => new Promise((res) => setTimeout(res, 0));
   /** Inflates the start of a .pgm.gz only until the first PGM image is complete. → { bytes, consumed } where
-   *  `consumed` is the compressed bytes offered by then (8 KB steps: an upper bound within a step). */
+   *  `consumed` estimates the compressed bytes the first image took (within the 8 KB step, rarely below it): a step
+   *  is fed only once the inflater has handed over all it made of the steps before, and the bytes fed when the image
+   *  completes are scaled by (the image's bytes ÷ the bytes inflated by then). Feeding ahead of the reader overstated
+   *  it: every THEMIS site of 2023-03-24 06 UT read 128 KB where 98–114 KB were needed, so the adaptive prefix never
+   *  shrank from 160 KB (review of 2026-12-16). */
   async function inflateFirstImage(gz) {
     const SM = root.SkyMosaic;
     const ds = new DecompressionStream("gzip"), w = ds.writable.getWriter(), r = ds.readable.getReader();
     const STEP = 8192, parts = [];
-    let fed = 0, n = 0, need = null, stop = false, at = 0;
+    let fed = 0, n = 0, need = null, stop = false, at = 0, reading = false;
     (async () => {
-      while (fed < gz.length && !stop) { const k = Math.min(STEP, gz.length - fed); fed += k; await w.write(gz.subarray(fed - k, fed)); }
+      while (fed < gz.length && !stop) {
+        // the reader waiting and nothing more coming out after a turn of the event loop: the steps fed are all inflated
+        for (let k = 0; k < 64 && !stop; k++) { const had = n; await nextTask(); if (reading && n === had) break; }
+        if (stop) break;
+        const k = Math.min(STEP, gz.length - fed);
+        fed += k;
+        await w.write(gz.subarray(fed - k, fed));
+      }
       if (!stop) await w.close();
     })().catch(() => {});
     const joined = () => { const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
     try {
       for (;;) {
+        reading = true;
         const { done, value } = await r.read();
+        reading = false;
         if (done) break;
         parts.push(value); n += value.length;
         if (need == null && n >= 64) need = SM.pgmLength(joined());
-        if (need != null && n >= need) { at = fed; break; }
+        if (need != null && n >= need) { at = Math.max(1, Math.min(fed, Math.ceil(fed * need / n))); break; }
         if (n > (2 << 20) + 16384) break;                    // a frame is at most 1024² 16-bit pixels and its header
       }
     } catch (e) { /* a truncated stream: what came before it */ }
@@ -213,12 +292,16 @@
 
   const PREFIX_KEY = "helios-live-sky-prefix";
   let prefixUsed = null;
+  /** The bytes to ask for after a frame of `net` took `used` (UCalgaryRawFrameClient.adaptivePrefixBytes): 1.15 ×,
+   *  in 16 KB steps, 64 KB at least, the network's first prefix at most. */
+  function adaptivePrefix(net, used) {
+    if (!used) return PREFIX[net];
+    const q = 16 << 10, want = Math.ceil(used * 1.15);
+    return Math.min(Math.max(Math.ceil(want / q) * q, 64 << 10), PREFIX[net]);
+  }
   function prefixFor(net, site) {
     if (!prefixUsed) try { prefixUsed = JSON.parse(localStorage.getItem(PREFIX_KEY) || "{}"); } catch (e) { prefixUsed = {}; }
-    const used = prefixUsed[`${net}_${site}`];
-    if (!used) return PREFIX[net];
-    const q = 16 << 10, want = Math.ceil(used * 1.15);       // UCalgaryRawFrameClient.adaptivePrefixBytes
-    return Math.min(Math.max(Math.ceil(want / q) * q, 64 << 10), PREFIX[net]);
+    return adaptivePrefix(net, prefixUsed[`${net}_${site}`]);
   }
   function notePrefix(net, site, consumed) {
     prefixFor(net, site);
@@ -227,7 +310,14 @@
   }
 
   const frames = new Map(), misses = new Map(), missUntil = new Map();
-  const MAX_FRAMES = 240;
+  /** At most 240 frames and 96 MB of their counts (a REGO frame is 0.5 MB, THEMIS 128 KB), the oldest out first. */
+  const MAX_FRAMES = 240, MAX_FRAME_BYTES = 96 << 20;
+  const frameSize = new Map();
+  let frameBytes = 0;
+  function dropFrame(key) { frames.delete(key); frameBytes -= frameSize.get(key) || 0; frameSize.delete(key); }
+  function trimFrames() {
+    for (const key of frames.keys()) { if (frames.size <= MAX_FRAMES && frameBytes <= MAX_FRAME_BYTES) break; dropFrame(key); }
+  }
   const frameKey = (net, site, ms) => `${net}_${site}_${minuteStamp(ms)}`;
   /** `site`'s first frame of the UT minute holding `ms`: SkyMosaic.parseFirstPGM's answer plus { site, file, net },
    *  or null (frameMiss(net, site, ms) says why). `opts.signal` drops the request while it still waits for the gate. */
@@ -280,9 +370,17 @@
       missUntil.set(key, Date.now() + MISSING_HOLD);
       misses.set(key, "notFound");
       return null;
-    })().then((f) => { if (!f) frames.delete(key); else onChange(); return f; }, () => { frames.delete(key); misses.set(key, "transient"); return null; });
+    })().then((f) => {
+      if (frames.get(key) !== p) { if (f) onChange(); return f; }      // pushed out while it loaded: handed over, not kept
+      if (!f) { dropFrame(key); return null; }
+      const n = f.counts ? f.counts.byteLength : 0;
+      frameSize.set(key, n); frameBytes += n;
+      trimFrames();
+      onChange();
+      return f;
+    }, () => { if (frames.get(key) === p) dropFrame(key); misses.set(key, "transient"); return null; });
     frames.set(key, p);
-    while (frames.size > MAX_FRAMES) frames.delete(frames.keys().next().value);
+    trimFrames();
     return p;
   }
   /** After frame(...) answered null for the same camera-minute: "transient" (worth asking again within a minute),
@@ -321,40 +419,134 @@
     montageDays.set(key, p);
     return p.then(o => o && o.bySite);
   }
+  // ───────────────────────── daily keograms (KeogramClient.dailyKeograms, the keogram window) ─────────────────────────
+  const KEOGRAM_DATASET = { themis: "THEMIS_ASI_DAILY_KEOGRAM_JPG", rego: "REGO_DAILY_KEOGRAM_JPG",
+                            trexRGB: "TREX_RGB_DAILY_KEOGRAM", smile: "SMILE_ASI_DAILY_KEOGRAM" };
+  const keogramDays = new Map();       // "<dataset>|<day ms>" → { fetched, recent, bySite } | Promise
+  /** "20240511__atha_themis02_full-keogram.pgm.jpg" → { day, site, rank }, or null. */
+  function keogramName(name) {
+    const m = /^(\d{8})__([a-z0-9]{4})_([^_]+)_.*keogram/i.exec(name);
+    return m ? { day: m[1], site: m[2].toLowerCase(), rank: cameraRank(m[3]) } : null;
+  }
+  /** Every site's daily keogram for the UT day holding `ms`, from one listing: { site: url }, or null when UCalgary did
+   *  not answer. Two cameras at a site: the higher-numbered unit, then the first name (as the montages). A day less than
+   *  36 h past its end is asked again after 21 min, as summaries are posted after local dawn. */
+  function keogramList(net, ms) {
+    const ds = KEOGRAM_DATASET[net];
+    if (!ds) return Promise.resolve(null);
+    const d = dayStart(ms), key = `${ds}|${d}`, old = keogramDays.get(key), now = Date.now();
+    if (old && !(old instanceof Promise) && (!old.recent || now - old.fetched < 21 * MIN)) return Promise.resolve(old.bySite);
+    if (old instanceof Promise) return old.then(o => o && o.bySite);
+    const ymd = new Date(d).toISOString().slice(0, 10).replace(/-/g, "");
+    const p = urlList(ds, d, d + 864e5 - 1000).then((urls) => {
+      const bySite = {}, rank = {};
+      for (const u of urls) {
+        const name = u.slice(u.lastIndexOf("/") + 1), k = keogramName(name);
+        if (!k || k.day !== ymd) continue;
+        const had = bySite[k.site];
+        if (had && (rank[k.site] > k.rank || (rank[k.site] === k.rank && had.slice(had.lastIndexOf("/") + 1) <= name))) continue;
+        bySite[k.site] = u; rank[k.site] = k.rank;
+      }
+      const o = { fetched: Date.now(), recent: Date.now() - (d + 864e5) < 36 * HOUR, bySite };
+      keogramDays.set(key, o);
+      if (keogramDays.size > 32) keogramDays.delete(keogramDays.keys().next().value);
+      return o;
+    }, () => { if (old) { keogramDays.set(key, old); return old; } keogramDays.delete(key); return null; });
+    keogramDays.set(key, p);
+    return p.then(o => o && o.bySite);
+  }
+  /** A listing the page already holds (hso-live.js reads the four for the moment's day), kept as if asked here so the
+   *  keogram window does not ask again. */
+  function seedKeogramList(net, ms, bySite) {
+    const ds = KEOGRAM_DATASET[net];
+    if (!ds || !bySite) return;
+    const d = dayStart(ms), key = `${ds}|${d}`;
+    if (!keogramDays.has(key)) keogramDays.set(key, { fetched: Date.now(), recent: Date.now() - (d + 864e5) < 36 * HOUR, bySite: Object.assign({}, bySite) });
+  }
+  /** One daily keogram image through the gate → Blob. Throws a Miss (kind "cancelled" when `signal` dropped it). */
+  async function keogramImage(url, signal) {
+    if (!/^https:\/\/data\.phys\.ucalgary\.ca\//.test(url)) throw new Miss("notFound", "not a UCalgary file");
+    const r = await gated(url, { signal }, 30000);
+    const blob = await r.blob();
+    count("keograms", blob.size);
+    return blob;
+  }
+
   const montages = new Map(), montageMisses = new Map();
+  /** At most 160 montages and 64 MB of their pixels (THEMIS ~1 MB, TREx RGB ~1.4 MB each), the oldest hours out first. */
+  const MAX_MONTAGES = 160, MAX_MONTAGE_BYTES = 64 << 20;
+  const montageSize = new Map();
+  let montageBytes = 0;
+  function dropMontage(url) { montages.delete(url); montageBytes -= montageSize.get(url) || 0; montageSize.delete(url); }
+  function trimMontages() {
+    for (const url of montages.keys()) { if (montages.size <= MAX_MONTAGES && montageBytes <= MAX_MONTAGE_BYTES) break; dropMontage(url); }
+  }
   /** A montage decoded once: { w, h, rgba (Uint8ClampedArray), tileW, tileH } — 10 × 6 one-minute tiles — or null
-   *  (montageMiss(url) says why). `signal` drops the request while it still waits for the gate. */
+   *  (montageMiss(url) says why). `signal` drops the request while it waits for the gate or downloads. A failure
+   *  anywhere (the request, the body, the decoding) answers null and is not kept, so the montage is asked again. */
   function montage(url, signal) {
     if (!/^https:\/\/data\.phys\.ucalgary\.ca\//.test(url)) return Promise.resolve(null);
     if (montages.has(url)) return montages.get(url);
     const p = (async () => {
-      const r = await gated(url, { signal }, 30000).catch((e) => { montageMisses.set(url, e.kind || "transient"); return null; });
-      if (!r) return null;
+      let blob;
+      try {
+        const r = await gated(url, { signal }, 30000);
+        blob = await r.blob();
+      } catch (e) {
+        montageMisses.set(url, (e && e.kind) || (signal && signal.aborted ? "cancelled" : "transient"));
+        return null;
+      }
       montageMisses.delete(url);
-      const blob = await r.blob();
       count("montages", blob.size);
-      const bmp = await createImageBitmap(blob).catch(() => null);
-      if (!bmp) return null;
-      const c = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height });
-      const g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(bmp, 0, 0);
-      const rgba = g.getImageData(0, 0, bmp.width, bmp.height).data;
-      const out = { w: bmp.width, h: bmp.height, rgba, tileW: bmp.width / 10, tileH: bmp.height / 6 };
-      bmp.close && bmp.close();
+      try {
+        const bmp = await createImageBitmap(blob);
+        const c = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height });
+        const g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(bmp, 0, 0);
+        const rgba = g.getImageData(0, 0, bmp.width, bmp.height).data;
+        const out = { w: bmp.width, h: bmp.height, rgba, tileW: bmp.width / 10, tileH: bmp.height / 6 };
+        if (bmp.close) bmp.close();
+        return out;
+      } catch (e) {
+        montageMisses.set(url, "transient");                 // a body that does not decode (cut short, or not a JPEG)
+        return null;
+      }
+    })().catch(() => null).then((m) => {
+      if (montages.get(url) !== p) { if (m) onChange(); return m; }   // pushed out while it loaded: handed over, not kept
+      if (!m) { dropMontage(url); return null; }
+      montageSize.set(url, m.rgba.byteLength); montageBytes += m.rgba.byteLength;
+      trimMontages();
       onChange();
-      return out;
-    })().then(m => { if (!m) montages.delete(url); return m; });
+      return m;
+    });
     montages.set(url, p);
-    while (montages.size > 160) montages.delete(montages.keys().next().value);   // the oldest hours go
+    trimMontages();
     return p;
   }
 
   // ───────────────────────── geometry and calibration (the site's own prepared files) ─────────────────────────
-  const indexes = {}, skymapFiles = new Map(), lookups = new Map();
+  // A file of the site's own: a 404 is an answer (null, kept for the session); anything else that fails (the network,
+  // another status) throws a transient Miss and is not kept, so it is asked again.
+  const skymapFiles = new Map(), lookups = new Map();
   const ymdOf = (ms) => new Date(ms).toISOString().slice(0, 10).replace(/-/g, "");
-  function index(net) {
-    return (indexes[net] = indexes[net] || fetch(`${ASSETS}/${net}.json`).then(r => (r.ok ? r.json() : {})).catch(() => ({})));
+  async function asset(path, json) {
+    let r;
+    try { r = await fetch(path); } catch (e) { throw new Miss("transient", (e && e.message) || "network"); }
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Miss("transient", `HTTP ${r.status}`);
+    try { return json ? await r.json() : await r.arrayBuffer(); } catch (e) { throw new Miss("transient", "body cut short"); }
   }
+  /** Keeps `make()`'s promise in `map` under `key` unless it fails. */
+  function keepUnlessFailed(map, key, make) {
+    if (!map.has(key)) {
+      const p = make();
+      map.set(key, p);
+      p.catch(() => { if (map.get(key) === p) map.delete(key); });
+    }
+    return map.get(key);
+  }
+  const indexMap = new Map();
+  function index(net) { return keepUnlessFailed(indexMap, net, () => asset(`${ASSETS}/${net}.json`, true).then(j => j || {})); }
   /** The installation row in force for `site` at `ms` (the row whose [start, end] holds the day, latest start first;
    *  else the latest that started before it) → [start, end, file, meta] or null. */
   async function installation(net, site, ms) {
@@ -364,30 +556,32 @@
     if (!pickRow) for (const row of list) if (row[0] <= ymd && (!pickRow || row[0] >= pickRow[0])) pickRow = row;
     return pickRow;
   }
-  /** The camera's lookup (SkyMosaic.lookup) at `ms`: built once per installation and minimum elevation. */
+  /** The camera's lookup (SkyMosaic.lookup) at `ms`: built once per installation and minimum elevation. → the lookup,
+   *  or null (an answer: no installation, no skymap file, or one that does not decode); throws a transient Miss when
+   *  the index or the skymap could not be read (asked again). */
   async function lookupFor(net, site, ms, opts = {}) {
     const row = await installation(net, site, ms);
     if (!row) return null;
     const [, , file, meta] = row, SM = root.SkyMosaic;
     const minEl = opts.minElevationDeg ?? SM.minElevationDeg(net);
-    const key = `${net}/${file}|${minEl}`;
-    if (!lookups.has(key)) {
-      // by network and file: the same name is in two networks (atha_20230115 is THEMIS and TREx RGB)
-      const fk = `${net}/${file}`;
-      if (!skymapFiles.has(fk)) skymapFiles.set(fk, fetch(`${ASSETS}/${fk}`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
-      lookups.set(key, skymapFiles.get(fk).then((buf) => {
-        if (!buf) return null;
-        count("skymaps", buf.byteLength);
-        const sk = SM.decodeSkymap(buf, meta);
-        const l = SM.lookup(sk, Object.assign({ site, file }, opts, { minElevationDeg: minEl }));
-        if (l) { l.network = net; l.installation = { start: row[0], end: row[1], lat: meta.lat, lon: meta.lon }; }
-        return l;
-      }).catch(() => null));
-    }
-    return lookups.get(key);
+    // by network and file: the same name is in two networks (atha_20230115 is THEMIS and TREx RGB)
+    const fk = `${net}/${file}`;
+    return keepUnlessFailed(lookups, `${fk}|${minEl}`, () => keepUnlessFailed(skymapFiles, fk, () => asset(`${ASSETS}/${fk}`)).then((buf) => {
+      if (!buf) return null;
+      count("skymaps", buf.byteLength);
+      let l = null;
+      try { l = SM.lookup(SM.decodeSkymap(buf, meta), Object.assign({ site, file }, opts, { minElevationDeg: minEl })); } catch (e) { l = null; }
+      if (l) {
+        // the id names the network too: THEMIS ATHA and TREx RGB ATHA share a skymap file name, and the GPU keeps
+        // lookups by id, so after White light → Color TREx RGB ATHA was drawn through THEMIS's lookup (review of
+        // 2026-12-16)
+        l.id = `${net}/${l.id}`;
+        l.network = net; l.installation = { start: row[0], end: row[1], lat: meta.lat, lon: meta.lon };
+      }
+      return l;
+    }));
   }
-  let regoIndex = null;
-  const regoFlats = new Map();
+  const regoIndex = new Map(), regoFlats = new Map();
   /** A flat field as stored by prepare_asi_mosaic.py: float32, or "u16log" — uint16 little-endian codes in the raw
    *  frame's pixel order, 0 for zero, else exp(lo + (q − 1)(hi − lo)/65534) (2.6e-5 relative at worst). */
   function decodeFlat(buf, enc) {
@@ -400,10 +594,11 @@
   /** REGO camera `serial`'s calibration at `ms`: { flat (Float32Array 512²), rayleighsPerDNPerSecond, file, from,
    *  early } or null. A date before the camera's first published calibration takes that first one (`early`): RANK's
    *  camera 15651 has files only from 2021-09-08, yet UCalgary's own 2020 REGO grid mosaics show it in rayleighs
-   *  at that file's values (checked 2026-12-15 on three 2020 nights). */
+   *  at that file's values (checked 2026-12-15 on three 2020 nights). Throws a transient Miss when the index or the
+   *  flat field could not be read (not kept: asked again). */
   async function regoCal(serial, ms) {
-    regoIndex = regoIndex || fetch(`${ASSETS}/rego-cal.json`).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
-    const idx = await regoIndex, rows = idx[String(serial)] || (idx.serials && idx.serials[String(serial)]) || [], ymd = ymdOf(ms);
+    const idx = await keepUnlessFailed(regoIndex, "", () => asset(`${ASSETS}/rego-cal.json`, true).then(j => j || {}));
+    const rows = idx[String(serial)] || (idx.serials && idx.serials[String(serial)]) || [], ymd = ymdOf(ms);
     let row = null, early = false;
     for (const r of rows) if (r[0] <= ymd && (r[1] === "+" || r[1] >= ymd) && (!row || r[0] >= row[0])) row = r;
     if (!row && Array.isArray(rows) && rows.length) {
@@ -412,12 +607,11 @@
     }
     if (!row) return null;
     const [, , file, rper] = row, enc = idx.enc || "f32";
-    if (!regoFlats.has(file)) regoFlats.set(file, fetch(`${ASSETS}/rego-cal/${file}`).then(r => (r.ok ? r.arrayBuffer() : null)).then((buf) => {
+    const flat = await keepUnlessFailed(regoFlats, file, () => asset(`${ASSETS}/rego-cal/${file}`).then((buf) => {
       if (!buf) return null;
       count("calibration", buf.byteLength);
-      return decodeFlat(buf, enc);
-    }).catch(() => null));
-    const flat = await regoFlats.get(file);
+      try { return decodeFlat(buf, enc); } catch (e) { return null; }
+    }));
     return flat ? { flat, rayleighsPerDNPerSecond: rper, file, from: row[0], early } : null;
   }
 
@@ -484,10 +678,12 @@
     NETWORKS: ["themis", "rego", "trexRGB", "smile"],
     configure(o) { if (o.onBytes) onBytes = o.onBytes; if (o.onChange) onChange = o.onChange; },
     rawListing, frame, frameMiss, montageList, montage, montageMiss: (url) => montageMisses.get(url),
+    keogramList, seedKeogramList, keogramImage,
     installation, lookupFor, regoCal, cloudHour,
     resting: () => ({ ucalgary: Math.max(0, rest.ucalgary - Date.now()), aurorax: Math.max(0, rest.aurorax - Date.now()) }),
     stats: () => JSON.parse(JSON.stringify(stats)),
-    _test: { pick, cameraRank, minuteStamp, parseClouds, inflateFirstImage, decodeFlat },
+    _test: { pick, cameraRank, keogramName, minuteStamp, parseClouds, inflateFirstImage, decodeFlat, adaptivePrefix, gated, retryAfterS,
+             sizes: () => ({ frames: frames.size, frameBytes, montages: montages.size, montageBytes }) },
   };
   root.LeoSkyData = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
