@@ -25,6 +25,19 @@ const stony = (lat, lon, dist, ms) => K.observer(C.heeqToGSE(lat, lon, ms, ms), 
 const analysis = ({ lat, lon, w, v, t21 }) => ({ time21_5: t(t21), lat, lon, halfAngle: w, speed: v, technique: "SWPC_CAT", isMostAccurate: true, submissionTime: null, featureCode: null });
 const radiusAt = (a, ms) => C.START_KM + a.speed * (ms - a.time21_5) / 1000;
 
+// ── the Sun's pole against JPL Horizons (target 10 from the geocenter, quantities 14 and 17, read 2026-12-17): the
+//    heliographic latitude of the disc's center B0 and the pole's position angle P from celestial north, eastward.
+//    Every disc's "up" is this pole on its observer's sky, so an error here would turn every picture. ──
+{
+  for (const [iso, B0, P] of [["2012-07-23T03:00Z", 5.098723, 7.3063], ["2024-05-11T07:00Z", -3.057373, 338.1859 - 360], ["2025-09-22T12:00Z", 7.046484, 25.1576], ["2026-12-18T00:00Z", -1.250166, 8.8494]]) {
+    const ms = t(iso), pole = C.sunAxes(ms).pole, lam = C.sunLon(ms), eps = (23.4393 - 0.0130 * (ms - t("2000-01-01T12:00Z")) / 864e5 / 36525) * DEG;
+    const north = [Math.sin(eps) * Math.sin(lam), Math.sin(eps) * Math.cos(lam), Math.cos(eps)];   // Earth's axis on GSE's axes
+    const east = [0, north[2], -north[1]];                                                         // north × (Earth → Sun): left on the sky
+    near(Math.asin(-pole[0]) / DEG, B0, 0.02, `B0 on ${iso}`);
+    near(Math.atan2(dot(pole, east), dot(pole, sub(north, [north[0], 0, 0]))) / DEG, P, 0.05, `P on ${iso}`);
+  }
+}
+
 // ── orientation (testWestIsRightAndNorthIsUpFromEarth) ──
 {
   const ms = t("2026-10-26T12:00Z"), o = earthObs(ms), pole = C.sunAxes(ms).pole;
@@ -187,6 +200,7 @@ const radiusAt = (a, ms) => C.START_KM + a.speed * (ms - a.time21_5) / 1000;
   ok(K.caption(c3, t("2026-10-26T10:00Z"), t("2026-10-26T11:20Z")) === "LASCO 10:00 UT (−80 min)", "a caption 80 min early");
   ok(K.caption(c3, t("2026-10-25T22:00Z"), t("2026-10-26T01:00Z"), { difference: true, facing: -0.5 }) === "LASCO 10-25 22:00 UT (−3.0 h) · difference · from behind", "another day, a difference, from behind");
   ok(K.caption(K.CHANNELS.cor2a, f, f, { facing: 0.01 }) === "COR2-A 11:18 UT · edge-on", "edge-on");
+  ok(K.caption(c3, f, f, { difference: t("2026-10-26T10:54Z") }) === "LASCO 11:18 UT · difference from 10:54 UT", "a difference names the earlier frame's time");
   const u = K.pictureURL(c3, f);
   ok(u.includes("date=2026-10-26T11:18:25Z") && u.includes("imageScale=112&") && u.includes("layers=%5B5,1,100%5D") && u.includes("width=512&height=512"), "the picture's URL");
   const ans = K.closestOf({ id: 156637105, date: "2024-05-08 11:53:30", dsun: 143115420000 });

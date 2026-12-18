@@ -23,7 +23,7 @@
   const THEMIS = { A: 0xFF74C4, D: 0xC59CFF, E: 0x6FE0FF };
   const PROBE = { 1: 0xEBEBEB, 2: 0xED7821, 3: 0x128C66, 4: 0x4FA8ED };
   const PLANET = { Mercury: [0x9AA6B8, "☿"], Venus: [0xE8C97A, "♀"], Mars: [0xE07A55, "♂"], Jupiter: [0xD9A066, "♃"] };
-  const HELIO = { Juno: 0xF2C572, MAVEN: 0xFF9C7A, "STEREO-A": 0xE5533A, "Parker SP": 0xFFB066, "Solar Orbiter": 0xB07CFF };   // HeroOrbitCanvas.helioColor (STEREO-A red, as its coronagraph)
+  const HELIO = { Juno: 0xF2C572, MAVEN: 0xFF9C7A, "STEREO-A": 0xE5533A, "STEREO-B": 0xC9B8FF, "Parker SP": 0xFFB066, "Solar Orbiter": 0xB07CFF };   // HeroOrbitCanvas.helioColor (STEREO-A red, as its coronagraph)
   const NET = { themis: 0x6CF0A8, rego: 0xFF6E6E, trexRGB: 0x7CC8FF, smile: 0xC8A2FF };
   const NET_NAME = { themis: "THEMIS", rego: "REGO", trexRGB: "TREx", smile: "SMILE" };
   const NETS_ALL = ["themis", "rego", "trexRGB", "smile"];
@@ -1318,7 +1318,7 @@
       const blocked = (x, y, w) => placed.some(p => Math.abs(p[0] - x) < (p[2] + w) / 2 + 4 && Math.abs(p[1] - y) < 11)
         || names.some(r => x + w / 2 > r[0] && x - w / 2 < r[2] && y + 6 > r[1] && y - 6 < r[3]) || onTheSun(x, y, w);
       for (const { ch, sh, o, facing } of hung) {
-        const cap = CORONA.caption(ch, sh.frame.ms, ms, { difference: !!sh.before, facing: ch.wide ? null : facing });
+        const cap = CORONA.caption(ch, sh.frame.ms, ms, { difference: sh.before || false, facing: ch.wide ? null : facing });
         if (ch.wide) {
           const rim = Array.from({ length: 121 }, (_, i) => pt(CORONA.thomsonPoint(45 * DEG, 2 * Math.PI * i / 120, o)));
           line(rim); stroke(ctx, rgba(ch.tint, 0.6), 1);
@@ -4227,7 +4227,7 @@
         const lines = m ? m.lines(chans, ms, () => true) : chans.map(ch => `${ch.name}: finding the frame…`);
         return { ms, list: chans.map((ch, i) => {
           const sh = m ? m.sheet(ch, ms, false) : null, d = m && coronaPanelDiff ? m.sheet(ch, ms, true) : null;
-          return { ch, line: lines[i], key: sh ? sh.frame.key : null, ms: sh ? sh.frame.ms : null, im: sh ? sh.frame.im : null, diff: d && d.before != null ? d.canvas : null };
+          return { ch, line: lines[i], key: sh ? sh.frame.key : null, ms: sh ? sh.frame.ms : null, im: sh ? sh.frame.im : null, diff: d && d.before != null ? d.canvas : null, before: d && d.before != null ? d.before : null };
         }) };
       },
       /** What the View panel's Coronagraphs group lists: one line per coronagraph. */

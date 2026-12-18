@@ -20,7 +20,8 @@
  *    for one fixed floor (measured 2026-12-15: C2 69–71, C3 127–147, COR2-A 99–145 and twice as bright near the
  *    occulter as at the edge, PUNCH 11–98). The pictures are drawn as light (additive), so the dark sky lets the scene
  *    through.
- *  - A running difference is the part of this frame brighter than the frame before (lighten, then difference), softened
+ *  - A running difference is the part of this frame brighter than an earlier frame (one to three steps back: 24–72 min
+ *    for LASCO; its time is in the caption) (lighten, then difference), softened
  *    over 2 × 2 pixels and cut a little above zero, without Helios's stretch to the 99.3rd percentile (which needs the
  *    pixels). It is white.
  *  - CCOR-1 and CCOR-2 come from NOAA SWPC's movie frames (services.swpc.noaa.gov, CORS open), not Helioviewer, which
@@ -49,7 +50,7 @@
   const CMEs = () => root.CME || (typeof require === "function" ? require("./cme.js") : null);
 
   // ───────────────────────── the coronagraphs (CoronagraphChannel) ─────────────────────────
-  // source: Helioviewer's id. scale: the render's arcsec per pixel (512 px across: C2 ±3.4°, C3 ±16°, COR2 ±8.4°, PUNCH
+  // source: Helioviewer's id. scale: the render's arcsec per pixel (512 px across, so half that each way: C2 ±1.7°, C3 ±8.0°, COR2 ±4.2°, PUNCH
   // ±46°). field: the edge drawn and where the picture is cut [R☉], PUNCH's an elongation [deg]: where each render is
   // still fully lit (measured 2026-12-10/11: C2's tilted square field from 6.1 R☉, COR1's from 3.8; CCOR-1's square
   // reaches 24.8 R☉ in its corners, 18 at its sides). step: how far back a difference's earlier frame is
@@ -236,7 +237,8 @@
   function caption(ch, frameMs, sceneMs, opts = {}) {
     const sameDay = Math.floor(frameMs / 864e5) === Math.floor(sceneMs / 864e5);
     let s = `${ch.short} ${sameDay ? hm(frameMs) : short(frameMs)} UT${offset(frameMs - sceneMs)}`;
-    if (opts.difference) s += " · difference";
+    // difference: true, or the earlier frame's time [ms] (one to three steps back, so it is named)
+    if (opts.difference) s += typeof opts.difference === "number" ? ` · difference from ${hm(opts.difference)} UT` : " · difference";
     if (opts.facing != null) s += Math.abs(opts.facing) < 0.05 ? " · edge-on" : opts.facing < 0 ? " · from behind" : "";
     return s;
   }
@@ -658,7 +660,8 @@
             return `${ch.name}: ${short(f.ms)} UT${offset(dt, 90e3)}.${far}`;
           }
           const s = state[ch.key];
-          if (s === "far") return `${ch.name}: the nearest image is from ${full(farAt[ch.key])} UT, too far from this time to draw.`;
+          // Helioviewer answers a time past its last PUNCH frame with that frame ("far"), never with nothing
+          if (s === "far") return `${ch.name}: the nearest image is from ${full(farAt[ch.key])} UT, too far from this time to draw.${ch.wide && farAt[ch.key] < ms && ms > Date.now() - 70 * 864e5 ? " PUNCH's pictures reach Helioviewer six to eight weeks late." : ""}`;
           if (s === "missing") return ch.wide && ms > Date.now() - 60 * 864e5 ? `${ch.name}: no image yet. PUNCH's pictures reach Helioviewer six to eight weeks late.` : `${ch.name}: no image near this time.`;
           if (s === "failed") return `${ch.name}: ${ch.swpc ? "NOAA SWPC" : "Helioviewer"} did not answer.`;
           return `${ch.name}: finding the frame…`;

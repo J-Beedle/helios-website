@@ -2919,6 +2919,10 @@
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
     const staP = track("STEREO-A position (CDAWeb HELIO1HR)", hapi("STA_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3)).catch(() => null);
+    // STEREO-B the same way, while it flew (launch 2006-10-26; contact lost 2014-10-01): its COR1 and COR2 discs hang
+    // on its own line of sight, so they need where it was.
+    const stbP = AT >= Date.UTC(2006, 9, 26) && AT <= Date.UTC(2014, 9, 1)
+      ? track("STEREO-B position (CDAWeb HELIO1HR)", hapi("STB_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3)).catch(() => null) : Promise.resolve(null);
     // Parker Solar Probe the same way (PSP_HELIO1HR_POSITION, predicted to 2029-01 as of 2026-11-27): ±50 hours, for the
     // position at the moment and the velocity its osculating orbit needs (pspOrbit)
     // Solar Orbiter the same way (SOLO_HELIO1HR_POSITION), from its launch
@@ -3033,19 +3037,19 @@
     // when Horizons does not answer (its 4.5-hour orbit is under a pixel at this scale), from its 2014-09-22 orbit insertion
     // until its 2025-12-06 loss of signal.
     if (AT >= Date.UTC(2014, 8, 22, 2, 24) && AT <= MAVEN_DRAWN_UNTIL) solar.fleet.push({ name: "MAVEN", pos: r3(helio("mars", AT), 0), au: +(Math.hypot(...planet("mars", AT))).toFixed(3), loop: [] });
-    const sta = await staP;
-    if (sta && sta.n) {
+    for (const [name, P] of [["STEREO-A", staP], ["STEREO-B", stbP]]) {
+      const sta = await P;
+      if (!sta || !sta.n) continue;
       let k = -1;
       for (let i = 0; i < sta.n; i++) if ([0, 1, 2].every(c => isFinite(sta.cols[c][i])) && (k < 0 || Math.abs(sta.t[i] - HALF) < Math.abs(sta.t[k] - HALF))) k = i;
-      if (k >= 0 && Math.abs(sta.t[k] - HALF) <= 5400) {
-        // Solar Ecliptic of date → the J2000 ecliptic (less the general precession in longitude, 5029.0966″ a century;
-        // checked against Horizons' J2000 vector on 2026-01-20: 171.151° of date, 170.784° J2000) → J2000 equatorial
-        const r = sta.cols[0][k], lat = sta.cols[1][k] * DEG, Tc = (AT - Date.UTC(2000, 0, 1, 12)) / 864e5 / 36525;
-        const lon = (sta.cols[2][k] - 5029.0966 * Tc / 3600) * DEG, eps = 23.43928 * DEG;
-        const x = r * Math.cos(lat) * Math.cos(lon), y = r * Math.cos(lat) * Math.sin(lon), z = r * Math.sin(lat);
-        const eq = [x, Math.cos(eps) * y - Math.sin(eps) * z, Math.sin(eps) * y + Math.cos(eps) * z];
-        solar.fleet.push({ name: "STEREO-A", pos: r3(app(J2G, eq.map(v => v * RE_AU)), 0), au: +r.toFixed(3), loop: [] });
-      }
+      if (k < 0 || Math.abs(sta.t[k] - HALF) > 5400) continue;
+      // Solar Ecliptic of date → the J2000 ecliptic (less the general precession in longitude, 5029.0966″ a century;
+      // checked against Horizons' J2000 vector on 2026-01-20: 171.151° of date, 170.784° J2000) → J2000 equatorial
+      const r = sta.cols[0][k], lat = sta.cols[1][k] * DEG, Tc = (AT - Date.UTC(2000, 0, 1, 12)) / 864e5 / 36525;
+      const lon = (sta.cols[2][k] - 5029.0966 * Tc / 3600) * DEG, eps = 23.43928 * DEG;
+      const x = r * Math.cos(lat) * Math.cos(lon), y = r * Math.cos(lat) * Math.sin(lon), z = r * Math.sin(lat);
+      const eq = [x, Math.cos(eps) * y - Math.sin(eps) * z, Math.sin(eps) * y + Math.cos(eps) * z];
+      solar.fleet.push({ name, pos: r3(app(J2G, eq.map(v => v * RE_AU)), 0), au: +r.toFixed(3), loop: [] });
     }
     const psp = pspOrbit(await pspP);
     if (psp) {

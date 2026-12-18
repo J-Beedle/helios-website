@@ -3812,7 +3812,8 @@
                  mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false,
                  sky: "white", skyBlend: true,
                  cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true, cmePick: "",
-                 corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true };
+                 corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true,
+                 cmeMin: false, coronaMin: false };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
                    "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend",
                    "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals", "corona", "coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch", "coronaDiff", "coronaFollow"];
@@ -3827,7 +3828,7 @@
       l1: "Orange ring: a shock DONKI recorded at L1, at the craft that saw it, at the recorded time. DONKI records no shock orientation, so no plane is drawn. Dashed white ring at Earth: WSA–Enlil's predicted shock arrival for a CME. It is the median of the CME's runs, the time its shell on the Sun view is tied to. Marks are shown within ± 6 h of the scene.",
     };
     // Coronagraphs: what the discs are, one item per sentence (Helios's CoronagraphCard)
-    const CORONA_ABOUT = "Each disc is one coronagraph's picture of the corona, hung on the plane through the Sun that faces the spacecraft that took it, at true scale. LASCO C2 and C3 look from L1. GOES-19's CCOR-1 looks from Earth orbit. SOLAR-1's CCOR-2 looks from L1. MLSO's K-Cor looks from Mauna Loa, in Hawaii, at the inner corona from 1.05 to 3 R☉. STEREO's COR1 and COR2 look from STEREO-A, and from STEREO-B until September 2014. Two viewpoints give two discs that cross. A CME shows in both. It lies somewhere along each observer's line of sight, not in the disc. Solid edge: seen from the observer's side. Dashed edge: seen from behind, mirrored. Each picture is the exposure nearest the time, within 3 h; the caption gives its time. Helioviewer renders all of them but CCOR's. CCOR's are NOAA SWPC's movie frames, which SWPC keeps for one day. STEREO-A's pictures run about two days behind. K-Cor observes only in Hawaii's daytime, in clear skies. The pictures are drawn as light: each one's sky, its own level at each distance from the Sun, is taken off, so the scene shows through. They are pictures, not brightness. PUNCH's wide field reaches 45° from the Sun. It is hung on the Thomson surface, the sphere through the Sun and Earth: a bowl with the Sun at the bottom and its rim 0.71 au out. PUNCH's pictures reach Helioviewer six to eight weeks late. With CMEs (DONKI) on, cones inside 21.5 R☉ are drawn dotted: DONKI's fitted speed carried inward, an extrapolation. The Sun is drawn at true size from 8× zoom. Solar Orbiter's SoloHI and Metis are not shown: Helioviewer cannot render SoloHI yet, and Metis is only in ESA's archive.";
+    const CORONA_ABOUT = "Each disc is one coronagraph's picture of the corona, hung on the plane through the Sun that faces the spacecraft that took it, at true scale. LASCO C2 and C3 look from L1. GOES-19's CCOR-1 looks from Earth orbit. SOLAR-1's CCOR-2 looks from L1. MLSO's K-Cor looks from Mauna Loa, in Hawaii, at the inner corona from 1.05 to 3 R☉. STEREO's COR1 and COR2 look from STEREO-A, and from STEREO-B until September 2014. Two viewpoints give two discs that cross. A CME shows in both. It lies somewhere along each observer's line of sight, not in the disc. Solid edge: seen from the observer's side. Dashed edge: seen from behind, mirrored. Each picture is the exposure nearest the time, within 3 h; the caption gives its time. Helioviewer renders all of them but CCOR's. CCOR's are NOAA SWPC's movie frames, which SWPC keeps for one day. STEREO-A's pictures run a few days behind. K-Cor observes only in Hawaii's daytime, in clear skies. Helioviewer's K-Cor archive also has gaps of weeks. The pictures are drawn as light: each one's sky, its own level at each distance from the Sun, is taken off, so the scene shows through. They are pictures, not brightness. PUNCH's wide field reaches 45° from the Sun. It is hung on the Thomson surface, the sphere through the Sun and Earth: a bowl with the Sun at the bottom and its rim 0.71 au out. PUNCH's pictures reach Helioviewer six to eight weeks late. With CMEs (DONKI) on, cones inside 21.5 R☉ are drawn dotted: DONKI's fitted speed carried inward, an extrapolation. The Sun is drawn at true size from 8× zoom. Solar Orbiter's SoloHI and Metis are not shown: Helioviewer cannot render SoloHI yet, and Metis is only in ESA's archive.";
     const CORONA_FOLLOW = "While the time bar plays, each coronagraph reads ahead of the playhead, one picture per frame of its cadence and no more often than one every 2 s: K-Cor 2 min, COR1 5 min, LASCO 12 min, COR2 and CCOR 15 min, PUNCH 32 min. Each disc shows the nearest frame that has arrived. Off: the discs wait until the time bar is still.";
     // what each SKY choice draws, one item per sentence
     const SKY_CAP = {
@@ -3847,6 +3848,7 @@
       // a name this page does not know is dropped, not kept: it must not hide something there is no switch for
       st.hidden = hiddenOf(saved.hidden).join(",");
       if (typeof saved.mOpen === "boolean") st.mOpen = saved.mOpen;
+      for (const k of ["cmeMin", "coronaMin"]) if (typeof saved[k] === "boolean") st[k] = saved[k];
     } catch (e) { /* the defaults */ }
     const box = document.createElement("div");
     box.className = "hso-view";
@@ -3880,31 +3882,7 @@
         <p class="hv-cap hv-sky-cap"></p>
         <label class="hv-row"><input type="checkbox" data-view="skyBlend"><span>Blend seams between cameras<small>Mixed over about 100 km where two cameras meet. Off: the camera that sees a spot highest draws it.</small></span></label>
         <p class="hv-note">University of Calgary data: THEMIS ASI, REGO, TREx RGB and SMILE. Cloud verdicts from UCalgary's classifier, through AuroraX.</p></div>` : ""}
-        ${LIVE && window.CME ? `<div class="hv-grp" data-for="cme"><p class="hv-h">CMEs (DONKI)</p>
-        <label class="hv-row"><input type="checkbox" data-view="cme"><span>CME fronts and shocks<small>From NASA CCMC's DONKI catalog. The Sun view draws each CME's front. The L1 view marks the shocks recorded at L1.</small></span></label>
-        <div class="hv-cme-sun"><p class="hv-sub">Carry fronts by</p>
-        <div class="hv-seg two" role="group" aria-label="How the fronts are carried"><button data-cmemode="drag">Drag model</button><button data-cmemode="constantSpeed">Constant speed</button></div>
-        <p class="hv-cap hv-cme-cap"></p>
-        <label class="hv-row"><input type="checkbox" data-view="cmeEarthOnly"><span>Earth-directed only<small>Only the CMEs with Earth inside their cone, or within 20° outside it.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="cmeBands"><span>Uncertainty bands<small>Where the front would be had it run early or late. Shells aimed at or near Earth only.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="cmeArrivals"><span>Arrivals at other spacecraft (WSA–Enlil)<small>A dashed ring where a run says a CME reaches a spacecraft or Mars. Shown from 36 h before to 6 h after.</small></span></label></div>
-        <p class="hv-cme-status"></p>
-        <select class="hv-cme-pick" aria-label="Details for a CME"></select>
-        <div class="hv-cme-detail" hidden></div>
-        <details class="hv-more"><summary>What the marks mean</summary><p class="hv-cme-marks"></p></details></div>` : ""}
-        ${LIVE && window.CORONA ? `<div class="hv-grp" data-for="corona"><p class="hv-h">Coronagraphs</p>
-        <label class="hv-row"><input type="checkbox" data-view="corona"><span>Coronagraph images<small>Each picture hangs on the plane through the Sun that faces the spacecraft that took it.</small></span></label>
-        <div class="hv-corona-opts">
-        <label class="hv-row"><input type="checkbox" data-view="coronaLasco"><span>SOHO LASCO C2 and C3<small>From L1, since 1997.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="coronaCcor"><span>NOAA CCOR-1 and CCOR-2<small>From Earth orbit and from L1. The last day only.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="coronaKcor"><span>MLSO K-Cor<small>The inner corona, from Hawaii. Daytime, in clear skies.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="coronaStereo"><span>STEREO COR1 and COR2<small>A second viewpoint: STEREO-A, and STEREO-B until September 2014.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="coronaPunch"><span>PUNCH wide field<small>To 45° from the Sun, on the Thomson surface. From June 2025, six to eight weeks late.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="coronaDiff"><span>Running difference<small>Only what brightened since the frame before.</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="coronaFollow"><span>Follow the time bar while it plays<small>${CORONA_FOLLOW}</small></span></label>
-        <p class="hv-mb"><button type="button" data-corona-frame title="Turn the images on and go to a view of the corona: 10× in on the Sun, from 30° ahead of Earth and 25° above the ecliptic">Corona framing</button></p></div>
-        <p class="hv-corona-status"></p>
-        <details class="hv-more"><summary>What the discs are</summary><p>${CORONA_ABOUT}</p></details></div>` : ""}
+        ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hpModel"><span>Heliosphere model<small>Parker's Rankine heliopause and a spherical termination shock</small></span></label>
@@ -3930,8 +3908,54 @@
         <div class="hv-kinds"><p><i class="hv-k k-data"></i><span><b>Archive data.</b> Orbits, data windows, the solar wind and sky images, from the public archives.</span></p><p><i class="hv-k k-model"></i><span><b>Models.</b> Boundaries, field lines, belts and the oval. A spacecraft's region is the model's answer, not a measurement.</span></p></div>
       </div>`;
     host.appendChild(box);
+    // The Sun and L1 views' own controls (2026-12-18, user request): CMEs and coronagraphs each have a small card at
+    // the lower right of the view, with Off and On in its title line, where the View panel held them as two long
+    // groups. Off, a card is its title and one sentence. On, it shows the main choices, and the rest is under More.
+    const side = LIVE && (window.CME || window.CORONA) ? document.createElement("div") : null;
+    if (side) {
+      side.className = "hso-side"; side.hidden = true;
+      const head = (key, title, by, label) => `<p class="hs-h"><b>${title}${by ? `<em>${by}</em>` : ""}</b>` +
+        `<span class="hv-seg two hs-onoff" role="group" aria-label="${label}"><button data-on="${key}" data-val="0">Off</button><button data-on="${key}" data-val="1">On</button></span>` +
+        `<button class="hs-min" type="button" data-min="${key}Min"></button></p>`;
+      side.innerHTML = (window.CME ? `<section class="hs-card" data-for="cme" data-key="cme" aria-label="CMEs from DONKI">
+        ${head("cme", "CMEs", "DONKI", "CME fronts and shocks")}
+        <p class="hs-off">Coronal mass ejections from NASA CCMC's DONKI catalog. The Sun view draws each CME's front. The L1 view marks the shocks recorded at L1.</p>
+        <div class="hs-body">
+        <div class="hv-cme-sun">
+        <div class="hv-seg two" role="group" aria-label="Which CMEs are drawn"><button data-on="cmeEarthOnly" data-val="0" title="Every CME in the catalog near this time">All CMEs</button><button data-on="cmeEarthOnly" data-val="1" title="Only the CMEs with Earth inside their cone, or within 20° outside it">Earth-directed</button></div>
+        </div>
+        <p class="hv-cme-status"></p>
+        <select class="hv-cme-pick" aria-label="Details for a CME"></select>
+        <div class="hv-cme-detail" hidden></div>
+        <details class="hv-more"><summary>More</summary>
+        <div class="hv-cme-sun"><p class="hv-sub">Carry fronts by</p>
+        <div class="hv-seg two" role="group" aria-label="How the fronts are carried"><button data-cmemode="drag">Drag model</button><button data-cmemode="constantSpeed">Constant speed</button></div>
+        <p class="hv-cap hv-cme-cap"></p>
+        <label class="hv-row"><input type="checkbox" data-view="cmeBands"><span>Uncertainty bands<small>Where the front would be had it run early or late. Shells aimed at or near Earth only.</small></span></label>
+        <label class="hv-row"><input type="checkbox" data-view="cmeArrivals"><span>Arrivals at other spacecraft (WSA–Enlil)<small>A dashed ring where a run says a CME reaches a spacecraft or Mars. Shown from 36 h before to 6 h after.</small></span></label></div>
+        <p class="hv-sub">What the marks mean</p><p class="hv-cme-marks"></p></details>
+        </div></section>` : "") + (window.CORONA ? `<section class="hs-card" data-for="corona" data-key="corona" aria-label="Coronagraph pictures">
+        ${head("corona", "Coronagraphs", "", "Coronagraph pictures")}
+        <p class="hs-off">White-light pictures of the corona, hung around the Sun where each spacecraft saw them. Off, nothing is read or drawn.</p>
+        <div class="hs-body hv-corona-opts">
+        <div class="hs-chips" role="group" aria-label="The coronagraphs drawn">
+        <button data-flip="coronaLasco" title="SOHO LASCO C2 and C3. From L1, since 1997.">LASCO</button>
+        <button data-flip="coronaStereo" title="STEREO COR1 and COR2. A second viewpoint: STEREO-A, and STEREO-B until September 2014.">STEREO</button>
+        <button data-flip="coronaKcor" title="MLSO K-Cor. The inner corona, from Hawaii. Daytime, in clear skies.">K-Cor</button>
+        <button data-flip="coronaCcor" title="NOAA CCOR-1 and CCOR-2. From Earth orbit and from L1. The last day only.">CCOR</button>
+        <button data-flip="coronaPunch" title="PUNCH wide field. To 45° from the Sun, on the Thomson surface. From June 2025, six to eight weeks late.">PUNCH</button></div>
+        <label class="hv-row"><input type="checkbox" data-view="coronaDiff"><span>Running difference<small>Only what brightened since an earlier frame. Each picture names that frame's time.</small></span></label>
+        <p class="hv-mb"><button type="button" data-corona-frame title="Go to a view of the corona: 10× in on the Sun, from 30° ahead of Earth and 25° above the ecliptic">Frame the corona</button><button type="button" data-corona-window title="The same pictures flat, side by side, in a window">Open as pictures</button></p>
+        <p class="hv-corona-status"></p>
+        <details class="hv-more"><summary>More</summary>
+        <label class="hv-row"><input type="checkbox" data-view="coronaFollow"><span>Follow the time bar while it plays<small>${CORONA_FOLLOW}</small></span></label>
+        <p class="hv-sub">What the discs are</p><p>${CORONA_ABOUT}</p></details>
+        </div></section>` : "");
+      host.appendChild(side);
+      side.addEventListener("pointerdown", (e) => e.stopPropagation());
+    }
     const btn = box.querySelector(".hv-btn"), panel = box.querySelector(".hv-panel");
-    const each = (sel, fn) => box.querySelectorAll(sel).forEach(fn);
+    const each = (sel, fn) => { box.querySelectorAll(sel).forEach(fn); if (side) side.querySelectorAll(sel).forEach(fn); };
     // What each layer is (2026-12-17): archive data (a filled dot) or a model (a ring). The mark's shape says which,
     // and the key at the foot of the panel names the two. A layer that is neither (a marker, a blend) has no mark.
     {
@@ -3947,13 +3971,19 @@
     // Jupiter or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
     let group = "earth", rungNow = "mag";
     const groupOf = (r) => (r === "jupiter" || r === "interstellar" || r === "mars" || r === "mercury" ? r : r === "sun" ? "none" : "earth");
+    let tucked = false, tuckedOn = null;
     const showGroup = (r) => {
+      if (tuckedOn !== r) { tucked = false; tuckedOn = r; }
       group = groupOf(r); rungNow = r;
       let any = false;
       // the LEO view also lists its sky images, under the Earth views' groups; the Sun and L1 views list the CMEs
-      each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "cme" && (r === "sun" || r === "l1")) || (g.dataset.for === "corona" && r === "sun")); any = any || !g.hidden; });
-      const sunOnly = box.querySelector(".hv-cme-sun");
-      if (sunOnly) { sunOnly.hidden = r !== "sun"; box.querySelector(".hv-cme-marks").textContent = CME_MARKS[r === "sun" ? "sun" : "l1"]; }
+      const cards = { cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun" };
+      each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "sunside" && (cards.cme || cards.corona))); any = any || !g.hidden; });
+      each(".hs-card", c => { c.hidden = !cards[c.dataset.for]; });
+      if (side) side.hidden = !(cards.cme || cards.corona);
+      each(".hv-side-note", n => { n.textContent = `${cards.cme && cards.corona ? "CMEs and coronagraphs have their own panels" : "CMEs have their own panel"} at the lower right of this view.`; });
+      each(".hv-cme-sun", el => { el.hidden = r !== "sun"; });
+      each(".hv-cme-marks", el => { el.textContent = CME_MARKS[r === "sun" ? "sun" : "l1"]; });
       box.querySelector(".hv-miss").classList.toggle("solo", !any);     // the Sun view: the Missions list alone, no rule under it
     };
     window.addEventListener("hso-rung", (e) => { showGroup(e.detail); sync(); });
@@ -3978,7 +4008,7 @@
     // The CMEs group's status line and one CME's details, picked from a menu in the figure's label order (Helios's
     // CMECard). DONKI's words (instrument names, source regions) are set as text, never as markup.
     const renderCME = () => {
-      const g = box.querySelector('.hv-grp[data-for="cme"]');
+      const g = side && side.querySelector('[data-for="cme"]');
       if (!g || !scene.cmeInfo) return;
       const info = scene.cmeInfo(), fr = st.cme ? info.fronts : [];
       g.querySelector(".hv-cme-status").textContent = info.status;
@@ -4003,11 +4033,10 @@
     window.addEventListener("hso-cme", renderCME);
     // The Coronagraphs group's lines: one per coronagraph, set as text.
     const renderCorona = () => {
-      const g = box.querySelector('.hv-grp[data-for="corona"]');
+      const g = side && side.querySelector('[data-for="corona"]');
       if (!g || !scene.coronaInfo) return;
       const lines = scene.coronaInfo().lines, el = g.querySelector(".hv-corona-status");
       el.replaceChildren(...lines.map((l) => { const d = document.createElement("span"); d.textContent = l; return d; }));
-      g.querySelector(".hv-corona-opts").classList.toggle("off", !st.corona);
     };
     window.addEventListener("hso-corona", renderCorona);
     // a click on the Sun, on the Sun view: the coronagraph discs on and the view turned to them (the button below)
@@ -4033,8 +4062,15 @@
       if (scene.setSkyLine) scene.setSkyLine(st.sky);
       scene.setView("cmeMode", st.cmeMode);
       each("[data-cmemode]", b => b.setAttribute("aria-pressed", String(b.dataset.cmemode === st.cmeMode)));
-      const cmeCap = box.querySelector(".hv-cme-cap");
-      if (cmeCap) cmeCap.textContent = CME_MODE_CAP[st.cmeMode];
+      each(".hv-cme-cap", el => { el.textContent = CME_MODE_CAP[st.cmeMode]; });
+      // the cards: Off and On, the chips, and whether a card is folded to its title
+      each("[data-on]", b => b.setAttribute("aria-pressed", String((st[b.dataset.on] ? "1" : "0") === b.dataset.val)));
+      each("[data-flip]", b => b.setAttribute("aria-pressed", String(!!st[b.dataset.flip])));
+      each(".hs-card", c => {
+        const on = !!st[c.dataset.key], min = tucked || !!st[`${c.dataset.key}Min`], m = c.querySelector(".hs-min");
+        c.classList.toggle("off", !on); c.classList.toggle("min", min);
+        m.textContent = min ? "+" : "−"; m.title = min ? "Show" : "Minimize"; m.setAttribute("aria-label", `${min ? "Show" : "Minimize"} this panel`);
+      });
       renderCME();
       renderCorona();
       each("[data-sky]", b => b.setAttribute("aria-pressed", String(b.dataset.sky === st.sky)));
@@ -4050,7 +4086,16 @@
       try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* this visit only */ }
     };
     btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); });
-    box.addEventListener("click", (e) => {
+    // a click on the Sun folds both cards to their titles where its Coronagraphs window would cover them (not saved: a
+    // card's + opens it again, and so does leaving the view)
+    window.addEventListener("hso-side-tuck", () => { if (side && !side.hidden && !tucked) { tucked = true; sync(); } });
+    const SIDE_ON = ["cme", "cmeEarthOnly", "corona"], SIDE_FLIP = ["coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch"], SIDE_MIN = ["cmeMin", "coronaMin"];
+    const onClick = (e) => {
+      const on = e.target.closest("[data-on]"); if (on && SIDE_ON.includes(on.dataset.on)) { st[on.dataset.on] = on.dataset.val === "1"; sync(); }
+      const fl = e.target.closest("[data-flip]"); if (fl && SIDE_FLIP.includes(fl.dataset.flip)) { st[fl.dataset.flip] = !st[fl.dataset.flip]; sync(); }
+      const mn = e.target.closest("[data-min]");
+      if (mn && SIDE_MIN.includes(mn.dataset.min)) { if (tucked) { tucked = false; st[mn.dataset.min] = false; } else st[mn.dataset.min] = !st[mn.dataset.min]; sync(); }
+      if (e.target.closest("[data-corona-window]")) window.dispatchEvent(new CustomEvent("hso-open", { detail: "corona" }));
       const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
       const sk = e.target.closest("[data-sky]"); if (sk && SKIES.includes(sk.dataset.sky)) { st.sky = sk.dataset.sky; sync(); }
@@ -4065,8 +4110,10 @@
         st.hidden = OFFERED.filter(k => hid.has(k)).join(",");
         sync();
       }
-    });
-    box.addEventListener("change", (e) => {
+    };
+    box.addEventListener("click", onClick);
+    if (side) side.addEventListener("click", onClick);
+    const onChange = (e) => {
       const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); }
       const pk = e.target.closest(".hv-cme-pick"); if (pk) { st.cmePick = pk.value; sync(); }
       const m = e.target.closest("[data-mission]");
@@ -4076,7 +4123,9 @@
         st.hidden = OFFERED.filter(k => hid.has(k)).join(",");   // in the list's order, so one choice always saves as one string
         sync();
       }
-    });
+    };
+    box.addEventListener("change", onChange);
+    if (side) side.addEventListener("change", onChange);
     box.addEventListener("pointerdown", (e) => e.stopPropagation());
     const shut = () => { if (!panel.hidden) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } };
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
@@ -4116,7 +4165,7 @@
       </div>
       <div class="sun-tools">
         <span class="sun-chips"></span>
-        <label class="sun-quad" title="Running difference: only what brightened since the frame before"><input type="checkbox">Difference</label>
+        <label class="sun-quad" title="Running difference: only what brightened since an earlier frame, whose time each picture names"><input type="checkbox">Difference</label>
       </div>
       <div class="sun-body"><div class="cor-grid"></div></div>
       <div class="sun-foot"><span class="sun-blurb"></span><span class="sun-src">Helioviewer · NOAA SWPC</span></div>
@@ -4159,7 +4208,7 @@
       for (const x of shown) {
         const T = tiles.get(x.ch.key), diff = st.diff && !!x.diff, pic = diff ? x.diff : x.im;
         const line = x.line.startsWith(`${x.ch.name}: `) ? x.line.slice(x.ch.name.length + 2) : x.line;
-        T.name.textContent = diff ? `${x.ch.label} · difference` : x.ch.label;
+        T.name.textContent = diff ? `${x.ch.label} · difference${x.before ? ` from ${new Date(x.before).toISOString().slice(11, 16)} UT` : ""}` : x.ch.label;
         T.cap.textContent = st.diff && pic && !diff ? `${line} No earlier frame yet for a difference.` : line;
         T.cell.title = st.one ? "Back to every coronagraph" : `${x.ch.name}: show it alone`;
         T.cell.classList.toggle("empty", !pic);
@@ -4388,10 +4437,21 @@
       const [bw, bh] = bounds(), w = clamp(Math.round(bw * 0.3), 340, 540), h = Math.min(w + 104, bh - 16), top = clamp(Math.round((bh - h) / 2), 8, Math.max(8, bh - h - 8));
       const pin = scrubbed ? t : null, has = (k, p) => wins.some(x => (x.n || x.want) === k && x.pinned === p);
       const narrow = bw < 2 * w + 40;                        // a phone: the two cascade as any windows do
-      open("corona", null, has("corona", null) || narrow ? null : { l: Math.max(12, bw - w - 12), t: top, w, h });
+      // the Coronagraphs window clears the CME and coronagraph cards at the lower right: beside them where the view is
+      // wide enough to leave the Sun in sight, else above them as far as it fits
+      const sd = $(".hso-side", body), shown = sd && !sd.hidden, lr = layer.getBoundingClientRect();
+      const beside = shown && bw - 2 * w - sd.getBoundingClientRect().width - 48 >= 420;
+      // no room beside them: the cards fold to their titles, so the window covers neither
+      if (shown && !beside && !narrow && !has("corona", null)) window.dispatchEvent(new CustomEvent("hso-side-tuck"));
+      const q = shown ? sd.getBoundingClientRect() : null;
+      const cl = beside ? q.left - lr.left - w - 12 : Math.max(12, bw - w - 12);
+      const ct = q && !beside ? clamp(Math.round(q.top - lr.top - h - 8), 8, top) : top;
+      open("corona", null, has("corona", null) || narrow ? null : { l: cl, t: ct, w, h });
       open("sdo", pin, has("sdo", pin) || narrow ? null : { l: 12, t: top, w, h });
       window.dispatchEvent(new CustomEvent("hso-sun-click"));
     }
+    // the Coronagraphs card's "Open as pictures"
+    window.addEventListener("hso-open", (e) => { if (e.detail === "corona" && window.CORONA) open("corona"); });
     function open(n, pinned = null, rect = null) {
       if (NOWM && !nowOK(n)) { nowNote(n); return null; }
       const same = wins.find(w => (w.n || w.want) === n && w.pinned === pinned);
