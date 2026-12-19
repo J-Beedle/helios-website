@@ -4,8 +4,9 @@
  * (js/leo-sky-data.js) and math (js/skymosaic.js). The drawing is js/leo-sky-gl.js.
  *
  *   - The cameras: the line's networks imaging this hour (a montage listed for the hour) where the Sun is 10° or more
- *     below the horizon, on the side of the globe in view, highest latitude first; 16 while playing (what 600× can keep
- *     supplied within 3 requests a second), 24 at rest. White light: THEMIS. Color: TREx RGB, then the SMILE cameras
+ *     below the horizon, on the side of the globe in view, highest latitude first; 24 at rest. While playing, as many
+ *     as the speed can keep supplied within 3 requests a second (`playLimit`: 24 at 10× and 60×, 16 at 600×), and any
+ *     other whose hour's montage is already in hand. White light: THEMIS. Color: TREx RGB, then the SMILE cameras
  *     checked against their skymaps at sites TREx RGB does not have. Red line: REGO.
  *   - At rest, an hour's montages are asked for once the time has held the hour 0.4 s (a scrub across the night fetches
  *     nothing on the way); the minute's full frames (THEMIS and REGO) once it has held the minute 0.6 s. While playing,
@@ -23,6 +24,18 @@
   const LINES = { white: ["themis"], color: ["trexRGB", "smile"], red: ["rego"] };
   const VERIFIED_SMILE = new Set(["fsmi", "gill", "kapu", "pina", "rank", "talo", "iowa", "klun", "luck", "pfrr", "rabb", "resu", "sach", "tool", "wash"]);
   const MAX_PLAYING = 16, MAX_REST = 24;
+  /** The gate's requests a second (leo-sky-data.js MAX_PER_SECOND). */
+  const GATE_PER_SECOND = 3;
+  /** How many cameras playback at `rate` (data seconds a second) can keep supplied: a montage per camera-hour through
+   *  the gate, at nine tenths of its 3 requests a second (the cloud verdicts and a slow answer take the rest). 24 at
+   *  10× and 60×, 16 at 600×; never under 16. Measured 2026-12-18 at 600×: 17 montages took 5.4–6.5 s of the hour's
+   *  6 s, so a 17th camera fell behind hour by hour. Until that day it was 16 at every speed: on 2008-03-09 (20 THEMIS
+   *  cameras) PINA, KAPU, CHBG and GBAY went blank the moment the timeline played, at any speed, and the legend said
+   *  "16 of 16". */
+  function playLimit(rate) {
+    if (!(rate > 0)) return MAX_PLAYING;
+    return Math.max(MAX_PLAYING, Math.min(MAX_REST, Math.floor(0.9 * GATE_PER_SECOND * 3600 / rate)));
+  }
   const REST_BEFORE_FETCH = 400, RAW_REST = 600, CLOUD_REST = 400, CLOUD_BACKOFF = 60e3, CLOUD_RETRY = 300e3, PREFETCH_LEAD_S = 10;
   const RAW_RETRY = 60e3, RAW_NOT_FOUND = 1800e3, MONTAGE_RETRY = 60e3, MONTAGE_NOT_FOUND = 600e3, LOOKUP_RETRY = 90e3, LOOKUP_NOT_FOUND = 3600e3;
   const MOONLIT_FRACTION = 0.25, FIRST_LIGHT = Date.UTC(2005, 11, 1);
@@ -88,7 +101,7 @@
 
     // ── montages (decoded, by camera-hour) ──
     const montages = new Map(), montageMiss = new Map(), montageAsk = new Map();
-    const MAX_MONTAGES = 64;
+    const MAX_MONTAGES = 80;
     // ── lookups (once per installation), frames, REGO calibrations, cloud hours ──
     const lookups = new Map(), lookupMiss = new Map(), lookupAsk = new Set();
     const rawFrames = new Map(), rawMiss = new Map(), rawAsk = new Map();
@@ -137,6 +150,11 @@
       };
       const chosen = line === "red" ? pick("rego") : line === "color" ? pick("trexRGB").concat(pick("smile", s => VERIFIED_SMILE.has(s.code))) : pick("themis");
       return chosen.slice(0, Math.max(0, limit));
+    }
+
+    /** Every listing of `line`'s networks for the day is in, and none has a camera. */
+    function dayEmpty(line, dayMs) {
+      return LINES[line].every((n) => { const l = lists.get(`${n}|${dayMs}`); return l && l.bySite && !Object.keys(l.bySite).length; });
     }
 
     /** A camera's sky at `t` (Helios's skyCondition): cloudy by UCalgary's classifier (REGO looks to the THEMIS
@@ -228,7 +246,7 @@
 
     /** Asks for what the minute needs and is missing (Helios's pumpSky + pumpMosaic). `nextCams`: while playing in
      *  hour 23, the cameras of the next day's hour 0 (its listing asked for by update). */
-    function pump(t, playing, cams, hour, dayMs, nextCams) {
+    function pump(t, playing, cams, hour, dayMs, nextCams, ahead) {
       const now = Date.now();
       if (playing && lastPump) {
         const dWall = (now - lastPump.wall) / 1000, dData = (t - lastPump.t) / 1000;
@@ -256,7 +274,8 @@
         if (playing) {
           if (prefetchFor === hourStart + HOUR || (rate > 0 && (hourStart + HOUR - t) / 1000 / rate < PREFETCH_LEAD_S)) {
             prefetchFor = hourStart + HOUR;
-            next = hour < 23 ? { h: hourStart + HOUR, day: dayMs, cams } : { h: dayMs + DAY, day: dayMs + DAY, cams: nextCams || [] };
+            // (`ahead`: the cameras within the speed's limit; one drawn only because its montage was in hand asks for no more)
+            next = hour < 23 ? { h: hourStart + HOUR, day: dayMs, cams: ahead || cams } : { h: dayMs + DAY, day: dayMs + DAY, cams: nextCams || [] };
           }
         } else prefetchFor = null;
         const wanted = cams.map(c => ({ c, h: hourStart, day: dayMs, key: `${camKey(c)}|${hourStart}` }));
@@ -372,7 +391,7 @@
       if (key === mosaicKey) return;
       mosaicKey = key;
       const summary = { time: stamp, raw: 0, montage: 0, drawn: {}, themisTiles: 0, themisLow: null, themisHigh: null,
-                        regoScale: null, regoRayleighs: false, regoOffScale: 0, regoEarly: [], cloudy: [], moonlit: [], notes: {}, classified: 0, moonLit: lit };
+                        regoScale: null, regoRayleighs: false, regoOffScale: 0, regoEarly: [], cloudy: [], moonlit: [], saturated: [], brightSky: [], notes: {}, classified: 0, moonLit: lit };
       if (!inputs.length) { mosaic = { cams: [], summary }; return; }
       const raws = new Map(), fresh = new Map();
       inputs.forEach((i, k) => {
@@ -501,6 +520,32 @@
           full = 255;
           summary.montage++;
           if (n === "rego") summary.regoOffScale++;
+          // more than 30 % of its sky at the rendering's white: no structure left (IOWA's moonlit overcast, 2026-12-18
+          // 06:14 UT, drew as a white disc). Dim, in gray, under every other camera, and named in the legend.
+          // color tiles only (TREx RGB, SMILE): UCalgary's red montage scale clips on real aurora (LUCK and GILL in the storm
+          // of 2024-05-11 06 UT, 47–92 % of the sky at white), so a REGO tile is drawn as it comes
+          const tile = palette === 2 ? S.tileSky(image, i.lookup, true) : null;
+          if (tile && tile.isSaturated) {
+            const gray = palette === 2 ? S.montageImage(i.montage, minute, S.cameraSpec(n), i.lookup, false) : image;
+            if (gray) {
+              summary.drawn[n] = (summary.drawn[n] || 0) + 1;
+              summary.saturated.push(i.c.site);
+              summary.notes[i.c.site] = `Saturated at ${hhmm(t)} UT: ${Math.round(tile.saturated * 100)} % of its sky is at the picture's white. It is drawn dim, in gray, under its neighbors.`;
+              if (skies[k].classified) summary.classified++;
+              made.push(camera(S, i, gray, 0, 255 / S.saturatedLevel, 0, C.saturated, k));
+              return;
+            }
+          }
+          // a sky lit all over (IOWA's haze, 2026-12-18 06:14 UT, a pale disc four times as bright as its neighbors):
+          // its colors kept, its median drawn at 0.15, under every other camera
+          if (tile && tile.isBright) {
+            summary.drawn[n] = (summary.drawn[n] || 0) + 1;
+            summary.brightSky.push(i.c.site);
+            summary.notes[i.c.site] = `Bright sky at ${hhmm(t)} UT: lit all over, as haze or cloud is under the Moon or a town. It is drawn dim, under its neighbors.` + (conds[k] === C.cloudy ? " Cloudy by UCalgary's classifier." : "");
+            if (skies[k].classified) summary.classified++;
+            made.push(camera(S, i, image, palette, tile.dimmedScale, 0, C.saturated, k));
+            return;
+          }
         } else return;
         summary.drawn[n] = (summary.drawn[n] || 0) + 1;
         noteSky(k);
@@ -536,12 +581,13 @@
     }
 
     /** What the legend says (Helios's skyCaption, scaleText and conditionText). */
-    function captions(t, line, cams, dayMs) {
+    function captions(t, line, cams, dayMs, play, instead) {
       const nets = LINES[line], ls = nets.map(n => lists.get(`${n}|${dayMs}`));
       if (ls.every(l => l && l.bySite) && nets.every((n, k) => !Object.keys(ls[k].bySite).length)) {
         if (t < FIRST_LIGHT) return { sky: "Sky images · no all-sky cameras before December 2005" };
-        return { sky: line === "red" ? "Red line · no REGO camera recording this day (REGO began July 2014)"
-                                     : `Sky images · no ${line === "color" ? "TREx or SMILE" : "THEMIS"} camera recording this day` };
+        const asked = instead || line;                    // (white light stood in and has no camera either)
+        return { sky: asked === "red" ? "Red line · no REGO camera recording this day (REGO began July 2014)"
+                                      : `Sky images · no ${asked === "color" ? "THEMIS, TREx or SMILE" : "THEMIS"} camera recording this day` };
       }
       if (!ls.some(l => l && l.bySite)) return { sky: ls.some(l => l && l.failed) ? "Sky images · UCalgary listing unavailable" : "Sky images · loading the day…" };
       if (!cams.length) return { sky: "Sky images · no dark camera imaging in view" };
@@ -550,8 +596,11 @@
       let sky;
       if (m && shown > 0) {
         const parts = ["themis", "trexRGB", "smile", "rego"].filter(n => m.drawn[n]).map(n => `${NAME[n]} ${m.drawn[n]}`);
-        sky = `UCalgary 1-min frames ${when} · ${shown} of ${Math.max(shown, cams.length)} camera${Math.max(shown, cams.length) === 1 ? "" : "s"}` + (parts.length ? ` (${parts.join(", ")})` : "")
-          + (m.raw > 0 ? ` · ${m.raw} at full resolution` : "");
+        // of every camera imaging in view: while playing fast, more than the speed can draw (`playLimit`), and said so
+        const total = Math.max(shown, cams.length, play ? play.total : 0);
+        sky = `UCalgary 1-min frames ${when} · ${shown} of ${total} camera${total === 1 ? "" : "s"}` + (parts.length ? ` (${parts.join(", ")})` : "")
+          + (m.raw > 0 ? ` · ${m.raw} at full resolution` : "")
+          + (play && play.total > play.limit ? ` · at most ${play.limit} at ${Math.round(play.rate)}×, all at 60×` : "");
       } else {
         // a camera with no skymap for the day (REGO RABB has none) can never be drawn: not "loading" forever
         const nowMs = Date.now(), noMap = cams.filter((c) => { const h = lookupMiss.get(`${camKey(c)}|${dayMs}`); return h && nowMs < h && !lookups.has(`${camKey(c)}|${dayMs}`); }).length;
@@ -579,13 +628,15 @@
         if (!m.moonlit.length) moon = lit <= MOONLIT_FRACTION ? `Moon ${pct}` : m.cloudy.length ? "Moon down at the cameras not cloudy" : "Moon down";
         else if (m.moonlit.length === drawn) moon = `Moon up at every camera, ${pct}`;
         else moon = `Moon up, ${pct}: ` + m.moonlit.map(s => s.toUpperCase()).sort().join(", ");
-        cond = `${cloud} · ${moon}`;
+        cond = `${cloud} · ${moon}` + (m.saturated.length ? " · Saturated, drawn dim in gray: " + m.saturated.map(s => s.toUpperCase()).sort().join(", ") : "")
+          + (m.brightSky.length ? " · Bright sky, drawn dim: " + m.brightSky.map(s => s.toUpperCase()).sort().join(", ") : "");
       }
       return { sky, scale, condition: cond };
     }
 
     /**
-     * Once per drawn frame of the LEO view: `ms` (the epoch on screen), `playing`, `line` ("white" | "color" | "red"),
+     * Once per drawn frame of the LEO view: `ms` (the epoch on screen), `playing`, `rate` (the playback speed, data
+     * seconds a second; measured when not given), `line` ("white" | "color" | "red"),
      * `sites` (S.asi), `inView(latDeg, lonDeg)` (the Sun 10° or more below the horizon there, on the side in view).
      * → { mosaic: { cams, summary } | null, cams (the candidates), captions, tables }.
      */
@@ -593,31 +644,45 @@
       if (!D || !SM()) return { mosaic: null, cams: [], captions: { sky: "Sky images · could not load" }, tables: null };
       const t = u.ms, dayMs = Math.floor(t / DAY) * DAY, hour = new Date(t).getUTCHours(), minute = new Date(t).getUTCMinutes();
       for (const n of LINES[u.line]) listing(n, t);
+      // The line chosen has no camera recording this day (Color on 2015-10-16, four years before TREx RGB; Red line
+      // before REGO): white light is drawn in its place and the legend says so. Until 2026-12-18 nothing was drawn, with
+      // one gray line in the legend to say why (the user: "the mosaic never forms").
+      let line = u.line, instead = null;
+      if (line !== "white" && dayEmpty(line, dayMs)) { instead = line; line = "white"; listing("themis", t); }
       // playing through 23 UT: the next day's listing now, and its hour-0 cameras for the montages asked ahead
       let nextCams = null;
       if (u.playing && hour === 23) {
-        for (const n of LINES[u.line]) listing(n, dayMs + DAY);
-        nextCams = candidates(dayMs + DAY, u.line, u.sites, u.inView, MAX_PLAYING, 0);
+        for (const n of LINES[line]) listing(n, dayMs + DAY);
+        nextCams = candidates(dayMs + DAY, line, u.sites, u.inView, playLimit(u.rate > 0 ? u.rate : rate), 0);
       }
-      const cams = candidates(t, u.line, u.sites, u.inView, u.playing ? MAX_PLAYING : MAX_REST, hour);
-      pump(t, u.playing, cams, hour, dayMs, nextCams);
-      build(t, u.line, cams, u.playing, dayMs, hour, minute);
+      // every camera imaging in view, farthest north first: at rest the first 24; while playing the first `playLimit`,
+      // and any other whose montage for the hour is in hand (it costs no request: a camera drawn at rest stays through
+      // its hour when the timeline plays, and a stretch played before shows whole)
+      const all = candidates(t, line, u.sites, u.inView, Infinity, hour);
+      const playRate = u.rate > 0 ? u.rate : rate, limit = u.playing ? playLimit(playRate) : MAX_REST;
+      const hourKey = dayMs + hour * HOUR;
+      const cams = u.playing ? all.filter((c, k) => k < limit || montages.has(`${camKey(c)}|${hourKey}`)) : all.slice(0, limit);
+      pump(t, u.playing, cams, hour, dayMs, nextCams, u.playing ? all.slice(0, limit) : null);
+      build(t, line, cams, u.playing, dayMs, hour, minute);
       let shown = mosaic && mosaic.summary && Math.floor(mosaic.summary.time / DAY) * DAY === dayMs ? mosaic : null;
-      if (shown && shown.cams.length) lastDrawn = { mosaic: shown, line: u.line };
-      else if (u.playing && lastDrawn && lastDrawn.line === u.line && t - dayMs < MIDNIGHT_HOLD
+      if (shown && shown.cams.length) lastDrawn = { mosaic: shown, line };
+      else if (u.playing && lastDrawn && lastDrawn.line === line && t - dayMs < MIDNIGHT_HOLD
                && Math.floor(lastDrawn.mosaic.summary.time / DAY) * DAY === dayMs - DAY
-               && (cams.length > 0 || LINES[u.line].some(n => !lists.has(`${n}|${dayMs}`)))) {
+               && (cams.length > 0 || LINES[line].some(n => !lists.has(`${n}|${dayMs}`)))) {
         shown = lastDrawn.mosaic;                         // the day just changed: the last picture until the new day's draws
       }
-      return { mosaic: shown, cams, captions: captions(t, u.line, cams, dayMs), tables: viewingTables(), version };
+      const play = u.playing ? { total: all.length, limit, rate: playRate } : null;
+      const cap = captions(t, line, cams, dayMs, play, instead);
+      if (instead && !/recording this day|before December 2005/.test(cap.sky)) cap.sky = `No ${instead === "red" ? "REGO" : "TREx or SMILE"} camera recorded this day. White light is drawn. · ${cap.sky}`;
+      return { mosaic: shown, cams, line, captions: cap, tables: viewingTables(), version };
     }
     /** A station's sky note at the minute drawn (the hover card), or null. */
     const note = (site) => (mosaic && mosaic.summary.notes[site]) || null;
-    const conditionOf = (site) => (mosaic ? (mosaic.summary.cloudy.includes(site) ? "cloudy" : mosaic.summary.moonlit.includes(site) ? "moonlit" : null) : null);
+    const conditionOf = (site) => (mosaic ? (mosaic.summary.saturated.includes(site) ? "saturated" : mosaic.summary.brightSky.includes(site) ? "bright sky" : mosaic.summary.cloudy.includes(site) ? "cloudy" : mosaic.summary.moonlit.includes(site) ? "moonlit" : null) : null);
     return { update, note, conditionOf, stats: () => D.stats() };
   }
 
-  const api = { create, position, LINES };
+  const api = { create, position, LINES, playLimit };
   root.LeoSky = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

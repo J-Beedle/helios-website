@@ -128,59 +128,121 @@
   }
 
   // ───────────────── field lines: IGRF + T89 at each Kp, moving from one to the next ─────────────────
+  /** A traced line as n points evenly along its length, from its northern foot (x, z pairs). The foot is the end
+   *  with the higher z for a closed line and the end nearer the Earth for an open one, whose other end is 60 Rₑ down
+   *  the tail. Until 2026-12-18 the higher end was taken for both. An open line's far end is higher than its foot in
+   *  every set but one: Kp 5+'s 73° line ends at z = 0.61 Rₑ. So that one line ran tail-first where the others ran
+   *  foot-first, and on every move to or from Kp 5+ it turned end over end through the Earth. */
+  function evenLine(pts, open, n) {
+    const a = pts[0], b = pts[pts.length - 1];
+    const footLast = open ? Math.hypot(b[0], b[1]) < Math.hypot(a[0], a[1]) : b[1] > a[1];
+    const p = footLast ? pts.slice().reverse() : pts, d = [0];
+    for (let i = 1; i < p.length; i++) d.push(d[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+    const out = new Float32Array(2 * n); let j = 0;
+    for (let i = 0; i < n; i++) { const s = d[d.length - 1] * i / (n - 1); while (j < d.length - 2 && d[j + 1] < s) j++; const f = (s - d[j]) / Math.max(d[j + 1] - d[j], 1e-9); out[2 * i] = p[j][0] + (p[j + 1][0] - p[j][0]) * f; out[2 * i + 1] = p[j][1] + (p[j + 1][1] - p[j][1]) * f; }
+    return out;
+  }
+
+  /** The lines on show and how each gets to the Kp chosen. `sets[key]`: that Kp's lines { id, lat, noon, open, drop,
+   *  e (evenLine) }. A line of the same kind at both ends of a move glides from the shape it has now; one that
+   *  changes kind (closed ↔ open, or left out) fades out as a ghost where it is while the new one fades in. A move
+   *  starts from what is drawn at that moment, so a second choice made before the first has finished does not snap
+   *  (until 2026-12-18 each move started from the last Kp's finished picture). */
+  function lineMover(sets, first, n) {
+    const ids = []; for (const key of Object.keys(sets)) for (const l of sets[key]) if (!ids.includes(l.id)) ids.push(l.id);
+    const of = (key, id) => { const l = sets[key].find(q => q.id === id); return l && !l.drop ? l : null; };
+    const lines = ids.map(id => { const l = of(first, id); return { id, tgt: l, from: l ? Float32Array.from(l.e) : new Float32Array(2 * n), a0: l ? 1 : 0, cur: l ? Float32Array.from(l.e) : new Float32Array(2 * n), a: l ? 1 : 0, ghosts: [] }; });
+    /** What is drawn at u (0 at the start of the move, 1 at its end): each line's `cur` and `a`, each ghost's `a`. */
+    function at(u) {
+      for (const s of lines) {
+        for (const g of s.ghosts) g.a = g.a0 * (1 - u);
+        if (!s.tgt) { s.a = 0; continue; }
+        const e = s.tgt.e, f = s.from, c = s.cur;
+        for (let q = 0; q < 2 * n; q++) c[q] = f[q] + (e[q] - f[q]) * u;
+        s.a = s.a0 + (1 - s.a0) * u;
+      }
+      return lines;
+    }
+    /** Starts the move to `key` from what `at(u)` draws now. */
+    function to(key, u) {
+      at(u);
+      for (const s of lines) {
+        const next = of(key, s.id), ghosts = s.ghosts.filter(g => g.a > 0.01).map(g => ({ e: g.e, open: g.open, noon: g.noon, lat: g.lat, a0: g.a, a: g.a }));
+        if (s.tgt && s.a > 0.01 && next && next.open === s.tgt.open) { s.from.set(s.cur); s.a0 = s.a; }           // it glides on
+        else {
+          if (s.tgt && s.a > 0.01) ghosts.push({ e: Float32Array.from(s.cur), open: s.tgt.open, noon: s.tgt.noon, lat: s.tgt.lat, a0: s.a, a: s.a });
+          if (next) s.from.set(next.e);
+          s.a0 = 0; s.a = 0;
+        }
+        s.tgt = next; s.ghosts = ghosts;
+      }
+    }
+    return { lines, at, to };
+  }
+
+  /** The gold marks for the closed night-side lines drawn ({ x: the farthest point down the tail, lat, a: opacity }):
+   *  the farthest line carries the mark; while it fades in or out, the next one shows through by what is left. */
+  function farMarks(cands) {
+    const out = []; let left = 1;
+    for (const m of cands.slice().sort((p, q) => p.x - q.x)) {
+      const a = left * m.a;
+      if (a > 0.02) out.push({ x: m.x, lat: m.lat, a });
+      left *= 1 - m.a;
+      if (left < 0.02) break;
+    }
+    return out;
+  }
+
   async function fieldLines(canvas) {
     const data = await fetch("assets/data/t89-kp.json").then(r => r.json()), N = 90, KEYS = ["kp0", "kp1", "kp2", "kp3", "kp4", "kp5"];
-    /** A line as N points evenly along its length, from its northern foot. */
-    const even = (pts) => {
-      const p = pts[pts.length - 1][1] > pts[0][1] ? pts.slice().reverse() : pts, d = [0];
-      for (let i = 1; i < p.length; i++) d.push(d[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
-      const out = new Float32Array(2 * N); let j = 0;
-      for (let i = 0; i < N; i++) { const s = d[d.length - 1] * i / (N - 1); while (j < d.length - 2 && d[j + 1] < s) j++; const f = (s - d[j]) / Math.max(d[j + 1] - d[j], 1e-9); out[2 * i] = p[j][0] + (p[j + 1][0] - p[j][0]) * f; out[2 * i + 1] = p[j][1] + (p[j + 1][1] - p[j][1]) * f; }
-      return out;
-    };
     const sets = {};
     for (const key of KEYS) {
       // (At Kp 5+ T89's 76° noon line comes back inside the 73° one: outside its range there, and left out.)
       let reach = 0;
-      sets[key] = data.lines[key].map(l => ({ lat: l.lat, noon: l.noon, open: l.open, e: even(l.p), drop: false }));
+      sets[key] = data.lines[key].map(l => ({ id: (l.noon ? "d" : "n") + l.lat, lat: l.lat, noon: l.noon, open: l.open, e: evenLine(l.p, l.open, N), drop: false }));
       for (const l of sets[key].filter(q => q.noon && !q.open).sort((a, b) => a.lat - b.lat)) { let x = -1e9; for (let i = 0; i < N; i++) x = Math.max(x, l.e[2 * i]); if (x < reach) l.drop = true; else reach = x; }
     }
-    let kp = "kp2", from = "kp2", t0 = -9, intro = true, st;
-    const dip = (lat, noon) => { const L = 1 / Math.cos(lat * DEG) ** 2, out = [], sd = noon ? 1 : -1; for (let i = 0; i <= 80; i++) { const la = lat * DEG * (1 - 2 * i / 80), r = L * Math.cos(la) ** 2; if (r > 60) continue; out.push([sd * r * Math.cos(la), r * Math.sin(la)]); } return out; };
-    const go = (k) => { if (k === kp) return; from = kp; kp = k; t0 = performance.now(); document.querySelectorAll("#seg-kp button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.kp === k))); st.redraw(); };
+    let kp = "kp2", t0 = -9, intro = true, st;
+    const mover = lineMover(sets, kp, N), scr = new Float32Array(2 * N), DUR = 700, marks = [];
+    const ease = (now) => { const u0 = clamp((now - t0) / DUR, 0, 1); return u0 * u0 * (3 - 2 * u0); };
+    const dipLines = new Map();
+    const dip = (lat, noon) => { const key = lat + (noon ? "d" : "n"); if (dipLines.has(key)) return dipLines.get(key); const L = 1 / Math.cos(lat * DEG) ** 2, out = [], sd = noon ? 1 : -1; for (let i = 0; i <= 80; i++) { const la = lat * DEG * (1 - 2 * i / 80), r = L * Math.cos(la) ** 2; if (r > 60) continue; out.push([sd * r * Math.cos(la), r * Math.sin(la)]); } dipLines.set(key, out); return out; };
+    const reach = (e) => { let x = 0; for (let q = 0; q < N; q++) x = Math.min(x, e[2 * q]); return x; };
+    const go = (k) => { if (k === kp) return; const now = performance.now(); mover.to(k, ease(now)); kp = k; t0 = now; document.querySelectorAll("#seg-kp button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.kp === k))); st.redraw(); };
     st = HX.stage(canvas, { animate: false, draw(ctx, w, h) {
       const k = Math.min(w / 58, h / 30), cx = w * 0.27, cy = h * 0.5, P = (x, z) => [cx - x * k, cy - z * k];
       ctx.clearRect(0, 0, w, h);
       window.FK.stars(ctx, w, h, 120, 3);
-      const u0 = clamp((performance.now() - t0) / 700, 0, 1), u = u0 * u0 * (3 - 2 * u0), A = sets[from], Bq = sets[kp];
+      const now = performance.now(), u = ease(now), lines = mover.at(u);
       // the dipole's line from each footpoint, for comparison
       ctx.setLineDash([2, 4]); ctx.lineWidth = 1; ctx.strokeStyle = "rgba(255,255,255,0.16)";
-      for (const l of Bq) { if (l.lat > 76) continue; const d = dip(l.lat, l.noon); if (d.length > 2) { path(ctx, d, P); ctx.stroke(); } }
+      for (const l of sets[kp]) { if (l.lat > 76) continue; const d = dip(l.lat, l.noon); if (d.length > 2) { path(ctx, d, P); ctx.stroke(); } }
       ctx.setLineDash([]);
-      ctx.lineJoin = "round";
-      let far = null;
-      for (let i = 0; i < Bq.length; i++) {
-        const a = A[i], b = Bq[i], same = a.open === b.open && a.drop === b.drop;
-        const one = (e, alpha, open) => {
-          if (alpha <= 0.01) return;
-          for (const flip of [1, -1]) { ctx.beginPath(); const f = new Float32Array(2 * N); for (let q = 0; q < N; q++) { f[2 * q] = cx - e[2 * q] * k; f[2 * q + 1] = cy - flip * e[2 * q + 1] * k; } curve(ctx, f, true); ctx.lineWidth = 1.25; ctx.strokeStyle = rgba(open ? PAL.open : PAL.closed, (open ? 0.72 : 0.88) * alpha); ctx.stroke(); if (open || !flip) continue; break; }
-        };
-        if (same) {                                              // the same kind of line at both: it moves
-          if (b.drop) continue;
-          const e = new Float32Array(2 * N); for (let q = 0; q < 2 * N; q++) e[q] = a.e[q] + (b.e[q] - a.e[q]) * u;
-          one(e, 1, b.open);
-          if (!b.open && !b.noon) { let x = 0; for (let q = 0; q < N; q++) x = Math.min(x, e[2 * q]); if (!far || x < far.x) far = { x, lat: b.lat }; }
-        } else { if (!a.drop) one(a.e, 1 - u, a.open); if (!b.drop) one(b.e, u, b.open); if (!b.open && !b.noon && !b.drop && u > 0.5) { let x = 0; for (let q = 0; q < N; q++) x = Math.min(x, b.e[2 * q]); if (!far || x < far.x) far = { x, lat: b.lat }; } }
+      ctx.lineJoin = "round"; ctx.lineWidth = 1.25;
+      const one = (e, alpha, open) => {
+        if (alpha <= 0.01) return;
+        ctx.strokeStyle = rgba(open ? PAL.open : PAL.closed, (open ? 0.72 : 0.88) * alpha);
+        for (const flip of open ? [1, -1] : [1]) { for (let q = 0; q < N; q++) { scr[2 * q] = cx - e[2 * q] * k; scr[2 * q + 1] = cy - flip * e[2 * q + 1] * k; } ctx.beginPath(); curve(ctx, scr, true); ctx.stroke(); }
+      };
+      marks.length = 0;
+      for (const s of lines) {
+        for (const g of s.ghosts) { one(g.e, g.a, g.open); if (!g.open && !g.noon && g.a > 0.01) marks.push({ x: reach(g.e), lat: g.lat, a: g.a }); }
+        if (!s.tgt) continue;
+        one(s.cur, s.a, s.tgt.open);
+        if (!s.tgt.open && !s.tgt.noon && s.a > 0.01) marks.push({ x: reach(s.cur), lat: s.tgt.lat, a: s.a });
       }
       window.FK.earth(ctx, cx, cy, Math.max(3, k));
-      if (far) {                                                 // how far the last closed line drawn reaches
-        const q = P(far.x, 0);
-        ctx.fillStyle = rgba(PAL.accent); ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, TAU); ctx.fill();
-        T(ctx, `${far.lat}° reaches ${(-far.x).toFixed(1)} R_E`, Math.min(q[0], w - 150), q[1] + 16, { size: 11.5, mono: true, color: rgba(PAL.accent, 0.95), align: "center" });
+      for (const m of farMarks(marks)) {                         // how far the last closed line on the night side reaches
+        const q = P(m.x, 0);
+        ctx.fillStyle = rgba(PAL.accent, m.a); ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, TAU); ctx.fill();
+        // two marks' labels can fall on the same spot (both held inside the frame): only the stronger one is written,
+        // and it is gone by the time they are equal
+        const la = clamp(2 * m.a - 1, 0, 1);
+        if (la > 0.02) T(ctx, `${m.lat}° reaches ${(-m.x).toFixed(1)} R_E`, Math.min(q[0], w - 150), q[1] + 16, { size: 11.5, mono: true, color: rgba(PAL.accent, 0.95 * la), align: "center" });
       }
       T(ctx, "← Sun", 16, 22, { size: 12, color: PAL.sun });
       window.FK.scaleBar(ctx, w - 30 - 10 * k, h - 28, k, 10, "10 R_E");
-      if (u0 < 1) requestAnimationFrame(st.redraw);
+      if (now - t0 < DUR) requestAnimationFrame(st.redraw);
     } });
     document.querySelectorAll("#seg-kp button").forEach(b => b.addEventListener("click", () => { intro = false; go(b.dataset.kp); }));
     // once, on arrival: quiet to disturbed and back to Kp 2
@@ -267,58 +329,132 @@
   }
 
   // ───────────────── the auroral oval on the turning Earth: Starkov (1994), Sigernes et al. (2011) ─────────────────
-  async function oval(canvas) {
-    const tex = await window.FK.pixels("assets/img/earth-equirect.jpg"), kpIn = $("#in-kp-oval"), globeCv = document.createElement("canvas");
-    const POLE = [80.8, -72.7];                                 // the geomagnetic (dipole) north pole, IGRF-14 at 2025
-    const PLACES = [["Fairbanks", 64.84, -147.72], ["Yellowknife", 62.45, -114.37], ["Churchill", 58.77, -94.17], ["Reykjavík", 64.15, -21.94], ["Tromsø", 69.65, 18.96],
-                    ["Edinburgh", 55.95, -3.19], ["Oslo", 59.91, 10.75], ["Minneapolis", 44.98, -93.27], ["Seattle", 47.61, -122.33], ["Yakutsk", 62.03, 129.73], ["Norilsk", 69.35, 88.2], ["Moscow", 55.76, 37.62]];
-    const DAY0 = Date.UTC(2026, 2, 20, 0);                      // an equinox, so the terminator runs through the pole
-    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    const unit = (a) => { const n = Math.hypot(...a); return a.map(v => v / n); };
-    /** Earth's axis and prime meridian in GSE at time ms (the Sun's longitude, the obliquity, sidereal time). */
-    function axes(ms) {
-      const d = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * d) * DEG, q = 280.459 + 0.98564736 * d;
-      const lam = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * DEG, eps = (23.439 - 3.6e-7 * d) * DEG, gmst = ((280.46061837 + 360.98564736629 * d) % 360) * DEG;
-      const ecl = ([x, y, z]) => [x, y * Math.cos(eps) + z * Math.sin(eps), -y * Math.sin(eps) + z * Math.cos(eps)], gse = ([x, y, z]) => [x * Math.cos(lam) + y * Math.sin(lam), -x * Math.sin(lam) + y * Math.cos(lam), z];
-      return { axis: gse(ecl([0, 0, 1])), prime: gse(ecl([Math.cos(gmst), Math.sin(gmst), 0])) };
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit3 = (a) => { const n = Math.hypot(a[0], a[1], a[2]); return [a[0] / n, a[1] / n, a[2] / n]; };
+  /** Earth's axis and prime meridian in GSE at time ms (the Sun's longitude, the obliquity, sidereal time). */
+  function earthAxes(ms) {
+    const d = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * d) * DEG, q = 280.459 + 0.98564736 * d;
+    const lam = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * DEG, eps = (23.439 - 3.6e-7 * d) * DEG, gmst = ((280.46061837 + 360.98564736629 * d) % 360) * DEG;
+    const ecl = ([x, y, z]) => [x, y * Math.cos(eps) + z * Math.sin(eps), -y * Math.sin(eps) + z * Math.cos(eps)], gse = ([x, y, z]) => [x * Math.cos(lam) + y * Math.sin(lam), -x * Math.sin(lam) + y * Math.cos(lam), z];
+    return { axis: gse(ecl([0, 0, 1])), prime: gse(ecl([Math.cos(gmst), Math.sin(gmst), 0])) };
+  }
+  /** The picture axes for the view from above (latDeg, lonDeg), fixed to the Earth, in geographic coordinates
+   *  (x through 0° E on the equator, z the north pole): { m (toward the viewer), e1 (the picture's x), e2 (its y,
+   *  down) }, with e1 × e2 = −m as on a screen. */
+  function poleBasis(latDeg, lonDeg) {
+    const la = latDeg * DEG, lo = lonDeg * DEG, m = [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)];
+    const e1 = unit3(cross3([0, 0, 1], m));
+    return { m, e1, e2: cross3(e1, m) };
+  }
+  /** The oval figure's frame at time ms: from above the geomagnetic pole (basis: poleBasis), the Sun's side up.
+   *  → { axis, prime, east (Earth's, in GSE), m, noon, dusk, right (the view's, in GSE; down is −noon), sun (m·x̂),
+   *  rot [a, b, c, d] }. The pole stays at the center as the Earth turns, so the Earth-fixed picture (polarEarth)
+   *  only turns in its plane: a picture point (x, y) is drawn at (a·x + c·y, b·x + d·y). */
+  function ovalFrame(ms, basis) {
+    const A = earthAxes(ms), axis = A.axis, prime = A.prime, east = cross3(axis, prime);
+    const gse = (g) => [0, 1, 2].map(i => g[0] * prime[i] + g[1] * east[i] + g[2] * axis[i]);
+    const m = gse(basis.m), noon = unit3([1 - m[0] * m[0], -m[0] * m[1], -m[0] * m[2]]), dusk = cross3(m, noon), right = cross3(noon, m);
+    const e1 = gse(basis.e1), e2 = gse(basis.e2);
+    return { axis, prime, east, m, noon, dusk, right, sun: m[0], rot: [dot3(e1, right), -dot3(e1, noon), dot3(e2, right), -dot3(e2, noon)] };
+  }
+  /** How much of the night covers the screen point (u, v) of the globe (the disc's radius is 1, v runs down, the
+   *  Sun's side is up) when the viewer's direction makes `sun` = m·x̂ with the Sun's: 1 − max(night, the day's
+   *  share), the day's share as HX.globe draws it. The point's own Sun component is −v·√(1 − sun²) + w·sun. */
+  function nightAlpha(u, v, sun, night) {
+    const w = Math.sqrt(Math.max(0, 1 - u * u - v * v));
+    return 1 - Math.max(night, smooth(-0.1, 0.2, -v * Math.sqrt(1 - sun * sun) + w * sun));
+  }
+  /** The Earth from above the pole of `basis`, with no day or night, `size` pixels across, into cv: the texture
+   *  (equirectangular ImageData) sampled between its pixels, and the limb's shading as HX.globe gives it. */
+  function polarEarth(cv, tex, size, basis) {
+    if (cv.width !== size) cv.width = cv.height = size;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(size, size), o = img.data, tw = tex.width, th = tex.height, td = tex.data;
+    const [m0, m1, m2] = basis.m, [a0, a1, a2] = basis.e1, [b0, b1, b2] = basis.e2;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size * 2 - 1, v = (y + 0.5) / size * 2 - 1, rr = u * u + v * v;
+      if (rr > 1) continue;
+      const w = Math.sqrt(1 - rr), px = u * a0 + v * b0 + w * m0, py = u * a1 + v * b1 + w * m1, pz = u * a2 + v * b2 + w * m2;
+      const fx = (Math.atan2(py, px) + Math.PI) / TAU * tw - 0.5, fy = clamp((Math.PI / 2 - Math.asin(clamp(pz, -1, 1))) / Math.PI * th - 0.5, 0, th - 1);
+      const x0 = Math.floor(fx), y0 = Math.min(th - 2, Math.floor(fy)), ux = fx - x0, uy = fy - y0;
+      const xa = ((x0 % tw) + tw) % tw, xb = (xa + 1) % tw, k00 = 4 * (y0 * tw + xa), k10 = 4 * (y0 * tw + xb), k01 = k00 + 4 * tw, k11 = k10 + 4 * tw;
+      const w00 = (1 - ux) * (1 - uy), w10 = ux * (1 - uy), w01 = (1 - ux) * uy, w11 = ux * uy, light = 0.8 + 0.2 * w, k = 4 * (y * size + x);
+      o[k] = (td[k00] * w00 + td[k10] * w10 + td[k01] * w01 + td[k11] * w11) * light + (1 - light) * 5;
+      o[k + 1] = (td[k00 + 1] * w00 + td[k10 + 1] * w10 + td[k01 + 1] * w01 + td[k11 + 1] * w11) * light + (1 - light) * 9;
+      o[k + 2] = (td[k00 + 2] * w00 + td[k10 + 2] * w10 + td[k01 + 2] * w01 + td[k11 + 2] * w11) * light + (1 - light) * 24;
+      o[k + 3] = 255 * smooth(1.0, 0.985, Math.sqrt(rr));
     }
-    let gKey = "";
+    ctx.putImageData(img, 0, 0);
+    return cv;
+  }
+
+  /* The oval figure. Until 2026-12-18 each five minutes of its day redrew the whole globe pixel by pixel (HX.globe,
+   * 900 px across, about seven times a second): the Earth turned in steps and each step held the page up. Now the
+   * Earth is drawn once, Earth-fixed, and each frame turns that picture (ovalFrame) and lays the night over it
+   * (nightAlpha), with time running continuously. */
+  async function oval(canvas) {
+    const tex = await window.FK.pixels("assets/img/earth-equirect.jpg"), kpIn = $("#in-kp-oval"), earthCv = document.createElement("canvas"), nightCv = document.createElement("canvas");
+    const BASIS = poleBasis(80.8, -72.7);                       // the geomagnetic (dipole) north pole, IGRF-14 at 2025
+    const PLACES = [["Fairbanks", 64.84, -147.72], ["Yellowknife", 62.45, -114.37], ["Churchill", 58.77, -94.17], ["Reykjavík", 64.15, -21.94], ["Tromsø", 69.65, 18.96],
+                    ["Edinburgh", 55.95, -3.19], ["Oslo", 59.91, 10.75], ["Minneapolis", 44.98, -93.27], ["Seattle", 47.61, -122.33], ["Yakutsk", 62.03, 129.73], ["Norilsk", 69.35, 88.2], ["Moscow", 55.76, 37.62]]
+      .map(([name, lat, lon]) => ({ name, g: [Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.cos(lat * DEG) * Math.sin(lon * DEG), Math.sin(lat * DEG)] }));
+    const DAY0 = Date.UTC(2026, 2, 20, 0);                      // an equinox, so the terminator runs through the pole
+    const NIGHT = 0.22, NN = 160, EDGE = 97;
+    let earthSize = 0, nightSun = 9, nightImg = null, eKey = "", lastKp = "", lastRead = "";
+    // Starkov's three boundaries at each quarter hour of MLT, as colatitudes and as points on the canvas: made again
+    // only when Kp or the canvas changes
+    const col = [new Float32Array(EDGE), new Float32Array(EDGE), new Float32Array(EDGE)], pts = [new Float32Array(2 * EDGE), new Float32Array(2 * EDGE), new Float32Array(2 * EDGE)];
+    const trace = (ctx, e, back) => { for (let i = 0; i < EDGE; i++) { const j = back ? EDGE - 1 - i : i; i ? ctx.lineTo(e[2 * j], e[2 * j + 1]) : ctx.moveTo(e[2 * j], e[2 * j + 1]); } };
     const st = HX.stage(canvas, { stillAt: 12, draw(ctx, w, h, t) {
-      const kp = +kpIn.value, al = M.starkovAL(kp);
-      $("#out-kp-oval").textContent = kp.toFixed(1);
-      const ut = (t * 0.6) % 24, ms = DAY0 + Math.round(ut * 12) / 12 * 3.6e6, A = axes(ms), east = cross(A.axis, A.prime);
-      const geo = (lat, lon) => { const la = lat * DEG, lo = lon * DEG; return [0, 1, 2].map(i => Math.cos(la) * (Math.cos(lo) * A.prime[i] + Math.sin(lo) * east[i]) + Math.sin(la) * A.axis[i]); };
-      const m = geo(POLE[0], POLE[1]), noon = unit([1 - m[0] * m[0], -m[0] * m[1], -m[0] * m[2]]), dusk = cross(m, noon), right = cross(noon, m);
-      const view = { right, down: noon.map(v => -v), toward: m };
+      const kp = +kpIn.value, al = M.starkovAL(kp), kpText = kp.toFixed(1);
+      if (kpText !== lastKp) { $("#out-kp-oval").textContent = kpText; lastKp = kpText; }
+      const ut = (t * 0.6) % 24, F = ovalFrame(DAY0 + ut * 3.6e6, BASIS);
       const half = Math.min(w, h) / 2 - 6, cx = w / 2, cy = h / 2, R = half / Math.sin(54 * DEG);          // the frame reaches 54° of magnetic colatitude
       ctx.clearRect(0, 0, w, h);
-      const size = Math.min(900, Math.round(2 * R * Math.min(st.dpr, 1.25))), key = size + ":" + ms;
-      if (key !== gKey) { HX.globe(globeCv, tex, size, view, A.axis, A.prime, 0.22); gKey = key; }
+      // the Earth, drawn once for the canvas's size (in steps of 128 px, so dragging the window's edge does not redraw it)
+      const size = Math.min(1024, Math.ceil(2 * R * Math.min(st.dpr, 1.5) / 128) * 128);
+      if (size !== earthSize) { polarEarth(earthCv, tex, size, BASIS); earthSize = size; }
+      // the night: it moves only as the pole nods toward and away from the Sun through the day
+      if (Math.abs(F.sun - nightSun) > 0.002) {
+        if (!nightImg) { nightCv.width = nightCv.height = NN; nightImg = nightCv.getContext("2d").createImageData(NN, NN); for (let i = 0; i < NN * NN; i++) { nightImg.data[4 * i] = 5; nightImg.data[4 * i + 1] = 9; nightImg.data[4 * i + 2] = 24; } }
+        for (let y = 0; y < NN; y++) for (let x = 0; x < NN; x++) nightImg.data[4 * (y * NN + x) + 3] = 255 * nightAlpha((x + 0.5) / NN * 2 - 1, (y + 0.5) / NN * 2 - 1, F.sun, NIGHT);
+        nightCv.getContext("2d").putImageData(nightImg, 0, 0); nightSun = F.sun;
+      }
       ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, half, 0, TAU); ctx.clip();
-      ctx.drawImage(globeCv, cx - R, cy - R, 2 * R, 2 * R);
+      ctx.save(); ctx.translate(cx, cy); ctx.transform(F.rot[0], F.rot[1], F.rot[2], F.rot[3], 0, 0); ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(earthCv, -R, -R, 2 * R, 2 * R); ctx.restore();
+      ctx.drawImage(nightCv, cx - R, cy - R, 2 * R, 2 * R);
       ctx.fillStyle = "rgba(3,6,14,0.3)"; ctx.fillRect(0, 0, w, h);
       // magnetic colatitude circles
       ctx.lineWidth = 1;
       for (const c of [10, 20, 30, 40, 50]) { ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.beginPath(); ctx.arc(cx, cy, R * Math.sin(c * DEG), 0, TAU); ctx.stroke(); if (c < 50) T(ctx, `${90 - c}°`, cx + 4, cy - R * Math.sin(c * DEG) + 9, { size: 10, mono: true, color: "rgba(255,255,255,0.4)" }); }
-      const P = (colat, mlt) => { const a = (mlt - 12) / 24 * TAU, r = R * Math.sin(colat * DEG); return [cx - r * Math.sin(a), cy - r * Math.cos(a)]; };
-      const edge = (mm) => { const out = []; for (let i = 0; i <= 96; i++) out.push(P(M.starkov(mm, i / 4, al), i / 4)); return out; };
-      const pole = edge(0), eq = edge(1), dif = edge(2);
-      const band = (outer, inner, fill) => { ctx.beginPath(); outer.forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])); ctx.closePath(); inner.slice().reverse().forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])); ctx.closePath(); ctx.fillStyle = fill; ctx.fill("evenodd"); };
+      const key = al + "|" + w + "|" + h;
+      if (key !== eKey) {
+        for (let mm = 0; mm < 3; mm++) for (let i = 0; i < EDGE; i++) { const c = M.starkov(mm, i / 4, al), a = (i / 4 - 12) / 24 * TAU, r = R * Math.sin(c * DEG); col[mm][i] = c; pts[mm][2 * i] = cx - r * Math.sin(a); pts[mm][2 * i + 1] = cy - r * Math.cos(a); }
+        eKey = key;
+      }
+      const [pole, eq, dif] = pts;
+      const band = (outer, inner, fill) => { ctx.beginPath(); trace(ctx, outer, false); ctx.closePath(); trace(ctx, inner, true); ctx.closePath(); ctx.fillStyle = fill; ctx.fill("evenodd"); };
       ctx.globalCompositeOperation = "lighter";
       band(dif, eq, "rgba(70,200,130,0.16)");
       band(eq, pole, "rgba(80,255,150,0.34)");
       // the oval's shimmer: brightest toward midnight
-      for (let i = 0; i < 96; i += 1) { const mlt = i / 4, night = 0.5 + 0.5 * Math.cos(mlt * Math.PI / 12), a = st.reduce ? 0.5 : 0.5 + 0.5 * Math.sin(mlt * 2.3 + t * 2.1) * Math.sin(t * 0.9 + i * 0.41); const c0 = M.starkov(0, mlt, al), c1 = M.starkov(1, mlt, al), q = P(c0 + (c1 - c0) * (0.3 + 0.4 * a), mlt); ctx.fillStyle = rgba(PAL.aurora, 0.11 * (0.25 + 0.75 * night) * a); ctx.beginPath(); ctx.arc(q[0], q[1], R * 0.045, 0, TAU); ctx.fill(); }
+      for (let i = 0; i < 96; i += 1) {
+        const mlt = i / 4, night = 0.5 + 0.5 * Math.cos(mlt * Math.PI / 12), a = st.reduce ? 0.5 : 0.5 + 0.5 * Math.sin(mlt * 2.3 + t * 2.1) * Math.sin(t * 0.9 + i * 0.41);
+        const c0 = col[0][i], c = c0 + (col[1][i] - c0) * (0.3 + 0.4 * a), ang = (mlt - 12) / 24 * TAU, r = R * Math.sin(c * DEG);
+        ctx.fillStyle = rgba(PAL.aurora, 0.11 * (0.25 + 0.75 * night) * a); ctx.beginPath(); ctx.arc(cx - r * Math.sin(ang), cy - r * Math.cos(ang), R * 0.045, 0, TAU); ctx.fill();
+      }
       ctx.globalCompositeOperation = "source-over";
-      const ln = (pts, color) => { ctx.beginPath(); pts.forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])); ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.stroke(); };
+      const ln = (e, color) => { ctx.beginPath(); trace(ctx, e, false); ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.stroke(); };
       ln(pole, "rgba(200,255,220,0.8)"); ln(eq, "rgba(150,245,190,0.8)"); ln(dif, "rgba(150,220,185,0.35)");
       // places, lit while they are under the oval
-      for (const [name, lat, lon] of PLACES) {
-        const p = geo(lat, lon), u = dot(p, right), v = -dot(p, noon), zz = dot(p, m);
+      const { prime, east, axis, right, noon, dusk, m } = F;
+      for (const { name, g } of PLACES) {
+        const p0 = g[0] * prime[0] + g[1] * east[0] + g[2] * axis[0], p1 = g[0] * prime[1] + g[1] * east[1] + g[2] * axis[1], p2 = g[0] * prime[2] + g[1] * east[2] + g[2] * axis[2];
+        const zz = p0 * m[0] + p1 * m[1] + p2 * m[2];
         if (zz <= 0.1) continue;
-        const X = cx + R * u, Y = cy + R * v;
+        const pn = p0 * noon[0] + p1 * noon[1] + p2 * noon[2], X = cx + R * (p0 * right[0] + p1 * right[1] + p2 * right[2]), Y = cy - R * pn;
         if (Math.hypot(X - cx, Y - cy) > half - 8) continue;
-        const colat = Math.acos(clamp(zz, -1, 1)) / DEG, mlt = ((Math.atan2(dot(p, dusk), dot(p, noon)) / TAU * 24 + 12) % 24 + 24) % 24;
+        const colat = Math.acos(clamp(zz, -1, 1)) / DEG, mlt = ((Math.atan2(p0 * dusk[0] + p1 * dusk[1] + p2 * dusk[2], pn) / TAU * 24 + 12) % 24 + 24) % 24;
         const under = colat >= M.starkov(0, mlt, al) && colat <= M.starkov(1, mlt, al), nearby = !under && colat <= M.starkov(2, mlt, al) && colat > M.starkov(1, mlt, al);
         ctx.fillStyle = under ? "#eafff2" : "rgba(244,245,247,0.75)"; ctx.beginPath(); ctx.arc(X, Y, under ? 3 : 2, 0, TAU); ctx.fill();
         if (under) { ctx.strokeStyle = rgba(PAL.aurora, 0.9); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X, Y, 6, 0, TAU); ctx.stroke(); }
@@ -330,11 +466,16 @@
       T(ctx, "00", cx, cy + half - 10, { size: 10.5, mono: true, color: PAL.muted, align: "center" });
       T(ctx, "18", cx - half + 12, cy, { size: 10.5, mono: true, color: PAL.muted, align: "center" });
       T(ctx, "06", cx + half - 12, cy, { size: 10.5, mono: true, color: PAL.muted, align: "center" });
+      // the read-out steps in five minutes, and the page is written to only when it changes
       const hh = Math.floor(ut), mm = Math.floor((ut - hh) * 12) * 5;
-      $("#oval-readout").innerHTML = `Kp <b>${kp.toFixed(1)}</b> → |AL| ≈ <b>${Math.round(clamp(al, 10, 780))} nT</b> · <b>${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} UT</b>`;
+      const read = `Kp <b>${kpText}</b> → |AL| ≈ <b>${Math.round(clamp(al, 10, 780))} nT</b> · <b>${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} UT</b>`;
+      if (read !== lastRead) { $("#oval-readout").innerHTML = read; lastRead = read; }
     } });
     kpIn.addEventListener("input", st.redraw);
   }
+
+  // the parts with no page in them, for tools/models_gfx_check.js (polarEarth needs a canvas: checked in a browser)
+  window.HXModels = { evenLine, lineMover, farMarks, earthAxes, poleBasis, ovalFrame, nightAlpha, polarEarth };
 
   window.FK.fontsReady().then(() => {
     const b = $("#fig-boundaries2"); if (b) boundaries(b);

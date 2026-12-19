@@ -2853,6 +2853,15 @@
     }
     const leoCv = document.createElement("canvas");
     let leoCache = null, stationMarks = [], dragging = false, legendLinks = [];   // legendLinks: the LEO legend's links, {x, y, w, h, url}
+    // While zoom steps are arriving (a wheel, a pinch, the eased reset) the globe is drawn as it is while dragged: at
+    // screen-point resolution, from the 4K map. The full-resolution picture, and the tiles, come 180 ms after the last
+    // step. (Each step used to redraw up to 2 MP with the tile lookup: zooming stuttered, user report 2026-12-18.)
+    let zooming = 0;
+    const zoomQuick = (ms = 180) => {
+      if (rung !== "leo") return;
+      clearTimeout(zooming);
+      zooming = setTimeout(() => { zooming = 0; request(); }, ms);
+    };
     const UC_HOME = "https://data.phys.ucalgary.ca/", UC_LIVE = "https://aurorax.space/realtimeViewer";
     // The LEO globe's finer map (4096 × 2048: NASA Blue Marble: Next Generation, August 2004, its tones moved to the small
     // map's). Asked for the first time the LEO globe is drawn, and not on a small or low-memory device: decoded it is 33 MB.
@@ -2990,19 +2999,20 @@
       circle(ctx, e[0], e[1], r * 1.12, glow);
       if (tex) {
         askFineMap();
-        // only the part of the disc on the canvas, at up to 2 MP (0.6 MP while the globe is being dragged)
+        // only the part of the disc on the canvas, at up to 2 MP (0.35 MP while the globe is being dragged or zoomed)
         const x0 = Math.max(0, Math.floor(e[0] - r - 1)), y0 = Math.max(0, Math.floor(e[1] - r - 1));
         const w = Math.min(P.W, Math.ceil(e[0] + r + 1)) - x0, h = Math.min(P.H, Math.ceil(e[1] + r + 1)) - y0;
         if (w > 0 && h > 0) {
-          const T = texFine || tex, cap = dragging ? 0.6e6 : 2e6;
-          const res = Math.min(dragging ? 1 : Math.min(dpr, 2), Math.sqrt(cap / (w * h)));
+          const quick = dragging || !!zooming;
+          const T = texFine || tex, cap = quick ? 0.35e6 : 2e6;   // (0.6 MP in motion drew at 30 frames a second, 2026-12-18)
+          const res = Math.min(quick ? 1 : Math.min(dpr, 2), Math.sqrt(cap / (w * h)));
           // the tile map once a 4K map pixel would cover more than about 1.3 screen pixels, and not while dragging
           const F0 = earthFrame();
-          const useD = !dragging && r * res > 1.3 * 4096 / TAU && wantDetail(x0, y0, w, h, e, r, P.basis, F0.axis, F0.prime, F0.east);
-          const key = [x0, y0, w, h, r.toFixed(2), res.toFixed(3), T.w, dragging ? 0 : 1, useD ? detailGen : -1, e[0].toFixed(2), e[1].toFixed(2), P.basis.toward.map(v => v.toFixed(5)).join(), P.basis.right.map(v => v.toFixed(5)).join()].join("|");
+          const useD = !quick && r * res > 1.3 * 4096 / TAU && wantDetail(x0, y0, w, h, e, r, P.basis, F0.axis, F0.prime, F0.east);
+          const key = [x0, y0, w, h, r.toFixed(2), res.toFixed(3), T.w, quick ? 0 : 1, useD ? detailGen : -1, e[0].toFixed(2), e[1].toFixed(2), P.basis.toward.map(v => v.toFixed(5)).join(), P.basis.right.map(v => v.toFixed(5)).join()].join("|");
           if (!leoCache || leoCache.key !== key) {
             const F = earthFrame();
-            globeWindow(leoCv, x0, y0, w, h, res, e, r, P.basis, F.axis, F.prime, F.east, T, 0.16, !dragging, useD ? detail : null);
+            globeWindow(leoCv, x0, y0, w, h, res, e, r, P.basis, F.axis, F.prime, F.east, T, 0.16, !quick, useD ? detail : null);
             leoCache = { key };
           }
           ctx.drawImage(leoCv, x0, y0, w, h);
@@ -3102,7 +3112,7 @@
       const rank = (m) => (m.s.code === hovered ? 0 : 4) + (m.imaging ? 0 : 2) + (m.nets[0] === "themis" ? 0 : 1);
       const order = stationMarks.slice().sort((a, b) => rank(a) - rank(b) || (a.s.code < b.s.code ? -1 : a.s.code > b.s.code ? 1 : 0));
       for (const m of order) {
-        const code = m.s.code.toUpperCase() + (m.tag === "cloudy" ? " cloudy" : ""), w = ctx.measureText(code).width, h = 9, p = m.q;
+        const code = m.s.code.toUpperCase() + (m.tag === "cloudy" || m.tag === "saturated" || m.tag === "bright sky" ? " " + m.tag : ""), w = ctx.measureText(code).width, h = 9, p = m.q;
         for (const rc of [[p[0] + 7, p[1] - h / 2], [p[0] - 7 - w, p[1] - h / 2], [p[0] - w / 2, p[1] - 7 - h], [p[0] - w / 2, p[1] + 7]]) {
           if (rc[0] < 4 || rc[1] < 4 || rc[0] + w > P.W - 4 || rc[1] + h > P.H - 4) continue;
           if (taken.some(t => rc[0] < t[0] + t[2] && rc[0] + w > t[0] && rc[1] < t[1] + t[3] && rc[1] + h > t[1])) continue;
@@ -3147,7 +3157,7 @@
         const wrapped = [];
         if (cap) {
           ctx.font = `8.5px ${MONO}`;
-          for (const [s, ramp] of [[cap.sky, false], [cap.scale, skyLine !== "color"], [cap.condition, false]]) {
+          for (const [s, ramp] of [[cap.sky, false], [cap.scale, skyDrawn !== "color"], [cap.condition, false]]) {
             if (!s) continue;
             const room = w - 20 - (ramp ? 50 : 0);
             let cur = "";
@@ -3186,7 +3196,7 @@
             if (ramp) {                                     // the ramp the stretch maps onto: gray, or gist_heat for the red line
               for (let k = 0; k < 40; k++) {
                 const v = k / 39;
-                ctx.fillStyle = skyLine === "red" ? `rgb(${Math.round(255 * clamp(1.5 * v, 0, 1))},${Math.round(255 * clamp(2 * v - 1, 0, 1))},${Math.round(255 * clamp(4 * v - 3, 0, 1))})`
+                ctx.fillStyle = skyDrawn === "red" ? `rgb(${Math.round(255 * clamp(1.5 * v, 0, 1))},${Math.round(255 * clamp(2 * v - 1, 0, 1))},${Math.round(255 * clamp(4 * v - 3, 0, 1))})`
                   : `rgb(${Math.round(255 * v)},${Math.round(255 * v)},${Math.round(255 * v)})`;
                 ctx.fillRect(x + 10 + k, ly - 3.5, 1.05, 7);
               }
@@ -3442,7 +3452,9 @@
     //    screen pixel. Without WebGL2 no sky picture is drawn, and the legend says why (skyMissing). SKY: white light (THEMIS),
     //    color (TREx RGB and SMILE) or the red line (REGO); seams blended by default, as in Helios. ──
     let skyLine = "white", playing = false, skyModel = null, skyGL, skyNow = null;
-    const skyNetFor = (s) => (skyLine === "red" ? "rego" : skyLine === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");
+    // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
+    let skyDrawn = skyLine;
+    const skyNetFor = (s) => (skyDrawn === "red" ? "rego" : skyDrawn === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");
     function drawMosaic(ctx, dpr) {
       skyNow = null;
       if (!o.sky || skyLine === "off" || !window.LeoSky || !window.SkyMosaic || !window.LeoSkyData || !window.LeoSkyGL || !o.epochMs) return false;
@@ -3455,7 +3467,8 @@
         const la = lat * DEG, lo = lon * DEG, n = mul(Mg, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         return dot(n, P.basis.toward) > 0.02 && Math.asin(clamp(n[0], -1, 1)) / DEG < -10;
       };
-      skyNow = skyModel.update({ ms: o.epochMs(time), playing, line: skyLine, sites: S.asi, inView });
+      skyNow = skyModel.update({ ms: o.epochMs(time), playing, rate: playRate, line: skyLine, sites: S.asi, inView });
+      skyDrawn = skyNow.line || skyLine;
       const m = skyNow.mosaic;
       if (m && m.cams.length) {
         const B = SkyMosaic.basis(leoCam.lat, leoCam.lon);      // the view's axes, Earth-fixed (leoBasis without the frame)
@@ -4206,6 +4219,7 @@
         zoomFocus[rung] = d.map((v, i) => v + (b.right[i] * (ax - P.ox) + b.down[i] * (ay - P.oy)) * k);
       }
       setZoomOf(rung, f1);
+      zoomQuick();
       zoomSync(); request();
     }
     /** Moves the view's center by (dx, dy) pixels on the figure (a Shift-drag moves it the other way, so the scene follows the pointer). */
@@ -4219,6 +4233,7 @@
     function resetZoom() {
       if (P) zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() };   // eased back, as a change of view is
       delete zoomFocus[rung]; setZoomOf(rung, 1);
+      zoomQuick(450);
       zoomSync(); request();
     }
     if (o.leoZoom) {
@@ -4282,7 +4297,7 @@
       get stationMarks() { return stationMarks.map(m => ({ code: m.s.code, x: m.q[0], y: m.q[1], imaging: m.imaging, dark: m.dark, elev: m.elev })); },
       setView(key, on) { show[key] = on; request(); },
       /** The LEO view's sky images: "off", "white" (THEMIS), "color" (TREx RGB and SMILE) or "red" (REGO). */
-      setSkyLine(l) { if (["off", "white", "color", "red"].includes(l) && l !== skyLine) { skyLine = l; request(); } },
+      setSkyLine(l) { if (["off", "white", "color", "red"].includes(l) && l !== skyLine) { skyLine = skyDrawn = l; request(); } },
       get skyLine() { return skyLine; },
       /** Whether the time bar is playing: tiles only, and the next hour fetched ahead (Helios's pumpSky). */
       setPlaying(on, rate) { if (Number.isFinite(rate) && rate > 0) playRate = rate; if (!!on !== playing) { playing = !!on; request(); } },

@@ -41,7 +41,48 @@
   const DEG = Math.PI / 180;
   const NETWORKS = ["themis", "rego", "trexRGB", "smile"];
   const Palette = Object.freeze({ gray: 0, heat: 1, color: 2 });
-  const Condition = Object.freeze({ clear: 0, moonlit: 1, cloudy: 2 });
+  /** saturated (2026-12-18) is measured: more than SATURATED_SHARE of the camera's sky is at its picture's white
+   *  (IOWA's moonlit overcast, 2026-12-18 06:14 UT). Such a tile holds no structure: it is drawn dim, in gray
+   *  (SATURATED_LEVEL), under every other camera, and named in the legend. Before, it drew as a white disc. */
+  const Condition = Object.freeze({ clear: 0, moonlit: 1, cloudy: 2, saturated: 3 });
+  /** SkyMosaic.saturatedShare (SkyImageFrame.brightSkyShare: no aurora frame comes near it, at most 18 % in ATHA's
+   *  Kp 6 breakup of 2015-10-07), SkyImageFrame.saturatedGray, and SkyMosaic.saturatedLevel. */
+  const SATURATED_SHARE = 0.30, SATURATED_GRAY = 250, SATURATED_LEVEL = 0.30;
+  /** SkyMosaic.brightSkyQuartile and brightSkyLevel. A tile is a bright sky when the lower quartile of its sky is at
+   *  or above 70 of 255: lit all over, as haze or cloud is under the Moon or a town (IOWA, 2026-12-18 06:14 UT: 80, an
+   *  overcast GILL 136; the brightest auroral sky found, GILL in the storm of 2024-05-11, 52). It keeps its colors and
+   *  is drawn dim, its median at 0.15, under every other camera (the saturated layer). */
+  const BRIGHT_SKY_QUARTILE = 70, BRIGHT_SKY_LEVEL = 0.15;
+  /** SkyMosaic.tileSky: a montage tile's sky above 15°, by its brightest channel (0–255): the share at or above
+   *  SATURATED_GRAY, the lower quartile and the median, with isSaturated, isBright and dimmedScale (the top of the scale
+   *  that draws a bright sky's median at BRIGHT_SKY_LEVEL). `image` is the tile as montageImage made it (a = 1 where
+   *  drawn). null with fewer than 64 sky pixels. */
+  function tileSky(image, lookup, color) {
+    const w = image.width, h = image.height, W = lookup.frameWidth, H = lookup.frameHeight, px = image.rgba;
+    if (!(w > 0 && h > 0) || px.length !== 4 * w * h || lookup.frameElevation.length !== W * H) return null;
+    const bins = new Uint32Array(256);
+    let sky = 0;
+    for (let r = 0; r < h; r++) {
+      const fy = Math.min(H - 1, Math.trunc((r + 0.5) * H / h));
+      for (let c = 0; c < w; c++) {
+        const o = 4 * (r * w + c);
+        if (!(px[o + 3] > 0)) continue;
+        const el = lookup.frameElevation[fy * W + Math.min(W - 1, Math.trunc((c + 0.5) * W / w))];
+        if (el === 255 || el < 15) continue;
+        sky++;
+        bins[Math.max(0, Math.min(255, Math.round(color ? Math.max(px[o], px[o + 1], px[o + 2]) : px[o])))]++;
+      }
+    }
+    if (sky < 64) return null;
+    const level = (share) => { const want = Math.max(1, Math.ceil(share * sky)); let seen = 0; for (let v = 0; v < 256; v++) { seen += bins[v]; if (seen >= want) return v; } return 255; };
+    let full = 0;
+    for (let v = SATURATED_GRAY; v < 256; v++) full += bins[v];
+    const saturated = full / sky, quartile = level(0.25), median = level(0.5), isSaturated = saturated > SATURATED_SHARE;
+    return { saturated, quartile, median, isSaturated, isBright: !isSaturated && quartile >= BRIGHT_SKY_QUARTILE,
+             dimmedScale: Math.max(255, median / BRIGHT_SKY_LEVEL) };
+  }
+  /** SkyMosaic.saturatedShare(tile:lookup:color:): the share of a montage tile's sky at the picture's white. */
+  const saturatedShareOfTile = (image, lookup, color) => { const s = tileSky(image, lookup, color); return s ? s.saturated : null; };
 
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -573,8 +614,8 @@
   const layer = (network) => (network === "trexRGB" || network === "smile" ? 0 : 1);
 
   /** SkyMosaic.Camera.layer: the layer a camera is drawn in, by its sky first (clear on top), then by its network:
-   *  THEMIS and REGO clear 5, moonlit 3, cloudy 1; TREx RGB and SMILE 4, 2, 0. */
-  const cameraLayer = (network, condition) => (Condition.cloudy - conditionOf(condition)) * 2 + layer(network);
+   *  THEMIS and REGO clear 7, moonlit 5, cloudy 3, saturated 1; TREx RGB and SMILE 6, 4, 2, 0. */
+  const cameraLayer = (network, condition) => (Condition.saturated - conditionOf(condition)) * 2 + layer(network);
 
   /**
    * SkyMosaic.Camera: one camera of a mosaic. `opts` holds:
@@ -1573,6 +1614,8 @@
     // aliases the page's sky model calls (the same functions and values as above). CONDITION is the Swift rawValues:
     // clear 0, moonlit 1, cloudy 2.
     CONDITION: Condition, minElevationDeg: minElevationDegFor,
+    saturatedShare: SATURATED_SHARE, saturatedLevel: SATURATED_LEVEL, saturatedShareOfTile, tileSky,
+    brightSkyQuartile: BRIGHT_SKY_QUARTILE, brightSkyLevel: BRIGHT_SKY_LEVEL,
     makeMontageScale: MontageScale.fromMedians, montageCountsOf: MontageScale.counts, carriedScale: MontageScale.carried,
     cameraScaleFloor: CAMERA_SCALE_FLOOR, themisSofteningFloor: THEMIS_SOFTENING_FLOOR,
     regoSofteningFloor: REGO_SOFTENING_FLOOR, regoRayleighsScale: REGO_RAYLEIGHS_SCALE,

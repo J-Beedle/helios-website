@@ -254,7 +254,9 @@ const U = (k) => `https://data.phys.ucalgary.ca/test/${k}`;
       const D = {
         montageList(net, ms) {
           const day = Math.floor(ms / DAY) * DAY; log.lists.push(day);
-          const by = { atha: {} }; for (let h = 0; h < 24; h++) by.atha[h] = U(`${net}_${day}_${h}_montage.jpg`);
+          if (o.empty && o.empty(net)) return Promise.resolve({});
+          const by = {};
+          for (const code of o.codes || ["atha"]) { by[code] = {}; for (let h = 0; h < 24; h++) by[code][h] = U(`${net}_${day}_${h}_${code}_montage.jpg`.replace("_atha_", "_")); }
           return o.listDelay && o.listDelay(day) ? sleep(o.listDelay(day)).then(() => by) : Promise.resolve(by);
         },
         montage(url) { log.montages.push(url); return o.montage ? o.montage(url) : Promise.resolve(MONTAGE); },
@@ -301,6 +303,44 @@ const U = (k) => `https://data.phys.ucalgary.ca/test/${k}`;
       for (let k = 0; k < 40 && !(r1 && r1.mosaic && r1.mosaic.cams.length); k++) { r1 = rest.model.update({ ms: d1 - 60e3, playing: false, line: "color", sites: sitesFor("trexRGB"), inView: () => true }); await sleep(50); }
       const r2 = rest.model.update({ ms: d1 + 30e3, playing: false, line: "color", sites: sitesFor("trexRGB"), inView: () => true });
       ok(r1.mosaic && r1.mosaic.cams.length === 1 && (!r2.mosaic || !r2.mosaic.cams.length), "at rest past 00 UT: not kept (a seek shows the day it is)");
+    }
+    {
+      // while playing, as many cameras as the speed can keep supplied; the legend says when that is not all (2026-12-18)
+      const LS = require("../js/leo-sky.js");
+      eq(LS.playLimit(600), 16, "600×: 16 cameras"); eq(LS.playLimit(60), 24, "60×: 24"); eq(LS.playLimit(10), 24, "10×: 24"); eq(LS.playLimit(0), 16, "speed unknown: 16");
+      const codes = Array.from({ length: 20 }, (_, k) => `s${String(k).padStart(2, "0")}`);
+      const sites = codes.map((code, k) => ({ code, nets: ["themis"], lat: 70 - k, lon: -100 }));
+      const t = d0 + 6 * HOUR + 30e3, at = (m, playing, rate) => m.update({ ms: t, playing, rate, line: "white", sites, inView: () => true });
+      const fast = stub({ codes });
+      at(fast.model, true, 600); await sleep(60);
+      const f = at(fast.model, true, 600);
+      eq(f.cams.length, 16, "20 cameras imaging, playing at 600×: the 16 farthest north");
+      ok(f.cams.every((c, k) => c.site === codes[k]), "in order of latitude");
+      const slow = stub({ codes });
+      at(slow.model, true, 60); await sleep(60);
+      eq(at(slow.model, true, 60).cams.length, 20, "playing at 60×: all 20");
+      // a camera past the limit whose hour's montage is in hand is drawn too: at rest all 20 are fetched, then play
+      const held = stub({ codes });
+      for (let k = 0; k < 30; k++) { at(held.model, false, 600); await sleep(50); }
+      const h = at(held.model, true, 600);
+      eq(h.cams.length, 20, "the montages in hand from rest: all 20 drawn at 600×");
+      ok(/at most 16 at 600×, all at 60×/.test(h.captions.sky || ""), `the legend says the limit (${h.captions.sky})`);
+    }
+    {
+      // the line chosen has no camera recording that day (Color in 2015): white light in its place, and said
+      const { model, log } = stub({ empty: (net) => net !== "themis" });
+      const sites = [{ code: "atha", nets: ["themis", "trexRGB"], lat: 54.6026, lon: -113.6443 }];
+      let r = null;
+      for (let k = 0; k < 12; k++) { r = model.update({ ms: d0 + 6 * HOUR + 30e3, playing: true, line: "color", sites, inView: () => true }); await sleep(40); }
+      eq(r.line, "white", "Color on a day with no color camera: white light drawn");
+      ok(log.montages.some((u) => u.includes("themis_")), "the THEMIS montage asked");
+      ok(/^No TREx or SMILE camera recorded this day\. White light is drawn\./.test(r.captions.sky), `and the legend says so (${r.captions.sky})`);
+      const none = stub({ empty: () => true });
+      for (let k = 0; k < 6; k++) { r = none.model.update({ ms: d0 + 6 * HOUR + 30e3, playing: false, line: "color", sites, inView: () => true }); await sleep(40); }
+      ok(/no THEMIS, TREx or SMILE camera recording this day/.test(r.captions.sky), `no camera of any line: said once (${r.captions.sky})`);
+      const has = stub();
+      for (let k = 0; k < 6; k++) { r = has.model.update({ ms: d0 + 6 * HOUR + 30e3, playing: true, line: "color", sites, inView: () => true }); await sleep(40); }
+      eq(r.line, "color", "a day with a color camera: Color stays");
     }
     {
       // a montage dropped for an earlier caller is asked again at once; a rejected one leaves nothing hanging

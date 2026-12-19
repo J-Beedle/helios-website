@@ -4292,12 +4292,18 @@
       stampEl.innerHTML = `<span class="d">${st.slice(0, cut + 3)}</span>${st.slice(cut + 3)}`;
       for (const W of wins) if (W.onTime && !W.el.hidden) W.onTime(t, scrub);
     };
-    let speed = 600, playing = null;
+    let speed = 600, playing = null, speedPicked = false;
+    // The LEO view plays at 60× until the reader picks a speed (2026-12-18): UCalgary's limit of 3 requests a second keeps
+    // every camera's hourly montage supplied at 60×, and only about 16 cameras at 600× (LeoSky.playLimit). Other views keep 600×.
+    const setSpeed = (v) => { speed = v; speedBtn.textContent = `${speed}×`; if (playing && scene.setPlaying) scene.setPlaying(true, speed); };
+    const autoSpeed = () => { const want = scene.rung === "leo" ? 60 : 600; if (!speedPicked && speed !== want) setSpeed(want); };
+    window.addEventListener("hso-rung", () => setTimeout(autoSpeed, 0));
     // the view is told too: while playing, the LEO sky draws montage tiles and fetches the next hour ahead
     const stop = () => { playing = null; playBtn.classList.remove("on"); playBtn.setAttribute("aria-label", "Play"); if (scene.setPlaying) scene.setPlaying(false); };
     slider.addEventListener("input", () => { stop(); setTime(+slider.value, true); });
     playBtn.addEventListener("click", () => {
       if (playing) return stop();
+      autoSpeed();
       let t = scene.time >= ev.span[1] - 1 ? ev.span[0] : scene.time, last = performance.now();
       const me = {};
       playing = me; playBtn.classList.add("on"); playBtn.setAttribute("aria-label", "Pause");
@@ -4311,7 +4317,7 @@
       };
       requestAnimationFrame(step);
     });
-    speedBtn.addEventListener("click", () => { speed = [10, 60, 600][([10, 60, 600].indexOf(speed) + 1) % 3]; speedBtn.textContent = `${speed}×`; if (playing && scene.setPlaying) scene.setPlaying(true, speed); });
+    speedBtn.addEventListener("click", () => { speedPicked = true; setSpeed([10, 60, 600][([10, 60, 600].indexOf(speed) + 1) % 3]); });
     $(".ht-event", tb).addEventListener("click", () => { stop(); setTime(home(), false); });
     setTime(home(), false);
     if (NOWM) {

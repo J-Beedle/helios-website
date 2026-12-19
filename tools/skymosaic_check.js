@@ -167,7 +167,26 @@ console.log("SkyMosaicTests: lookup and sampling");
   ok(l("trexRGB", C.clear) > l("themis", C.moonlit), "layer: trex clear > themis moonlit");
   ok(l("themis", C.clear) > l("trexRGB", C.clear), "layer: themis clear > trex clear");
   ok(l("trexRGB", C.moonlit) > l("themis", C.cloudy), "layer: trex moonlit > themis cloudy");
-  eq(S.cameraLayer("themis", "clear"), 5, "layer table: THEMIS clear 5"); eq(S.cameraLayer("smile", "cloudy"), 0, "layer table: SMILE cloudy 0");
+  eq(S.cameraLayer("themis", "clear"), 7, "layer table: THEMIS clear 7"); eq(S.cameraLayer("smile", "cloudy"), 2, "layer table: SMILE cloudy 2");
+  // a saturated picture is under every other one, whatever its network (2026-12-18)
+  eq(S.cameraLayer("smile", "saturated"), 0, "layer table: SMILE saturated 0"); ok(S.cameraLayer("themis", "saturated") < S.cameraLayer("trexRGB", "cloudy"), "saturated THEMIS under cloudy TREx");
+  {
+    const n = 48, el = new Uint8Array(n * n).fill(60), lk = { frameWidth: n, frameHeight: n, frameElevation: el };
+    const img = (f) => { const rgba = new Float32Array(4 * n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = f(x, y), o = 4 * (y * n + x); rgba[o] = v[0]; rgba[o + 1] = v[1]; rgba[o + 2] = v[2]; rgba[o + 3] = 1; } return { width: n, height: n, rgba }; };
+    near(S.saturatedShareOfTile(img((x) => (x < n / 2 ? [255, 0, 0] : [40, 0, 0])), lk, false), 0.5, 1e-9, "half the tile at white: share 0.5");
+    ok(S.saturatedShareOfTile(img((x, y) => (y >= 20 && y < 24 ? [255, 0, 0] : [30, 0, 0])), lk, false) < S.saturatedShare, "an arc across a tenth of the sky is not saturated");
+    near(S.saturatedShareOfTile(img(() => [254, 251, 180]), lk, true), 1, 1e-9, "color: any channel at the limit counts");
+    near(S.saturatedShareOfTile(img(() => [180, 251, 254]), lk, false), 0, 1e-9, "gray reads the first channel only");
+    eq(S.saturatedShareOfTile({ width: n, height: n, rgba: new Float32Array(4 * n * n) }, lk, false), null, "nothing drawn: no share");
+    const haze = S.tileSky(img((x) => (x % 4 === 0 ? [80, 0, 0] : [104, 0, 0])), lk, false);
+    ok(haze.isBright && !haze.isSaturated && haze.quartile === 80 && haze.median === 104, "IOWA's haze (quartile 80, median 104): a bright sky");
+    near(104 / haze.dimmedScale, S.brightSkyLevel, 1e-9, "its median drawn at 0.15");
+    ok(!S.tileSky(img((x) => (x % 4 === 0 ? [52, 0, 0] : [63, 0, 0])), lk, false).isBright, "the brightest auroral sky measured (52, 63) is not one");
+    const white = S.tileSky(img(() => [254, 251, 180]), lk, true);
+    ok(white.isSaturated && !white.isBright, "a tile at white is saturated, not a bright sky");
+    eq(S.tileSky(img(() => [20, 0, 0]), lk, false).dimmedScale, 255, "a dark sky keeps the montage's scale");
+    eq(S.saturatedShare, 0.30, "the rule is 30 %"); eq(S.stretchMask(["saturated", "clear", "cloudy"]).join(), "false,true,false", "a saturated camera does not set the stretch");
+  }
 }
 
 console.log("SkyMosaicTests: stretch and scales");
