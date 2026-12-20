@@ -1212,6 +1212,117 @@
     return x * x * (3 - 2 * x);
   }
 
+  // ───────────────────────── SkyCoverage: which cameras to fetch, in what order (2026-12-19) ─────────────────────────
+  /**
+   * Helios's SkyCoverage.plan (MMSTrackerCore/Analysis/SkyCoverage.swift). The mosaic draws each spot with the clearest
+   * camera that sees it highest; within one network the cameras overlap mostly in their low-elevation rims, so at rest
+   * no camera on screen is left out. A camera is fetched only if the mosaic drawn with every candidate gives it at least
+   * COVERAGE_MIN_SHARE of the covered sky on screen (zoomed in, cameras off screen are not fetched; one whose station is
+   * past the globe's edge but whose sky reaches over it is). The order is a greedy cover: each next camera adds the most
+   * good sky on screen, weighted by its sky (clear 1, moonlit 0.5, cloudy 0.2) and by sin(elevation). While playing,
+   * the first `limit` are the set that covers the screen best.
+   *
+   * `cams`: [{ latDeg, lonDeg, altitudeKm, minElevationDeg, condition, networkLayer }]; `o`: { width, height, blend,
+   * project(latDeg, lonDeg, altKm) → [x, y] on screen, or null where the globe hides it }.
+   * → { order: indices to fetch, best first; share: each camera's share of the covered sky on screen }.
+   */
+  const COVERAGE_MIN_SHARE = 0.002, COVERAGE_RINGS = 8, COVERAGE_SPOKES = 24;
+  const coverageValue = (c) => [1, 0.5, 0.2, 0.05][conditionOf(c)] ?? 1;
+  function coveragePlan(cams, o) {
+    const n = cams.length, share = new Array(n).fill(0);
+    if (!n || !(o.width > 0) || !(o.height > 0)) return { order: [], share };
+    const layerOf = (c) => (Condition.saturated - conditionOf(c.condition)) * 2 + (c.networkLayer ?? 1);
+    const L = cams.map(layerOf);
+    const discs = cams.map((c) => {
+      const b = basis(c.latDeg, c.lonDeg), g = gammaMax(c.minElevationDeg, c.altitudeKm);
+      return { s: b.s, e: b.e, nn: b.n, gMax: g, cosMax: Math.cos(g), k: R_E / (R_E + c.altitudeKm),
+               tau: blendTau(c.altitudeKm), fade: edgeFade(c.altitudeKm), h: c.altitudeKm };
+    });
+    const byLayer = [...cams.keys()].sort((a, b) => L[a] - L[b] || a - b);
+    const point = (d, g, phi) => { const cg = Math.cos(g), sg = Math.sin(g), cp = Math.cos(phi), sp = Math.sin(phi);
+      return [0, 1, 2].map((k) => cg * d.s[k] + sg * (cp * d.e[k] + sp * d.nn[k])); };
+    const screen = (p, h) => o.project(Math.asin(clamp(p[2], -1, 1)) / DEG, Math.atan2(p[1], p[0]) / DEG, h);
+    const cg = new Float64Array(n), part = new Float64Array(n), member = new Uint8Array(n);
+    const weights = [], worth = [];
+    let total = 0;
+    const dG = 1 / COVERAGE_RINGS, dPhi = 2 * Math.PI / COVERAGE_SPOKES, eps = 1e-3;
+    discs.forEach((d, i) => {
+      for (let r = 0; r < COVERAGE_RINGS; r++) {
+        const g = d.gMax * (r + 0.5) * dG;
+        for (let a = 0; a < COVERAGE_SPOKES; a++) {
+          const phi = (a + 0.5) * dPhi, p = point(d, g, phi);
+          let earlier = false;
+          for (let c = 0; c < n; c++) { cg[c] = dot(p, discs[c].s); if (c < i && cg[c] >= discs[c].cosMax) earlier = true; }
+          if (earlier) continue;                          // counted once: for the first camera whose disc holds it
+          const s0 = screen(p, d.h);
+          if (!s0 || s0[0] < 0 || s0[1] < 0 || s0[0] > o.width || s0[1] > o.height) continue;
+          const s1 = screen(point(d, g + eps, phi), d.h), s2 = screen(point(d, g, phi + eps / Math.max(Math.sin(g), 1e-6)), d.h);
+          if (!s1 || !s2) continue;
+          // the cell's area on screen: its area on the sphere times the projection's stretch there
+          const stretch = Math.abs((s1[0] - s0[0]) * (s2[1] - s0[1]) - (s1[1] - s0[1]) * (s2[0] - s0[0])) / (eps * eps);
+          const w = stretch * Math.sin(g) * d.gMax * dG * dPhi;
+          if (!(w > 0) || !Number.isFinite(w)) continue;
+          part.fill(0);
+          if (o.blend) {
+            let cover = 0, j = 0;
+            while (j < byLayer.length) {
+              const layer = L[byLayer[j]], first = j;
+              let A = 0, m = -Infinity, any = false;
+              while (j < byLayer.length && L[byLayer[j]] === layer) {
+                const c = byLayer[j++];
+                member[c] = 0;
+                if (cg[c] < discs[c].cosMax) continue;
+                const gc = Math.acos(Math.min(1, cg[c])), f = smooth((discs[c].gMax - gc) / discs[c].fade);
+                if (!(f > 0)) continue;
+                m = Math.max(m, -gc / discs[c].tau); member[c] = 1; any = true; A = Math.max(A, f); part[c] = f;
+              }
+              if (!any) continue;
+              let S = 0;
+              for (let q = first; q < j; q++) { const c = byLayer[q]; if (member[c]) S += Math.exp(-Math.acos(Math.min(1, cg[c])) / discs[c].tau - m) * part[c]; }
+              for (let q = 0; q < first; q++) part[byLayer[q]] *= 1 - A;       // the layers below, seen through this one
+              for (let q = first; q < j; q++) { const c = byLayer[q]; if (member[c]) part[c] = Math.exp(-Math.acos(Math.min(1, cg[c])) / discs[c].tau - m) * part[c] / S * A; }
+              cover = A + cover * (1 - A);
+            }
+            if (!(cover > 0)) continue;
+            for (let c = 0; c < n; c++) part[c] /= cover;
+          } else {
+            let best = -1, bestLayer = -Infinity, bestCg = -2;
+            for (let c = 0; c < n; c++) {
+              if (cg[c] < discs[c].cosMax) continue;
+              if (L[c] > bestLayer || (L[c] === bestLayer && cg[c] > bestCg)) { best = c; bestLayer = L[c]; bestCg = cg[c]; }
+            }
+            if (best < 0) continue;
+            part[best] = 1;
+          }
+          total += w;
+          for (let c = 0; c < n; c++) share[c] += w * part[c];
+          weights.push(w);
+          for (let c = 0; c < n; c++) {
+            if (cg[c] < discs[c].cosMax) { worth.push(0); continue; }
+            const gc = Math.acos(Math.min(1, cg[c])), el = Math.atan2(Math.cos(gc) - discs[c].k, Math.sin(gc));
+            worth.push(coverageValue(cams[c].condition) * Math.max(0, Math.sin(el)));
+          }
+        }
+      }
+    });
+    if (!(total > 0)) return { order: [], share };
+    for (let c = 0; c < n; c++) share[c] /= total;
+    // the greedy cover over the cameras worth fetching
+    let left = [...cams.keys()].filter((c) => share[c] >= COVERAGE_MIN_SHARE);
+    const best = new Float64Array(weights.length), order = [];
+    while (left.length) {
+      let pick = left[0], pickGain = -1;
+      for (const c of left) {
+        let gain = 0;
+        for (let s = 0; s < weights.length; s++) { const v = worth[s * n + c]; if (v > best[s]) gain += weights[s] * (v - best[s]); }
+        if (gain > pickGain || (gain === pickGain && share[c] > share[pick])) { pick = c; pickGain = gain; }
+      }
+      order.push(pick); left = left.filter((c) => c !== pick);
+      for (let s = 0; s < weights.length; s++) if (worth[s * n + pick] > best[s]) best[s] = worth[s * n + pick];
+    }
+    return { order, share };
+  }
+
   /** SkyMosaic.bilinearRGBA: bilinear RGBA at pixel coordinates (centers at +0.5), alpha-weighted. A pixel that is not
    *  drawn adds nothing. Returns the unpremultiplied value with alpha as the covered share, or null off the image. */
   function bilinearRGBA(img, x, y) {
@@ -1605,6 +1716,8 @@
     // viewing correction, color, sampling
     extinction, themisLensResponse, viewingFactor, viewingTable, tableValue, heat, prepare, sample, sampleBlended,
     smooth, color, bilinearRGBA,
+    // which cameras to fetch (Helios's SkyCoverage)
+    coveragePlan, COVERAGE_MIN_SHARE,
     // raw-frame parsing and file choice
     gzipPayloadStart, pgmHeader, pgmLength, parseFirstPGM, headerDate, cameraRank, pickRawFile, chooseCalibration,
     // astronomy

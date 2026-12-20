@@ -766,7 +766,7 @@
     /** Checks: the window open now ({ close, el, _state }), or null. */
     get current() { return openWin; },
     open, cardLines, legendStatus, sunLine, dataLine, sunElevationDeg, spans, camSpan, inServiceOnDay, networksAt, coordText,
-    LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG, PAGE, EXPLORE, HOME,
+    LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG, PAGE, EXPLORE, HOME, ACK,
     _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, saturatedShare, dataRuns, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect,
              missingReason, notImagingText, signed0, FIRST_LIGHT },
   };

@@ -794,6 +794,70 @@ const timings = [];
   if (slow.length) console.log("  NOTE: a 512 × 512 build took more than 300 ms here: ship each installation's lookup table (encodeLookup) instead of its skymap, or build it in a Worker.");
 }
 
+// ── SkyCoverageTests.swift: which cameras to fetch (S.coveragePlan) ──
+{
+  console.log("SkyCoverage");
+  /** An orthographic globe seen from above (lat0, lon0), `pxPerKm` at the center (SkyCoverageTests.ortho). */
+  const ortho = (lat0, lon0, pxPerKm, w = 1200, h = 800) => {
+    const b = S.basis(lat0, lon0);
+    return (lat, lon, alt) => {
+      const p = S.unit(lat, lon);
+      if (!(dot(p, b.s) > 0)) return null;
+      const r = (S.R_E + alt) * pxPerKm;
+      return [w / 2 + r * dot(p, b.e), h / 2 - r * dot(p, b.n)];
+    };
+  };
+  const C = S.CONDITION;
+  const themis = (lat, lon, c = C.clear) => ({ latDeg: lat, lonDeg: lon, altitudeKm: 110, minElevationDeg: 5, condition: c, networkLayer: 1 });
+  const plan = (cams, blend, project, w = 1200, h = 800) => S.coveragePlan(cams, { width: w, height: h, blend, project });
+  // every camera on screen is fetched, and the shares add up
+  for (const blend of [false, true]) {
+    const p = plan([themis(58, -100), themis(58, -87), themis(58, -113)], blend, ortho(58, -100, 0.12));
+    eq([...p.order].sort().join(), "0,1,2", `three on screen (blend ${blend})`);
+    near(p.share.reduce((a, b) => a + b, 0), 1, 1e-9, "the shares add up");
+    ok(p.share.every((s) => s > 0.2), `each draws its own patch: ${p.share.map((s) => s.toFixed(3))}`);
+    eq(p.order[0], 0, "the middle one first");
+  }
+  // zoomed in, the camera off screen is left out
+  {
+    const p = plan([themis(58, -100), themis(58, -75)], true, ortho(58, -100, 1));
+    eq(p.order.join(), "0", "zoomed in: only the camera on screen");
+    ok(p.share[1] < S.COVERAGE_MIN_SHARE, `the other draws ${p.share[1]}`);
+  }
+  // the same site twice with sharp seams: the second draws nothing and is left out
+  {
+    const p = plan([themis(58, -100), themis(58, -100)], false, ortho(58, -100, 0.12));
+    eq(p.order.join(), "0", "a camera whose sky is all covered is left out");
+    near(p.share[1], 0, 1e-12, "its share");
+  }
+  // a cloudy camera comes after the clear ones and after the moonlit one beside it
+  {
+    const p = plan([themis(58, -100, C.cloudy), themis(58, -87), themis(58, -113), themis(58, -99.5, C.moonlit)], true, ortho(58, -100, 0.12));
+    eq(p.order[p.order.length - 1], 0, "the cloudy camera last");
+    ok(p.order.indexOf(3) < p.order.indexOf(0), "the moonlit one before it");
+    ok(p.share[0] < p.share[3], "drawn under the moonlit one");
+  }
+  // the first two fetched spread out
+  {
+    const p = plan([themis(58, -100), themis(58, -98.15), themis(58, -113)], true, ortho(58, -103, 0.12));
+    eq(p.order.length, 3, "all three fetched");
+    ok(p.order.slice(0, 2).includes(2), `the far camera among the first two: ${p.order}`);
+  }
+  // nothing on screen
+  eq(plan([themis(58, -100)], true, ortho(-58, 80, 0.12)).order.length, 0, "seen from the far side: none");
+  eq(S.coveragePlan([], { width: 100, height: 100, blend: true, project: () => null }).order.length, 0, "no cameras");
+  // 24 cameras, timed
+  {
+    const cams = [];
+    for (let k = 0; k < 24; k++) cams.push(themis(50 + (k % 4) * 5, -150 + Math.floor(k / 4) * 18));
+    const t0 = process.hrtime.bigint();
+    const p = plan(cams, true, ortho(58, -100, 0.15, 1600, 1000), 1600, 1000);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    ok(p.order.length > 0 && ms < 200, `24 cameras planned in ${ms.toFixed(1)} ms`);
+    console.log(`  24 cameras planned in ${ms.toFixed(1)} ms, ${p.order.length} fetched`);
+  }
+}
+
 (async () => {
   console.log("The website's adaptive raw-frame prefix (js/leo-sky-data.js: inflateFirstImage, adaptivePrefix)");
   // What a frame took must be measured, not the bytes fed: the prefix asked next is 1.15 × that, so an overstated

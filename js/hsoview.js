@@ -3021,9 +3021,10 @@
       // live: the all-sky mosaic over the map, under the oval and the marks (Helios lays it in the globe's own pass)
       const mosaicOn = drawMosaic(ctx, dpr);
       ctx.beginPath(); ctx.arc(e[0], e[1], r, 0, TAU); stroke(ctx, rgba(0x9fd0ff, 0.45), 0.8);
-      // the auroral oval at the scene's Kp, both hemispheres, in the dipole's own frame
+      // the auroral oval at the scene's Kp, both hemispheres, in the dipole's own frame (off when the Aurora card says
+      // Off or Observed)
       const SM = frameAt("sm", time), kp = S.kp ?? 2;
-      for (const sg of [1, -1]) {
+      if (show.oval !== false) for (const sg of [1, -1]) {
         const edge = (m) => Array.from({ length: 97 }, (_, i) => {
           const t = i / 4, c = starkovColat(m, t, kp, S.al) * DEG, ph = (t - 12) * 15 * DEG;
           return mul(SM, [Math.sin(c) * Math.cos(ph), Math.sin(c) * Math.sin(ph), sg * Math.cos(c)]).map(v => v * lift);
@@ -3136,22 +3137,25 @@
         stroke(ctx, rgba(DS.gold, 0.7), 1.1);
         text(ctx, "Sun", b2[0] + ux * 14, b2[1] + uy * 14, `600 9px ${MONO}`, rgba(DS.gold, 0.85));
       }
-      // the legend
+      // the legend: Helios's LEO legend, the two marks, the networks in service that day, the day's keograms
+      // (LEOGlobe.statusLine) and what a click does; then the web's oval line, and with the mosaic its captions. On
+      // app.html it is the Aurora card at the lower right (js/hso.js viewOptions), told here; elsewhere it is drawn.
       legendLinks = [];
-      if (P.W >= 420) {
-        // Helios's LEO legend: the two marks, the networks in service that day, the day's keograms (LEOGlobe.statusLine)
-        // and what a click does; then the web's oval line, and with the mosaic its captions
-        const nets = S.asiNets || NETS_ALL.filter(k => S.asi.some(s => (s.inService || s.nets).includes(k)));
-        const dayMs = S.asiDay ?? (o.epochMs ? Math.floor(o.epochMs(time) / 864e5) * 864e5 : null);
-        const status = S.asiListed && window.Keogram && dayMs != null ? Keogram.legendStatus({
-          day: new Date(dayMs).toISOString().slice(0, 10), ms: dayMs, nets,
-          status: nets.some(k => S.asiListed[k]) ? "ready" : "offline",
-          counts: Object.fromEntries(nets.map(k => [k, S.asi.filter(s => s.keo && s.keo[k]).length])) }) : null;
-        const rows = [status, o.onStation ? "Click a station for its keogram" : "Hover a station for its details"].filter(Boolean);
+      const nets = S.asiNets || NETS_ALL.filter(k => S.asi.some(s => (s.inService || s.nets).includes(k)));
+      const dayMs = S.asiDay ?? (o.epochMs ? Math.floor(o.epochMs(time) / 864e5) * 864e5 : null);
+      const status = S.asiListed && window.Keogram && dayMs != null ? Keogram.legendStatus({
+        day: new Date(dayMs).toISOString().slice(0, 10), ms: dayMs, nets,
+        status: nets.some(k => S.asiListed[k]) ? "ready" : "offline",
+        counts: Object.fromEntries(nets.map(k => [k, S.asi.filter(s => s.keo && s.keo[k]).length])) }) : null;
+      const hint = o.onStation ? "Click a station for its keogram" : "Hover a station for its details";
+      // with the mosaic: what is drawn, its scale (a ramp for white light and the red line) and the cameras' skies
+      // (Helios's skyCaption, scaleText and conditionText)
+      const cap = mosaicOn && skyNow ? skyNow.captions : skyMissing();
+      if (show.auroraCard) auroraTell(nets, status, hint, cap);
+      else if (P.W >= 420) {
+        const rows = [status, hint].filter(Boolean);
         const dy = 16 * rows.length;
-        // with the mosaic: what is drawn, its scale (a ramp for white light and the red line) and the cameras' skies,
-        // each wrapped to the box (Helios's skyCaption, scaleText and conditionText)
-        const cap = mosaicOn && skyNow ? skyNow.captions : skyMissing();
+        // each caption wrapped to the box
         ctx.font = `8.5px ${MONO}`;
         const w = cap ? Math.min(P.W - 24, 380) : Math.min(P.W - 24, Math.max(230, 20 + Math.max(...rows.map(r => ctx.measureText(r).width))));
         const wrapped = [];
@@ -3467,13 +3471,28 @@
         const la = lat * DEG, lo = lon * DEG, n = mul(Mg, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
         return dot(n, P.basis.toward) > 0.02 && Math.asin(clamp(n[0], -1, 1)) / DEG < -10;
       };
-      skyNow = skyModel.update({ ms: o.epochMs(time), playing, rate: playRate, line: skyLine, sites: S.asi, inView });
+      // the coverage plan's screen (LeoSky's coverageOrder): the globe as leo-sky-gl.js draws it, orthographic about the
+      // view's axes; and darkness alone, for the candidates
+      const dark = (lat, lon) => {
+        const la = lat * DEG, lo = lon * DEG, n = mul(Mg, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
+        return Math.asin(clamp(n[0], -1, 1)) / DEG < -10;
+      };
+      const Bv = SkyMosaic.basis(leoCam.lat, leoCam.lon);
+      const project = (lat, lon, alt) => {
+        const p = SkyMosaic.unit(lat, lon);
+        if (!(dot(p, Bv.s) > 0)) return null;
+        // (leo-sky-gl.js lays each picture on the ground beneath its sky, so the globe's own radius: `alt` is unused)
+        return [P.earth[0] + P.scale * dot(p, Bv.e), P.earth[1] - P.scale * dot(p, Bv.n)];
+      };
+      skyNow = skyModel.update({ ms: o.epochMs(time), playing, rate: playRate, line: skyLine, sites: S.asi, inView, dark, project,
+                                 width: P.W, height: P.H, blend: show.skyBlend !== false, skipCloudy: show.skySkipCloudy === true });
       skyDrawn = skyNow.line || skyLine;
       const m = skyNow.mosaic;
       if (m && m.cams.length) {
         const B = SkyMosaic.basis(leoCam.lat, leoCam.lon);      // the view's axes, Earth-fixed (leoBasis without the frame)
         const c = skyGL.draw({ W: Math.round(P.W * dpr), H: Math.round(P.H * dpr), cx: P.earth[0] * dpr, cy: P.earth[1] * dpr, r: P.scale * dpr,
-                               right: B.e, down: B.n.map(v => -v), toward: B.s, blend: show.skyBlend !== false, correct: false,
+                               right: B.e, down: B.n.map(v => -v), toward: B.s, blend: show.skyBlend !== false, skipCloudy: show.skySkipCloudy === true,
+                               correct: show.skyCorrect === true,
                                tables: skyNow.tables, cams: m.cams });
         if (c) ctx.drawImage(c, 0, 0, P.W, P.H);                 // null while the GPU context is lost (redrawn when restored)
       }
@@ -3486,6 +3505,34 @@
       if (!window.LeoSky || !window.SkyMosaic || !window.LeoSkyData || !window.LeoSkyGL) return { sky: "No sky pictures. A sky script did not load." };
       if (skyGL === null) return { sky: `No sky pictures. ${LeoSkyGL.failure || "WebGL2 did not start in this browser."}` };
       return null;
+    }
+    // ── the Aurora card (app.html, 2026-12-19; js/hso.js viewOptions sets it as text): the lines the LEO legend drew,
+    //    told when they change ──
+    let auroraNow = null, auroraKey = null;
+    const KP_FROM = { OMNI2: "OMNI2", MEC: "MMS MEC", assumed: "assumed" };
+    /** The oval's line (Helios's ovalCaption): AL where OMNI has it for the hour, else Kp, and where that came from. */
+    function ovalCaption() {
+      if (S.al != null && isFinite(S.al)) return `Starkov 1994 · AL ${S.al} nT (OMNI, mean of the hour)`;
+      const from = S.kpSrc === "NOAA" ? S.kpSrcNow || "NOAA SWPC" : KP_FROM[S.kpSrc] || "assumed";
+      return `Starkov 1994 · Kp ${(S.kp ?? 2).toFixed(1)} (${from})`;
+    }
+    function auroraTell(nets, status, hint, cap) {
+      const sky = skyLine !== "off" && cap ? { sky: cap.sky || null, scale: cap.scale || null, condition: cap.condition || null } : null;
+      const info = {
+        nets: NETS_ALL.filter(k => nets.includes(k)).map(k => ({ k, name: NET_NAME[k], color: rgba(NET[k]) })),
+        status, hint, oval: ovalCaption(), sky, line: skyDrawn,
+        // the source of the index that sizes the oval, for the credits
+        ovalFrom: S.al != null && isFinite(S.al) ? "AL: OMNI, through NASA CDAWeb." : S.kpSrc === "NOAA" ? "Kp: NOAA SWPC." : S.kpSrc === "OMNI2" ? "Kp: OMNI2, through NASA CDAWeb."
+          : S.kpSrc === "MEC" ? "Kp: MMS MEC, through NASA CDAWeb." : "Kp: assumed. No index loaded.",
+        // the scale's ramp: gray for white light, gist_heat for the red line, none for true color
+        ramp: !sky || !sky.scale || skyDrawn === "color" ? null : skyDrawn === "red" ? "heat" : "gray",
+        feet: !o.feet ? null : !window.FieldLines || fieldModel === "off" ? "No spacecraft feet are traced. Field lines are off in View."
+          : `Spacecraft feet: ${fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, Kp ${(S.kp ?? 2).toFixed(1)}`}.`,
+      };
+      const key = JSON.stringify(info);
+      if (key === auroraKey) return;
+      auroraKey = key; auroraNow = info;
+      window.dispatchEvent(new CustomEvent("hso-aurora"));
     }
     // ── the field lines in the Magnetosphere view (live), as Helios's FieldLineHeroLayer draws them: the line through
     //    each mapped craft in its color over a dark casing (solid closed, dashed open, dash-dot a winding line, faint
@@ -4299,6 +4346,11 @@
       /** The LEO view's sky images: "off", "white" (THEMIS), "color" (TREx RGB and SMILE) or "red" (REGO). */
       setSkyLine(l) { if (["off", "white", "color", "red"].includes(l) && l !== skyLine) { skyLine = skyDrawn = l; request(); } },
       get skyLine() { return skyLine; },
+      /** What the Aurora card lists (with setView("auroraCard", true) the LEO view draws no legend of its own): the
+       *  networks in service that day { k, name, color }, the keogram status, the hint, the oval's line, the sky's
+       *  captions { sky, scale, condition } (null with the sky off), the ramp ("gray", "heat" or null), the line drawn and
+       *  the feet line; null before the LEO view's first frame. */
+      auroraInfo() { return auroraNow; },
       /** Whether the time bar is playing: tiles only, and the next hour fetched ahead (Helios's pumpSky). */
       setPlaying(on, rate) { if (Number.isFinite(rate) && rate > 0) playRate = rate; if (!!on !== playing) { playing = !!on; request(); } },
       /** The sky data's requests and bytes since the page opened. */

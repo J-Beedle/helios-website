@@ -4,7 +4,8 @@
  * (js/leo-sky-data.js) and math (js/skymosaic.js). The drawing is js/leo-sky-gl.js.
  *
  *   - The cameras: the line's networks imaging this hour (a montage listed for the hour) where the Sun is 10° or more
- *     below the horizon, on the side of the globe in view, highest latitude first; 24 at rest. While playing, as many
+ *     below the horizon, on the side of the globe in view, highest latitude first; 24 at rest. With the screen given,
+ *     only those that draw on it, best first (Helios's coverage plan, 2026-12-19: `coverageOrder`, S.coveragePlan). While playing, as many
  *     as the speed can keep supplied within 3 requests a second (`playLimit`: 24 at 10× and 60×, 16 at 600×), and any
  *     other whose hour's montage is already in hand. White light: THEMIS. Color: TREx RGB, then the SMILE cameras
  *     checked against their skymaps at sites TREx RGB does not have. Red line: REGO.
@@ -150,6 +151,57 @@
       };
       const chosen = line === "red" ? pick("rego") : line === "color" ? pick("trexRGB").concat(pick("smile", s => VERIFIED_SMILE.has(s.code))) : pick("themis");
       return chosen.slice(0, Math.max(0, limit));
+    }
+
+    /** The cameras in the order Helios's coverage plan gives (`coverageOrder`, 2026-12-19; S.coveragePlan): only those
+     *  that draw on screen, each next the one that adds the most good sky there. Each camera's sky (clouds, the Moon) is
+     *  taken every 10 data minutes, so playback does not plan again every frame; the plan is made again when the
+     *  cameras, their skies, the seams or the view change (where each station falls on screen, to 16 px). While
+     *  playing with `skipCloudy`, cloudy cameras the plan puts on screen are left out, except those whose montage for
+     *  the hour is in hand; only those on screen are counted as skipped.
+     *  Without `u.project` (no screen given), `all` as it is. */
+    const coverageMemo = { now: null, next: null };
+    let coverageLeftOut = 0, coverageSkipped = 0;
+    /** `slot`: "now" for the time on screen (its counts go to the legend), "next" for the next day's hour 0. */
+    function coverageOrder(all, t, u, hour, dayMs, slot = "now") {
+      const S = SM();
+      let leftOut = 0, skipped = 0;
+      const done = (list) => { if (slot === "now") { coverageLeftOut = leftOut; coverageSkipped = skipped; } return list; };
+      if (!u.project || !(u.width > 0) || !(u.height > 0) || !S || !S.coveragePlan || !all.length) return done(all);
+      const t10 = Math.floor(t / 600e3) * 600e3;
+      const block = clouds.get(Math.floor(t10 / HOUR) * HOUR) || null;
+      const lit = LS() ? LS().illuminatedFraction(t10) : 0;
+      const skip = !!(u.playing && u.skipCloudy), hourKey = dayMs + hour * HOUR;
+      const cams = [], planned = [];
+      let key = `${u.blend === false ? "s" : "b"}|${Math.round(u.width)}x${Math.round(u.height)}`, camsKey = "";
+      for (const c of all) {
+        const condition = skyCondition(c, t10, block, lit).condition;
+        const h = c.net === "rego" ? 230 : 110;
+        cams.push({ latDeg: c.lat, lonDeg: c.lon, altitudeKm: h, minElevationDeg: S.minElevationDeg(c.net), condition, networkLayer: S.layer(c.net) });
+        planned.push(c);
+        camsKey += `|${camKey(c)}${condition}`;
+        const q = u.project(c.lat, c.lon, h);
+        key += q ? `|${Math.round(q[0] / 16)},${Math.round(q[1] / 16)}` : "|-";
+      }
+      let order, conds;
+      const memo = coverageMemo[slot];
+      if (memo && memo.cams === camsKey && memo.key === key) ({ order, conds } = memo);
+      else {
+        const p = S.coveragePlan(cams, { width: u.width, height: u.height, blend: u.blend !== false, project: u.project });
+        order = p.order.map((i) => planned[i]); conds = p.order.map((i) => cams[i].condition);
+        coverageMemo[slot] = { key, cams: camsKey, order, conds };
+      }
+      leftOut = planned.length - order.length;
+      if (!skip) return done(order);
+      // while playing with skipCloudy: the cloudy cameras on screen are not fetched; one whose montage for the hour is
+      // in hand is drawn after the others
+      const clear = [], held = [];
+      order.forEach((c, k) => {
+        if (conds[k] !== S.CONDITION.cloudy) clear.push(c);
+        else if (montages.has(`${camKey(c)}|${hourKey}`)) held.push(c);
+        else skipped++;
+      });
+      return done(clear.concat(held));
     }
 
     /** Every listing of `line`'s networks for the day is in, and none has a camera. */
@@ -581,6 +633,9 @@
     }
 
     /** What the legend says (Helios's skyCaption, scaleText and conditionText). */
+    /** What the coverage plan left out (`coverageOrder`), for the sky line. */
+    const leftOutText = (play) => (coverageLeftOut > 0 ? ` · ${coverageLeftOut} off screen or covered, not fetched` : "")
+      + (play && coverageSkipped > 0 ? ` · ${coverageSkipped} cloudy, skipped while playing` : "");
     function captions(t, line, cams, dayMs, play, instead) {
       const nets = LINES[line], ls = nets.map(n => lists.get(`${n}|${dayMs}`));
       if (ls.every(l => l && l.bySite) && nets.every((n, k) => !Object.keys(ls[k].bySite).length)) {
@@ -600,12 +655,13 @@
         const total = Math.max(shown, cams.length, play ? play.total : 0);
         sky = `UCalgary 1-min frames ${when} · ${shown} of ${total} camera${total === 1 ? "" : "s"}` + (parts.length ? ` (${parts.join(", ")})` : "")
           + (m.raw > 0 ? ` · ${m.raw} at full resolution` : "")
-          + (play && play.total > play.limit ? ` · at most ${play.limit} at ${Math.round(play.rate)}×, all at 60×` : "");
+          + (play && play.total > play.limit ? ` · at most ${play.limit} at ${Math.round(play.rate)}×, all at 60×` : "")
+          + leftOutText(play);
       } else {
         // a camera with no skymap for the day (REGO RABB has none) can never be drawn: not "loading" forever
         const nowMs = Date.now(), noMap = cams.filter((c) => { const h = lookupMiss.get(`${camKey(c)}|${dayMs}`); return h && nowMs < h && !lookups.has(`${camKey(c)}|${dayMs}`); }).length;
         sky = noMap === cams.length ? `Sky images · no skymap for the camera${cams.length === 1 ? "" : "s"} in view`
-            : `UCalgary 1-min frames ${when} · 0 of ${cams.length - noMap} camera${cams.length - noMap === 1 ? "" : "s"} · loading…`;
+            : `UCalgary 1-min frames ${when} · 0 of ${cams.length - noMap} camera${cams.length - noMap === 1 ? "" : "s"} · loading…` + leftOutText(play);
       }
       let scale = "UCalgary's montage scale";
       if (line === "color") scale = "True color, UCalgary's montage scale";
@@ -637,7 +693,9 @@
     /**
      * Once per drawn frame of the LEO view: `ms` (the epoch on screen), `playing`, `rate` (the playback speed, data
      * seconds a second; measured when not given), `line` ("white" | "color" | "red"),
-     * `sites` (S.asi), `inView(latDeg, lonDeg)` (the Sun 10° or more below the horizon there, on the side in view).
+     * `sites` (S.asi), `inView(latDeg, lonDeg)` (the Sun 10° or more below the horizon there, on the side in view);
+     * for the coverage plan (`coverageOrder`) `dark(latDeg, lonDeg)` (the Sun 10° or more below the horizon there),
+     * `project(latDeg, lonDeg, altKm)` → [x, y] on screen or null, `width`, `height`, `blend`; `skipCloudy`.
      * → { mosaic: { cams, summary } | null, cams (the candidates), captions, tables }.
      */
     function update(u) {
@@ -653,12 +711,17 @@
       let nextCams = null;
       if (u.playing && hour === 23) {
         for (const n of LINES[line]) listing(n, dayMs + DAY);
-        nextCams = candidates(dayMs + DAY, line, u.sites, u.inView, playLimit(u.rate > 0 ? u.rate : rate), 0);
+        // in the plan's order too, once the day's listing is in (it takes the next day's skies at 00 UT)
+        nextCams = coverageOrder(candidates(dayMs + DAY, line, u.sites, u.project && u.dark ? u.dark : u.inView, Infinity, 0), dayMs + DAY, u, 0, dayMs + DAY, "next")
+          .slice(0, playLimit(u.rate > 0 ? u.rate : rate));
       }
-      // every camera imaging in view, farthest north first: at rest the first 24; while playing the first `playLimit`,
+      // every camera imaging in view, in the coverage plan's order (farthest north first without a screen): at rest
+      // the first 24; while playing the first `playLimit`,
       // and any other whose montage for the hour is in hand (it costs no request: a camera drawn at rest stays through
       // its hour when the timeline plays, and a stretch played before shows whole)
-      const all = candidates(t, line, u.sites, u.inView, Infinity, hour);
+      // with the screen given (`project`, `width`, `height`), the plan decides what is in view: `dark` alone picks the
+      // candidates, so a camera whose station is past the globe's edge but whose sky reaches over it is one
+      const all = coverageOrder(candidates(t, line, u.sites, u.project && u.dark ? u.dark : u.inView, Infinity, hour), t, u, hour, dayMs);
       const playRate = u.rate > 0 ? u.rate : rate, limit = u.playing ? playLimit(playRate) : MAX_REST;
       const hourKey = dayMs + hour * HOUR;
       const cams = u.playing ? all.filter((c, k) => k < limit || montages.has(`${camKey(c)}|${hourKey}`)) : all.slice(0, limit);
