@@ -19,7 +19,10 @@
    them between under Mars's degree-2 gravity (J2, C22, S22) and the Sun. tools/mars_check.js holds the comparison with
    fresh Horizons values: Phobos within 12 km, Deimos within 2 km. JPL's published mean elements were not used: Helios's
    docs/MARS.md found them too coarse to place Phobos (a four-digit period drifts by whole orbits). MAVEN: SPICE positions
-   in MSO from MAVEN's in-situ key parameters on CDAWeb (MVN_INSITU_KP-4SEC), fetched by the page for its own hours. */
+   in MSO from MAVEN's in-situ key parameters on CDAWeb (MVN_INSITU_KP-4SEC), fetched by the page for its own hours. MRO:
+   Horizons states every 6 hours in assets/data/mro/ (tools/mro_data.js), flown between as the moons are. The rovers: the
+   last end-of-drive localization at or before the sol, from NASA's MMGIS traverse files, fetched by the page. Tianwen-1
+   is not drawn: its positions come only in USTC's MOMAG files, which send no cross-origin header, and Horizons has none. */
 (function () {
   "use strict";
   const DEG = Math.PI / 180, TAU = 2 * Math.PI;
@@ -311,7 +314,18 @@
     const k1 = rate(y, ms, G), k2 = rate(mix(k1, h / 2), ms + h * 500, G), k3 = rate(mix(k2, h / 2), ms + h * 500, G), k4 = rate(mix(k3, h), ms + h * 1000, G);
     return y.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
   }
-  const hermite = (p0, v0, p1, v1, dt, u) => {             // position and velocity between two states dt seconds apart
+  /** A state y (km, km/s) at t flown to each time of `times` (ms, in order away from t), in steps of at most h s;
+   *  the states in that order. */
+  function flyThrough(y, t, times, G, h) {
+    const out = [];
+    for (const to of times) {
+      const dir = Math.sign(to - t);
+      while (dir && (to - t) * dir > 0) { const s = dir * Math.min(h, Math.abs(to - t) / 1000); y = rk4(y, t, s, G); t += s * 1000; }
+      out.push(y);
+    }
+    return out;
+  }
+  const hermite =(p0, v0, p1, v1, dt, u) => {             // position and velocity between two states dt seconds apart
     const u2 = u * u, u3 = u2 * u, h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
     const g00 = (6 * u2 - 6 * u) / dt, g10 = 3 * u2 - 4 * u + 1, g01 = -g00, g11 = 3 * u2 - 2 * u;
     return { r: [0, 1, 2].map(k => h00 * p0[k] + h10 * dt * v0[k] + h01 * p1[k] + h11 * dt * v1[k]), v: [0, 1, 2].map(k => g00 * p0[k] + g10 * v0[k] + g01 * p1[k] + g11 * v1[k]) };
@@ -435,6 +449,152 @@
     return null;
   }
 
+  // ───────────────────────── MRO: Horizons states every 6 hours, bundled, flown between ─────────────────────────
+  // assets/data/mro/ (tools/mro_data.js): one file a year, read when the page's moment needs it. Between two states 6 h
+  // apart, MRO is flown from each under Mars's degree-2 gravity and the two flights are blended (a smoothstep in time):
+  // within 11 km of Horizons' 5-minute states on the five days tools/mars_check.js holds, under a pixel at any zoom.
+  // Helios asks Horizons for 10-minute states instead (MarsSystemClient.mro); a page cannot.
+  const MRO_ARRIVED = Date.UTC(2006, 2, 10, 21, 24);     // Mars orbit insertion, 2006-03-10 21:24 UTC (NASA)
+  const MRO_STEP = 6 * 3600e3, MRO_NODE = 120, MRO_SPAN = 6 * 3600, MRO_H = 20;
+  const MR = { base: null, index: null, state: "idle", years: {}, local: null };
+  // who is told when a table or a traverse arrives (the view and any open Mars window)
+  const LISTEN = new Set(), changed = () => { for (const f of LISTEN) f(); };
+  const indexOf = (d) => ({ first: Date.parse(d.first.replace(" ", "T") + "Z"), last: Date.parse(d.last.replace(" ", "T") + "Z"),
+                            predicted: d.predictedAfter ? Date.parse(d.predictedAfter + "T00:00Z") : null, years: d.years });
+  /** Reads assets/data/mro/index.json once, from `base` (the folder's URL, ending in "/"); onChange's listeners hear
+   *  when each table arrives. */
+  function loadMro(base) {
+    if (MR.state !== "idle" || !base) return;
+    MR.base = base; MR.state = "loading";
+    fetch(`${base}index.json`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((d) => { MR.index = indexOf(d); MR.state = "ready"; })
+      .catch(() => { MR.state = "failed"; })
+      .then(changed);
+  }
+  /** The table's year y: its states, or null while it loads (asked for once). */
+  function mroYear(y) {
+    const Y = MR.years[y];
+    if (Y && Y.s) return Y;
+    if (!Y && MR.index && MR.base && MR.index.years.includes(y)) {
+      MR.years[y] = { loading: true };
+      // the table's end in the address: a refreshed table is fetched afresh, not taken from the browser's cache
+      fetch(`${MR.base}${y}.json?v=${MR.index.last / 3600e3}`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+        .then((d) => { MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; MR.local = null; })
+        .catch(() => { MR.years[y] = { failed: true }; })
+        .then(changed);
+    }
+    return null;
+  }
+  /** The table's state at a node (a multiple of 6 h): from the file of its year, or of the year before for 1 January. */
+  function mroNode(t) {
+    const y = new Date(t).getUTCFullYear();
+    for (const yy of [y, y - 1]) {
+      const Y = mroYear(yy);
+      if (!Y) continue;
+      const i = Math.round((t - Y.ms0) / Y.step), n = Y.s.length / 6;
+      if (i >= 0 && i < n && Math.abs(Y.ms0 + i * Y.step - t) < 1000) return Y.s.slice(6 * i, 6 * i + 6);
+    }
+    return null;
+  }
+  /** MRO's track about ms: a state every 2 minutes for six hours either side (as far as the table reaches), kept while
+   *  ms stays within three hours of its center; null while a table it needs loads, or outside the table. */
+  function mroLocal(ms) {
+    const I = MR.index;
+    if (!I || !(ms >= I.first && ms <= I.last)) return null;
+    if (MR.local && Math.abs(ms - MR.local.center) <= 3 * 3600e3) return MR.local;
+    const center = Math.round(ms / 3600e3) * 3600e3, t0 = Math.max(center - MRO_SPAN * 1000, I.first), t1 = Math.min(center + MRO_SPAN * 1000, I.last);
+    const a0 = Math.floor(t0 / MRO_STEP) * MRO_STEP, b0 = Math.ceil(t1 / MRO_STEP) * MRO_STEP, nodes = [];
+    for (let t = a0; t <= b0; t += MRO_STEP) { const s = mroNode(t); if (!s) return null; nodes.push(s); }
+    const G = spin(center), count = Math.floor((t1 - t0) / (MRO_NODE * 1000)) + 1, out = new Float64Array(count * 6);
+    if (nodes.length === 1) return null;
+    for (let k = 0; k + 1 < nodes.length; k++) {
+      const a = a0 + k * MRO_STEP, b = a + MRO_STEP, idx = [];
+      for (let i = Math.max(0, Math.ceil((a - t0) / (MRO_NODE * 1000))); i < count; i++) { const t = t0 + i * MRO_NODE * 1000; if (t > b) break; if (t >= a) idx.push(i); }
+      if (!idx.length) continue;
+      const times = idx.map(i => t0 + i * MRO_NODE * 1000);
+      const fwd = flyThrough(nodes[k], a, times, G, MRO_H), back = flyThrough(nodes[k + 1], b, times.slice().reverse(), G, MRO_H).reverse();
+      idx.forEach((i, j) => {
+        const u = (times[j] - a) / MRO_STEP, w = u * u * (3 - 2 * u);
+        for (let c = 0; c < 6; c++) out[6 * i + c] = (1 - w) * fwd[j][c] + w * back[j][c];
+      });
+    }
+    MR.local = { center, t0, count, s: out };
+    return MR.local;
+  }
+  /** MRO's position (km) and velocity (km/s) about Mars's center, ecliptic J2000; null where there is none. */
+  function mro(ms) {
+    if (ms < MRO_ARRIVED) return null;
+    const L = mroLocal(ms);
+    if (!L || L.count < 2) return null;
+    const f = (ms - L.t0) / (MRO_NODE * 1000), k = Math.min(Math.floor(f), L.count - 2), S = L.s;
+    if (k < 0 || f > L.count - 1) return null;
+    const a = 6 * k, b = a + 6;
+    return hermite([S[a], S[a + 1], S[a + 2]], [S[a + 3], S[a + 4], S[a + 5]], [S[b], S[b + 1], S[b + 2]], [S[b + 3], S[b + 4], S[b + 5]], MRO_NODE, f - k);
+  }
+  /** Why MRO is not drawn at ms, in a sentence; null while it is. */
+  function mroAbsence(ms) {
+    if (ms < MRO_ARRIVED) return "MRO reached Mars on 2006-03-10.";
+    if (MR.state === "failed") return "MRO's orbit table could not be loaded.";
+    if (!MR.index) return "Loading MRO's orbit…";
+    if (ms < MR.index.first) return "The page's MRO table starts on 2006-03-11.";
+    if (ms > MR.index.last) return `The page's MRO table ends on ${new Date(MR.index.last).toISOString().slice(0, 10)}. Helios asks JPL Horizons directly.`;
+    const y = new Date(ms).getUTCFullYear();
+    if ((MR.years[y] && MR.years[y].failed) || (MR.years[y - 1] && MR.years[y - 1].failed)) return "MRO's orbit table could not be loaded.";
+    return mro(ms) ? null : "Loading MRO's orbit…";
+  }
+
+  // ───────────────────────── the rovers (Helios's MarsTime, MarsRover, MarsRoverClient) ─────────────────────────
+  /** Mars Sol Date at a UT instant (Allison & McEwen 2000, Planet. Space Sci. 48, 215: Mars24, eqs. C-2 and C-3). */
+  const msd = (ms) => ((ms + ttMinusUtc(ms) * 1000) / 864e5 + 2440587.5 - 2405522.0028779) / 1.0274912517;
+  // touchdown (spacecraft event time, UTC: sol 0 of each mission clock) and the landing site's east longitude (the
+  // clock's LMST meridian), NASA's MMGIS traverse, and the colors Helios draws them in (MarsScene.roverColor)
+  const ROVERS = {
+    perseverance: { key: "perseverance", name: "Perseverance", site: "Jezero crater", landing: Date.UTC(2021, 1, 18, 20, 43, 49), lon: 77.4508, color: 0x5CE1E6,
+                    traverse: "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints.json" },
+    curiosity: { key: "curiosity", name: "Curiosity", site: "Gale crater", landing: Date.UTC(2012, 7, 6, 5, 17, 57), lon: 137.4417, color: 0xFFC061,
+                 traverse: "https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints.json" },
+  };
+  const localMsd = (ms, lon) => msd(ms) + lon / 360;
+  /** The rover's mission sol at ms; null before landing. */
+  function sol(key, ms) {
+    const R = ROVERS[key];
+    if (!R || !(ms >= R.landing)) return null;
+    return Math.floor(localMsd(ms, R.lon)) - Math.floor(localMsd(R.landing, R.lon));
+  }
+  /** Local mean solar time at the landing meridian, "HH:MM". */
+  function lmst(key, ms) {
+    const x = localMsd(ms, ROVERS[key].lon), h = (x - Math.floor(x)) * 24;
+    return `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h * 60) % 60)).padStart(2, "0")}`;
+  }
+  const TR = { perseverance: { state: "idle", w: [] }, curiosity: { state: "idle", w: [] } };
+  /** Parses an MMGIS waypoints file: each end-of-drive localization's sol, planetocentric latitude, east longitude and
+   *  distance driven so far (m), by sol. */
+  const parseTraverse = (d) => (d && Array.isArray(d.features) ? d.features : []).map(x => x && x.properties)
+    .filter(p => p && Number.isFinite(p.sol) && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90)
+    .map(p => ({ sol: p.sol, lat: p.lat, lon: p.lon, dist: Number.isFinite(p.dist_total_m) ? p.dist_total_m : null })).sort((a, b) => a.sol - b.sol);
+  /** Both traverses, once a visit, through `fetcher(url, label)` → the parsed JSON; onChange's listeners hear when each
+   *  is in. */
+  function loadTraverses(fetcher) {
+    if (typeof fetcher !== "function") return;
+    for (const k of Object.keys(ROVERS)) {
+      if (TR[k].state !== "idle") continue;
+      TR[k].state = "loading";
+      fetcher(ROVERS[k].traverse, `${ROVERS[k].name}'s traverse (NASA MMGIS)`).then((d) => {
+        TR[k].w = parseTraverse(d);
+        TR[k].state = TR[k].w.length ? "ready" : "none";
+      }).catch(() => { TR[k].state = "failed"; }).then(changed);
+    }
+  }
+  /** Where the rover was on sol s: its last end-of-drive localization at or before it; null before the first. */
+  function waypoint(key, s) {
+    const w = TR[key].w;
+    let lo = 0, hi = w.length - 1, best = null;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (w[m].sol <= s) { best = w[m]; lo = m + 1; } else hi = m - 1; }
+    return best;
+  }
+  /** A point on the sphere at planetocentric latitude and east longitude (degrees), in MSO R_M through bodyToMso. */
+  const surface = (b2m, lat, lon) => { const la = lat * DEG, lo = lon * DEG; return apply(b2m, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]); };
+
   // ───────────────────────── one instant of the scene, in MSO R_M ─────────────────────────
   const WIRES = { key: "", bs: null, mpb: null, mid: null };
   function scene(ms, o = {}) {
@@ -449,24 +609,49 @@
       const st = moon(m, ms);
       moons.push({ key: m, name: MOON[m].name, pos: st ? toMso(st.r) : null, km: st ? len(st.r) : null, orbit: st ? ellipse(st.r, st.v).map(toMso) : [] });
     }
-    const mv = maven(ms), earth = earthFromMars(ms), au = len(earth), ss = subsolar(ms);
+    const mv = maven(ms), earth = earthFromMars(ms), au = len(earth), ss = subsolar(ms), mo = mro(ms);
+    // each rover where its traverse puts it on its sol at ms; none before landing or before its traverse is in
+    const rovers = [];
+    for (const k of Object.keys(ROVERS)) {
+      const s = sol(k, ms), w = s == null ? null : waypoint(k, s);
+      if (w) rovers.push({ key: k, name: ROVERS[k].name, color: ROVERS[k].color, sol: s, wp: w, pos: surface(b2m, w.lat, w.lon) });
+    }
     return {
       ms, model, mso: F, bodyToMso: b2m, bs: WIRES.bs, mpb: WIRES.mpb, sheathMid: WIRES.mid, fade: FADE,
       standoff: { bs: standoff(model.bs), mpb: standoff(model.mpb) }, moons, moonsCovered: !!(DATA && local(ms) && Object.keys(LOCAL.tracks).length),
       maven: mv ? { pos: scl(mv.pos, 1 / RM), alt: mv.alt, r: len(mv.pos) } : null, mavenOrbit: mavenOrbit(ms), mavenNote: mavenAbsence(ms),
+      mro: mo ? { pos: toMso(mo.r), r: len(mo.r), alt: len(mo.r) - RM, predicted: !!(MR.index && MR.index.predicted && ms >= MR.index.predicted) } : null,
+      mroOrbit: mo ? ellipse(mo.r, mo.v).map(toMso) : [], mroNote: mo ? null : mroAbsence(ms), rovers,
       subsolar: ss, ls: solarLongitude(ms), sunDistance: sunDistance(ms), earthDistance: au, earthDir: scl(components(F, earth), 1 / au),
     };
+  }
+  /** MRO's orbit at ms for its window's header: altitude (|r| − R_M, km), period (min) and inclination to Mars's
+   *  equator (degrees), from the osculating state; null where there is no state. */
+  function mroOrbitInfo(ms) {
+    const st = mro(ms);
+    if (!st) return null;
+    const r = len(st.r), energy = dot(st.v, st.v) / 2 - MU / r, h = cross(st.r, st.v), pole = body(ms).z;
+    const a = energy < 0 ? -MU / (2 * energy) : null;
+    return { alt: r - RM, period: a ? TAU * Math.sqrt(a ** 3 / MU) / 60 : null, incl: Math.acos(clamp(dot(h, pole) / len(h), -1, 1)) / DEG,
+             predicted: !!(MR.index && MR.index.predicted && ms >= MR.index.predicted) };
   }
 
   const api = {
     RM, MU, J2, AU_KM, C_KM_S, MOONS, MOON, MODELS, TAIL_X, FADE, MAVEN_ARRIVED, MAVEN_LOST, MAVEN_COLOR: 0xFF9C7A, MOON_COLOR: 0xd8d2c8,
+    MRO_ARRIVED, MRO_COLOR: 0xB7E07A, ROVERS,
     planet, iau, body, mso, matrix, apply, transpose, components, vectorOf, subsolar, solarLongitude, sunDistance, earthFromMars, east360,
     modelOf, wire, standoff, terminator, qRadius, profile, aberratedAxes, conicRho,
     load, get ready() { return !!DATA; }, coverage, moon, ellipse, local,
     loadMaven, maven, mavenOrbit, mavenAbsence, get mavenState() { return MV.state; }, get mavenPeriod() { return MV.period; },
+    loadMro, mro, mroAbsence, mroOrbitInfo, get mroState() { return MR.state; }, get mroIndex() { return MR.index; },
+    msd, sol, lmst, loadTraverses, waypoint, parseTraverse, surface, traverseState: (k) => TR[k].state,
+    /** fn is called whenever MRO's table or a rover's traverse arrives; offChange(fn) stops it. */
+    onChange: (fn) => LISTEN.add(fn), offChange: (fn) => LISTEN.delete(fn),
     scene,
-    /** For tests: the table, handed in. */
+    /** For tests: the tables, handed in (MRO's index as index.json holds it, and its years by number). */
     use(d) { DATA = d; LOCAL = null; },
+    useMro(index, years) { MR.index = indexOf(index); MR.state = "ready"; MR.base = null; MR.local = null; MR.years = {}; for (const [y, d] of Object.entries(years)) MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; },
+    useTraverse(k, d) { TR[k].w = parseTraverse(d); TR[k].state = "ready"; },
   };
   (typeof window !== "undefined" ? window : globalThis).Mars = api;
 })();

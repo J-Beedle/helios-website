@@ -3472,6 +3472,18 @@
     fgmClean,                                               // the LMN and formation tools read the other probes' FGM the same way
     /** The same through CDPP/AMDA's HAPI server: one parameter, or "" for every column (the Mercury rung's MESSENGER). */
     amda: (id, param, a, b, label) => track(label || id, amda(id, param, a, b)),
+    /** The Mars rung's rovers and HiRISE (js/mars.js and hso.js's Mars windows): one JSON answer from mars.nasa.gov or
+     *  the PDS Orbital Data Explorer through this page's queue, kept between visits for a settled moment as the archives'
+     *  answers are. Those two hosts only. */
+    json: (url, label) => {
+      if (!/^https:\/\/(mars\.nasa\.gov|oderest\.rsl\.wustl\.edu)\//.test(url)) return Promise.reject(new Error("not a Mars feed"));
+      return track(label || url, kept(url, () => slot(async () => {
+        const r = await get(url, { credentials: "omit" }, 60000);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const body = await bodyOf(r); bytes += body.length; emit();
+        return body;
+      }, false), (b) => { try { JSON.parse(textOf(b)); return true; } catch (e) { return false; } }).then((u8) => JSON.parse(textOf(u8))));
+    },
     positions: () => mec().then((got) => Object.fromEntries(got.map((g, k) => [k + 1, g && g.n ? { t: g.t, r: Array.from({ length: g.n }, (_, i) => [g.cols[0][i], g.cols[1][i], g.cols[2][i]]), computed: !!got[0].computed } : null]))),
   };
   // An MMS window the address opens (app.html?open=1,3, or ?solo=2) asks for its data now, beside the view's own (MEC,

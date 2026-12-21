@@ -2440,12 +2440,17 @@
     psp: { name: "Parker Solar Probe", col: "#ffb066", mission: "psp", family: ["psp"] },
     solo: { name: "Solar Orbiter", col: "#b07cff", mission: "solo", family: ["solo"] },   // Helios's Solar Orbiter color (PlanetaryMagnetosphere)
     messenger: { name: "MESSENGER", col: "#ffc857", mission: "messenger", family: ["messenger"] },   // the Mercury view's MESSENGER
+    // the Mars view's imagery craft (MarsWindow), in Helios's MarsScene colors
+    mro: { name: "MRO", col: "#b7e07a", mission: "mro", family: ["mro"] },
+    perseverance: { name: "Perseverance", col: "#5ce1e6", mission: "perseverance", family: ["perseverance"] },
+    curiosity: { name: "Curiosity", col: "#ffc061", mission: "curiosity", family: ["curiosity"] },
   });
   /** The craft a click on the view opens: the demo carries one probe of each other mission, and stands it in for the rest. */
   const representative = (name) => {
     if (LIVE) {
       const art = { "ARTEMIS-P1": "thb", "ARTEMIS-P2": "thc", ACE: "ace", Wind: "wind", DSCOVR: "dscovr", "SOLAR-1": "solar1", IMAP: "imap", SDO: "sdo", Sun: "sdo", MAVEN: "maven", "STEREO-A": "sta",
-                    "RBSP-A": "rbspa", "RBSP-B": "rbspb", Arase: "arase", Geotail: "geotail", "TRACERS-1": "ts1", "TRACERS-2": "ts2", "Parker SP": "psp", "Parker Solar Probe": "psp", "Solar Orbiter": "solo", MESSENGER: "messenger" }[name];
+                    "RBSP-A": "rbspa", "RBSP-B": "rbspb", Arase: "arase", Geotail: "geotail", "TRACERS-1": "ts1", "TRACERS-2": "ts2", "Parker SP": "psp", "Parker Solar Probe": "psp", "Solar Orbiter": "solo", MESSENGER: "messenger",
+                    MRO: "mro", Perseverance: "perseverance", Curiosity: "curiosity" }[name];
       if (art) return art;
       const g = /^GOES-(1[6-9])$/.exec(name);
       if (g) return `g${g[1]}`;
@@ -3794,6 +3799,335 @@
     return W;
   }
 
+  // ───────────────────────── the Mars rung's imagery windows (Helios's MarsSurfacePanels) ─────────────────────────
+  // A rover's raw images of the sol on screen, and MRO's HiRISE images of the UTC day, opened like every other craft's
+  // window: a click on its ring in the Mars view. Built on the SDO window's pattern, as Helios builds them: a header with
+  // the place and the chips, one large frame that follows the time bar, the day's frames as a strip, and a footer
+  // saying where the pixels came from. Sources (Helios's docs/MARS.md §3): NASA's raw-image feeds and MMGIS traverses on
+  // mars.nasa.gov, Centro de Astrobiología's REMS outreach summaries, and the PDS Geosciences Node's Orbital Data Explorer.
+  const MARS_WIN = new Set(["mro", "perseverance", "curiosity"]);
+  // pictures and pages from their own hosts over https only: a feed could hand over another scheme or host
+  const nasaURL = (u) => (typeof u === "string" && /^https:\/\/([a-z0-9-]+\.)*nasa\.gov\//i.test(u) ? u : null);
+  const hiriseURL = (u) => (typeof u === "string" && /^https:\/\/(hirise\.lpl\.arizona\.edu|(www\.)?uahirise\.org)\//i.test(u) ? u : null);
+  const utcAt = (s) => { if (typeof s !== "string" || !s) return null; const t = Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : s + "Z"); return Number.isFinite(t) ? t : null; };
+  const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10), utcHM = (ms) => new Date(ms).toISOString().slice(11, 16), utcStamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+  const LINK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5V13h-8.5V4.5H7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  /** A camera's family for the chips (MarsCameraFamily.of): the feeds name each image by its camera (NAVCAM_LEFT, MCZ_RIGHT,
+   *  FHAZ_LEFT_B, MAHLI …). */
+  const CAM_ORDER = ["navcam", "mastcam", "hazcam", "rmi", "arm", "sky", "descent", "other"];
+  function camFamily(inst) {
+    const s = String(inst || "").toUpperCase();
+    if (s.includes("NAV")) return "navcam";
+    if (s.includes("MCZ") || s.startsWith("MAST")) return "mastcam";
+    if (s.includes("HAZ")) return "hazcam";
+    if (s.includes("SUPERCAM") || s.includes("CHEMCAM")) return "rmi";
+    if (s.includes("WATSON") || s.includes("SHERLOC") || s.includes("MAHLI") || s.includes("PIXL")) return "arm";
+    if (s.includes("SKY") || s.includes("CACHE")) return "sky";
+    if (s.includes("EDL") || s.includes("MARDI") || s.includes("LCAM")) return "descent";
+    return "other";
+  }
+  const percy = (k) => k === "perseverance";
+  const camLabel = (f, k) => ({ navcam: "Navcam", mastcam: percy(k) ? "Mastcam-Z" : "Mastcam", hazcam: "Hazcam", rmi: percy(k) ? "SuperCam" : "ChemCam",
+    arm: percy(k) ? "WATSON" : "MAHLI", sky: "Sky / cache", descent: "Descent", other: "Other" }[f]);
+  const camBlurb = (f, k) => ({
+    navcam: "Navigation cameras on the mast: wide black-and-white (Curiosity) or color (Perseverance) views for driving",
+    mastcam: percy(k) ? "Mastcam-Z: the zoomable color stereo pair on the mast (ASU)" : "Mastcam: the color science cameras on the mast (MSSS)",
+    hazcam: "Hazard-avoidance cameras, low on the body, front and rear",
+    rmi: percy(k) ? "SuperCam's Remote Micro-Imager: close-ups of laser targets" : "ChemCam's Remote Micro-Imager: close-ups of laser targets",
+    arm: percy(k) ? "WATSON (SHERLOC's color close-up camera) on the arm" : "MAHLI, the hand-lens color camera on the arm",
+    sky: "Sky and sample-cache cameras", descent: "Entry, descent and landing cameras", other: "Other cameras" }[f]);
+  const ROVER_FEED = {
+    perseverance: (sol) => `https://mars.nasa.gov/rss/api/?feed=raw_images&category=mars2020&feedtype=json&sol=${sol}`,
+    curiosity: (sol, page) => `https://mars.nasa.gov/api/v1/raw_image_items/?order=sol%20desc,instrument_sort%20asc,sample_type_sort%20asc,date_taken%20desc&per_page=200&page=${page}&condition_1=msl:mission&condition_2=${sol}:sol:gte&condition_3=${sol}:sol:lte`,
+  };
+  /** One raw image as the window holds it: { id, inst, title, t (ms or null), small, large, page, credit, thumb }. */
+  function parsePerseverance(d) {
+    return (d && Array.isArray(d.images) ? d.images : []).map((im) => {
+      const f = im && im.image_files, small = f && nasaURL(f.small), large = f && (nasaURL(f.large) || nasaURL(f.medium));
+      if (!im || typeof im.imageid !== "string" || !small || !large) return null;
+      const inst = (im.camera && im.camera.instrument) || "?";
+      return { id: im.imageid, inst, title: im.title || inst, t: utcAt(im.date_taken_utc), small, large, page: nasaURL(im.link), credit: im.credit || "NASA/JPL-Caltech",
+               thumb: String(im.sample_type || "").toLowerCase() === "thumbnail" };
+    }).filter(Boolean);
+  }
+  function parseCuriosity(d) {
+    const items = (d && Array.isArray(d.items) ? d.items : []).map((it) => {
+      const url = it && (nasaURL(it.https_url) || nasaURL(it.url));
+      if (!it || typeof it.imageid !== "string" || !url) return null;
+      const inst = it.instrument || "?", sample = String((it.extended && it.extended.sample_type) || "").toLowerCase();
+      // a path on mars.nasa.gov, checked after joining ("@evil.example/…" would have made another host)
+      const page = typeof it.link === "string" && it.link.startsWith("/") ? nasaURL(`https://mars.nasa.gov${it.link}`) : null;
+      return { id: it.imageid, inst, title: it.title || inst, t: utcAt(it.date_taken), small: url, large: url, page: page && new URL(page).host === "mars.nasa.gov" ? page : null,
+               credit: it.image_credit || "NASA/JPL-Caltech/MSSS", thumb: sample === "thumbnail" || it.is_thumbnail === true };
+    }).filter(Boolean);
+    return { items, more: !!(d && d.more) };
+  }
+  /** HiRISE observations of the ODE answer, one per id (its COLOR and RED products joined): { id, t, lat, lon, thumb,
+   *  browse, page }, by time. */
+  function parseHirise(d) {
+    const res = d && d.ODEResults, P = res && res.Products && res.Products.Product, list = Array.isArray(P) ? P : P ? [P] : [], by = new Map();
+    for (const p of list) {
+      if (!p || typeof p.pdsid !== "string") continue;
+      const id = p.pdsid.replace("_COLOR", "").replace("_RED", ""), F = p.Product_files && p.Product_files.Product_file, files = (Array.isArray(F) ? F : F ? [F] : []).map(x => x && x.URL).filter(u => typeof u === "string");
+      const file = (suffix) => hiriseURL(files.find(u => u.toLowerCase().endsWith(suffix)) || null);
+      const lat = parseFloat(p.Center_latitude), lon = parseFloat(p.Center_longitude), t = utcAt(typeof p.Observation_time === "string" ? p.Observation_time.slice(0, 23) : null);
+      const o = { id, t, lat, lon, thumb: file(".thumb.jpg") || file(".abrowse.jpg"), browse: file(".browse.jpg"), page: `https://www.uahirise.org/${encodeURIComponent(id)}` };
+      const old = by.get(id);
+      by.set(id, old ? { id, t: old.t ?? o.t, lat: Number.isFinite(old.lat) ? old.lat : o.lat, lon: Number.isFinite(old.lon) ? old.lon : o.lon, thumb: old.thumb || o.thumb, browse: old.browse || o.browse, page: o.page } : o);
+    }
+    return [...by.values()].sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
+  }
+  /** Curiosity's REMS summaries by sol (the outreach feed, ~2 months behind). */
+  function parseWeather(d) {
+    const out = new Map(), num = (v) => (v == null || v === "--" || v === "" ? null : Number.isFinite(+v) ? +v : null), txt = (v) => (typeof v === "string" && v !== "--" ? v : null);
+    for (const s of d && Array.isArray(d.soles) ? d.soles : []) {
+      const sol = num(s && s.sol);
+      if (sol == null) continue;
+      out.set(sol, { sol, day: s.terrestrial_date || "", air: [num(s.min_temp), num(s.max_temp)], ground: [num(s.min_gts_temp), num(s.max_gts_temp)], pa: num(s.pressure), sky: txt(s.atmo_opacity), uv: txt(s.local_uv_irradiance_index) });
+    }
+    return out;
+  }
+  /** "air −71…−5 °C · ground −84…4 °C · 777 Pa · Sunny · UV Moderate" (MarsRoverWindow.weatherText). */
+  function weatherText(w) {
+    const range = (n, r) => (r[0] != null && r[1] != null ? `${n} ${r[0].toFixed(0).replace("-", "−")}…${r[1].toFixed(0).replace("-", "−")} °C` : null);
+    const parts = [range("air", w.air), range("ground", w.ground), w.pa != null ? `${w.pa.toFixed(0)} Pa` : null, w.sky, w.uv ? `UV ${w.uv}` : null].filter(Boolean);
+    return parts.length ? parts.join(" · ") : "no values reported";
+  }
+  // kept for the visit: a sol's images, a day's HiRISE list, the REMS feed (each window asks again only through ↻)
+  const MARS_KEEP = new Map();
+  const keepOr = (key, make) => { if (!MARS_KEEP.has(key)) MARS_KEEP.set(key, make().catch((e) => { MARS_KEEP.delete(key); throw e; })); return MARS_KEEP.get(key); };
+  async function roverImages(k, sol) {
+    return keepOr(`${k}|${sol}`, async () => {
+      if (k === "perseverance") return parsePerseverance(await SRC.json(ROVER_FEED.perseverance(sol), `Perseverance raw images, sol ${sol}`));
+      let out = [];
+      for (let page = 0; page < 10; page++) {
+        let d;
+        try { d = parseCuriosity(await SRC.json(ROVER_FEED.curiosity(sol, page), `Curiosity raw images, sol ${sol}${page ? ` (page ${page + 1})` : ""}`)); }
+        catch (e) { if (page === 0) throw e; break; }
+        out = out.concat(d.items);
+        if (!d.more || !d.items.length) break;
+      }
+      return out;
+    });
+  }
+  const hiriseDay = (day) => keepOr(`hirise|${day}`, async () => {
+    const next = utcDay(Date.parse(`${day}T00:00:00Z`) + 864e5);
+    const d = await SRC.json(`https://oderest.rsl.wustl.edu/live2/?query=product&results=fpcm&output=JSON&target=mars&ihid=MRO&iid=HIRISE&pt=RDRV11&minobtime=${day}&maxobtime=${next}&limit=200`, `HiRISE images of ${day} (PDS ODE)`);
+    return parseHirise(d).filter(o => o.t == null || utcDay(o.t) === day);
+  });
+  const remsFeed = () => keepOr("rems", async () => parseWeather(await SRC.json("https://mars.nasa.gov/rss/api/?feed=weather&category=msl&feedtype=json", "Curiosity's REMS weather")));
+
+  /** host: { el, pinned (s after T0, or null), time() (the view's clock, s after T0), scene() (the HSO view) }.
+   *  kind: "perseverance", "curiosity" or "mro". Returns the window the stage moves, minimizes and closes. */
+  function MarsWindow(host, kind) {
+    const el = host.el, pinned = host.pinned, M = window.Mars, rover = kind !== "mro", R = rover ? M.ROVERS[kind] : null, C = CRAFT[kind];
+    const tint = C.col, owner = {};
+    el.classList.add("fw", "sunw", "marsw");
+    el.innerHTML = `<div class="fw-bar">
+        <span class="tl"><button class="tl-c" aria-label="Close"></button><button class="tl-m" aria-label="Minimize"></button><button class="tl-z" aria-label="Fill the screen"></button></span>
+        <span class="sun-name"><i class="sw" style="--c:${tint}"></i>${C.name}<em>${rover ? "raw images · mars.nasa.gov" : "HiRISE · PDS Orbital Data Explorer"}</em></span>
+        ${pinned != null ? `<span class="fw-pin" title="Pinned: opened while the time machine was at this moment">${clock(pinned)} UTC</span>` : ""}
+      </div>
+      <div class="mw-head">
+        <div class="mw-row">
+          <div class="mw-id"><p class="mw-l1"><i style="--c:${tint}"></i><b></b><span></span></p><p class="mw-l2"></p></div>
+          <label class="mw-follow" title="Show the ${rover ? "image" : "observation"} taken nearest the time bar's moment. A click on the strip picks one and stops following."><input type="checkbox" checked>Follow</label>
+          <button class="fw-ic mw-re" aria-label="Ask again" title="${rover ? "Ask mars.nasa.gov again" : "Ask the PDS Orbital Data Explorer again"}">${RELOAD}</button>
+        </div>
+        ${rover ? '<div class="sun-chips mw-chips" hidden></div>' : ""}
+      </div>
+      <div class="sun-body mw-body"><div class="mw-frame"></div></div>
+      <div class="mw-strip" style="--tint:${tint}" role="listbox" aria-label="${rover ? "The sol's raw images" : "The day's HiRISE observations"}"></div>
+      <div class="sun-foot mw-foot"><div class="mw-ftext">${kind === "curiosity" ? '<p class="mw-wx"></p>' : ""}<span class="sun-blurb"></span></div><span class="sun-src"></span></div>
+      <span class="fw-grip" aria-hidden="true"></span>`;
+    const l1b = $(".mw-l1 b", el), l1s = $(".mw-l1 span", el), l2 = $(".mw-l2", el), idEl = $(".mw-id", el), chipsEl = $(".mw-chips", el), frame = $(".mw-frame", el), strip = $(".mw-strip", el);
+    const followEl = $(".mw-follow input", el), blurbEl = $(".sun-blurb", el), srcEl = $(".sun-src", el), wxEl = $(".mw-wx", el);
+    const W = { n: kind, el, host };
+    const st = { state: "loading", items: [], shownSol: null, family: null, follow: true, picked: null, key: null, wx: null, wxState: "idle", gen: 0 };
+    let dead = false, lastStrip = "", lastFrame = "";
+    // a strip thumbnail is asked for once it nears the strip's view (loading="lazy" fetches most of a long strip at once)
+    const near = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.src = e.target.dataset.src; near.unobserve(e.target); } }, { root: strip, rootMargin: "0px 300px" });
+    const cur = () => T0 + (pinned ?? host.time()) * 1000;   // the instant on screen, ms
+    const view = () => (host.scene ? host.scene() : null);
+    idEl.title = rover ? "Mission sol and local mean solar time at the landing site (Mars24). Position: the last end-of-drive localization on NASA's MMGIS traverse."
+      : "Orbit: JPL Horizons −74 (MRO Navigation's reconstruction, a planning prediction past the latest fit), bundled with this page. Images: HiRISE products of the UTC day from the PDS Orbital Data Explorer.";
+    if (rover) { l1b.textContent = R.site; } else { l1b.textContent = "MRO"; l1s.textContent = "Mars Reconnaissance Orbiter · HiRISE"; l1s.classList.add("ui"); }
+    const shown = () => (st.family ? st.items.filter(x => camFamily(x.inst) === st.family) : st.items);
+    const timeOf = (x) => x.t;
+    function current() {
+      const list = shown();
+      if (!st.follow && st.picked) { const p = list.find(x => x.id === st.picked); if (p) return p; }
+      const c = cur();
+      let best = null;
+      for (const x of list) if (!best || Math.abs((timeOf(x) ?? -1e15) - c) < Math.abs((timeOf(best) ?? -1e15) - c)) best = x;
+      return best;
+    }
+    const note = (title, detail, busy, retry) => `<div class="mw-note">${busy ? '<i class="sun-spin"></i>' : ""}<b>${esc(title)}</b>${detail ? `<span>${esc(detail)}</span>` : ""}${retry ? '<button class="mw-again">Ask again</button>' : ""}</div>`;
+    /** What the window asks for at the moment on screen: the sol (a rover) or the UTC day (MRO). */
+    const want = () => (rover ? (M.sol(kind, cur()) ?? "before") : utcDay(cur()));
+    async function load() {
+      const key = want(), gen = ++st.gen;
+      st.key = key; st.state = "loading"; st.items = []; st.shownSol = null; st.picked = null; st.follow = true; followEl.checked = true;
+      lastStrip = lastFrame = "";
+      draw();
+      if (rover) {
+        if (key === "before") { st.state = "before"; draw(); return; }
+        M.loadTraverses(SRC.json);
+        if (kind === "curiosity" && st.wxState === "idle") { st.wxState = "loading"; remsFeed().then((w) => { st.wx = w; st.wxState = "ready"; }, () => { st.wxState = "failed"; }).then(() => { if (!dead) draw(); }); }
+        // the sol on screen, else the nearest earlier one with images (downlink lag, or a sol without imaging)
+        for (let s = key; s >= Math.max(0, key - 6); s--) {
+          let ims;
+          try { ims = await roverImages(kind, s); } catch (e) { if (gen !== st.gen || dead) return; st.state = "failed"; draw(); return; }
+          if (gen !== st.gen || dead) return;
+          // Curiosity's feed lists a small copy of many frames as its own item (same camera, same instant): the strip uses
+          // it, as Perseverance's feed gives a 320-px size of each, so the strip does not pull 1024-px frames
+          const small = new Map(kind === "curiosity" ? ims.filter(x => x.thumb && x.t != null).map(x => [`${x.inst}|${x.t}`, x.small]) : []);
+          const kept = ims.filter(x => !x.thumb).map(x => (small.has(`${x.inst}|${x.t}`) ? Object.assign({}, x, { small: small.get(`${x.inst}|${x.t}`) }) : x)).sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
+          if (kept.length) {
+            st.items = kept; st.shownSol = s; st.state = "loaded";
+            if (st.family && !kept.some(x => camFamily(x.inst) === st.family)) st.family = null;
+            draw(); return;
+          }
+        }
+        st.state = "empty"; draw();
+      } else {
+        { const sc = view(); if (sc && sc.marsHirise) sc.marsHirise(owner, null); }   // the last day's squares go while this one loads
+        try { st.items = await hiriseDay(key); } catch (e) { if (gen !== st.gen || dead) return; st.state = "failed"; draw(); return; }
+        if (gen !== st.gen || dead) return;
+        st.state = "loaded";
+        const sc = view();
+        if (sc && sc.marsHirise) sc.marsHirise(owner, st.items.filter(o => Number.isFinite(o.lat) && Number.isFinite(o.lon)).map(o => ({ lat: o.lat, lon: o.lon })));
+        draw();
+      }
+    }
+    function header() {
+      const c = cur();
+      if (rover) {
+        const s = M.sol(kind, c);
+        l1s.textContent = s == null ? "" : `Sol ${s} · ${M.lmst(kind, c)} LMST`;
+        let place;
+        if (s == null) place = "Before landing";
+        else {
+          const w = M.waypoint(kind, s), ts = M.traverseState(kind);
+          if (w) place = [`${Math.abs(w.lat).toFixed(4)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(4)}°E`, w.dist != null ? `${(w.dist / 1000).toFixed(2)} km driven` : null, `localized sol ${w.sol}`].filter(Boolean).join(" · ");
+          else place = ts === "failed" ? "The traverse could not be loaded from mars.nasa.gov" : ts === "ready" || ts === "none" ? "No localization on the traverse yet" : "Locating on the traverse…";
+        }
+        l2.textContent = place;
+      } else {
+        const v = view(), m = v && v.mroInfo ? v.mroInfo(c) : null, day = utcDay(c);
+        if (c < M.MRO_ARRIVED) l2.textContent = "MRO reached Mars on 2006-03-10";
+        else if (m && m.info) l2.textContent = `${day} UT · ${m.info.alt.toFixed(0)} km altitude · ${m.info.period ? `period ${m.info.period.toFixed(0)} min · ` : ""}${m.info.incl.toFixed(1)}° to the equator${m.info.predicted ? " · predicted" : ""}`;
+        else l2.textContent = `${day} UT · ${m && m.note && !/^Loading/.test(m.note) ? m.note : "loading the orbit…"}`;
+      }
+    }
+    function chips() {
+      if (!chipsEl) return;
+      const n = new Map();
+      for (const x of st.items) { const f = camFamily(x.inst); n.set(f, (n.get(f) || 0) + 1); }
+      const fams = CAM_ORDER.filter(f => n.has(f));
+      chipsEl.hidden = !fams.length;
+      const html = (fams.length > 1 ? `<button data-fam="" style="--tint:${tint}" aria-pressed="${!st.family}" title="Every camera's raw images of the sol">All<small>${st.items.length}</small></button>` : "") +
+        fams.map(f => `<button data-fam="${f}" style="--tint:${tint}" aria-pressed="${st.family === f}" title="${esc(camBlurb(f, kind))}">${camLabel(f, kind)}<small>${n.get(f)}</small></button>`).join("");
+      if (chipsEl.dataset.html !== html) { chipsEl.innerHTML = html; chipsEl.dataset.html = html; }
+    }
+    function frameBody() {
+      const c = cur(), s = rover ? M.sol(kind, c) : null;
+      if (rover && st.state === "before") return note(`${R.name} had not landed yet`, `It landed on ${utcDay(R.landing)} UTC.`);
+      if (st.state === "loading") return note(rover ? `Loading sol ${st.key}'s raw images…` : `Finding HiRISE images of ${st.key}…`, "", true);
+      if (st.state === "failed") return rover ? note("Couldn't reach mars.nasa.gov", "Check the connection, then ask again.", false, true)
+        : note("Couldn't reach the PDS Orbital Data Explorer", "oderest.rsl.wustl.edu did not answer. Check the connection, then ask again.", false, true);
+      if (st.state === "empty") return note(`No raw images for sol ${s} or the six before it`, "New sols appear a day or two after downlink. A sol can also pass without imaging.");
+      const x = current();
+      if (!x) return rover ? note("No images from this camera", "") : note(`No HiRISE images released for ${st.key} yet`, "HiRISE products reach the PDS weeks to months after they are taken.");
+      const list = shown(), i = list.indexOf(x) + 1, url = rover ? x.large : (x.browse || x.thumb);
+      const cap = rover ? `${x.inst}${x.t != null ? ` · ${utcStamp(x.t)} UTC` : ""}`
+        : `${x.id}${x.t != null ? ` · ${utcStamp(x.t)} UTC` : ""}${Number.isFinite(x.lat) ? ` · ${Math.abs(x.lat).toFixed(2)}°${x.lat >= 0 ? "N" : "S"} ${x.lon.toFixed(2)}°E` : ""}`;
+      return `${url ? `<img src="${esc(url)}" alt="${esc(x.title || x.id)}" decoding="async">` : note("No browse image for this observation", "")}` +
+        `<p class="mw-cap"><span>${esc(cap)}</span>${x.page ? `<a href="${esc(x.page)}" target="_blank" rel="noopener noreferrer" title="${rover ? "Open this image at NASA" : "Open this observation at uahirise.org"}">${LINK}</a>` : ""}</p>` +
+        `<p class="mw-idx">${i} / ${list.length}</p>`;
+    }
+    function draw() {
+      if (dead) return;
+      header(); chips();
+      const fb = frameBody();
+      if (fb !== lastFrame) {
+        lastFrame = fb; frame.innerHTML = fb;
+        const im = $("img", frame);
+        if (im) im.addEventListener("error", () => { if (im.isConnected) im.replaceWith(Object.assign(document.createElement("div"), { className: "mw-note", innerHTML: "<b>The image did not load</b>" })); }, { once: true });
+      }
+      // the strip: the day's frames, the one on screen outlined and kept in view
+      const list = st.state === "loaded" ? shown() : [], x = list.length ? current() : null;
+      const sk = `${st.gen}|${st.family}|${list.length}`;
+      if (sk !== lastStrip) {
+        lastStrip = sk; strip.dataset.sel = "";
+        strip.innerHTML = list.map(it => {
+          const th = rover ? it.small : (it.thumb || it.browse), capt = it.t != null ? utcHM(it.t) : rover ? camLabel(camFamily(it.inst), kind) : `${Math.abs(it.lat).toFixed(0)}°${it.lat >= 0 ? "N" : "S"}`;
+          return `<button role="option" data-id="${esc(it.id)}" title="${esc(it.title || it.id)}"><span class="mw-th">${th ? `<img data-src="${esc(th)}" alt="" decoding="async">` : ""}</span><span class="mw-tc">${esc(capt)}</span></button>`;
+        }).join("");
+        strip.dataset.obs = "";
+      }
+      // the thumbnails are watched, and the strip moved to its frame, once the strip is laid out (a window opened under
+      // the loading screen has no size yet; the ResizeObserver below draws again when it gets one)
+      const laid = strip.clientWidth > 0;
+      if (laid && strip.dataset.obs !== sk) {
+        strip.dataset.obs = sk; near.disconnect();
+        for (const im of strip.querySelectorAll("img[data-src]:not([src])")) near.observe(im);
+      }
+      let sel = null;
+      for (const b of strip.children) { const on = !!x && b.dataset.id === x.id; b.setAttribute("aria-selected", String(on)); if (on) sel = b; }
+      if (sel && laid && sel.dataset.id !== strip.dataset.sel) {
+        // a fresh strip jumps to its frame (a smooth run across it would ask for every thumbnail it passes)
+        const jump = !strip.dataset.sel, r = sel.offsetLeft - (strip.clientWidth - sel.offsetWidth) / 2;
+        strip.dataset.sel = sel.dataset.id;
+        strip.scrollTo({ left: Math.max(0, r), behavior: jump ? "auto" : "smooth" });
+      }
+      // the footer: what is shown, and where it came from
+      if (rover) {
+        let b = "Raw, uncalibrated images as the rover team posts them.";
+        if (st.state === "loaded" && st.shownSol != null) {
+          const s = M.sol(kind, cur()), capped = kind === "perseverance" && st.items.length >= 999 ? " (the feed's limit, so there may be more)" : "";
+          b = `${st.items.length} raw images of sol ${st.shownSol}${capped}, uncalibrated, as the rover team posts them.${st.shownSol !== s ? ` Nothing posted yet for sol ${s}, so sol ${st.shownSol} is shown.` : ""}`;
+        }
+        blurbEl.textContent = b;
+        const credits = [...new Set(st.items.map(it => it.credit))].sort();
+        srcEl.textContent = `${credits[0] || (kind === "perseverance" ? "NASA/JPL-Caltech" : "NASA/JPL-Caltech/MSSS")} · mars.nasa.gov`;
+        if (wxEl) {
+          const s = M.sol(kind, cur()), w = st.wx && s != null ? st.wx.get(s) : null;
+          wxEl.classList.toggle("dim", !w);
+          wxEl.title = w ? "Centro de Astrobiología's REMS outreach summary, intended for outreach only. The science data are at the PDS." : "";
+          wxEl.textContent = w ? `REMS sol ${w.sol} (${w.day}): ${weatherText(w)}` : s == null || st.wxState === "loading" || st.wxState === "idle" ? "" : st.wxState === "failed" ? "REMS: the weather feed could not be loaded" : `REMS: no report for sol ${s}. The outreach feed runs about 2 months behind.`;
+          wxEl.hidden = !wxEl.textContent;
+        }
+      } else {
+        blurbEl.textContent = st.items.length ? `${st.items.length} HiRISE observations this UTC day. Their centers are the squares on the globe.` : "HiRISE: the 0.25–1.3 m/pixel camera. One observation is a strip a few km wide.";
+        srcEl.textContent = "NASA/JPL/UArizona · PDS ODE";
+      }
+    }
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest(".mw-chips button");
+      if (b) { st.family = b.dataset.fam ? (st.family === b.dataset.fam ? null : b.dataset.fam) : null; lastStrip = ""; draw(); return; }
+      const t = e.target.closest(".mw-strip button");
+      if (t) { st.picked = t.dataset.id; st.follow = false; followEl.checked = false; draw(); return; }
+      if (e.target.closest(".mw-re, .mw-again")) {
+        for (const k of [...MARS_KEEP.keys()]) if (rover ? k.startsWith(`${kind}|`) : k.startsWith("hirise|")) MARS_KEEP.delete(k);
+        if (st.wxState === "failed") st.wxState = "idle";
+        load();
+      }
+    });
+    followEl.addEventListener("change", () => { st.follow = followEl.checked; if (st.follow) st.picked = null; draw(); });
+    const onTable = () => { if (!dead) draw(); };
+    M.onChange(onTable);
+    const sized = new ResizeObserver(() => { if (!dead) draw(); });
+    sized.observe(strip);
+    /** The view's time moved (or the window came back from the dock): a new sol or day loads; within it, the frame follows. */
+    W.onTime = () => { if (pinned == null && want() !== st.key) load(); else draw(); };
+    W.redraw = W.onTime;
+    W.reload = load;
+    W.destroy = () => { dead = true; near.disconnect(); sized.disconnect(); M.offChange(onTable); const sc = view(); if (sc && sc.marsHirise) sc.marsHirise(owner, null); };
+    load();
+    return W;
+  }
+
   /** The app's View options (Helios's HSOViewOptions): a button at the figure's top right that names what is drawn and
    *  opens a panel — the field the lines are traced through (off, IGRF-14 alone, or with T89), which lines, and the
    *  boundaries. A click elsewhere closes it, a drag that turns the view does not; the choices are kept in this browser. */
@@ -3808,7 +4142,7 @@
                       ["rbsp", "Van Allen Probes"], ["geotail", "Geotail"], ["tracers", "TRACERS"], ["sdo", "SDO"]]],
       ["L1", [["ace", "ACE"], ["wind", "Wind"], ["dscovr", "DSCOVR"], ["imap", "IMAP"], ["solar1", "SOLAR-1"]]],
       ["Heliosphere", [["psp", "Parker Solar Probe"], ["solo", "Solar Orbiter"], ...(window.Mercury ? [["bepi", "BepiColombo"]] : []), ["stereo", "STEREO"], ...(window.Jupiter ? [["juno", "Juno"]] : []), ["maven", "MAVEN"]]],
-      ...(window.Mercury ? [["At the planets", [["messenger", "MESSENGER"]]]] : []),
+      ["At the planets", [...(window.Mars ? [["mro", "MRO"], ["perseverance", "Perseverance"], ["curiosity", "Curiosity"]] : []), ...(window.Mercury ? [["messenger", "MESSENGER"]] : [])]],
       ...(window.Heliosphere ? [["Interstellar", [["voyager", "Voyager"], ["newHorizons", "New Horizons"], ["pioneer", "Pioneer"]]]] : []),
     ];
     const OFFERED = MISSIONS.flatMap(([, ms]) => ms.map(([k]) => k));
@@ -4531,11 +4865,11 @@
       const nm = Object.hasOwn(CRAFT, n) ? CRAFT[n].name : String(n);
       scene.say(typeof n === "number" ? `${nm}: no science data exist for the present. MMS Level 2 files reach the archives weeks after the day; its position here is SSCWeb's predicted orbit. Pick a past moment for its data.`
         : n === "idx" ? "Geomagnetic indices: the real-time Kp and NOAA's scales are in the Now panel. OMNI's indices follow by days to weeks."
-        : `${nm}: its archive data are not available in real time. In this mode GOES, SDO, SOLAR-1 and IMAP open their data; the rest show positions. Pick a past moment for its data.`, 7000);
+        : `${nm}: its archive data are not available in real time. In this mode GOES, SDO, SOLAR-1, IMAP, MRO and the Mars rovers open their data; the rest show positions. Pick a past moment for its data.`, 7000);
     }
-    /** Real time: GOES (SWPC's feeds through LaTiS, minutes behind), SDO (its latest frames), and SOLAR-1 and IMAP (NOAA's
-     *  real-time feed) have data for the present. */
-    const nowOK = (n) => n === "sdo" || n === "corona" || n === "solar1" || n === "imap" || (Object.hasOwn(CRAFT, n) && CRAFT[n].mission === "goes");
+    /** Real time: GOES (SWPC's feeds through LaTiS, minutes behind), SDO (its latest frames), SOLAR-1 and IMAP (NOAA's
+     *  real-time feed), and the Mars rovers' latest sols and MRO's HiRISE list have data for the present. */
+    const nowOK = (n) => n === "sdo" || n === "corona" || n === "solar1" || n === "imap" || MARS_WIN.has(n) || (Object.hasOwn(CRAFT, n) && CRAFT[n].mission === "goes");
     /** A click on the Sun (2026-12-17): SDO's window at the left and the Coronagraphs window at the right, the Sun
      *  between them; on the Sun view the coronagraph discs go on and the view turns to them (the View panel's "Corona
      *  framing"). A window already open stays where it is. */
@@ -4569,6 +4903,7 @@
       const W = n === "sdo"
         ? SunWindow({ el, pinned, now: NOWM, time: () => scene.time, scrubbed: () => scrubbed, span: () => ev.span })
         : n === "corona" ? CoronaWindow({ el, scene: () => scene })
+        : MARS_WIN.has(n) ? MarsWindow({ el, pinned, time: () => scene.time, scene: () => scene }, n)
         : DataWindow(D, n, {
           el, S, pinned, span: () => spanOf(pinned, st.wm), moment: () => pinned ?? (NOWM ? home() : ev.crossing), widen: (w, dw) => widen(w, dw),
           setRange: (w, m) => { if (!w.view.span) st.wm = m; const [a, b] = spanOf(pinned, m, w.view.span); w.app.fullBurst = false; w.app.home = [a, b]; w.app.setFocus(a, b); },
@@ -4576,12 +4911,12 @@
       Object.assign(W, { want: n, pinned, r: {}, max: null, pill: null });
       // real time: a window fetches again while it is on screen — GOES every two minutes (SWPC's feeds move by the minute),
       // SOLAR-1 and IMAP every ten (NOAA's day-long real-time files are 2–3 MB each)
-      if (NOWM && pinned == null && n !== "sdo" && n !== "corona") W.timer = setInterval(() => { if (!W.el.hidden && !document.hidden) W.reload(); }, CRAFT[n].mission === "l1" ? 600e3 : 120e3);
+      if (NOWM && pinned == null && n !== "sdo" && n !== "corona" && !MARS_WIN.has(n)) W.timer = setInterval(() => { if (!W.el.hidden && !document.hidden) W.reload(); }, CRAFT[n].mission === "l1" ? 600e3 : 120e3);
       wins.push(W);
       syncURL();
       // where it opens: the app's cascade, inside the screen
       const [bw, bh] = bounds(), k = (wins.length - 1) % 6;
-      const w = Math.min(540, bw - 16), h = Math.min(n === "sdo" || n === "corona" ? w + 104 : 752, bh - 16);
+      const w = Math.min(540, bw - 16), h = Math.min(n === "sdo" || n === "corona" ? w + 104 : MARS_WIN.has(n) ? w + 140 : 752, bh - 16);
       let l0 = 55 + 44 * k;
       if (NOWM) {                                            // real time: beside the Now panel, which floats above the windows
         const np = $(".now-panel", body), q = np && np.getBoundingClientRect();
@@ -4634,7 +4969,7 @@
       });
       $(".tl-c", el).addEventListener("click", () => close(W));
       $(".tl-m", el).addEventListener("click", () => minimize(W));
-      const solo_ = LIVE && n !== "sdo" && n !== "corona";    // the SDO and Coronagraphs windows fill the screen instead (no tab of their own)
+      const solo_ = LIVE && n !== "sdo" && n !== "corona" && !MARS_WIN.has(n);   // the SDO, Coronagraphs and Mars imagery windows fill the screen instead (no tab of their own)
       if (solo_) { const z_ = $(".tl-z", el); z_.setAttribute("aria-label", "Open in a new tab"); z_.title = "Open this window in a tab of its own (drag the bar to the top edge to fill the screen)"; }
       $(".tl-z", el).addEventListener("click", () => {
         if (solo_) return openSolo(W);
@@ -4748,7 +5083,7 @@
     const d = new Date(T0 + 7200e3);
     return LIVE ? { sun: null, sunDisc: sunDisc(), belts: "assets/data/belts.json", day: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`, sky: SRC.sky, leoZoom: true, plainWheel: APP, sunClick: true,
                    epochMs: (t) => T0 + t * 1000, heliosphere: "assets/data/heliosphere.json?v=1", jupiter: "assets/data/jupiter.json?v=1",   // the Interstellar rung (js/heliosphere.js)
-                   mars: "assets/data/mars.json?v=1", mavenTrack,                                          // the Mars rung (js/mars.js)
+                   mars: "assets/data/mars.json?v=1", mavenTrack, mro: "assets/data/mro/", marsJson: SRC.json,   // the Mars rung (js/mars.js)
                    mercury: "assets/data/mercury.json?v=1", ...(SRC.amda ? { messengerTrack } : {}),       // the Mercury rung (js/mercury.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=40" } } : {};
@@ -4784,7 +5119,7 @@
     const q = new URLSearchParams(location.search), key = /^\d$/.test(SOLO) ? +SOLO : SOLO;
     document.body.classList.add("solo");
     if (SOLO === "hso") { document.body.classList.add("solo-hso"); return false; }
-    if (!Object.hasOwn(CRAFT, key) || key === "sdo") return false;   // a key from the URL: only the table's own data windows
+    if (!Object.hasOwn(CRAFT, key) || key === "sdo" || MARS_WIN.has(key)) return false;   // a key from the URL: only the table's own data windows
     document.body.classList.add("solo-win");
     const el = document.createElement("div");
     el.setAttribute("role", "region");

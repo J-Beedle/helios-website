@@ -11,7 +11,9 @@
    - MSO itself: a Horizons MAVEN state (−202 about 500@499) turned into this page's MSO, against the key parameters'
      SPICE_spacecraft_MSO, which are rounded to three figures (10 km).
    - Earth from Mars: Helios's docs/MARS.md values from Horizons (399 from 500@499).
-   - The boundaries: the standoffs and terminator radii the papers and Helios's MarsBoundariesTests give (docs/MARS.md §2.2). */
+   - The boundaries: the standoffs and terminator radii the papers and Helios's MarsBoundariesTests give (docs/MARS.md §2.2).
+   - MRO (read 2026-12-21): the bundled 6-hour table in assets/data/mro/, flown to Horizons' 5-minute states on five days.
+   - The rovers: their sols and LMST against the stamps on NASA's raw images, and the traverse lookup. */
 const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
 (0, eval)(fs.readFileSync(path.join(root, "js/mars.js"), "utf8"));
 const M = globalThis.Mars;
@@ -78,5 +80,44 @@ for (const [m, w, bsSS, bsTD, mpSS, mpTD] of [[T, "Trotignon", 1.63, 2.63, 1.25,
   const smooth = M.conicRho(pcs[0], 0.01) - M.conicRho(pcs[0], -0.01);
   ok("the drawn profile across the terminator, its change less a smooth conic's", at(0.01) - at(-0.01) - smooth, 0, 0.002, " R_M");
 }
+// MRO (read 2026-12-21): Horizons' 5-minute states of −74 about 500@499, ecliptic J2000 km, TIME_TYPE=UT, at instants
+// between the bundled table's 6-hour states, on five days (2006 aerobraking, 2010, 2018, 2024, and 2026-12-15 in the
+// planning prediction); the page flies MRO from its table to each
+{
+  const dir = path.join(root, "assets/data/mro"), index = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8")), years = {};
+  for (const y of index.years) years[y] = JSON.parse(fs.readFileSync(path.join(dir, `${y}.json`), "utf8"));
+  M.useMro(index, years);
+  const MRO = [[1149131100000,5746.233,-10741.592,24700.268],[1149153900000,1417.037,3101.045,-2510.182],[1149180300000,12004.380,-5197.176,25785.955],[1149206700000,-915.047,-11251.438,15446.896],[1149233100000,13542.278,247.689,19958.158],[1149258300000,5936.603,-10406.086,24458.797],[1275361500000,4.480,-2247.182,2922.524],[1275384300000,-1682.739,376.335,-3192.519],[1275410700000,-2418.322,-1089.108,-2481.088],[1275437100000,-2563.794,-2323.085,-1143.940],[1275463500000,-2080.834,-2979.002,444.019],[1275488700000,1629.647,-521.904,3272.156],[1519873500000,1449.211,-2664.052,2094.286],[1519896300000,-1779.430,433.549,-3133.002],[1519922700000,-1504.402,-1365.030,-3010.977],[1519949100000,-859.448,-2799.012,-2170.015],[1519975500000,2.621,-3572.055,-789.445],[1520000700000,1814.954,-591.097,3162.783],[1716174300000,827.785,-518.726,3557.530],[1716197100000,1468.582,1605.104,-2923.264],[1716223500000,2645.917,1910.085,-1652.962],[1716249900000,3220.626,1768.354,40.452],[1716276300000,3041.077,1213.949,1693.975],[1716301500000,-1194.972,-1543.401,3121.042],[1797303900000,3484.656,-1113.459,390.861],[1797326700000,-2790.643,992.344,2165.813],[1797353100000,-1484.273,610.450,3312.212],[1797379500000,163.042,102.008,3684.572],[1797405900000,1760.301,-427.238,3215.713],[1797431100000,2978.168,-997.637,-1879.135]];
+  let worst = 0;
+  for (const [t, x, y, z] of MRO) {
+    const s = M.mro(t), tag = `MRO ${new Date(t).toISOString().slice(0, 16)}`;
+    if (!s) { bad++; n++; console.log("FAIL " + tag + ": no position"); continue; }
+    const d = len(sub(s.r, [x, y, z])); worst = Math.max(worst, d);
+    ok(tag + " distance from Horizons", d, 0, 15, " km");
+  }
+  console.log(`     MRO: worst ${worst.toFixed(2)} km of ${MRO.length} instants`);
+  ok("MRO before its arrival", M.mro(Date.UTC(2006, 2, 1)) === null ? 0 : 1, 0, 0);
+  ok("MRO past the table's end", M.mro(Date.parse(index.last.replace(" ", "T") + "Z") + 864e5) === null ? 0 : 1, 0, 0);
+}
+// The rovers' sols and local mean solar time at the landing meridian (Mars24), against the sol and the LMST NASA's
+// raw-image feeds stamp on images (read 2026-12-21): [rover, UTC ms, sol, LMST "HH:MM" or null]. Perseverance's sol-1
+// images all carry one UTC stamp under different LMST stamps, so that row checks the sol only.
+for (const [k, t, s, l] of [
+  ["perseverance", Date.parse("2021-02-19T23:35:39Z"), 1, null], ["perseverance", Date.parse("2022-07-17T08:14:44.787Z"), 500, "09:40"],
+  ["perseverance", Date.parse("2022-07-17T20:28:31.334Z"), 500, "21:34"], ["perseverance", Date.parse("2023-12-13T05:25:33Z"), 1000, null],
+  ["perseverance", Date.parse("2025-05-10T00:50:32.790Z"), 1500, "14:21"], ["curiosity", Date.parse("2012-08-07T04:46:00Z"), 1, null],
+  ["curiosity", Date.parse("2018-03-23T00:24:15Z"), 2000, "10:41"], ["curiosity", Date.parse("2023-11-07T01:27:04Z"), 4000, null],
+  ["curiosity", Date.parse("2025-07-15T08:04:22Z"), 4600, "07:00"]]) {
+  const tag = `${k} ${new Date(t).toISOString().slice(0, 16)}`;
+  ok(tag + " sol", M.sol(k, t), s, 0);
+  if (l) { const [h, m] = M.lmst(k, t).split(":").map(Number), [H, Mi] = l.split(":").map(Number); ok(tag + " LMST off NASA's stamp", Math.abs((h * 60 + m) - (H * 60 + Mi)), 0, 2, " min"); }
+}
+ok("Perseverance before landing", M.sol("perseverance", Date.UTC(2021, 1, 18)) === null ? 0 : 1, 0, 0);
+// a traverse: the last localization at or before the sol
+M.useTraverse("curiosity", { features: [{ properties: { sol: 3, lat: -4.5895, lon: 137.4416, dist_total_m: 0 } }, { properties: { sol: 20, lat: -4.59, lon: 137.44, dist_total_m: 7 } }, { properties: { sol: 9, lat: 95, lon: 1 } }] });
+ok("traverse: sol 2 has no localization", M.waypoint("curiosity", 2) === null ? 0 : 1, 0, 0);
+ok("traverse: sol 19 is the sol-3 localization", M.waypoint("curiosity", 19).sol, 3, 0);
+ok("traverse: sol 25 is the sol-20 localization", M.waypoint("curiosity", 25).sol, 20, 0);
+ok("traverse: a latitude past 90° is dropped", M.waypoint("curiosity", 10).sol, 3, 0);
 console.log(bad ? `${bad} of ${n} FAILED` : `all ${n} passed`);
 process.exit(bad ? 1 : 0);

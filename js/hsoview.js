@@ -2283,8 +2283,13 @@
     //    default), Phobos and Deimos, MAVEN on its measured orbit, and the Sun and Earth in the sky. The globe is the Viking
     //    map turned by the IAU 2015 rotation model. The numbers are js/mars.js's. ──
     const MV = window.Mars || null;
-    const MC = { bs: 0x6fb0e0, mpb: 0x9fd6ff, mpbWire: 0x8fd0ff, maven: HELIO.MAVEN, moon: 0xd8d2c8, earth: 0x5b9cff };
+    // MRO and the rovers in Helios's MarsScene colors (mroColor, roverColor)
+    const MC = { bs: 0x6fb0e0, mpb: 0x9fd6ff, mpbWire: 0x8fd0ff, maven: HELIO.MAVEN, moon: 0xd8d2c8, earth: 0x5b9cff, mro: 0xB7E07A };
     const MARS_KEY = "helios-live-mars-model";
+    // HiRISE centers an open MRO window marks on the globe, by window (Helios's MarsSceneStore.showHiRISE)
+    const marsSpots = new Map();
+    let marsGen = 0, marsListening = false;                  // a table or a traverse came in: the scene is built again
+    const marsBump = () => { marsGen++; marsCache = null; request(); };
     let marsZoom = 1, marsFailed = false, marsHits = [], marsCache = null, marsGlobeKey = "", marsModel = "gruesbeck2018";
     try { const k = localStorage.getItem(MARS_KEY); if (MV && MV.MODELS.some(m => m.id === k)) marsModel = k; } catch (e) { /* the default */ }
     const marsGlobeCv = document.createElement("canvas");
@@ -2296,8 +2301,9 @@
         `<p class="jc-p"><select aria-label="Bow shock and pileup boundary model" title="The published fit that draws the bow shock and the pileup boundary">${MV.MODELS.map(m => `<option value="${m.id}"${m.id === marsModel ? " selected" : ""}>${m.name}</option>`).join("")}</select></p>` +
         `<div class="jc-b"></div><p class="jc-z"><button data-mzoom="1" title="Frame Mars and its boundaries (±3.4 Mars radii)">Mars</button><button data-mzoom="0.42" title="Frame Deimos's orbit">Deimos</button></p>` +
         `<p class="jc-n">The dashed outline is the bow shock. The blue rim inside it is the magnetic pileup boundary. The magnetosheath lies between them. ` +
-        `MAVEN's line is its measured path over one orbit. The gray rings are the orbits of Phobos and Deimos. The globe is the Viking map, turned to the moment by the IAU 2015 rotation model.</p>` +
-        `<p class="jc-f">Globe: Viking MDIM 2.1 (USGS). MAVEN: SPICE positions in its key parameters, via CDAWeb. Phobos and Deimos: JPL Horizons, bundled with the page, because Horizons does not answer a web page directly.</p></div>`;
+        `MAVEN's line is its measured path over one orbit. MRO's line is its orbit at this moment. Perseverance and Curiosity sit where NASA last placed them on or before the sol. ` +
+        `The gray rings are the orbits of Phobos and Deimos. The globe is the Viking map, turned to the moment by the IAU 2015 rotation model.</p>` +
+        `<p class="jc-f">Globe: Viking MDIM 2.1 (USGS). MAVEN: SPICE positions in its key parameters, via CDAWeb. MRO, Phobos and Deimos: JPL Horizons, bundled with the page, because Horizons does not answer a web page directly. Rovers: NASA's MMGIS traverse maps.</p></div>`;
       root.appendChild(marsBox);
       marsBox.addEventListener("pointerdown", (e) => e.stopPropagation());
       marsBox.addEventListener("click", (e) => {
@@ -2316,7 +2322,12 @@
       });
     }
     function marsLoad() {
-      if (!MV || MV.ready || marsFailed) return;
+      if (!MV) return;
+      // MRO's table (assets/data/mro/) and the rovers' traverses (mars.nasa.gov, through the page's queue), once a visit
+      if (!marsListening) { MV.onChange(marsBump); marsListening = true; }
+      if (o.mro) MV.loadMro(o.mro);
+      if (o.marsJson) MV.loadTraverses(o.marsJson);
+      if (MV.ready || marsFailed) return;
       MV.load(o.mars || "assets/data/mars.json").then(() => { marsCache = null; request(); }, () => { marsFailed = true; request(); });
     }
     /** The stars are kept in GSE at the page's moment; this rung's axes are MSO. The camera's axes go to the ecliptic of
@@ -2328,7 +2339,7 @@
       return { right: back(b.right), down: back(b.down), toward: back(b.toward) };
     }
     function marsSceneAt(ms) {
-      const key = [Math.round(ms / 1000), marsModel, MV.ready, MV.mavenState].join("|");
+      const key = [Math.round(ms / 1000), marsModel, MV.ready, MV.mavenState, marsGen].join("|");
       if (!marsCache || marsCache.key !== key) marsCache = { key, sc: MV.scene(ms, { model: marsModel }) };
       return marsCache.sc;
     }
@@ -2372,10 +2383,17 @@
       }
       ctx.drawImage(marsGlobeCv, x0, y0, w / k, h / k);
     }
-    /** The scene without MAVEN when the Missions list has it off. */
+    /** The scene without the craft the Missions list has off (Helios's HSOMissionFilter: no dot, orbit, ring or line). */
     const marsShown = (sc) => {
-      if (sc && (sc.maven || (sc.mavenOrbit && sc.mavenOrbit.length))) saw("maven");
-      return shows("maven") || !sc ? sc : Object.assign({}, sc, { maven: null, mavenOrbit: [], mavenNote: "MAVEN is off in View ▸ Missions." });
+      if (!sc) return sc;
+      if (sc.maven || (sc.mavenOrbit && sc.mavenOrbit.length)) saw("maven");
+      if (sc.mro) saw("mro");
+      for (const r of sc.rovers) saw(r.key);
+      const out = Object.assign({}, sc);
+      if (!shows("maven")) Object.assign(out, { maven: null, mavenOrbit: [], mavenNote: "MAVEN is off in View ▸ Missions." });
+      if (!shows("mro")) Object.assign(out, { mro: null, mroOrbit: [], mroNote: sc.mro ? "MRO is off in View ▸ Missions." : sc.mroNote });
+      out.rovers = sc.rovers.filter(r => shows(r.key));
+      return out;
     };
     function drawMars(ctx, dpr) {
       marsHits = [];
@@ -2465,7 +2483,15 @@
       }
       if (show.mMoons) for (const m of sc.moons) if (m.orbit.length > 2) { trail(m.orbit); stroke(ctx, rgba(MC.moon, 0.45), 0.9); }
       if (show.mMaven) for (const run of sc.mavenOrbit) { trail(run); stroke(ctx, rgba(MC.maven, 0.7), 1.2); }
-      // names: the card's box first, then the moons and MAVEN, then the boundaries
+      if (sc.mroOrbit.length > 2) { trail(sc.mroOrbit); stroke(ctx, rgba(MC.mro, 0.7), 1.0); }
+      // an open MRO window's HiRISE centers, on the near side of the globe
+      for (const list of marsSpots.values()) for (const s of list) {
+        const p = MV.surface(sc.bodyToMso, s.lat, s.lon);
+        if (hidden(p)) continue;
+        const q = P.pt(p);
+        ctx.strokeStyle = rgba(MC.mro, 0.9); ctx.lineWidth = 1; ctx.setLineDash([]); ctx.strokeRect(q[0] - 3, q[1] - 3, 6, 6);
+      }
+      // names: the card's box first, then the moons and the craft, then the boundaries
       const taken = [], inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
       if (marsBox && !marsBox.hidden) { const cr = cv.getBoundingClientRect(); for (const el of marsBox.children) { const rb = el.getBoundingClientRect(); if (rb.width) taken.push([rb.left - cr.left, rb.top - cr.top, rb.right - cr.left, rb.bottom - cr.top]); } }
       taken.push([0, P.H - 84, 150, P.H]);                  // the axes and the ruler's corner
@@ -2479,25 +2505,47 @@
         if (box) { text(ctx, m.name, box[0] === q[0] + 7 ? box[0] : box[2], q[1] - 7, `600 10px ${MONO}`, rgba(MC.moon), box[0] === q[0] + 7 ? "left" : "right"); taken.push(box); }
         taken.push([q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4]);
       }
+      // the craft (MarsScene.drawOver): every dot first, then each name where it clears the dots and the names already
+      // placed, as MAVEN and MRO pass within a few pixels of each other. A rover is drawn on the near side of the globe
+      // only; an orbiter behind Mars is drawn where it is, faintly, so it is never just gone.
+      const open = (name, what) => () => { if (!(o.onOther && o.onOther(name, time))) say(`In Helios, this opens ${what}.`); };
+      const marks = [];
+      for (const r of sc.rovers) {
+        if (hidden(r.pos)) continue;
+        const w = r.wp, where = `${Math.abs(w.lat).toFixed(2)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(2)}°E`;
+        marks.push({ p: r.pos, name: r.name, color: r.color, behind: false,
+                     title: `${r.name} · sol ${r.sol} · ${where} · open the raw images of sol ${r.sol}`, act: open(r.name, `${r.name}'s raw images of sol ${r.sol}`) });
+      }
+      if (sc.mro) {
+        const behind = hidden(sc.mro.pos), alt = `${sc.mro.alt.toFixed(0)} km altitude (|r| − 3389.5 km)${sc.mro.predicted ? ", predicted" : ""}`;
+        marks.push({ p: sc.mro.pos, name: "MRO", color: MC.mro, behind, title: behind ? `MRO (behind Mars) · ${alt}` : `MRO · ${alt} · open the HiRISE images it took this UTC day`,
+                     act: behind ? null : open("MRO", "the HiRISE images MRO took this UTC day") });
+      }
       if (sc.maven) {
-        const q = P.pt(sc.maven.pos), behind = hidden(sc.maven.pos), alt = sc.maven.alt != null ? `${sc.maven.alt.toFixed(0)} km above the areoid` : `${(sc.maven.r - MV.RM).toFixed(0)} km (|r| − 3389.5 km)`;
-        const ring = { kind: "mars", name: "MAVEN", title: behind ? `MAVEN (behind Mars) · ${alt}` : `MAVEN · ${alt} · open its MAG, SWIA, SWEA and LPW data at this moment`,
-                       act: behind ? null : () => { if (!(o.onOther && o.onOther("MAVEN", time))) say("In Helios, this opens MAVEN's MAG, SWIA, SWEA and LPW data."); } };
-        if (behind) { ctx.beginPath(); ctx.arc(q[0], q[1], 5, 0, TAU); stroke(ctx, rgba(MC.maven, 0.55), 1, [2, 2]); }
+        const behind = hidden(sc.maven.pos), alt = sc.maven.alt != null ? `${sc.maven.alt.toFixed(0)} km above the areoid` : `${(sc.maven.r - MV.RM).toFixed(0)} km (|r| − 3389.5 km)`;
+        marks.push({ p: sc.maven.pos, name: "MAVEN", color: MC.maven, behind, title: behind ? `MAVEN (behind Mars) · ${alt}` : `MAVEN · ${alt} · open its MAG, SWIA, SWEA and LPW data at this moment`,
+                     act: behind ? null : open("MAVEN", "MAVEN's MAG, SWIA, SWEA and LPW data") });
+      }
+      for (const m of marks) {
+        const q = m.q = P.pt(m.p);
+        if (m.behind) { ctx.beginPath(); ctx.arc(q[0], q[1], 5, 0, TAU); stroke(ctx, rgba(m.color, 0.55), 1, [2, 2]); }
         else {
-          const lit = hover && hover.ring && hover.ring.name === "MAVEN";
-          circle(ctx, q[0], q[1], 3.5, rgba(DS.screenAlt)); circle(ctx, q[0], q[1], 2.3, rgba(MC.maven));
-          ctx.beginPath(); ctx.arc(q[0], q[1], 7.5, 0, TAU); stroke(ctx, rgba(MC.maven, lit ? 1 : 0.85), lit ? 2 : 1.3);
+          const lit = hover && hover.ring && hover.ring.name === m.name;
+          circle(ctx, q[0], q[1], 3.5, rgba(DS.screenAlt)); circle(ctx, q[0], q[1], 2.3, rgba(m.color));
+          ctx.beginPath(); ctx.arc(q[0], q[1], 7.5, 0, TAU); stroke(ctx, rgba(m.color, lit ? 1 : 0.85), lit ? 2 : 1.3);
         }
-        marsHits.push({ q, r: 14, ring });
+        marsHits.push({ q, r: 14, ring: { kind: "mars", name: m.name, title: m.title, act: m.act } });
         taken.push([q[0] - 9, q[1] - 9, q[0] + 9, q[1] + 9]);
-        const str = behind ? "MAVEN (behind Mars)" : "MAVEN", font = behind ? mono(9, 600) : mono(10, 700);
+      }
+      for (const m of marks) {
+        const q = m.q, str = m.behind ? `${m.name} (behind Mars)` : m.name, font = m.behind ? mono(9, 600) : mono(10, 700);
         ctx.font = font;
         const wd = ctx.measureText(str).width + 4, ht = 13;
+        // right of the ring, then below or above it, then the same on the left
         const spots = [[12, 0, 1], [11, 11, 1], [11, -11, 1], [-12, 0, 0], [-11, 11, 0], [-11, -11, 0]];
         const boxAt = (sp) => [sp[2] ? q[0] + sp[0] : q[0] + sp[0] - wd, q[1] + sp[1] - ht / 2, sp[2] ? q[0] + sp[0] + wd : q[0] + sp[0], q[1] + sp[1] + ht / 2];
         const sp = spots.find(x => !over(boxAt(x))) || spots[1];
-        text(ctx, str, q[0] + sp[0], q[1] + sp[1], font, rgba(MC.maven, behind ? 0.7 : 1), sp[2] ? "left" : "right");
+        text(ctx, str, q[0] + sp[0], q[1] + sp[1], font, rgba(m.color, m.behind ? 0.7 : 1), sp[2] ? "left" : "right");
         taken.push(boxAt(sp));
       }
       // the names along the outlines (labelAlong), each turned with its curve and kept clear of those already placed
@@ -2537,6 +2585,10 @@
       let mv;
       if (sc.maven) mv = `<p style="color:${rgba(MC.maven)}" title="${sc.maven.alt != null ? "SPICE's altitude above the areoid, from MAVEN's key parameters." : "The distance from Mars's center less the 3389.5-km mean radius."} Click MAVEN for its data.">MAVEN ${sc.maven.alt != null ? `${sc.maven.alt.toFixed(0)} km above the areoid` : `${(sc.maven.r - MV.RM).toFixed(0)} km altitude (|r| − 3389.5 km)`}</p>`;
       else mv = `<p class="jc-d">${sc.mavenNote || ""}</p>`;
+      if (sc.mro && sc.mro.predicted) mv += `<p class="jc-d" title="Horizons carries MRO Navigation's planning prediction past its latest orbit fit.">MRO's orbit at this moment is JPL's prediction.</p>`;
+      else if (!sc.mro && sc.mroNote) mv += `<p class="jc-d">${sc.mroNote}</p>`;
+      // Helios's card has a Tianwen-1 line here; this page has no Tianwen-1 positions to draw
+      if (sc.ms >= Date.UTC(2021, 1, 10, 11, 52)) mv += `<p class="jc-d" title="USTC's MOMAG files, Tianwen-1's only public positions, send no cross-origin header, so a web page cannot read them. JPL Horizons has no Tianwen-1 ephemeris.">Tianwen-1 is drawn in the Helios app only.</p>`;
       if (marsFailed) mv += `<p class="jc-d">Phobos and Deimos could not be loaded.</p>`;
       else if (cov && !sc.moonsCovered) mv += `<p class="jc-d">The page's Phobos and Deimos table runs from ${new Date(cov[0]).toISOString().slice(0, 10)} to ${new Date(cov[1]).toISOString().slice(0, 10)}.</p>`;
       set(".jc-m", mv);
@@ -4358,6 +4410,11 @@
       setPlaying(on, rate) { if (Number.isFinite(rate) && rate > 0) playRate = rate; if (!!on !== playing) { playing = !!on; request(); } },
       /** The sky data's requests and bytes since the page opened. */
       get skyStats() { return skyModel ? skyModel.stats() : null; },
+      /** An MRO window's HiRISE centers ([{ lat, lon }], planetocentric °N and °E), marked on the Mars globe while it is
+       *  open; null takes that window's off. */
+      marsHirise(owner, spots) { if (spots && spots.length) marsSpots.set(owner, spots); else marsSpots.delete(owner); request(); },
+      /** MRO's orbit at the view's time for that window's header (js/mars.js mroOrbitInfo), or why there is none. */
+      mroInfo(ms) { if (!MV) return null; if (o.mro) MV.loadMro(o.mro); return { info: MV.mroOrbitInfo(ms), note: MV.mroAbsence(ms) }; },
       /** The Coronagraphs window is on screen (or closed); `difference`: it shows running differences. */
       coronaPanel(on, difference) {
         coronaPanelOn = !!on; coronaPanelDiff = !!on && !!difference; coronaKey = null;
