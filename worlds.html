@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Helios · Other worlds</title>
-  <meta name="description" content="Beyond Earth's magnetosphere: Mars, the Moon, Jupiter and Mercury in Helios, from the views available today to the ones in development.">
+  <meta name="description" content="Beyond Earth's magnetosphere: Mars, the Moon, Jupiter and Mercury in Helios, and the heliosphere out to the Voyagers.">
   <meta name="theme-color" content="#000000">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Helios · Other worlds">
@@ -14,6 +14,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Helios home page: Earth's magnetosphere with the bow shock, MMS, Cluster and THEMIS, under the title A virtual observatory for the Sun–Earth system">
   <meta property="og:url" content="https://j-beedle.github.io/helios-website/worlds.html">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg">
   <!-- chrome:meta -->
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="assets/img/favicon-64.png">
@@ -21,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/site.css?v=45">  <!-- /chrome:meta -->
+  <link rel="stylesheet" href="css/site.css?v=73">  <!-- /chrome:meta -->
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -76,7 +78,7 @@
       <div class="copy">
         <span class="eyebrow reveal">Other worlds</span>
         <h1 class="reveal d1">Beyond Earth's magnetosphere</h1>
-        <p class="lede reveal d2">Every planet meets the solar wind in its own way. Mercury has a magnetic field of its own. Venus and Mars have small, induced magnetospheres. The Moon has neither, and passes through Earth's magnetotail. Jupiter's magnetosphere is the largest, and its moons shape it. Helios has views of Mars and the Jupiter system, and a Mercury view in development.</p>
+        <p class="lede reveal d2">Every planet meets the solar wind in its own way. Mercury has a magnetic field of its own. Venus and Mars have small, induced magnetospheres. The Moon has neither, and passes through Earth's magnetotail. Jupiter's magnetosphere is the largest, and its moons shape it. Helios has views of Mercury, Mars, the Moon and the Jupiter system. Its <a href="app.html#rung=interstellar">Interstellar view</a> follows the Voyagers past the heliopause.</p>
       </div>
     </section>
 
@@ -85,7 +87,7 @@
         <div class="copy">
           <span class="eyebrow reveal">Side by side</span>
           <h2 class="reveal d1">Magnetospheric comparisons</h2>
-          <p class="reveal d2">Earth's magnetic field holds the solar wind off about ten Earth radii upstream. Mercury's much weaker field manages less than half a Mercury radius above the surface. Venus and Mars have no global field at all, so the solar wind piles up against their upper atmospheres, barely above the ground.<span data-gfx="new"> Jupiter's field holds it off about 83 Jupiter radii out, nearly six million kilometers.</span></p>
+          <p class="reveal d2">Earth's magnetic field holds the solar wind off about ten Earth radii upstream. Mercury's much weaker field manages less than half a Mercury radius above the surface. Venus and Mars have no global field at all, so the solar wind piles up against their upper atmospheres, a few hundred to about a thousand kilometers above the ground.<span data-gfx="new"> Jupiter's field holds it off about 83 Jupiter radii out, nearly six million kilometers.</span></p>
           <div class="controls reveal d2">
             <div class="seg" id="seg-scale" role="group" aria-label="Scale">
               <button data-mode="radii" aria-pressed="true">Each to fit</button><button data-mode="km" aria-pressed="false">True size</button>
@@ -108,7 +110,7 @@
           <div class="tags reveal"><span class="eyebrow">Mars</span><span class="status ok">In Helios 1.0</span></div>
           <h2 class="reveal d1">From orbit to the rovers</h2>
           <p class="reveal d2">The new Mars view sets MAVEN, the Mars Reconnaissance Orbiter, Tianwen-1, Phobos and Deimos around Mars, inside the bow shock of Gruesbeck et al. (2018) and the magnetic pileup boundary of Trotignon et al. (2006). Tianwen-1 brings its magnetometer data.</p>
-          <p class="reveal d2">On the ground, Perseverance and Curiosity sit on their real traverses, each with that sol's raw images, and HiRISE footprints show where the orbiters have looked. The Mars view is in Helios 1.0, under Planets.</p>
+          <p class="reveal d2">On the ground, Perseverance and Curiosity sit on their real traverses, each with that sol's raw images, and HiRISE footprints show where the orbiters have looked. The Mars view is in Helios 1.0, under Planets. <a href="app.html#rung=mars">Helios Live</a> draws Mars with the same boundaries, Phobos, Deimos and MAVEN.</p>
           <p class="cite reveal d2">Gruesbeck et al. 2018, <a href="https://doi.org/10.1029/2018JA025366">doi:10.1029/2018JA025366</a> · Trotignon et al. 2006, <a href="https://doi.org/10.1016/j.pss.2006.01.003">doi:10.1016/j.pss.2006.01.003</a> · Mars globe: Viking MDIM 2.1 (USGS)</p>
         </div>
         <figure class="figure reveal d1">
@@ -142,7 +144,7 @@
           <h2 class="reveal d1">The largest magnetosphere</h2>
           <p class="reveal d2">Jupiter's magnetosphere is the largest of any planet. Its sunward edge usually lies 50 to 100 Jupiter radii out, and Io's volcanoes keep it filled with plasma.</p>
           <p class="reveal d2">The new Jupiter system view puts the planet at true size inside it. The magnetopause and bow shock follow Joy et al. (2002), sized by a model of the solar wind at Jupiter (Tao et al. 2005). Field lines are traced through JRM33 with the Con2020 magnetodisc, and the Io plasma torus sits on its tilted equator. Each Galilean moon carries its flux tube and Alfvén wings down to its auroral footprint, and Ganymede has a small magnetopause of its own. Juno and Galileo fly their real orbits, each with its data window.</p>
-          <p class="reveal d2">Helios 1.0 already follows Juno and Europa Clipper in its view of the outer solar system. The Jupiter system view is in Helios 1.0, under Planets, and in Helios Live.</p>
+          <p class="reveal d2">Helios 1.0 already follows Juno and Europa Clipper in its view of the outer solar system. The Jupiter system view is in Helios 1.0, under Planets. <a href="app.html#rung=jupiter">Helios Live</a> draws the same system with Juno's orbit, without the data windows.</p>
           <p class="cite reveal d2">Joy et al. 2002, <a href="https://doi.org/10.1029/2001JA009146">doi:10.1029/2001JA009146</a> · Tao et al. 2005, <a href="https://doi.org/10.1029/2004JA010959">doi:10.1029/2004JA010959</a> · Connerney et al. 2022 (JRM33), <a href="https://doi.org/10.1029/2021JE007055">doi:10.1029/2021JE007055</a> · Connerney et al. 2020 (Con2020), <a href="https://doi.org/10.1029/2020JA028138">doi:10.1029/2020JA028138</a> · Hue et al. 2023, <a href="https://doi.org/10.1029/2023JA031363">doi:10.1029/2023JA031363</a> · Kaweeyanun et al. 2020, <a href="https://doi.org/10.1029/2019GL086228">doi:10.1029/2019GL086228</a></p>
         </div>
         <figure class="figure reveal d1">
@@ -156,16 +158,16 @@
     <section class="split" id="mercury">
       <div class="wrap">
         <div class="copy">
-          <div class="tags reveal"><span class="eyebrow">Mercury</span><span class="status dev">In development</span></div>
+          <div class="tags reveal"><span class="eyebrow">Mercury</span><span class="status ok">In Helios 1.0</span></div>
           <h2 class="reveal d1">The smallest magnetosphere</h2>
-          <p class="reveal d2">Mercury has a weak field of its own, and a magnetosphere so small that the planet fills much of it. Its nose sits about 1.45 Mercury radii from the center, only some 1,100&nbsp;km above the surface (Winslow et al. 2013).</p>
+          <p class="reveal d2">Mercury has a weak field of its own, and a magnetosphere so small that the planet fills much of it. Its nose sits about 1.45 Mercury radii from the dipole, only some 1,100&nbsp;km above the surface (Winslow et al. 2013).</p>
           <p class="reveal d2">The new Mercury view shows the planet at true size under MESSENGER's global mosaic. The magnetopause and bow shock are set about a dipole that sits 479&nbsp;km north of the planet's center, and are turned to face a solar wind that Mercury's own orbital speed aberrates by 6° to 8°. MESSENGER flies its three flybys and its four years in orbit, with its magnetometer and plasma data. BepiColombo flies its six flybys, with the cruise magnetometer data ESA has released.</p>
-          <p class="reveal d2">Helios 1.0 already tracks BepiColombo. It began its arrival at Mercury in September 2026 and is entering orbit in stages through March 2027. The Mercury view isn't in Helios 1.0 yet.</p>
+          <p class="reveal d2">Helios 1.0 already tracks BepiColombo. It entered orbit around Mercury on 21 November 2026, and its two orbiters separated on 9–10 December. ESA plans to begin the science phase in April 2027. The Mercury view is in Helios 1.0, under Planets, and in <a href="app.html#rung=mercury">Helios Live</a>.</p>
           <p class="cite reveal d2">Winslow et al. 2013, <a href="https://doi.org/10.1002/jgra.50237">doi:10.1002/jgra.50237</a> · Korth et al. 2015 (KT14), <a href="https://doi.org/10.1002/2015JA021022">doi:10.1002/2015JA021022</a> · Mercury globe: MESSENGER MDIS global mosaic</p>
         </div>
         <figure class="figure reveal d1">
           <div class="frame"><img src="assets/img/mercury-view.jpg" width="1384" height="864" alt="Helios's Mercury view: Mercury under MESSENGER's mosaic, half lit, inside its magnetopause and bow shock, with the magnetic equator marked 11.3 degrees north" loading="lazy"></div>
-          <figcaption>The Mercury view, in development, on 23 November 2011: the magnetopause and bow shock about the offset dipole, and the magnetic equator 11.3° north of the geographic one. MESSENGER's orbit is not drawn in this picture.<span class="credit">Helios research build · Mercury globe: MESSENGER MDIS (USGS/PDS)</span></figcaption>
+          <figcaption>The Mercury view on 23 November 2011: the magnetopause and bow shock about the offset dipole, and the magnetic equator 11.3° north of the geographic one. MESSENGER's orbit is not drawn in this picture.<span class="credit">Helios research build · Mercury globe: MESSENGER MDIS (USGS/PDS)</span></figcaption>
         </figure>
       </div>
     </section>
@@ -189,22 +191,22 @@
       <div>
         <h4>Data</h4>
         <p><a href="https://lasp.colorado.edu/mms/sdc/public/">MMS Science Data Center</a> (LASP) · <a href="https://cdaweb.gsfc.nasa.gov/">CDAWeb</a> and <a href="https://sscweb.gsfc.nasa.gov/">SSCWeb</a> (NASA SPDF) · <a href="https://www.swpc.noaa.gov/">NOAA SWPC</a> and <a href="https://www.ncei.noaa.gov/">NCEI</a> · <a href="https://www.cosmos.esa.int/web/csa">ESA Cluster Science Archive</a> · <a href="https://ssd.jpl.nasa.gov/horizons/">JPL Horizons</a> · <a href="https://amda.irap.omp.eu/">AMDA</a> (CDPP) · <a href="https://helioviewer.org/">Helioviewer</a> · <a href="https://themis.ssl.berkeley.edu/">UC Berkeley</a> · <a href="https://data.phys.ucalgary.ca/">University of Calgary</a> · <a href="https://space.physics.uiowa.edu/">University of Iowa</a> · <a href="https://wdc.kugi.kyoto-u.ac.jp/">WDC for Geomagnetism, Kyoto</a></p>
-        <p>Available products and dates vary by mission. <a href="app.html">Helios Live</a> lists every source under About the data.</p>
+        <p>Available products and dates vary by mission. <a href="app.html">Helios Live</a> names its sources under About the data.</p>
       </div>
       <div>
         <h4>Methods and imagery</h4>
-        <p>Analysis methods are adapted from <a href="https://github.com/spedas/pyspedas">PySPEDAS</a> and SPEDAS using Claude Code. The <a href="models.html">Models page</a> names each model and its paper. Earth imagery from NASA's Blue Marble. Artemis II photographs from the NASA Image and Video Library.</p>
+        <p>Analysis methods are adapted from <a href="https://github.com/spedas/pyspedas">PySPEDAS</a> and SPEDAS using Claude Code. The <a href="models.html">Models page</a> names the models and their papers. Earth imagery from NASA's Blue Marble. Artemis II photographs from the NASA Image and Video Library.</p>
       </div>
       <div>
         <h4>About</h4>
         <p>Helios is built by Dr. Jason Beedle. It is developed independently and is not supported or endorsed by NASA, NOAA, ESA or any institution.</p>
-        <p class="foot-links"><a href="index.html#cite">Cite Helios</a> · <a href="https://github.com/J-Beedle/helios-website/issues/new">Report an issue</a></p>
+        <p class="foot-links"><a href="index.html#cite">Cite Helios</a> · <a href="index.html#cite">Report an issue</a></p>
       </div>
     </div>
     <p class="fine">© 2026 Helios · Helios 1.0 public beta for macOS</p>
   </footer>  <!-- /chrome:foot -->
 
-  <script src="js/site.js?v=37"></script>
+  <script src="js/site.js?v=39"></script>
   <script src="js/gfx/switch.js?v=41" data-new="js/figkit.js js/gfx/core.js js/gfx/meridian.js js/gfx/worlds.js" data-classic="js/figkit.js js/worlds.js"></script>
 </body>
 </html>

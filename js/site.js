@@ -140,12 +140,12 @@
     $$("img", row).forEach(i => i.addEventListener("load", sync));
   });
 
-  // ── how it was built: the milestones and the TestFlight builds on a calendar from May to November ──
+  // ── how it was built: the milestones and the TestFlight builds on a calendar from May to December ──
   const axis = $(".devline .axis");
   if (axis) {
     const BUILDS = ["2026-09-03", "2026-09-04", "2026-09-04", "2026-09-08", "2026-09-08", "2026-09-09", "2026-09-11",
-                    "2026-09-13", "2026-09-17", "2026-09-24", "2026-10-12", "2026-10-18", "2026-10-24", "2026-10-26", "2026-11-11"];
-    const MONTHS_N = 7, at = (iso) => {            // a month to each seventh of the axis, as the columns under it
+                    "2026-09-13", "2026-09-17", "2026-09-24", "2026-10-12", "2026-10-18", "2026-10-24", "2026-10-26", "2026-11-11", "2026-11-29", "2026-12-10"];
+    const MONTHS_N = 8, at = (iso) => {            // a month to each eighth of the axis, as the columns under it
       const [y, m, d] = iso.split("-").map(Number);
       return (m - 5 + (d - 0.5) / new Date(Date.UTC(y, m, 0)).getUTCDate()) / MONTHS_N;
     };

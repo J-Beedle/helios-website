@@ -151,6 +151,13 @@
   let LAST = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const dim = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();          // days in month m (0-based) of year y
   date.max = ymd(LAST);
+  // an address naming a moment outside the span the page offers (a hand-typed ?t=): the nearest moment inside it opens
+  // instead, so the date fields and the view say the same thing (the fields were held to the span and the view was not)
+  if (!NOW && isFinite(at) && (at < FIRST || at > Date.now())) {
+    const u = new URL(location.href);
+    u.searchParams.set("t", new Date(Math.min(Date.now() - 3600e3, Math.max(FIRST, at))).toISOString().slice(0, 19) + "Z");
+    location.replace(u);
+  }
   for (let y = new Date(FIRST).getUTCFullYear(); y <= now.getUTCFullYear(); y++) yearSel.add(new Option(String(y), String(y)));
   M.forEach((m, i) => monSel.add(new Option(m, String(i))));
   const yearDD = dropdown(yearSel), monDD = dropdown(monSel);

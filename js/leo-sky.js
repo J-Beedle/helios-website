@@ -593,7 +593,7 @@
           if (tile && tile.isBright) {
             summary.drawn[n] = (summary.drawn[n] || 0) + 1;
             summary.brightSky.push(i.c.site);
-            summary.notes[i.c.site] = `Bright sky at ${hhmm(t)} UT: lit all over, as haze or cloud is under the Moon or a town. It is drawn dim, under its neighbors.` + (conds[k] === C.cloudy ? " Cloudy by UCalgary's classifier." : "");
+            summary.notes[i.c.site] = `Bright sky at ${hhmm(t)} UT: the whole frame is lit, as it is when haze or cloud scatters moonlight or town lights. It is drawn dim, under its neighbors.` + (conds[k] === C.cloudy ? " Cloudy by UCalgary's classifier." : "");
             if (skies[k].classified) summary.classified++;
             made.push(camera(S, i, image, palette, tile.dimmedScale, 0, C.saturated, k));
             return;
@@ -639,7 +639,7 @@
     function captions(t, line, cams, dayMs, play, instead) {
       const nets = LINES[line], ls = nets.map(n => lists.get(`${n}|${dayMs}`));
       if (ls.every(l => l && l.bySite) && nets.every((n, k) => !Object.keys(ls[k].bySite).length)) {
-        if (t < FIRST_LIGHT) return { sky: "Sky images · no all-sky cameras before December 2005" };
+        if (t < FIRST_LIGHT) return { sky: "Sky images · THEMIS ASI, the first cameras drawn here, began in December 2005" };
         const asked = instead || line;                    // (white light stood in and has no camera either)
         return { sky: asked === "red" ? "Red line · no REGO camera recording this day (REGO began July 2014)"
                                       : `Sky images · no ${asked === "color" ? "THEMIS, TREx or SMILE" : "THEMIS"} camera recording this day` };

@@ -35,17 +35,17 @@
   /** AllSkyNetwork.blurb: one line on what the camera sees (the chips' tooltips). */
   const BLURB = {
     themis: "THEMIS ground-based all-sky imager: an unfiltered (white-light) camera, 256 × 256 px every 3 s — NASA THEMIS with the University of Calgary.",
-    rego: "Redline Geospace Observatory: a 630.0 nm imager — the atomic-oxygen red line, emitted near 250 km and driven mostly by soft electron precipitation; every 3 s.",
-    trexRGB: "Transition Region Explorer RGB: a true-color imager — the green (557.7 nm) and red (630.0 nm) oxygen lines and blue N₂⁺ in one camera; every 3 s.",
+    rego: "Redline Geospace Observatory: a 630.0 nm imager — the atomic-oxygen red line, emitted from roughly 200 to 300 km and driven mostly by soft electron precipitation; every 3 s. The sky mosaic places it at 230 km.",
+    trexRGB: "Transition Region Explorer RGB: a true-color imager with broad red, green and blue channels and no line filters. The green and red oxygen lines and blue N₂⁺ show in its colors. Every 3 s.",
     smile: "SMILE all-sky imager array: color all-sky cameras operated by the University of Calgary, funded by the Canadian Space Agency.",
   };
-  /** AllSkyNetwork.acknowledgment: what each data provider asks users to print, as published (read 2026-10-09; the
-   *  TREx RGB citation's year re-read 2026-12-07). */
+  /** AllSkyNetwork.acknowledgment: what each data provider asks users to print, as published: the citation and the acknowledgment text
+   *  UCalgary's How to Cite page generates for each dataset (data.phys.ucalgary.ca/data/how_to_cite.html, read 2026-12-20). */
   const ACK = {
     themis: "We acknowledge NASA contract NAS5-02099 and V. Angelopoulos for use of data from the THEMIS Mission. Specifically: S. Mende and E. Donovan for use of the ASI data, the CSA for logistical support in fielding and data retrieval from the GBO stations, and NSF for support of GIMNAST through grant AGS-1004736.",
-    rego: "Spanswick, E., & Donovan, E. (2014). Redline Geospace Observatory (REGO) dataset [Data set]. University of Calgary. https://doi.org/10.11575/Z7X6-5C42 — REGO is a University of Calgary project funded primarily via the Canada Foundation for Innovation and the Canadian Space Agency, operated by Space Environment Canada with the support of the CSA.",
-    trexRGB: "Spanswick, E., & Donovan, E. (2023). Transition Region Explorer - RGB Dataset [Data set]. University of Calgary. https://doi.org/10.11575/4P8E-1K65 — TREx RGB is a University of Calgary project funded primarily via the Canada Foundation for Innovation and the Canadian Space Agency, operated by Space Environment Canada with the support of the CSA.",
-    smile: "Spanswick, E., & Donovan, E. (2025). SMILE All Sky Imager Dataset [Data set]. University of Calgary. https://doi.org/10.11575/QKVX-TH24 — the SMILE All-Sky Imager array is a University of Calgary project funded primarily by the Canadian Space Agency.",
+    rego: "Spanswick, E., & Donovan, E. (2014). Redline Geospace Observatory (REGO) dataset [Data set]. University of Calgary. https://doi.org/10.11575/Z7X6-5C42 — Redline Geospace Observatory (REGO) is a University of Calgary project funded primarily via the Canada Foundation for Innovation and Canadian Space Agency. REGO is operated and maintained by Space Environment Canada with the support of the Canadian Space Agency (CSA) [23SUGOSEC].",
+    trexRGB: "Spanswick, E., & Donovan, E. (2023). Transition Region Explorer - RGB Dataset [Data set]. University of Calgary. https://doi.org/10.11575/4P8E-1K65 — The Transition Region Explorer RGB (TREx RGB) is a University of Calgary project primarily funded via the Canada Foundation for Innovation and Canadian Space Agency. TREx RGB is operated and maintained by Space Environment Canada with the support of the Canadian Space Agency (CSA) [23SUGOSEC].",
+    smile: "Spanswick, E., & Donovan, E. (2025). SMILE All Sky Imager Dataset [Data set]. University of Calgary. https://doi.org/10.11575/QKVX-TH24 — The SMILE All-Sky Imager array is a University of Calgary project, funded primarily by the Canadian Space Agency (CSA) [22SUSMILE].",
   };
   /** AllSkyNetwork.datasetPage: each network's page on UCalgary's Open Science Platform, with its PI, DOI and how to cite
    *  it (read 2026-12-18). Their data policy asks users to name the platform as the source and to send people there. */
@@ -153,7 +153,7 @@
   /** LEOGlobe.statusLine: the legend's line on the day's keograms. counts: { network: sites with a keogram }. */
   function legendStatus(o) {
     const day = o.day;
-    if (!o.nets.length) return o.ms < FIRST_LIGHT ? `${day} UT · no all-sky cameras before Dec 2005` : `${day} UT · no camera in service`;
+    if (!o.nets.length) return o.ms < FIRST_LIGHT ? `${day} UT · THEMIS ASI, the first cameras drawn here, began in Dec 2005` : `${day} UT · no camera in service`;
     if (o.status === "offline") return `${day} UT · UCalgary unreachable`;
     if (o.status !== "ready") return `${day} UT · asking UCalgary…`;
     const parts = NETS.filter(n => (o.counts[n] || 0) > 0).map(n => `${o.counts[n]} ${SHORT[n]}`);
@@ -241,7 +241,9 @@
   function brightnessNote(gain, hasBright, on, sat = 0) {
     if (!hasBright && gain < STRETCH.minGain && sat >= 0.1) return `As published: ${Math.round(sat * 100)} % of the file is at full white. The aurora was brighter than the summary file's scale.`;
     if (!hasBright) return gain < STRETCH.minGain ? "As published: the file already reaches white" : "As published";
-    return on ? `Brightened ×${gain.toFixed(1)}: the day's brightest 0.5 % shown as white` : "As published";
+    if (!on) return "As published";
+    return gain >= STRETCH.maxGain ? `Brightened ×${STRETCH.maxGain}, the most applied: the day is dim, and its brightest 0.5 % stays below white`
+                                   : `Brightened ×${gain.toFixed(1)}: the day's brightest 0.5 % shown as white`;
   }
   const firstCol = (has) => { const i = has.indexOf(1); return i < 0 ? null : i; };
   const lastCol = (has) => { const i = has.lastIndexOf(1); return i < 0 ? null : i; };
@@ -339,7 +341,7 @@
         <div class="kw-id"><p class="kw-t"><i class="kw-dot"></i><b>${esc(CODE)}</b><span>${esc(site.name)}</span></p><p class="kw-co"></p></div>
         <div class="kw-chips"></div>
         <label class="kw-night" title="Crop the keogram to the hours the camera ran; off shows the whole UT day"><input type="checkbox" checked> Night</label>
-        <label class="kw-night kw-bright" title="Scale the day's keogram so its brightest 0.5 % shows as white, with one scale for the whole day. Off shows UCalgary's file as published."><input type="checkbox" checked> Brighten</label>
+        <label class="kw-night kw-bright" title="Scale the day's keogram so its brightest 0.5 % shows as white, by at most 8×, with one scale for the whole day. Off shows UCalgary's file as published."><input type="checkbox" checked> Brighten</label>
         <button class="kw-re" type="button" title="Ask UCalgary again" aria-label="Ask UCalgary again">↻</button>
         <button class="kw-x" type="button" title="Close" aria-label="Close">×</button>
       </div>
@@ -669,7 +671,7 @@
       // the keogram, or why there is none
       let emptyState = null;
       if (!inS.includes(net)) {
-        emptyState = { t: `No camera in service at ${CODE} on ${dk} UT`, d: spans(site) + (ms < FIRST_LIGHT ? " — the first all-sky cameras (THEMIS ASI) began in December 2005." : ".") };
+        emptyState = { t: `No camera in service at ${CODE} on ${dk} UT`, d: spans(site) + (ms < FIRST_LIGHT ? " — THEMIS ASI, the first cameras this page draws, began in December 2005." : ".") };
       } else if (!d || d.state === "loading") {
         emptyState = { t: `Loading the ${LABEL[net]} keogram for ${dk} UT…`, d: "", busy: true };
       } else if (d.state === "missing") {

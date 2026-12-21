@@ -259,9 +259,12 @@
     // ── the radiation belts (Helios's AE-8 / AP-8 cuts, as the site's Models page draws them: assets/data/belts.json and
     //    its 8-bit meridian maps, log flux between lo and hi): the noon–midnight cut and the equatorial cut on the
     //    centered dipole, in SM, turning with the dipole as the time bar runs. The view is orthographic, so each cut is
-    //    one picture laid on its plane by an affine transform. AE-8/AP-8 MAX from 2015 to mid-2017 and from mid-2021
-    //    (solar cycles 24 and 25 near maximum), MIN between. ──
+    //    one picture laid on its plane by an affine transform. AE-8/AP-8 MAX or MIN by whichever solar-cycle
+    //    extreme is nearer (SILSO's smoothed sunspot maxima and minima), the rule Helios's AEP8.solarCondition uses. ──
     let beltData = null, beltAsked = false;
+    const SOLAR_MAX = [1958.2, 1968.9, 1979.9, 1989.6, 2001.9, 2014.3, 2024.8], SOLAR_MIN = [1954.3, 1964.8, 1976.2, 1986.7, 1996.6, 2008.9, 2019.9, 2030.5];
+    /** "max" or "min" for a decimal year: whichever extreme of the 13-month smoothed sunspot number is nearer. */
+    const solarAt = (yr) => { const near = (a) => Math.min(...a.map(v => Math.abs(v - yr))); return near(SOLAR_MAX) <= near(SOLAR_MIN) ? "max" : "min"; };
     const beltLUT = (() => {                               // the Models page's scale: dark violet → magenta → orange → pale yellow
       const stops = [[0, [12, 8, 40]], [0.35, [104, 34, 136]], [0.6, [208, 72, 92]], [0.82, [246, 158, 60]], [1, [252, 238, 190]]], out = [];
       for (let i = 0; i < 256; i++) {
@@ -304,7 +307,7 @@
       askBelts();
       if (!beltData) return;
       const ms = epochMs(t), yr = isFinite(ms) ? 1970 + ms / (365.25 * 864e5) : 2016;
-      const solar = yr >= 2017.5 && yr < 2021.5 ? "min" : "max", s = beltData[`${show.belts}-${solar}`];
+      const solar = solarAt(yr), s = beltData[`${show.belts}-${solar}`];
       if (!s) return;
       const O = P.earth, on = (v) => { const q = P.pt(mul(SM, v)); return [q[0] - O[0], q[1] - O[1]]; };
       const lay = (img, U, V, hw, hh, alpha) => {          // picture pixel (i, j) → plane point (−hw + i·sx, hh − j·sz)
@@ -3227,7 +3230,7 @@
       }
     }
 
-    // ── the spacecraft footpoints (live), as Helios's FieldLineGlobeLayer draws them: each craft inside the drawn
+    // ── the spacecraft footpoints (live), as Helios's FieldLineGlobeLayer draws them: each craft inside Shue's (1998)
     //    magnetopause traced through IGRF-14 + T89 at the moment's Kp to 110 km (js/fieldlines.js); a filled dot where its
     //    line is closed, a ring where open; the ±1 h track on a 5-minute grid, the hour behind faint; the camera that sees
     //    each foot highest circled in the craft's color, and a dashed ring round every camera that sees one ──
@@ -3606,7 +3609,7 @@
       const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, Kp ${(S.kp ?? 2).toFixed(1)}`;
       if (el.dataset.kp !== t) {
         el.dataset.kp = t;
-        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past the magnetopause · ${t}`;
+        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's magnetopause · ${t}`;
       }
     }
 
@@ -3943,7 +3946,7 @@
       if (show.mp) labelAlong(ctx, G.mp, "magnetosheath", rgba(0x5b8cff, 0.6), 0.165, 11);
       { const q = P.pt([-18, 0, 0]); text(ctx, "magnetotail", q[0], q[1], `9px ${MONO}`, "rgba(255,255,255,0.32)"); }
       drawAxes(ctx);
-      drawRulers(ctx);
+      drawRulers(ctx, "Rₑ");
       // the clickable rings over each spacecraft
       for (const r of rings) {
         ctx.beginPath(); ctx.arc(r.q[0], r.q[1], 7.5 - 0.65, 0, TAU);
@@ -4157,7 +4160,7 @@
         const foot = (f, hemi) => { if (!f) return `${hemi}  —`; const mg = magOf(geoToGSE(f.geo)); return `${hemi}  ${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? "N" : "S"} ${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? "E" : "W"} · MLAT ${mg.mlat >= 0 ? "+" : ""}${mg.mlat.toFixed(1)}° · MLT ${mg.mlt.toFixed(1)} h`; };
         const topo = { closed: "closed", openNorth: "open — north foot only", openSouth: "open — south foot only", unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
         traced = `<p class="cc-t">FIELD LINE · ${esc(now.model)}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
-      } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside the drawn magnetopause: no line traced (T89 means nothing there)." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
+      } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced (T89 means nothing there)." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
       craftCard.innerHTML = `<div class="cc-h"><b>${esc(c.label)}</b><span>${o.clock(time)} UTC</span><button class="cc-copy" title="Copy as text">Copy</button><button class="cc-x" aria-label="Close">×</button></div>
         <p class="cc-r" style="--c:${rgba(regCol)}"><i></i>${reg}</p>
         <p class="cc-t">L-SHELL · MLT <span>IGRF-14 centered dipole, SM</span></p>${rows.map(([k, v]) => `<p class="cc-k"><span>${k}</span><b>${v}</b></p>`).join("")}${traced}`;

@@ -47,6 +47,7 @@ function near(v, ref, tol, what) { ok(Math.abs(v - ref) <= tol, `${what}: ${v} v
     eq([...T.brighten(Uint8ClampedArray.from([200, 200, 200, 255]), 5)].join(), "255,255,255,255", "gray past white is white");
     eq(T.brightnessNote(4.94, true, true), "Brightened ×4.9: the day's brightest 0.5 % shown as white", "footer when on");
     eq(T.brightnessNote(4.94, true, false), "As published", "footer when off");
+    eq(T.brightnessNote(8, true, true), "Brightened ×8, the most applied: the day is dim, and its brightest 0.5 % stays below white", "footer at the gain's limit");
     eq(T.brightnessNote(1, false, true), "As published: the file already reaches white", "footer when there is nothing to brighten");
     eq(T.brightnessNote(3, false, true), "As published", "footer when a brightened copy could not be made");
     eq(T.brightnessNote(1, false, true, 0.533), "As published: 53 % of the file is at full white. The aurora was brighter than the summary file's scale.", "footer for a saturated file (LUCK REGO, 2024-05-11)");
@@ -153,7 +154,7 @@ function near(v, ref, tol, what) { ok(Math.abs(v - ref) <= tol, `${what}: ${v} v
     const chbg = K.cardLines({ site: { code: "chbg", cams: [["themis", 200512, 201812]] }, lat: 49.81, lon: -74.42, elev: 2, status: null, nets: ["themis"], have: null, clickable: false });
     eq(chbg.map(l => l.k).join(), "spans,coords,sun,explore", "no listing, no note, not clickable: still the UCalgary line");
     eq(K.NETS.map(n => K.PAGE[n] || "").filter(u => /^https:\/\/data\.phys\.ucalgary\.ca\/data\/datasets\/[a-z_]+\.html$/.test(u)).length, K.NETS.length, "every network has its dataset page"); ok(!chbg[2].dark, "daylight: gold");
-    eq(K.legendStatus({ day: "2004-01-01", ms: Date.UTC(2004, 0, 1), nets: [], status: "ready", counts: {} }), "2004-01-01 UT · no all-sky cameras before Dec 2005", "before first light");
+    eq(K.legendStatus({ day: "2004-01-01", ms: Date.UTC(2004, 0, 1), nets: [], status: "ready", counts: {} }), "2004-01-01 UT · THEMIS ASI, the first cameras drawn here, began in Dec 2005", "before first light");
     eq(K.legendStatus({ day: "2020-01-01", ms: Date.UTC(2020, 0, 1), nets: [], status: "ready", counts: {} }), "2020-01-01 UT · no camera in service", "none in service");
     eq(K.legendStatus({ day: "2024-05-11", ms: 0, nets: ["themis"], status: "offline", counts: {} }), "2024-05-11 UT · UCalgary unreachable", "offline");
     eq(K.legendStatus({ day: "2024-05-11", ms: 0, nets: ["themis", "trexRGB", "smile"], status: "ready", counts: { themis: 8, trexRGB: 3, smile: 0 } }),

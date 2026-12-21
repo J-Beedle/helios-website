@@ -888,7 +888,7 @@
     mvSweN: { title: "SWEA nₑ", label: "SWEA n_{e}", unit: "(cm⁻³)", w: 0.8, log: true, lines: [Sc("kp", "swn", 0, FLUX_COL[0], "SWEA")] },
     mvTe: { title: "Tₑ  LPW / SWEA", label: "T_{e}", unit: "(eV)", w: 0.8, log: true, lines: [Sc("kp", "te", 0, FLUX_COL[0], "LPW"), Sc("kp", "te", 1, FLUX_COL[1], "SWEA")] },
     mvPdyn: { title: "Dynamic pressure (SWIA)", label: "Dynamic pressure", unit: "(nPa)", w: 0.8, log: true, lines: [Sc("kp", "pdyn", 0, FLUX_COL[0], "SWIA")] },
-    mvSep: { title: "SEP 30 keV–1 MeV", label: "SEP 30 keV–1 MeV", unit: "(1/(cm²·s·sr))", w: 0.9, log: true,
+    mvSep: { title: "SEP: ions 30 keV–1 MeV, electrons 30–300 keV", label: "SEP ions, e^{−}", unit: "(1/(cm²·s·sr))", w: 0.9, log: true,
              lines: [["ions 1F", 0], ["ions 2F", 1], ["e^{−} 1F", 2], ["e^{−} 2F", 3]].map(([nm, c]) => Sc("kp", "sep", c, FLUX_COL[c], nm)) },
     mvNgims: { title: "NGIMS neutrals", label: "NGIMS neutrals", unit: "(cm⁻³)", w: 0.9, log: true,   // Helios's order: CO₂ O N₂ Ar He CO NO
                lines: [["CO_{2}", 6], ["O", 1], ["N_{2}", 3], ["Ar", 5], ["He", 0], ["CO", 2], ["NO", 4]].map(([nm, c], k) => Sc("kp", "ngims", c, FLUX_COL[k % 6], nm)) },
@@ -2969,7 +2969,7 @@
       if (W.tab === "figure") {
         h += `<section class="tk-sec">${tk.h("Display")}`
           + (mms ? tk.ck('data-fig="coverage"', "Fast/Burst coverage bar", C.coverage, "The fast and burst data coverage, drawn above the stack") : "")
-          + tk.ck('data-fig="tracker"', "Value tracker", C.tracker, "The grey hover line that reads every subplot's value at the cursor")
+          + tk.ck('data-fig="tracker"', "Value tracker", C.tracker, "The gray hover line that reads every subplot's value at the cursor")
           + (C.tracker && W.vdf.on ? tk.note("Hidden while VDF cuts are up, so it does not fight their lines.") : "") + `</section>`;
         const cur = M.presets.findIndex(([, keys]) => sameKeys(keys.filter(avail), C.stack));
         h += `<section class="tk-sec">${tk.h("Plot selection", `${C.stack.length} selected`)}`
@@ -3549,10 +3549,12 @@
   // The Sun as SDO saw it, following the view's time: a film strip of frames across the view's track, fetched once and
   // held, the one nearest the time bar on screen, and the exact instant fetched when a scrub settles. Frames are
   // Helioviewer's renders of the AIA/HMI archive (takeScreenshot, 512 px); at the present, unscrubbed, the observatory's
-  // own latest 1024-px frame. Both are public. (Helios Live starts in 2015, so SDO covers every moment it shows.)
+  // own latest 1024-px frame. Both are public. Helios Live opens moments from 2001; Helioviewer holds AIA from
+  // 2010-06-02 and HMI from 2010-12-06 (asked 2026-12-20), and answers an earlier date with its first frame, so a
+  // channel says where it begins instead of showing that frame under the wrong date.
   const SDO_CH = [
     ["0193", "193", 11, "#c9a648", "AIA 193 Å — Fe XII, ~1.2 MK corona: loops, coronal holes, flare arcades"],
-    ["0304", "304", 13, "#d8663a", "AIA 304 Å — He II, ~50 000 K chromosphere and transition region: prominences, filaments"],
+    ["0304", "304", 13, "#d8663a", "AIA 304 Å — He II, ~50,000 K chromosphere and transition region: prominences, filaments"],
     ["0171", "171", 10, "#e6c24d", "AIA 171 Å — Fe IX, ~0.6 MK quiet corona and upper transition region: fine loops"],
     ["0211", "211", 12, "#b86ad8", "AIA 211 Å — Fe XIV, ~2 MK active-region corona"],
     ["0131", "131", 9, "#5fc4d6", "AIA 131 Å — Fe VIII / XXI, flaring plasma to ~10 MK"],
@@ -3562,6 +3564,7 @@
   ].map(([id, label, hv, tint, blurb]) => ({ id, label, hv, tint, blurb }));
   const SDO_QUAD = ["0193", "0304", "0171", "HMIB"];
   const SDO_BY = Object.fromEntries(SDO_CH.map(c => [c.id, c]));
+  const sdoFrom = (ch) => (ch.id.startsWith("HMI") ? Date.UTC(2010, 11, 6, 7) : Date.UTC(2010, 5, 2, 1));   // Helioviewer's first frame of the channel, ms
   const SDO_STRIP = { one: 20, quad: 8 };                  // frames per channel (Helios: 30 and 10; fewer on the web, where each is ~300 kB)
   const isoS = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   // 4.8″/px × 512 px (or 2.4″ × 1024) = 2458″ across: the full disc (~1920″) with a margin
@@ -3668,7 +3671,7 @@
         if (strips.has(k)) continue;
         const s = { frames: [], refined: [], loaded: 0, total: n };
         strips.set(k, s);
-        for (let i = 0; i < n; i++) { const t = a + (b - a) * i / (n - 1); fresh.push({ gen, s, t, url: hvURL(ch, t, 512) }); }
+        for (let i = 0; i < n; i++) { const t = a + (b - a) * i / (n - 1); if (t >= sdoFrom(ch)) fresh.push({ gen, s, t, url: hvURL(ch, t, 512) }); else s.total--; }
       }
       if (!fresh.length) return;
       const c = cur();
@@ -3694,6 +3697,11 @@
     function cell(ch, box) {
       const m = mode();
       box.dataset.ch = ch.id;
+      if (m !== "live" && cur() < sdoFrom(ch)) {              // before the channel's first frame
+        box.dataset.url = "";
+        box.innerHTML = note(`SDO's ${ch.id.startsWith("HMI") ? "HMI images begin on 6 December 2010" : "AIA images begin on 2 June 2010"}. Before SDO, the Sun view's globe is built from SOHO EIT.`);
+        return;
+      }
       if (m === "strip") {
         const f = nearest(ch, cur());
         if (f) { if (box.firstChild !== f.im) box.replaceChildren(f.im); }
@@ -3726,7 +3734,8 @@
       blurbEl.textContent = st.quad ? "AIA 193 · 304 · 171 Å and the HMI line-of-sight magnetogram" : SDO_BY[st.ch].blurb;
       // where the pixels came from
       let src;
-      if (m === "live") src = "latest frame · NASA/SDO";
+      if (m !== "live" && chans.every(ch => c < sdoFrom(ch))) src = "";
+      else if (m === "live") src = "latest frame · NASA/SDO";
       else if (m === "single") src = `${isoS(c).slice(0, 16).replace("T", " ")} UTC · nearest exposure · Helioviewer`;
       else {
         const f = nearest(chans[0], c);
@@ -3821,11 +3830,11 @@
     const BELTS = ["off", "electron", "proton"], AURORAS = ["off", "oval", "observed", "both"], SKIES = ["white", "color", "red"], CME_MODES = ["drag", "constantSpeed"];
     // CMEs (DONKI): how the fronts are carried, and what the marks mean on each view, one item per sentence
     const CME_MODE_CAP = {
-      drag: "Each front is slowed or picked up toward a 550 km/s solar wind (Vršnak et al. 2013). Where DONKI holds WSA–Enlil runs, the front meets the median of their Earth arrivals. Two in three shocks DONKI linked to its CMEs from 2023 to 2026 came within 15 h of the drag model's time, and within 12 h of WSA–Enlil's.",
+      drag: "Each front is slowed or picked up toward a 550 km/s solar wind (Vršnak et al. 2013). Where DONKI holds WSA–Enlil runs, the front meets the median of their Earth arrivals. That is skipped when most of the runs call the arrival a glancing blow. Two in three shocks DONKI linked to its CMEs from 2023 to 2026 came within 15 h of the drag model's time, and within 12 h of WSA–Enlil's.",
       constantSpeed: "Each front keeps the speed DONKI measured at 21.5 R☉. Two in three shocks DONKI linked to its CMEs from 2023 to 2026 came within 26 h of this time.",
     };
     const CME_MARKS = {
-      sun: "Each shell is one CME's front: the cap of DONKI's cone fit, carried out from 21.5 R☉. It is a sketch, not a simulation. White: Earth is outside the cone. Amber: Earth is inside the cone when the front passes 1 AU. Pale amber: Earth is within 20° outside the cone, or a WSA–Enlil run brings the CME to Earth. In DONKI's records of 2023 to 2026, about two in three amber CMEs were linked to a shock at Earth, and about one in four pale amber ones. Bright dashes: the near half of the rim. Faint dots: the far half. The arrow runs from the Sun along the cone's axis to the front's nose. ⊙ and ⊗: the axis points toward or away from you. Thin lines ahead of and behind a shell: the front had it run early or late by the ± of its arrival time. Dotted rim: the cone 11° wider, the median difference between DONKI's own fits of one CME. CMEs not aimed at Earth are drawn lightly and not past 1.2 AU. Six fronts at most carry a label. The fit drawn is the one DONKI flags most accurate. ⚠ source … off: the source region DONKI records is more than 45° from the fitted direction. WSA–Enlil is a simulation DONKI runs for some CMEs; its median Earth arrival was off by 10.6 h on average for 149 CMEs of 2023–2024.",
+      sun: "Each shell is one CME's front: the cap of DONKI's cone fit, carried out from 21.5 R☉. It is a sketch, not a simulation. White: Earth is outside the cone. Amber: Earth is inside the cone when the front passes 1 AU. Pale amber: Earth is within 20° outside the cone, or a WSA–Enlil run brings the CME to Earth. In DONKI's records of 2023 to 2026, about two in three amber CMEs were linked to a shock at Earth, and about one in four pale amber ones. Bright dashes: the near half of the rim. Faint dots: the far half. The arrow runs from the Sun along the cone's axis to the front's nose. ⊙ and ⊗: the axis points toward or away from you. Thin lines ahead of and behind a shell: the front had it run early or late by the ± of its arrival time. Dotted rim: the cone 11° wider, the median difference between DONKI's own fits of one CME. CMEs not aimed at Earth are drawn lightly and not past 1.2 AU. Six fronts at most carry a label. Of the fits DONKI flags most accurate, the one submitted last is drawn. ⚠ source … off: the source region DONKI records is more than 45° from the fitted direction. WSA–Enlil is a simulation DONKI runs for some CMEs; its median Earth arrival was off by 10.6 h on average for 149 CMEs of 2023–2024.",
       l1: "Orange ring: a shock DONKI recorded at L1, at the craft that saw it, at the recorded time. DONKI records no shock orientation, so no plane is drawn. Dashed white ring at Earth: WSA–Enlil's predicted shock arrival for a CME. It is the median of the CME's runs, the time its shell on the Sun view is tied to. Marks are shown within ± 6 h of the scene.",
     };
     // Coronagraphs: what the discs are, one item per sentence (Helios's CoronagraphCard)
@@ -3869,23 +3878,23 @@
         <div class="hv-seg" role="group" aria-label="The field the lines are traced through"><button data-model="off">Off</button><button data-model="igrf">IGRF</button><button data-model="t89">T89</button></div>
         <p class="hv-cap"></p>
         <label class="hv-row"><input type="checkbox" data-view="lines"><span>Through each spacecraft<small>Craft inside the magnetopause, on the Magnetosphere view; their footpoints on the LEO globe</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="ref"><span>Noon–midnight reference lines<small>62–82° magnetic latitude</small></span></label>
-        <p class="hv-key"><i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past the drawn magnetopause</p>
+        <div class="hv-noleo"><label class="hv-row"><input type="checkbox" data-view="ref"><span>Noon–midnight reference lines<small>62–82° magnetic latitude</small></span></label>
+        <p class="hv-key"><i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's (1998) magnetopause</p>
         <p class="hv-h">Boundaries</p>
         <label class="hv-row"><input type="checkbox" data-view="mp"><span>Magnetopause<small>Lin et al. 2010, Petrinec &amp; Russell 1996 tail</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="bs"><span>Bow shock<small>Jelínek et al. 2012</small></span></label>
         <p class="hv-h">Radiation belts</p>
         <div class="hv-seg" role="group" aria-label="The radiation belts drawn"><button data-belts="off">Off</button><button data-belts="electron">Electrons</button><button data-belts="proton">Protons</button></div>
-        <p class="hv-cap hv-belt-cap"></p>
-        <p class="hv-note">T01 is in the Helios app.</p>
+        <p class="hv-cap hv-belt-cap"></p></div>
+        <p class="hv-note">Helios, the Mac app, also traces through T01.</p>
         </div>
         ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-note">The oval and the sky images have their own panel, Aurora, at the lower right of this view.</p></div>` : ""}
         ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hpModel"><span>Heliosphere model<small>Parker's Rankine heliopause and a spherical termination shock</small></span></label>
-        <label class="hv-row"><input type="checkbox" data-view="bodies"><span>Dwarf planets and interstellar objects<small>Pluto, Eris, Makemake, Haumea, Sedna, Arrokoth, the Kuiper belt, 1I, 2I and 3I</small></span></label>
-        <p class="hv-note"><i class="hv-k k-ill"></i>Both surfaces are schematic away from the Voyager crossings.</p></div>` : ""}
+        <label class="hv-row"><input type="checkbox" data-view="bodies"><span>Small bodies and interstellar objects<small>Pluto, Eris, Makemake, Haumea, Sedna, Arrokoth, 1I, 2I and 3I. The Kuiper belt is drawn as a band from 30 to 50 AU.</small></span></label>
+        <p class="hv-note"><i class="hv-k k-ill"></i>Both surfaces are schematic. The heliopause is set to pass through Voyager 1's crossing. The termination shock is a sphere at the mean of the two crossing distances.</p></div>` : ""}
         ${window.Jupiter ? `<div class="hv-grp" data-for="jupiter"><p class="hv-h">Jupiter</p>
         <label class="hv-row"><input type="checkbox" data-view="jBounds"><span>Magnetopause and bow shock<small>Joy et al. 2002</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="jSheet"><span>Current sheet<small>Khurana &amp; Schwarzl 2005</small></span></label>
@@ -3903,7 +3912,7 @@
         <label class="hv-row"><input type="checkbox" data-view="hgBS"><span>Bow shock<small>Winslow et al. 2013</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hgEq"><span>Magnetic equator<small>11.3° north, under the offset dipole</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hgOrb"><span>Spacecraft orbits<small>MESSENGER's measured path and BepiColombo's orbit</small></span></label></div>` : ""}
-        <div class="hv-kinds"><p><i class="hv-k k-data"></i><span><b>Archive data.</b> Orbits, data windows, the solar wind and sky images, from the public archives.</span></p><p><i class="hv-k k-model"></i><span><b>Models.</b> Boundaries, field lines, belts and the oval. A spacecraft's region is the model's answer, not a measurement.</span></p></div>
+        <div class="hv-kinds"><p><i class="hv-k k-data"></i><span><b>Archive data.</b> Orbits, data windows, the solar wind and sky images, from the public archives.</span></p><p><i class="hv-k k-model"></i><span><b>Models.</b> Boundaries, field lines, belts and the oval. A spacecraft's region is the model's answer, not a measurement.</span></p><p><i class="hv-k k-ill"></i><span><b>Schematic.</b> The Interstellar view's heliopause and termination shock. Spacecraft icons are not to scale.</span></p></div>
       </div>`;
     host.appendChild(box);
     // The Sun and L1 views' own controls (2026-12-18, user request): CMEs and coronagraphs each have a small card at
@@ -3954,7 +3963,7 @@
         <p class="hs-off">Coronal mass ejections from NASA CCMC's DONKI catalog. The Sun view draws each CME's front. The L1 view marks the shocks recorded at L1.</p>
         <div class="hs-body">
         <div class="hv-cme-sun">
-        <div class="hv-seg two" role="group" aria-label="Which CMEs are drawn"><button data-on="cmeEarthOnly" data-val="0" title="Every CME in the catalog near this time">All CMEs</button><button data-on="cmeEarthOnly" data-val="1" title="Only the CMEs with Earth inside their cone, or within 20° outside it">Earth-directed</button></div>
+        <div class="hv-seg two" role="group" aria-label="Which CMEs are drawn"><button data-on="cmeEarthOnly" data-val="0" title="Every CME in the catalog near this time">All CMEs</button><button data-on="cmeEarthOnly" data-val="1" title="Only the CMEs with Earth inside their cone, within 20° outside it, or brought to Earth by a WSA–Enlil run">Earth-directed</button></div>
         </div>
         <p class="hv-cme-status"></p>
         <p class="hv-cme-src">Catalog: <a href="https://ccmc.gsfc.nasa.gov/tools/DONKI/" target="_blank" rel="noopener">DONKI, at NASA CCMC</a></p>
@@ -4013,6 +4022,8 @@
       const cards = { cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo" };
       each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "sunside" && (cards.cme || cards.corona))); any = any || !g.hidden; });
       each(".hs-card", c => { c.hidden = !cards[c.dataset.for]; });
+      // the LEO view draws the footpoints and the oval only: the reference lines, boundaries and belts are not listed there
+      each(".hv-noleo", el => { el.hidden = r === "leo"; });
       if (side) side.hidden = !(cards.cme || cards.corona || cards.aurora);
       // off the Sun view the figure draws its IMF clock and Formation insets in that corner: the cards sit above them
       // (the LEO view draws neither); the Aurora card is wider, for its four choices
@@ -4358,7 +4369,7 @@
         if (!key && LIVE) { scene.say(`${name}'s data window is in the Helios app. Helios Live draws its orbit only, for now.`); return true; }
         if (!key) return false;
         open(key, scrubbed ? t : null);
-        if (name !== CRAFT[key].name && key !== "sdo") scene.say(`${name}'s data are in Helios; the demo opens ${CRAFT[key].name}, its ${key === "tha" ? "THEMIS" : "Cluster"} example.`);
+        if (!LIVE && name !== CRAFT[key].name && key !== "sdo") scene.say(`${name}'s data are in Helios; the demo opens ${CRAFT[key].name}, its ${key === "tha" ? "THEMIS" : "Cluster"} example.`);
         return true;
       },
     });
@@ -4727,9 +4738,10 @@
     const ms = SRC.now ? Date.now() - 20 * 60e3 : SRC.at, step = 27.2753 / 6 * 864e5, grid = Math.floor(ms / step) * step, times = [ms];
     for (let k = 0; k < 6; k++) if (ms - (grid - k * step) > 6 * 3600e3) times.push(grid - k * step);
     if (times.length < 7) times.push(grid - 6 * step);
-    // before SDO (AIA from 2010-05-13; a rotation's margin so the seven frames are one instrument's): SOHO EIT 195 Å,
+    // before SDO (Helioviewer holds AIA from 2010-06-02; a rotation's margin, up to 32 days, so the seven frames are one
+    // instrument's): SOHO EIT 195 Å,
     // Helioviewer source 1, the same corona in its own green
-    const pre = ms < Date.UTC(2010, 5, 13), ch = pre ? { hv: 1 } : SDO_BY["0193"];
+    const pre = ms < Date.UTC(2010, 6, 5), ch = pre ? { hv: 1 } : SDO_BY["0193"];
     return { frames: times.map(t => ({ ms: t, url: hvURL(ch, t, 512) })), url: hvURL(ch, ms, 512), ms, discPx: 959.63 / 4.8, sizePx: 512, label: pre ? "SOHO EIT 195 Å" : "SDO 193 Å" };
   }
   function viewOpts() {
@@ -4739,7 +4751,7 @@
                    mars: "assets/data/mars.json?v=1", mavenTrack,                                          // the Mars rung (js/mars.js)
                    mercury: "assets/data/mercury.json?v=1", ...(SRC.amda ? { messengerTrack } : {}),       // the Mercury rung (js/mercury.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
-                   feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=39" } } : {};
+                   feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=40" } } : {};
   }
   /** Live: a station's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel), following the view's time.
    *  `time`: the time machine — its span [s after T0] and move(t); a click on the keogram beyond the span moves the page's
@@ -4903,7 +4915,7 @@
           const key = representative(name);
           if (!key) return false;
           openPanel(); win.setCraft(key);
-          if (name !== CRAFT[key].name && key !== "sdo") scene.say(`${name}'s data are in Helios; the demo opens ${CRAFT[key].name}, its ${key === "tha" ? "THEMIS" : "Cluster"} example.`);
+          if (!LIVE && name !== CRAFT[key].name && key !== "sdo") scene.say(`${name}'s data are in Helios; the demo opens ${CRAFT[key].name}, its ${key === "tha" ? "THEMIS" : "Cluster"} example.`);
           return true;
         },
         onRung: (k) => { $("#win-hso .win-title").textContent = `HSO view · ${{ leo: "LEO", mag: "Magnetosphere", moon: "Moon", l1: "L1", sun: "Sun" }[k]}`; },

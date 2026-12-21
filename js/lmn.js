@@ -204,7 +204,7 @@
   const METHODS = {
     mvaB: { title: "MVA-B", summary: "Variance of B: L the maximum, N the minimum.", citation: "Sonnerup & Cahill 1967; Sonnerup & Scheible 1998" },
     mvaBC: { title: "MVA-B, ⟨B⟩·N = 0", summary: "Variance of B with ⟨B⟩·N = 0 imposed: N the constrained minimum, L from MVA-B.", citation: "Sonnerup & Scheible 1998, §8.2.6" },
-    mvaE: { title: "MVA-E", summary: "Variance of E in the layer's frame: N the maximum, M the minimum.", citation: "Paschmann et al. 1986; Sonnerup et al. 1987; ISSI SR-001 §8.4.2" },
+    mvaE: { title: "MVA-E", summary: "Variance of E, or of E′ = E + u n̂ × B when a frame speed u is set: N the maximum, M the minimum.", citation: "Paschmann et al. 1986; Sonnerup et al. 1987; ISSI SR-001 §8.4.2" },
     mfr: { title: "MFR (Faraday residue)", summary: "Minimizes the residue of Faraday's law for a moving 1-D layer: N and its speed u_N.", citation: "Khrabrov & Sonnerup 1998; Sonnerup et al. 2006 (corrected 2007)" },
     mvaEB: { title: "MVA-E N + MVA-B L", summary: "Joint variance: N from MVA-E, then L is MVA-B's maximum-variance direction rotated about N into place.", citation: "Mozer & Retinò 2007, Appendix A" },
     mvaVi: { title: "MVA-vᵢ", summary: "Variance of the ion velocity: L the maximum (the jet), N the minimum.", citation: "Genestreti et al. 2018, §3.1.2" },
@@ -383,7 +383,7 @@
       avg.forEach((q, i) => { if (finite3(q)) { es.push(vec(ein[i])); bs.push(vec(q)); } });
       note = `B averaged onto ${es.length} EDP samples at ${cadenceText(ein.map(p => p.t))}`;
     }
-    return es.length >= 3 ? { e: es, b: bs, note } : null;
+    return es.length >= 8 ? { e: es, b: bs, note } : null;
   }
   /** E (or −v × B) and B on one grid over iv, with the words for how. */
   function electricField(inp, iv, o) {
@@ -408,7 +408,7 @@
   /** MVA-E (ISSI SR-001 §8.4.2): the maximum-variance eigenvector of E′ = E + u n̂ × B is N. With u ≠ 0, n̂ is in E′
    *  itself, so the solve iterates to a fixed point, each n̂ kept on the side of the first. */
   function mvaECore(e, b, u) {
-    if (e.length < 3) return null;
+    if (e.length < 8) return null;                          // as every other method here: three vectors always give a normal, and it means nothing
     let n = null, last = null, it = 0;
     while (it < 80) {
       it++;
@@ -427,7 +427,7 @@
     const f = electricField(inp, iv, o);
     if (!f) return fail(missingE(inp, iv, o));
     const r = mvaECore(f.e, f.b, o.frameSpeed);
-    if (!r) return fail("MVA-E needs at least 3 E vectors in the interval.");
+    if (!r) return fail("MVA-E needs at least 8 E vectors in the interval.");
     // N the maximum (index 0), L the intermediate (1), M the minimum (2).
     const d = diag("mvaE", r.eig.values, "(mV/m)²", f.e.length);
     fillRatios(d, r.eig.values, [1, 2, 0]);
@@ -481,7 +481,7 @@
     const f = electricField(inp, iv, o);
     if (!f) return fail(missingE(inp, iv, o));
     const r = mvaECore(f.e, f.b, o.frameSpeed);
-    if (!r) return fail("MVA-E needs at least 3 E vectors in the interval.");
+    if (!r) return fail("MVA-E needs at least 8 E vectors in the interval.");
     const pts = inside(inp.b, iv);
     if (pts.length < 8) return fail(`Needs at least 8 B vectors in the interval (found ${pts.length}).`);
     const N = r.n, mb = eigen(covariance(pts.map(vec)).m);

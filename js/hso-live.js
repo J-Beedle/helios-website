@@ -400,7 +400,7 @@
     return out;
   }
   let lastFlux = null, lastStore = null;
-  /** J = e nₑ (Vᵢ − Vₑ) on the electrons' times, µA/m², none across gaps in the ions (prepare_hso_demo.current). */
+  /** J = e nₑ (Vᵢ − Vₑ) on the electrons' times, µA/m², the ions interpolated to those times (prepare_hso_demo.current). */
   function current(ti, vi, te, ne, ve) {
     const n = te.length, out = new Float32Array(n * 3).fill(NaN);
     if (ti.length < 2 || n < 2) return out;
@@ -1007,15 +1007,24 @@
     const [a, b] = window_;
     const P = ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "T", "Pressure", "E", "Beta", "Mach_num", "Mgs_mach_num", "AE_INDEX", "SYM_H", "PC_N_INDEX"];
     const F = [9999.99, 9999.99, 9999.99, 9999.99, 99999.9, 999.99, 9999999, 99.99, 999.99, 999.99, 999.9, 99.9, 99999, 99999, 999.99];
-    const [r2, r1] = await track("OMNI window", Promise.all([hapi("OMNI_HRO2_1MIN", P, a - 3600e3, b + 3600e3, true).catch(() => null),
+    // HRO2 has no PC index (the Na/Np ratio sits in its place) and CDAWeb refuses a request that names a parameter the
+    // dataset lacks: HRO2 is asked without it, and the PC index of an HRO2 minute is HRO's own (OmniPanel.omniPCN)
+    const kPC = P.indexOf("PC_N_INDEX"), P2 = P.filter((_, k) => k !== kPC);
+    const [r2, r1] = await track("OMNI window", Promise.all([hapi("OMNI_HRO2_1MIN", P2, a - 3600e3, b + 3600e3, true).catch(() => null),
                                                              hapi("OMNI_HRO_1MIN", P, a - 3600e3, b + 3600e3, true)]));
     // HRO2 where it has the minute, HRO filling its ends (OmniPanel)
     let r = r1;
     if (r2 && r2.n) {
-      const t2 = new Set(Array.from(r2.t, x => Math.round(x))), keep = [];
+      const at1 = new Map(Array.from(r1.t, (x, i) => [Math.round(x), i])), keep = [];
+      const t2 = new Set(Array.from(r2.t, x => Math.round(x)));
       for (let i = 0; i < r1.n; i++) if (!t2.has(Math.round(r1.t[i]))) keep.push(i);
       const idx = Array.from({ length: r2.n }, (_, i) => [r2.t[i], 2, i]).concat(keep.map(i => [r1.t[i], 1, i])).sort((p, q) => p[0] - q[0]);
-      r = { n: idx.length, t: Float64Array.from(idx, x => x[0]), cols: P.map((_, k) => Float64Array.from(idx, ([, w, i]) => (w === 2 ? r2 : r1).cols[k][i])) };
+      const from2 = (k, i) => {
+        if (k !== kPC) return r2.cols[k > kPC ? k - 1 : k][i];
+        const j = at1.get(Math.round(r2.t[i]));
+        return j === undefined ? NaN : r1.cols[kPC][j];
+      };
+      r = { n: idx.length, t: Float64Array.from(idx, x => x[0]), cols: P.map((_, k) => Float64Array.from(idx, ([, w, i]) => (w === 2 ? from2(k, i) : r1.cols[k][i]))) };
     }
     r.t = Float64Array.from(r.t, x => x + 30);                    // each record at the middle of its minute
     const c = P.map((_, k) => fillNaN(r.cols[k], F[k]));
@@ -1111,8 +1120,8 @@
         const tK = fc.cols[5][i];
         rows.push([fc.t[i], fc.cols[4][i], fc.cols[0][i], fc.cols[1][i], fc.cols[2][i], Math.hypot(fc.cols[0][i], fc.cols[1][i], fc.cols[2][i]), tK > 0 ? tK * KELVIN_EV : thermalEV(fc.cols[3][i])]);
       }
-      // NCEI's Space Weather Portal (Helios's spot: m1m / f1m_dscovr) where CDAWeb stops: its 1-min MAG runs to within days
-      // of now, its Faraday cup past 2019-06; columns in the dataset's order; quality 2 (error) dropped
+      // NCEI's Space Weather Portal (Helios's spot: m1m / f1m_dscovr) where CDAWeb has none: its Faraday cup runs past 2019-06
+      // (read 2026-12-20: NCEI's 1-min products end 2026-06-29, CDAWeb's MAG 2026-10-23); columns in the dataset's order; quality 2 (error) dropped
       const ok = (x) => isFinite(x) && Math.abs(x) < 1e20;
       if (!B || !B.t.length) {
         const r = await ncei("m1m_dscovr", ["bx_gse", "by_gse", "bz_gse", "overall_quality"], a, b).catch(() => nil), keep = [];
@@ -1142,7 +1151,7 @@
     }
     track(`${name} (L1)`, Promise.resolve(sv.fgm || sv.dis ? {} : { empty: true }));
     return { sv, bu: null, kind: "l1", label: name, empty: !sv.fgm && !sv.dis,
-             notes: `${name} at L1 via CDAWeb HAPI, live, at the spacecraft's own time (not shifted to Earth). ${key === "dscovr" ? (spot ? "Partly from NOAA/NCEI's Space Weather Portal (1-min MAG / Faraday cup), which runs to within days of now — CDAWeb's 1-s MAG lags about a month and its Faraday-cup plasma stops 2019-06-27. Quality-flagged samples are dropped." : "CDAWeb's 1-s MAG and, for 2016-06 to 2019-06, its Faraday-cup plasma; NCEI's 1-min products where those stop.") : key === "ace" ? "SWE H0 plasma ends 2024-07-09; the K0 browse products cover 2017-07 onward." : "SWE H1 non-linear proton fits, K0 where they stop."}` };
+             notes: `${name} at L1 via CDAWeb HAPI, live, at the spacecraft's own time (not shifted to Earth). ${key === "dscovr" ? (spot ? "Partly from NOAA/NCEI's Space Weather Portal (1-min MAG and Faraday cup), where CDAWeb has none. CDAWeb's Faraday-cup plasma stops 2019-06-27. Quality-flagged samples are dropped." : "CDAWeb's 1-s MAG and, for 2016-06 to 2019-06, its Faraday-cup plasma; NCEI's 1-min products where those stop.") : key === "ace" ? "SWE H0 plasma ends 2024-07-09; the K0 browse products cover 2017-07 onward." : "SWE H1 non-linear proton fits, K0 where they stop."}` };
   }
 
   // ───────────────────────── SOLAR-1 and IMAP, the newest L1 monitors ─────────────────────────
@@ -1194,7 +1203,7 @@
   }
   const vRows = (frame, names) => ({ title: `Proton velocity  V (${frame})`, lines: names.map((nm, c) => ({ ds: "dis", name: "v", c, color: ["#001af2", "#008000", "#d90d0d"][c], label: nm, vec: true })) });
   /** SOLAR-1 (SWFO-L1), as Helios's fetchSolar1: NOAA's real-time feed for the last day (its own rows, GSE); else the
-   *  MAG L3 1-minute field from NOAA/NCEI's Space Weather Portal (from April 2026; SWiPS plasma is not archived yet);
+   *  MAG L3 1-minute field from NOAA/NCEI's Space Weather Portal (science product from 2026-01-16 with gaps, operational from 2026-04-01, read 2026-12-20; SWiPS plasma is not archived yet);
    *  else, within a week, SWPC's propagated product (L1 times, GSM, from SWPC's active monitor). */
   async function solar1Window() {
     const [a, b] = window_, nil = { t: [], cols: [], n: 0 }, relabel = {};
@@ -1209,7 +1218,7 @@
         for (let i = 0; i < r.n; i++) { const xyz = [0, 1, 2].map(c => r.cols[c][i]); if (xyz.every(x => isFinite(x) && Math.abs(x) < 1e4)) Bv.push([r.t[i], ...xyz]); }
         if (Bv.length) break;
       }
-      if (Bv.length) note = `MAG L3 1-minute field (GSE) from NOAA/NCEI's Space Weather Portal, the mission archive (April 2026 on). SWiPS plasma is not archived yet${P.length ? "" : ", so density, velocity and temperature appear only for the last day, from NOAA's real-time feed"}.`;
+      if (Bv.length) note = `MAG L3 1-minute field (GSE) from NOAA/NCEI's Space Weather Portal, the mission archive (from mid-January 2026, with gaps before April). SWiPS plasma is not archived yet${P.length ? "" : ", so density, velocity and temperature appear only for the last day, from NOAA's real-time feed"}.`;
     }
     if (!Bv.length && !P.length && b > Date.now() - 7 * 864e5) {
       // columns: time, speed, density, temperature, bx, by, bz, bt, vx, vy, vz (GSM), propagated time
@@ -1229,9 +1238,9 @@
     }
     const sv = l1Sets(Bv, P);
     return { sv, bu: null, kind: "l1", label: "SOLAR-1", relabel, empty: !sv.fgm && !sv.dis,
-             banner: !sv.fgm && !sv.dis ? "No SOLAR-1 data for this moment: NOAA/NCEI's archive starts 2026-04-01 and NOAA's live feeds reach back a day (1-minute) and a week (propagated)."
+             banner: !sv.fgm && !sv.dis ? "No SOLAR-1 data for this moment: NOAA/NCEI's archive starts 2026-01-16, with gaps before April, and NOAA's live feeds reach back a day (1-minute) and a week (propagated)."
                : !sv.dis ? "Field only: SOLAR-1's plasma (SWiPS) is not archived yet. NOAA's real-time feed carries it for the last day." : null,
-             notes: `SOLAR-1 (formerly SWFO-L1, NOAA) at L1, at the spacecraft's own time (not shifted to Earth). ${note || "No SOLAR-1 data for this interval: NOAA/NCEI's archive starts 2026-04-01, NOAA's live feeds reach back a day (1-minute) and a week (propagated), and CDAWeb carries only its position."}` };
+             notes: `SOLAR-1 (formerly SWFO-L1, NOAA) at L1, at the spacecraft's own time (not shifted to Earth). ${note || "No SOLAR-1 data for this interval: NOAA/NCEI's archive starts 2026-01-16, with gaps before April, NOAA's live feeds reach back a day (1-minute) and a week (propagated), and CDAWeb carries only its position."}` };
   }
   // The Sun's rotation pole (IAU: RA 286.13°, Dec 63.87°, J2000) and Earth's distance from the Sun, km (Astronomical
   // Almanac, low precision).
@@ -2012,7 +2021,7 @@
       `CDAWeb's ions end on ${(cov[aci] ? iso(cov[aci][1]) : N === 1 ? "2025-12-31" : "2026-02-27").slice(0, 10)}. Helios reads later ions, and the ions' pitch angles, from the University of Iowa's TRACERS portal. That portal does not accept requests from a web page.`,
       sv.tsb ? "ΔB FAC: TRACERS-2's UCLA fluxgate (preliminary), the IGRF field removed, in field-aligned axes, 16 samples a second." : "",
       sv.jpar ? `j∥ = (1/μ₀v) dΔB_Y/dt, from the fluxgate's field-velocity-frame ΔB (Z along B, Y = Z × v), upward positive. The hemisphere is from the dipole latitude at SSCWeb's position. ${jNote}` : "",
-      N === 1 ? "CDAWeb publishes the magnetometer for TRACERS-2 only." : "",
+      N === 1 ? "CDAWeb publishes the fluxgate magnetometer (the DC field) for TRACERS-2 only." : "",
       "The pitch-angle panels, the precipitating energy flux and the EFI products are in the Helios app. TRACERS publishes no DC electric field and no plasma moments."].filter(Boolean).join(" ");
     return { sv, bu: null, kind: "tracers", label, empty, banner, notes };
   }
@@ -2414,7 +2423,7 @@
       { ds: "fgm", name: "b", c: 0, color: "#2a46d6", label: "H_{p}", vec: true }, { ds: "fgm", name: "b", c: 1, color: "#1e8a36", label: "H_{e}", vec: true },
       { ds: "fgm", name: "b", c: 2, color: "#d8282a", label: "H_{n}", vec: true }] };
     return { sv, bu: null, kind: "goes", label: `GOES-${sat}`, relabel, empty: !sv.fgm && !sv.gpro && !sv.gxrs && !sv.gdpro && !sv.gdele,
-             notes: `GOES-${sat} via LASP's Space Weather Portal (LaTiS), as Helios reads it. ${fromFeed ? `The field is the ${feedName}'s, in the payload Hp/He/Hn frame: GOES-${sat}'s own L2 magnetometer file is not available for this interval.` : `The field is GOES-${sat}'s own NOAA L2 1-minute product, in GSE.`} Integral particle fluxes exist only as the ${feedName}, which may be another satellite.` +
+             notes: `GOES-${sat} via LASP's Space Weather Portal (LaTiS), as Helios reads it. ${fromFeed ? `The field is the ${feedName}'s, in the payload Hp/He/Hn frame: GOES-${sat}'s own L2 magnetometer file did not come from LASP's portal for this interval. The feed's field is from the satellite SWPC had on that feed, which may not be GOES-${sat}.` : `The field is GOES-${sat}'s own NOAA L2 1-minute product, in GSE.`} Integral particle fluxes exist only as the ${feedName}, which may be another satellite.` +
                     (xFeed ? ` The X-rays are SWPC's real-time ${xFeed}-feed record from GOES-${sat} (electron-corrected): NOAA's per-satellite L2 file has not reached this interval yet.` : "") +
                     (DP || DE ? ` The differential fluxes are SWPC's real-time ${pf}-feed products (SEISS SGPS protons, MPS-HI electrons), kept for 7 days only, so they appear for recent moments alone; each is named by the satellite that served it.` : "") };
   }
@@ -2528,16 +2537,22 @@
           if (ws > 0) omni[k] = s / ws;
         }
         const order = E.map((e, k) => [e, k]).filter(([e]) => isFinite(e)).sort((p, q) => p[0] - q[0]).map(x => x[1]);
-        if (!order.length) continue;
-        if (!tabs.length) tabs.push(order.map(k => +E[k].toFixed(1)));          // the first good record's valid levels
-        const Fs = tabs[0].map((_, j) => (j < order.length ? omni[order[j]] : NaN));
-        T.push(sec(ms)); rows.push(Fs); eidx.push(0);
+        if (order.length < 2) continue;
+        // PEACE carries its sweep per record and changes it with the mode: each record is labeled by its own valid
+        // levels (ClusterCIS.peaceSpectrogram). Until 2026-12-20 every record took the first record's energies.
+        const tab = order.map(k => +E[k].toFixed(1)), key = tab.join();
+        if (!keys.has(key)) { if (tabs.length >= 250) continue; keys.set(key, tabs.length); tabs.push(tab); }
+        T.push(sec(ms)); rows.push(order.map(k => omni[k])); eidx.push(keys.get(key));
       }
     }
     if (!T.length) return null;
-    const n = T.length, nc = tabs[0].length, flux = new Float32Array(n * nc);
-    rows.forEach((r, i) => { for (let k = 0; k < nc; k++) flux[i * nc + k] = r[k]; });
-    return set({ t: [Float32Array.from(T), 1], spec: [spec8(flux, n, nc, "des"), nc], etab: [Float32Array.from(tabs.flat()), nc], eidx: [Uint8Array.from(eidx), 1] });
+    const n = T.length, nc = Math.max(...tabs.map(tb => tb.length)), flux = new Float32Array(n * nc).fill(NaN);
+    rows.forEach((r, i) => { for (let k = 0; k < r.length; k++) flux[i * nc + k] = r[k]; });
+    const etab = new Float32Array(tabs.length * nc);              // a shorter sweep is padded past its top level, as THEMIS's
+    tabs.forEach((tb, j) => { for (let c = 0; c < nc; c++) etab[j * nc + c] = c < tb.length ? tb[c] : tb[tb.length - 1] * (1 + 1e-3 * (c - tb.length + 1)); });
+    const S = set({ t: [Float32Array.from(T), 1], spec: [spec8(flux, n, nc, "des"), nc], etab: [etab, nc], eidx: [Uint8Array.from(eidx), 1] });
+    if (tabs.some(tb => tb.length < nc)) S.etabN = tabs.map(tb => tb.length);
+    return S;
   }
 
   // ───────────────────────── frames and the Sun ─────────────────────────
@@ -2917,7 +2932,8 @@
     // Helios's FleetClient `until`: craft that have stopped flying are not drawn past their last science, whatever
     // SSCWeb's ephemeris still holds. Cluster's FGM stops 2024-09 on all four as the quartet is deorbited; the Van Allen
     // Probes were switched off in October 2019; Geotail ended on 2022-11-28.
-    const FLEET_UNTIL = { cluster1: Date.UTC(2024, 9, 1), cluster2: Date.UTC(2024, 9, 1), cluster3: Date.UTC(2024, 9, 1), cluster4: Date.UTC(2024, 9, 1),
+    // Cluster-2 (Salsa) reentered on 2024-09-08 at 18:47 UTC (ESA); SSCWeb's file for it runs on to 2024-09-30.
+    const FLEET_UNTIL = { cluster1: Date.UTC(2024, 9, 1), cluster2: Date.UTC(2024, 8, 8, 18, 47), cluster3: Date.UTC(2024, 9, 1), cluster4: Date.UTC(2024, 9, 1),
                           rbspa: Date.UTC(2019, 10, 1), rbspb: Date.UTC(2019, 10, 1), geotail: Date.UTC(2022, 11, 1) };
     const fleet = [];
     for (const [id, name, cat, m] of FLEET) {
@@ -3453,6 +3469,7 @@
      *  queue, relay and cache — times in ms, rows back in s after T0 — and MMS1–4's MEC positions as the page holds
      *  them ({ n: { t, r: [[x, y, z] km GSE] } }; SSCWeb's where MEC has not reached the moment). */
     hapi: (id, params, a, b, label) => track(label || id, hapi(id, params, a, b, true)),
+    fgmClean,                                               // the LMN and formation tools read the other probes' FGM the same way
     /** The same through CDPP/AMDA's HAPI server: one parameter, or "" for every column (the Mercury rung's MESSENGER). */
     amda: (id, param, a, b, label) => track(label || id, amda(id, param, a, b)),
     positions: () => mec().then((got) => Object.fromEntries(got.map((g, k) => [k + 1, g && g.n ? { t: g.t, r: Array.from({ length: g.n }, (_, i) => [g.cols[0][i], g.cols[1][i], g.cols[2][i]]), computed: !!got[0].computed } : null]))),

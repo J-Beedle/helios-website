@@ -58,9 +58,10 @@
     /** One FPI or FGM product: burst over [a, b], else its survey/fast product. */
     async function product(k, a, b, kind) {
       const sc = `mms${k}`, H = (id, p, label) => ctx.SRC.hapi(id, p, ms(a), ms(b), label).catch(() => ({ n: 0 }));
-      if (kind === "fgm") {
-        let r = await H(`MMS${k}_FGM_BRST_L2@0`, [`${sc}_fgm_b_gse_brst_l2`], `MMS${k} burst FGM (formation)`), burst = true;
-        if (!r.n || r.n < 8) { r = await H(`MMS${k}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2`], `MMS${k} FGM (formation)`); burst = false; }
+      if (kind === "fgm") {                                  // with the team's flag: a flagged row loses its vector (hso-live.js fgmClean)
+        const F = (id, m, label) => ctx.SRC.hapi(id, [`${sc}_fgm_b_gse_${m}_l2`, `${sc}_fgm_flag_${m}_l2`], ms(a), ms(b), label).then(ctx.SRC.fgmClean).catch(() => ({ n: 0 }));
+        let r = await F(`MMS${k}_FGM_BRST_L2@0`, "brst", `MMS${k} burst FGM (formation)`), burst = true;
+        if (!r.n || r.n < 8) { r = await F(`MMS${k}_FGM_SRVY_L2@0`, "srvy", `MMS${k} FGM (formation)`); burst = false; }
         return { b: rows3(r, 0), burst };
       }
       const sp = kind, P = (m) => [`${sc}_${sp}_numberdensity_${m}`, `${sc}_${sp}_bulkv_gse_${m}`, `${sc}_${sp}_bulkv_spintone_gse_${m}`];
@@ -118,7 +119,7 @@
     }
     function describeCadence(P) {
       const nb = P.filter(s => s && s.burstB).length, nj = P.filter(s => s && s.ne && s.burstJ).length, withJ = P.filter(s => s && s.ne).length;
-      return `B ${nb === 4 ? "burst 128 Hz" : nb ? `burst on ${nb}/4, else survey` : "survey"} · J ${withJ === 0 ? "none" : nj === withJ ? "burst 30 ms" : nj ? `burst on ${nj}/${withJ}, else fast 4.5 s` : "fast 4.5 s"} on ${withJ}/4`
+      return `B ${nb === 4 ? "burst 128 Hz" : nb ? `burst on ${nb}/4, else survey` : "survey"} · J ${withJ === 0 ? "none" : nj === withJ ? "burst (DES 30 ms, DIS 150 ms)" : nj ? `burst on ${nj}/${withJ}, else fast 4.5 s` : "fast 4.5 s"} on ${withJ}/4`
         + (P.some(s => s && s.reused) ? ` · MMS${W.n}'s B and electrons from this window` : "");
     }
     const covers = (t) => F.win && t >= F.win[0] + EDGE && t <= F.win[1] - EDGE;
@@ -367,7 +368,7 @@
       h += `<div class="fx-read">${readoutsHTML()}</div>`;
       h += tk.dis("fx-adv", "Advanced", W.open.has("fx-adv"),
         tk.opt("Frame", tk.sel('data-fx="frame"', [["hybrid", "Hybrid MVA + MDD (4.5 s)"], ["mdd", "MDD at the instant"], ["panel", lmn ? `This window's LMN (${lmn.method})` : "This window's LMN (none yet)", !lmn], ["gse", "GSE"]], F.frame), "auto")
-        + tk.note("Hybrid: L from the minimum variance of all four probes' B (its largest-variance direction), N from the summed strongest gradient (MDD), over the 4.5 s about the instant — Denton et al.'s define_LMN. The fit itself is always solved in its own MDD frame.")
+        + tk.note("Hybrid: L from minimum variance analysis of all four probes' B (the direction of largest variance), N from the summed strongest gradient (MDD), over the 4.5 s about the instant — Denton et al.'s define_LMN. The fit itself is always solved in its own MDD frame.")
         + tk.opt("Model", tk.sel('data-fx="model"', MODEL_OPTS, F.model), "auto")
         + tk.opt("Smoothing", tk.sel('data-fx="smooth"', [[0, "none"], [0.15, "0.15 s"], [0.3, "0.3 s (the worked example)"], [0.6, "0.6 s"], [1, "1 s"]], F.smooth), "auto")
         + tk.ck('data-fx="applyF"', "Scale the plasma current by calc_f", F.applyF, "Denton et al. (2020) Prec.calc_f over 4.5 s: brings the plasma current to the curlometer's, on average")

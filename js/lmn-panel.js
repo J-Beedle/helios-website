@@ -70,8 +70,9 @@
       if (fgmMemo.has(key)) return fgmMemo.get(key);
       const ms = (t) => ctx.T0 + t * 1000, sc = `mms${k}`;
       const p = (async () => {
-        let r = await ctx.SRC.hapi(`MMS${k}_FGM_BRST_L2@0`, [`${sc}_fgm_b_gse_brst_l2`], ms(a), ms(b), `MMS${k} burst FGM (LMN)`).catch(() => ({ n: 0 }));
-        if (!r.n || r.n < 8) r = await ctx.SRC.hapi(`MMS${k}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2`], ms(a), ms(b), `MMS${k} FGM (LMN)`).catch(() => ({ n: 0 }));
+        // with the team's flag, as the window's own FGM is read: a flagged row loses its vector (hso-live.js fgmClean)
+        let r = await ctx.SRC.hapi(`MMS${k}_FGM_BRST_L2@0`, [`${sc}_fgm_b_gse_brst_l2`, `${sc}_fgm_flag_brst_l2`], ms(a), ms(b), `MMS${k} burst FGM (LMN)`).then(ctx.SRC.fgmClean).catch(() => ({ n: 0 }));
+        if (!r.n || r.n < 8) r = await ctx.SRC.hapi(`MMS${k}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2`, `${sc}_fgm_flag_srvy_l2`], ms(a), ms(b), `MMS${k} FGM (LMN)`).then(ctx.SRC.fgmClean).catch(() => ({ n: 0 }));
         const out = [];
         for (let i = 0; i < (r.n || 0); i++) { const x = r.cols[0][i], y = r.cols[1][i], z = r.cols[2][i]; if (isFinite(x) && isFinite(y) && isFinite(z)) out.push({ t: r.t[i], x, y, z }); }
         return out;
@@ -424,7 +425,7 @@
         const fl = d.calibrationFloor, ev = d.eigenvalues.map(x => x / fl), low = ev[1] < 10;
         q.push(`<p class="lx-q${low ? " gold" : ""}">λ = ${ev.map(x => fmtSig(x, 3)).join(", ")} λ₀ — ${low ? "λ₂ under 10 λ₀, so L and M are limited by FGM calibration" : "every eigenvalue well above the calibration floor"}</p>`);
       }
-      if (f.native === false) q.push(`<p class="lx-q gold">From the displayed B — native FGM was unavailable</p>`);
+      if (f.native === false) q.push(`<p class="lx-q gold">From the displayed B: the interval is not all burst FGM</p>`);
       h += `<div class="tk-col">${q.join("")}${d && d.notes && d.notes.length ? `<div class="lx-notes">${d.notes.map(n => `<p>· ${esc(n)}</p>`).join("")}</div>` : ""}</div>`;
       h += `<div class="tk-col">${f.source || (d && d.method === "combined") ? "" : `<button class="tk-btn" data-act="lx-adjust" title="Open a draft below — the figure keeps this frame until the new one applies">Adjust method or interval…</button>`}`
         + `<div class="tk-links">${tk.link("lx-copy", L.copied ? "✓ Copied" : "Copy axes", "Copy L/M/N in GSE")}${tk.link("lx-flipL", "⇆ Flip L", "Reverse L (and M), keeping the frame right-handed")}${tk.link("lx-flipN", "⇅ Flip N", "Reverse N (and M), keeping the frame right-handed")}</div>`

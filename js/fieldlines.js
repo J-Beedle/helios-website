@@ -340,7 +340,7 @@
   // the worker: { id, jobs: [{ key, ms, geo, kp, seeds: [{ id, gse }] } | { key, ms, geo, kp, ref: true }] }
   //   → { id, results: { key: { lines: { craftId: line }, model, tiltDeg } | { ref: [line], model, tiltDeg } } }
   if (typeof importScripts === "function" && typeof window === "undefined") {
-    importScripts("igrf14.js");
+    importScripts("igrf14.js?v=39");
     self.onmessage = (ev) => {
       const { id, jobs } = ev.data, results = {};
       for (const j of jobs) {
