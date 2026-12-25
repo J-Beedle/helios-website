@@ -473,8 +473,9 @@
 
   // ───────────────────────── MRO: Horizons states every 6 hours, bundled, flown between ─────────────────────────
   // assets/data/mro/ (tools/mro_data.js): one file a year, read when the page's moment needs it. Between two states 6 h
-  // apart, MRO is flown from each under Mars's degree-2 gravity and the two flights are blended (a smoothstep in time):
-  // within 3 km of Horizons' 5-minute states on the five days tools/mars_check.js holds, under a pixel at any zoom.
+  // apart, MRO is flown from each under Mars's gravity to degree 4 and the Sun, and the two flights are blended (a
+  // smoothstep in time): within 3 km of Horizons' 5-minute states on the seven days tools/mars_check.js holds, under a
+  // pixel at any zoom. Past MRO Navigation's latest fit (index.json's predictedAfter) the states are its prediction.
   // Helios asks Horizons for 10-minute states instead (MarsSystemClient.mro); a page cannot.
   const MRO_ARRIVED = Date.UTC(2006, 2, 10, 21, 24);     // Mars orbit insertion, 2006-03-10 21:24 UTC (NASA)
   const MRO_STEP = 6 * 3600e3, MRO_NODE = 120, MRO_SPAN = 6 * 3600, MRO_H = 20;
@@ -746,11 +747,14 @@
       moons.push({ key: m, name: MOON[m].name, pos: st ? toMso(st.r) : null, km: st ? len(st.r) : null, orbit: st ? ellipse(st.r, st.v).map(toMso) : [] });
     }
     const mv = maven(ms), earth = earthFromMars(ms), au = len(earth), ss = subsolar(ms), mo = mro(ms), tw = tianwen(ms);
-    // each rover where its traverse puts it on its sol at ms; none before landing or before its traverse is in
+    // each rover where its traverse puts it on its sol at ms, none before landing. While its traverse is not in, at its
+    // landing site (both rovers have stayed within 15 km of theirs, 0.005 R_M), with `route` saying so: "loading" or "failed"
     const rovers = [];
     for (const k of Object.keys(ROVERS)) {
-      const s = sol(k, ms), w = s == null ? null : waypoint(k, s);
-      if (w) rovers.push({ key: k, name: ROVERS[k].name, color: ROVERS[k].color, sol: s, wp: w, pos: surface(b2m, w.lat, w.lon) });
+      const R = ROVERS[k], s = sol(k, ms), at = s == null ? null : waypoint(k, s);
+      if (s == null) continue;
+      const w = at || { sol: 0, lat: R.lat, lon: R.lon, dist: null, landing: true };
+      rovers.push({ key: k, name: R.name, color: R.color, sol: s, wp: w, pos: surface(b2m, w.lat, w.lon), route: at ? "ready" : TR[k].state === "failed" || TR[k].state === "none" ? "failed" : "loading" });
     }
     return {
       ms, model, mso: F, bodyToMso: b2m, bs: WIRES.bs, mpb: WIRES.mpb, sheathMid: WIRES.mid, fade: FADE,
@@ -780,7 +784,7 @@
     modelOf, wire, standoff, terminator, qRadius, profile, aberratedAxes, conicRho,
     load, get ready() { return !!DATA; }, coverage, moon, ellipse, local,
     /** A state y ([x, y, z km, vx, vy, vz km/s], ecliptic J2000) at t (ms) flown to each of `times` (ms, in order away
-     *  from t) under Mars's J2, C22 and S22 and the Sun, in steps of at most h s (tools/tianwen_data.js). */
+     *  from t) under Mars's gravity to degree 4 and the Sun, in steps of at most h s (tools/tianwen_data.js). */
     fly: (y, t, times, h = 60) => flyThrough(y, t, times, spin(t), h),
     loadMaven, maven, mavenOrbit, mavenAbsence, get mavenState() { return MV.state; }, get mavenPeriod() { return MV.period; },
     loadMro, mro, mroAbsence, mroOrbitInfo, get mroState() { return MR.state; }, get mroIndex() { return MR.index; },

@@ -741,19 +741,20 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 /* the Mars imagery windows (Helios's MarsRoverWindow and MROWindow, on the SDO window's pattern): the place and the sol,
    the cameras as chips, one frame on black, the sol's or the day's frames as a strip, and where the pixels came from */
 .mw-head { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 6px 10px; background: #1f2025; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-.mw-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.mw-id { flex: 1; min-width: 0; }
-.mw-id p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mw-l1 { display: flex; align-items: baseline; gap: 7px; font: 400 12px/1.25 ui-monospace, "SF Mono", Menlo, monospace; color: #a9adb6; }
+/* the place and the clock beside Follow and ↻, the line of facts under them at the window's full width */
+.mw-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 8px; }
+.mw-id { display: contents; }
+.mw-id p { margin: 0; min-width: 0; }
+.mw-fact { display: inline-block; max-width: 100%; }        /* a line of facts breaks between two of them */
+.mw-l1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; font: 400 12px/1.25 ui-monospace, "SF Mono", Menlo, monospace; color: #a9adb6; }
 .mw-l1 i { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 .mw-l1 b { flex: none; font-size: 14px; font-weight: 700; color: #f4f5f7; }
-.mw-l1 span { overflow: hidden; text-overflow: ellipsis; }
+.mw-l1 span { min-width: 0; }
 .mw-l1 span.ui { font: 400 12px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
-.mw-l2 { margin-top: 1px !important; font: 400 10.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: #7d818b; }
+.mw-l2 { grid-column: 1 / -1; grid-row: 2; font: 400 10.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: #7d818b; }
 .mw-follow { flex: none; display: inline-flex; align-items: center; gap: 4px; color: #a9adb6; font-size: 11px; white-space: nowrap; cursor: pointer; }
 .mw-follow input { margin: 0; }
 .mw-row .fw-ic { flex: none; }
-.mw-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .mw-chips[hidden] { display: none; }
 .mw-chips button { flex: none; white-space: nowrap; }
 .mw-chips small { margin-left: 4px; font: 400 9.5px/1 ui-monospace, "SF Mono", Menlo, monospace; color: #7d818b; }
@@ -761,26 +762,34 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .mw-body { overflow: hidden; }
 .mw-frame { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
 .mw-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.mw-cap { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); box-sizing: border-box; margin: 0; display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: rgba(255, 255, 255, 0.85); font: 400 10.5px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
-.mw-cap span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-cap { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); box-sizing: border-box; margin: 0; display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: rgba(255, 255, 255, 0.85); font: 400 10.5px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
+.mw-ct { min-width: 0; }
 .mw-cap a { flex: none; display: grid; color: inherit; }
 .mw-cap svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .mw-idx { position: absolute; right: 6px; top: 6px; margin: 0; padding: 2px 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.5); color: rgba(255, 255, 255, 0.75); font: 600 9.5px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
 .mw-note { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 420px; padding: 0 16px; text-align: center; }
 .mw-note b { color: #a9adb6; font-size: 12px; font-weight: 600; }
 .mw-note span { color: #7d818b; font-size: 11px; line-height: 1.35; }
-.mw-again { padding: 3px 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 5px; background: rgba(255, 255, 255, 0.07); color: #e3e3eb; font-size: 11px; cursor: pointer; }
-.mw-again:hover { background: rgba(255, 255, 255, 0.12); }
+/* a picture on its way: the spinner lies under it, and shows after a moment */
+.mw-wait, .mw-wait + img { grid-area: 1 / 1; }
+.mw-wait + img { position: relative; }
+.mw-wait { animation: mw-late 0.01s 0.3s both; }
+@keyframes mw-late { from { opacity: 0; } to { opacity: 1; } }
+.mw-again, .mw-retry { padding: 3px 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 5px; background: rgba(255, 255, 255, 0.07); color: #e3e3eb; font-size: 11px; cursor: pointer; }
+.mw-again:hover, .mw-retry:hover { background: rgba(255, 255, 255, 0.12); }
 .mw-strip { flex: none; display: flex; gap: 5px; height: 78px; box-sizing: border-box; padding: 6px 8px; overflow-x: auto; overflow-y: hidden; background: #16171b; border-top: 1px solid rgba(255, 255, 255, 0.08); scrollbar-width: thin; }
 .mw-strip:empty { height: 0; padding: 0; border: 0; }
 .mw-strip button { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 70px; padding: 0; border: 0; background: none; cursor: pointer; }
 .mw-th { display: block; width: 70px; height: 52px; box-sizing: border-box; overflow: hidden; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.1); background: #0e0e11; }
 .mw-th img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mw-th i { display: grid; place-items: center; height: 100%; color: #7d818b; font: 400 9px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
 .mw-strip button[aria-selected="true"] .mw-th { border: 2px solid var(--tint); }
 .mw-tc { width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: #7d818b; font: 400 9px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
 .mw-strip button[aria-selected="true"] .mw-tc { color: #f4f5f7; }
-.mw-ftext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.mw-wx { margin: 0; color: #e3e3eb; font: 400 10px/1.25 ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the footer: the weather on a line of its own, then the words with the source beside them, or under them on a phone */
+.mw-foot { flex-wrap: wrap; gap: 3px 10px; }
+.mw-foot .sun-blurb { flex: 1 1 260px; -webkit-line-clamp: 4; }
+.mw-wx { flex: 1 0 100%; margin: 0; color: #e3e3eb; font: 400 10px/1.25 ui-monospace, "SF Mono", Menlo, monospace; }
 .mw-wx[hidden] { display: none; }
 .mw-wx.dim { color: #7d818b; }
 .fw-main .fw-body { min-width: 300px; }

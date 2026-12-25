@@ -12,7 +12,9 @@
      SPICE_spacecraft_MSO, which are rounded to three figures (10 km).
    - Earth from Mars: Helios's docs/MARS.md values from Horizons (399 from 500@499).
    - The boundaries: the standoffs and terminator radii the papers and Helios's MarsBoundariesTests give (docs/MARS.md §2.2).
-   - MRO (read 2026-12-21): the bundled 6-hour table in assets/data/mro/, flown to Horizons' 5-minute states on five days.
+   - MRO (read 2026-12-21; the last three days 2026-12-25): the bundled 6-hour table in assets/data/mro/, flown to
+     Horizons' 5-minute states on seven days. The last two are in MRO Navigation's prediction, so they move when Horizons
+     renews it: after tools/mro_data.js has run again, read them again as well.
    - The rovers: their sols and LMST against the stamps on NASA's raw images, and the traverse lookup.
    - Tianwen-1 (read 2026-12-21): the bundled daily orbits in assets/data/tianwen1/ against the MOMAG team's positions.
    - The gravity field: the flights' acceleration less Mars's mass and the Sun, against the gradient of a potential written
@@ -91,7 +93,7 @@ for (const [m, w, bsSS, bsTD, mpSS, mpTD] of [[T, "Trotignon", 1.63, 2.63, 1.25,
   const dir = path.join(root, "assets/data/mro"), index = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8")), years = {};
   for (const y of index.years) years[y] = JSON.parse(fs.readFileSync(path.join(dir, `${y}.json`), "utf8"));
   M.useMro(index, years);
-  const MRO = [[1149131100000,5746.233,-10741.592,24700.268],[1149153900000,1417.037,3101.045,-2510.182],[1149180300000,12004.380,-5197.176,25785.955],[1149206700000,-915.047,-11251.438,15446.896],[1149233100000,13542.278,247.689,19958.158],[1149258300000,5936.603,-10406.086,24458.797],[1275361500000,4.480,-2247.182,2922.524],[1275384300000,-1682.739,376.335,-3192.519],[1275410700000,-2418.322,-1089.108,-2481.088],[1275437100000,-2563.794,-2323.085,-1143.940],[1275463500000,-2080.834,-2979.002,444.019],[1275488700000,1629.647,-521.904,3272.156],[1519873500000,1449.211,-2664.052,2094.286],[1519896300000,-1779.430,433.549,-3133.002],[1519922700000,-1504.402,-1365.030,-3010.977],[1519949100000,-859.448,-2799.012,-2170.015],[1519975500000,2.621,-3572.055,-789.445],[1520000700000,1814.954,-591.097,3162.783],[1716174300000,827.785,-518.726,3557.530],[1716197100000,1468.582,1605.104,-2923.264],[1716223500000,2645.917,1910.085,-1652.962],[1716249900000,3220.626,1768.354,40.452],[1716276300000,3041.077,1213.949,1693.975],[1716301500000,-1194.972,-1543.401,3121.042],[1797303900000,3484.656,-1113.459,390.861],[1797326700000,-2790.643,992.344,2165.813],[1797353100000,-1484.273,610.450,3312.212],[1797379500000,163.042,102.008,3684.572],[1797405900000,1760.301,-427.238,3215.713],[1797431100000,2978.168,-997.637,-1879.135]];
+  const MRO = [[1149131100000,5746.233,-10741.592,24700.268],[1149153900000,1417.037,3101.045,-2510.182],[1149180300000,12004.380,-5197.176,25785.955],[1149206700000,-915.047,-11251.438,15446.896],[1149233100000,13542.278,247.689,19958.158],[1149258300000,5936.603,-10406.086,24458.797],[1275361500000,4.480,-2247.182,2922.524],[1275384300000,-1682.739,376.335,-3192.519],[1275410700000,-2418.322,-1089.108,-2481.088],[1275437100000,-2563.794,-2323.085,-1143.940],[1275463500000,-2080.834,-2979.002,444.019],[1275488700000,1629.647,-521.904,3272.156],[1519873500000,1449.211,-2664.052,2094.286],[1519896300000,-1779.430,433.549,-3133.002],[1519922700000,-1504.402,-1365.030,-3010.977],[1519949100000,-859.448,-2799.012,-2170.015],[1519975500000,2.621,-3572.055,-789.445],[1520000700000,1814.954,-591.097,3162.783],[1716174300000,827.785,-518.726,3557.530],[1716197100000,1468.582,1605.104,-2923.264],[1716223500000,2645.917,1910.085,-1652.962],[1716249900000,3220.626,1768.354,40.452],[1716276300000,3041.077,1213.949,1693.975],[1716301500000,-1194.972,-1543.401,3121.042],[1797295800000,1293.261,-572.525,-3354.259],[1797312600000,-1151.270,522.297,3459.799],[1797329400000,1135.507,-516.193,-3418.528],[1797346200000,-967.359,458.205,3525.587],[1797363000000,969.341,-451.354,-3476.993],[1805331000000,-2829.213,-606.276,-2194.345],[1805347800000,2880.672,621.442,2218.831],[1805364600000,-2901.561,-698.135,-2074.118],[1805381400000,2960.278,725.433,2076.707],[1805398200000,-2968.226,-785.185,-1943.752],[1809564600000,-2228.330,-679.450,-2781.775],[1809581400000,2276.691,734.917,2812.739],[1809598200000,-2282.854,-837.845,-2695.023],[1809615000000,2323.611,867.749,2733.222],[1809631800000,-2324.154,-980.807,-2613.791]];
   let worst = 0;
   for (const [t, x, y, z] of MRO) {
     const s = M.mro(t), tag = `MRO ${new Date(t).toISOString().slice(0, 16)}`;
@@ -101,6 +103,11 @@ for (const [m, w, bsSS, bsTD, mpSS, mpTD] of [[T, "Trotignon", 1.63, 2.63, 1.25,
   }
   console.log(`     MRO: worst ${worst.toFixed(2)} km of ${MRO.length} instants`);
   ok("MRO before its arrival", M.mro(Date.UTC(2006, 2, 1)) === null ? 0 : 1, 0, 0);
+  { // the words "predicted" and the card's sentence go by predictedAfter: false before it, true from it on
+    const p = Date.parse(index.predictedAfter + "T00:00Z"), said = (t) => M.mroOrbitInfo(t).predicted === (t >= p) && M.scene(t).mro.predicted === (t >= p);
+    ok("MRO: predicted from predictedAfter on, and not before it", [p - 864e5, p - 60e3, p, p + 60e3, p + 30 * 864e5].every(said) ? 0 : 1, 0, 0);
+    ok("MRO: the prediction starts inside the table", p > Date.UTC(2026, 11, 1) && p < Date.parse(index.last.replace(" ", "T") + "Z") ? 0 : 1, 0, 0);
+  }
   ok("MRO past the table's end", M.mro(Date.parse(index.last.replace(" ", "T") + "Z") + 864e5) === null ? 0 : 1, 0, 0);
 }
 // The rovers' sols and local mean solar time at the landing meridian (Mars24), against the sol and the LMST NASA's
@@ -221,6 +228,54 @@ const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,107
     }
     ok(`the field's acceleration at ${alt} km altitude against the potential's gradient (60 points, largest ${mag.toExponential(2)} km/s²), worst`, worst * 1e6, 0, 1, " ppm");
   }
+}
+// The scene's rovers: at the landing site while a traverse is not in ("loading"), where it says once it is, none before landing.
+{
+  const at = (t) => Object.fromEntries(M.scene(t).rovers.map(r => [r.key, r]));
+  const P = at(Date.UTC(2022, 2, 10, 12)).perseverance, C = at(Date.UTC(2022, 2, 10, 12)).curiosity;
+  ok("rovers: Perseverance without its traverse is at its landing site, and says so", P && P.route === "loading" && P.wp.landing && P.wp.lat === M.ROVERS.perseverance.lat && P.sol === 375 ? 0 : 1, 0, 0);
+  ok("rovers: Curiosity is where its traverse puts it", C && C.route === "ready" && C.wp.sol === 20 && Math.abs(len(C.pos) - 1) < 1e-9 ? 0 : 1, 0, 0);
+  ok("rovers: before Perseverance landed there is only Curiosity", Object.keys(at(Date.UTC(2021, 1, 10))).join() === "curiosity" ? 0 : 1, 0, 0);
+  ok("rovers: none in 2010", M.scene(Date.UTC(2010, 0, 1)).rovers.length, 0, 0);
+}
+// The imagery windows' addresses (js/hso.js, taken from its source): every picture a feed gives must be at a host the
+// page's own policy (app.html, img-src) allows. The rows are from the feeds as they were on 2026-12-25; one or two sols of
+// every year of each mission were read then, and gave mars.jpl.nasa.gov (Curiosity, sol 0 to past sol 2780, 2012 to
+// mid-2020), mars.nasa.gov (the rest) and hirise.lpl.arizona.edu (every HiRISE picture) and no other host.
+{
+  const src = fs.readFileSync(path.join(root, "js/hso.js"), "utf8"), a = src.indexOf("  const nasaURL = "), b = src.indexOf("  /** Curiosity's REMS summaries by sol");
+  const F = a > 0 && b > a ? new Function(`${src.slice(a, b)}\nreturn { nasaURL, hiriseURL, parsePerseverance, parseCuriosity, parseHirise, ROVER_FEED };`)() : null;
+  ok("the windows' address rules are found in js/hso.js", F ? 0 : 1, 0, 0);
+  const rules = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(fs.readFileSync(path.join(root, "app.html"), "utf8"))[1].split(";").map(s => s.trim().split(/\s+/));
+  const allows = (kind, u) => { const r = rules.find(x => x[0] === kind); return !!r && typeof u === "string" && r.includes(new URL(u).origin); };
+  const same = (what, got, want) => { n++; const pass = got === want; if (!pass) bad++; console.log(`${pass ? "ok  " : "FAIL"} ${what}${pass ? "" : `: ${got} (expected ${want})`}`); };
+  const yes = (what, v) => same(what, !!v, true);
+  const J = "https://mars.jpl.nasa.gov/msl-raw-images/", N = "https://mars.nasa.gov/msl-raw-images/";
+  for (const [sol, day, file, host] of [[0, "2012-08-06T05:21:48.000Z", "msss/00000/mrdi/0000MD0000000000101504C00_DXXX.jpg", J], [1002, "2015-06-01T23:58:20.000Z", "msss/01002/mcam/1002ML0044400030305377C00_DXXX.jpg", J],
+    [2703, "2020-03-14T11:46:32.000Z", "msss/02703/mcam/2703MR0141690000405450E01_DXXX.jpg", J], [2780, "2020-06-01T15:35:53.000Z", "msss/02780/mcam/2780ML0145560010606352C00_DXXX.jpg", J],
+    [2882, "2020-09-14T12:59:05.000Z", "msss/02882/mcam/2882MR0150480040206001C00_DXXX.jpg", N], [5015, "2026-09-15T02:49:25.000Z", "msss/05015/mcam/5015MR1100140042600848C00_DXXX.jpg", N]]) {
+    const it = { imageid: path.basename(file, ".jpg"), sol, instrument: "MAST_LEFT", date_taken: day, url: host.replace("https", sol < 2882 ? "http" : "https") + file, https_url: host + file, link: "/raw_images/1", is_thumbnail: false };
+    const x = F.parseCuriosity({ items: [it], more: false }, sol).items[0];
+    same(`Curiosity sol ${sol}: the picture's address`, x && x.large, N + file);
+    yes(`Curiosity sol ${sol}: the policy allows it (and its thumbnail)`, x && allows("img-src", x.large) && allows("img-src", x.small));
+    same(`Curiosity sol ${sol}: its page at NASA`, x && x.page, "https://mars.nasa.gov/raw_images/1");
+  }
+  same("a host that only ends like NASA's is refused", F.nasaURL("https://mars.jpl.nasa.gov.example.org/a.jpg"), null);
+  same("http is refused", F.nasaURL("http://mars.jpl.nasa.gov/a.jpg"), null);
+  same("only the host is rewritten", F.nasaURL("https://mars.jpl.nasa.gov/x/https://mars.jpl.nasa.gov/a.jpg"), "https://mars.nasa.gov/x/https://mars.jpl.nasa.gov/a.jpg");
+  same("another NASA host stays", F.nasaURL("https://www.nasa.gov/a"), "https://www.nasa.gov/a");
+  const E = "https://mars.nasa.gov/mars2020-raw-images/pub/ods/surface/sol/00375/ids/edr/browse/zcam/ZR7_0375_0700242409_367EBY_N0110108ZCAM01016_0340LMJ01";
+  const p = F.parsePerseverance({ images: [{ imageid: "ZR7_0375_0700242409_367EBY_N0110108ZCAM01016_0340LMJ", sol: 375, title: "Mars Perseverance Sol 375: Right Mastcam-Z Camera", date_taken_utc: "2022-03-11T03:54:13.692",
+    image_files: { small: `${E}_320.jpg`, medium: `${E}_800.jpg`, large: `${E}_1200.jpg`, full_res: `${E}.png` }, camera: { instrument: "MCZ_RIGHT" }, link: "https://mars.nasa.gov/mars2020/multimedia/raw-images/ZR7_0375_0700242409_367EBY_N0110108ZCAM01016_0340LMJ", sample_type: "Full" }] }, 375)[0];
+  yes("Perseverance sol 375: the policy allows the picture and its thumbnail", p && allows("img-src", p.large) && allows("img-src", p.small));
+  const H = "https://hirise.lpl.arizona.edu/PDS/EXTRAS/RDR/ESP/ORB_073200_073299/ESP_073212_1060/ESP_073212_1060_COLOR";
+  const h = F.parseHirise({ ODEResults: { Products: { Product: { pdsid: "ESP_073212_1060_COLOR", Observation_time: "2022-03-10T00:15:51.021", Center_latitude: "-73.9", Center_longitude: "10", Product_files: { Product_file: [".abrowse.jpg", ".browse.jpg", ".JP2", ".thumb.jpg"].map(s => ({ URL: H + s })) } } } } })[0];
+  same("HiRISE: the browse image", h && h.browse, `${H}.browse.jpg`);
+  const R = "https://hirise.lpl.arizona.edu/PDS/EXTRAS/RDR/ESP/ORB_073200_073299/ESP_073220_2585/ESP_073220_2585_RED";
+  const g = F.parseHirise({ ODEResults: { Products: { Product: [{ pdsid: "ESP_073220_2585_RED", Observation_time: "2022-03-10T16:00:00.000", Product_files: { Product_file: [".NOMAP.browse.jpg", ".browse.jpg", ".NOMAP.thumb.jpg", ".thumb.jpg"].map(s => ({ URL: R + s })) } }] } } })[0];
+  same("HiRISE: the small thumbnail before the unprojected one", g && `${g.thumb} ${g.browse}`, `${R}.thumb.jpg ${R}.browse.jpg`);
+  yes("HiRISE: the policy allows it and its thumbnail", h && allows("img-src", h.browse) && allows("img-src", h.thumb));
+  yes("the policy allows the rovers' feeds and their traverses", ["perseverance", "curiosity"].every(k => allows("connect-src", F.ROVER_FEED[k](1, 0)) && allows("connect-src", M.ROVERS[k].traverse)));
 }
 console.log(bad ? `${bad} of ${n} FAILED` : `all ${n} passed`);
 process.exit(bad ? 1 : 0);

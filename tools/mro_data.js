@@ -4,10 +4,12 @@
    00:00 UT on 1 January, or at the start of the table, and its last at 00:00 UT on the next 1 January, so a moment is
    always between two states of one file), and index.json with the years and the table's ends. js/mars.js flies MRO
    between them (Mars's gravity to degree 4 and the Sun: within 3 km of Horizons' 5-minute states on the five days
-   tools/mars_check.js holds). In Mars orbit, Horizons' MRO table starts with aerobraking (2006-03-10 22:06 TDB) and
-   runs to about a month past the latest orbit fit. That last month is a planning prediction: run this again each month
-   (node tools/mro_data.js; it asks Horizons once a year of the table, three seconds apart, as Horizons answers a burst
-   of requests with empty replies). */
+   tools/mars_check.js holds). In Mars orbit, Horizons' MRO table starts with aerobraking (2006-03-10 22:06 TDB) and runs
+   past the latest orbit fit, as far as MRO Navigation has planned: two weeks past the day of reading on 2026-12-21, four
+   and a half months on 2026-12-25. What lies past the fit is a planning prediction and drifts: 2026-12-21's was 23 km off
+   2026-12-25's at its end, four weeks past its fit. So run this again each month (node tools/mro_data.js; it asks
+   Horizons once a year of the table, three seconds apart, as Horizons answers a burst of requests with empty replies),
+   then read tools/mars_check.js's two predicted days again. */
 "use strict";
 const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
 const FIRST = "2006-03-11 00:00", STEP_H = 6;

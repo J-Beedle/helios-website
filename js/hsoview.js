@@ -2305,6 +2305,11 @@
         `The gray rings are the orbits of Phobos and Deimos. The globe is the Viking map, turned to the moment by the IAU 2015 rotation model.</p>` +
         `<p class="jc-f">Globe: Viking MDIM 2.1 (USGS). MAVEN: SPICE positions in its key parameters, via CDAWeb. MRO, Phobos and Deimos: JPL Horizons, bundled with the page, because Horizons does not answer a web page directly. Tianwen-1: orbits derived from the Tianwen-1/MOMAG team's data files (USTC), bundled with the page. Rovers: NASA's MMGIS traverse maps.</p></div>`;
       root.appendChild(marsBox);
+      // on a phone, where the open card would lie over Mars itself, it starts folded to its title
+      if (window.matchMedia("(max-width: 760px), (max-height: 520px)").matches) {
+        const b = marsBox.querySelector(".jb-min");
+        b.closest(".hso-mars").classList.add("min"); b.textContent = "+"; b.title = "Show";
+      }
       marsBox.addEventListener("pointerdown", (e) => e.stopPropagation());
       marsBox.addEventListener("click", (e) => {
         const b = e.target.closest("button");
@@ -2518,8 +2523,9 @@
       for (const r of sc.rovers) {
         if (hidden(r.pos)) continue;
         const w = r.wp, where = `${Math.abs(w.lat).toFixed(2)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(2)}°E`;
+        const at = r.route === "ready" ? where : r.route === "failed" ? `${where}, its landing site (its route could not be loaded)` : `${where}, its landing site (its route is loading)`;
         marks.push({ p: r.pos, name: r.name, color: r.color, behind: false,
-                     title: `${r.name} · sol ${r.sol} · ${where} · open the raw images of sol ${r.sol}`, act: open(r.name, `${r.name}'s raw images of sol ${r.sol}`) });
+                     title: `${r.name} · sol ${r.sol} · ${at} · open the raw images of sol ${r.sol}`, act: open(r.name, `${r.name}'s raw images of sol ${r.sol}`) });
       }
       if (sc.mro) {
         const behind = hidden(sc.mro.pos), alt = `${sc.mro.alt.toFixed(0)} km altitude (|r| − 3389.5 km)${sc.mro.predicted ? ", predicted" : ""}`;
@@ -2598,6 +2604,12 @@
       else if (!sc.mro && sc.mroNote) mv += `<p class="jc-d">${sc.mroNote}</p>`;
       if (sc.tianwen) mv += `<p style="color:${rgba(MC.tw)}" title="The distance from Mars's center less the 3389.5-km mean radius. The orbit is derived for this page from the positions in the Tianwen-1/MOMAG team's data files (University of Science and Technology of China). It is not the team's product.">Tianwen-1 ${Math.round(sc.tianwen.alt).toLocaleString("en-US")} km altitude (|r| − 3389.5 km), from MOMAG data (USTC)</p>`;
       else if (sc.tianwenNote) mv += `<p class="jc-d">${sc.tianwenNote}</p>`;
+      // a rover whose route (NASA's MMGIS traverse) is not in yet, or did not come
+      for (const [route, one, two] of [["loading", (n) => `Loading ${n}'s route. Until then it is drawn at its landing site.`, "Loading the rovers' routes. Until then they are drawn at their landing sites."],
+                                       ["failed", (n) => `${n}'s route could not be loaded. It is drawn at its landing site.`, "The rovers' routes could not be loaded. They are drawn at their landing sites."]]) {
+        const list = sc.rovers.filter(r => r.route === route);
+        if (list.length) mv += `<p class="jc-d">${list.length > 1 ? two : one(list[0].name)}</p>`;
+      }
       if (marsFailed) mv += `<p class="jc-d">Phobos and Deimos could not be loaded.</p>`;
       else if (cov && !sc.moonsCovered) mv += `<p class="jc-d">The page's Phobos and Deimos table runs from ${new Date(cov[0]).toISOString().slice(0, 10)} to ${new Date(cov[1]).toISOString().slice(0, 10)}.</p>`;
       set(".jc-m", mv);
