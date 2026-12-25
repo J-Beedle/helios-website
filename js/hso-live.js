@@ -124,6 +124,26 @@
   }
   /** fetch, retried three times (1.5, 3, 6 s apart) on a network error, a 5xx/429 answer, or no answer within `wait` ms
    *  (CDAWeb sometimes sits on a request under load, then answers a retry in seconds). */
+  /** What a past moment needs from CDAWeb to open, and its sky with it. `ask` is given { signal, add } to pass on to hapi(). The request is
+   *  dropped, and the view opens without it, once CDAWeb has been silent for SILENT from the start, or for STALLED after its last answer or
+   *  bytes: long enough for a request it sits on to be asked again. (On 2026-12-21, and again on the 25th, CDAWeb took every request and
+   *  answered none: no past moment opened, so none of its sky pictures could be seen.) The present asks as it always did. */
+  const SILENT = 20e3, STALLED = 60e3;
+  let heard = 0;                                            // when CDAWeb last sent anything
+  function opening(ask) {
+    if (NOW) return ask({});
+    return new Promise((res, rej) => {
+      const ac = new AbortController(), from = Date.now();
+      let timer = 0;
+      const look = () => {
+        const left = (heard ? Math.max(from, heard) + STALLED : from + SILENT) - Date.now();
+        if (left > 0) { timer = setTimeout(look, left); return; }
+        ac.abort(); rej(new Error("CDAWeb does not answer"));
+      };
+      look();
+      ask({ signal: ac.signal, add: () => { heard = Date.now(); } }).then(res, rej).finally(() => clearTimeout(timer));
+    });
+  }
   async function get(url, init, wait = 45000, onBytes = null) {
     const outer = init && init.signal;                       // the caller's own cancel: at once, and no retry after it
     for (let k = 0; ; k++) {
@@ -132,6 +152,7 @@
       if (outer) outer.addEventListener("abort", () => ac.abort(), { once: true });
       try {
         const r = await fetch(url, Object.assign({}, init, { signal: ac.signal }));
+        if (url.startsWith(HAPI)) heard = Date.now();
         if (r.ok && onBytes && r.body) {                    // streamed, so a progress bar can follow it
           const rd = r.body.getReader(), parts = [];
           let n = 0;
@@ -2773,10 +2794,10 @@
     if (AT < MMS_SINCE) return (mecP = Promise.resolve(framesOnly(a, b)));
     if (NOW) return (mecP = mecFromSSC(a, b, k0, k1));      // the present: MEC's files are weeks away, so not asked
     mecP = Promise.all([
-      mec1P = track("MMS ephemeris (MEC)", hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
-        "mms1_mec_quat_eci_to_geo", "mms1_mec_quat_eci_to_sm", "mms1_mec_r_gse", "mms1_mec_quat_eci_to_gse"], a, b, 4)
+      mec1P = track("MMS ephemeris (MEC)", opening((P) => hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
+        "mms1_mec_quat_eci_to_geo", "mms1_mec_quat_eci_to_sm", "mms1_mec_r_gse", "mms1_mec_quat_eci_to_gse"], a, b, 4, undefined, P))
         .then(r => (r.n ? mecCols(r) : Object.assign(none, { empty: true })), () => Object.assign(none, { empty: true }))),
-      ...[2, 3, 4].map(n => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], k0, k1).catch(() => null)),
+      ...[2, 3, 4].map(n => opening((P) => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], k0, k1, undefined, undefined, P)).catch(() => null)),
     ]).then((got) => (got[0].n ? got : mecFromSSC(a, b, k0, k1)));
     return mecP;
   }
@@ -2869,8 +2890,11 @@
 
   async function context() {
     const [[m1], omni] = await Promise.all([mec(), NOW ? within(track(NOW_WIND, window.HSO_NOW.wind()), { t: new Float32Array(0), cols: {} })
-      : track("OMNI solar wind", hapi("OMNI_HRO_1MIN",
-      ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"], T0 - 3600e3, T0 + (SPAN + 3600) * 1000))]);
+      : track("OMNI solar wind", opening((P) => hapi("OMNI_HRO_1MIN",
+      ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"], T0 - 3600e3, T0 + (SPAN + 3600) * 1000, undefined, undefined, P)))
+        // CDAWeb not answering is no reason to keep the view shut: it opens as it does for a moment OMNI does not cover, and the
+        // data list names the request that failed (2026-12-21: no past moment opened while CDAWeb was down)
+        .catch(() => ({ t: new Float64Array(0), cols: [], n: 0 }))]);
     if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC (from 2015-09-01) nor SSCWeb has any. MMS launched in March 2015.");
     // MMS1's orbit, a point a minute across the overview, for the view's MMS1 marker (none before MMS)
     const ot = [], or = [];
@@ -2967,8 +2991,8 @@
   async function auroralDriver() {
     if (NOW) return { now: await within(track("Kp (NOAA SWPC)", window.HSO_NOW.kp().then((v) => { if (!v) throw new Error("NOAA SWPC's Kp did not load"); return v; })), null) };
     const end = T0 + SPAN * 1000, block = (ms, d) => (Math.floor(ms / KP_BLOCK) + d) * KP_BLOCK;
-    const index = (id) => hapi(id, ["AL_INDEX"], (minuteOf(T0) - 30) * MINUTE, (minuteOf(end) + 30) * MINUTE, true).then(alMinutes).catch(() => null);
-    const [k, hro2, hro] = await Promise.all([hapi("OMNI2_H0_MRG1HR", ["KP1800"], block(T0, 0) - 7200e3, block(end, 1) + 7200e3, true).catch(() => null),
+    const index = (id) => opening((P) => hapi(id, ["AL_INDEX"], (minuteOf(T0) - 30) * MINUTE, (minuteOf(end) + 30) * MINUTE, true, undefined, P)).then(alMinutes).catch(() => null);
+    const [k, hro2, hro] = await Promise.all([opening((P) => hapi("OMNI2_H0_MRG1HR", ["KP1800"], block(T0, 0) - 7200e3, block(end, 1) + 7200e3, true, undefined, P)).catch(() => null),
                                               index("OMNI_HRO2_1MIN"), index("OMNI_HRO_1MIN")]);
     return { k, hro2, hro };
   }
@@ -2994,16 +3018,16 @@
     // STEREO-A on the Sun rung: CDAWeb's hourly heliocentric position (COHOWeb's HELIO1HR: distance and Solar Ecliptic
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
-    const staP = track("STEREO-A position (CDAWeb HELIO1HR)", hapi("STA_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3)).catch(() => null);
+    const staP = track("STEREO-A position (CDAWeb HELIO1HR)", opening((P) => hapi("STA_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3, undefined, undefined, P))).catch(() => null);
     // STEREO-B the same way, while it flew (launch 2006-10-26; contact lost 2014-10-01): its COR1 and COR2 discs hang
     // on its own line of sight, so they need where it was.
     const stbP = AT >= Date.UTC(2006, 9, 26) && AT <= Date.UTC(2014, 9, 1)
-      ? track("STEREO-B position (CDAWeb HELIO1HR)", hapi("STB_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3)).catch(() => null) : Promise.resolve(null);
+      ? track("STEREO-B position (CDAWeb HELIO1HR)", opening((P) => hapi("STB_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3, undefined, undefined, P))).catch(() => null) : Promise.resolve(null);
     // Parker Solar Probe the same way (PSP_HELIO1HR_POSITION, predicted to 2029-01 as of 2026-11-27): ±50 hours, for the
     // position at the moment and the velocity its osculating orbit needs (pspOrbit)
     // Solar Orbiter the same way (SOLO_HELIO1HR_POSITION), from its launch
-    const soloP = AT >= SOLO_LAUNCH ? track("Solar Orbiter position (CDAWeb HELIO1HR)", hapi("SOLO_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3)).catch(() => null) : Promise.resolve(null);
-    const pspP = AT >= PSP_LAUNCH ? track("Parker Solar Probe position (CDAWeb HELIO1HR)", hapi("PSP_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3)).catch(() => null) : Promise.resolve(null);
+    const soloP = AT >= SOLO_LAUNCH ? track("Solar Orbiter position (CDAWeb HELIO1HR)", opening((P) => hapi("SOLO_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3, undefined, undefined, P))).catch(() => null) : Promise.resolve(null);
+    const pspP = AT >= PSP_LAUNCH ? track("Parker Solar Probe position (CDAWeb HELIO1HR)", opening((P) => hapi("PSP_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3, undefined, undefined, P))).catch(() => null) : Promise.resolve(null);
     const [[m1, ...others], stations, starsBuf, fleetA, fleetB, fleetC, fleetD] = await Promise.all([
       mec(),
       stationsP,

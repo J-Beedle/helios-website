@@ -11,6 +11,7 @@
  *     key says so;
  *   - AL is the mean from 30 minutes before the minute through 29 after, of at least 30 minutes, from HRO2, else from HRO
  *     alone; Kp is that of the three-hour block the minute is in; one UTC minute gives one oval by any route.
+ *   - a CDAWeb that answers nothing keeps a past moment shut for 20 s, not for good; one that sits on a request is asked again.
  * The page's own scripts run here on a clock of their own, with made-up answers from the archives: nothing leaves this
  * machine. Only the sky model and its GPU drawing are stood in for.
  * Run: node tools/stations_check.js      (exit status 1 on any failure; a few seconds)
@@ -638,6 +639,17 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     const leo = await opened("2024-05-11T06:00:00Z", { listing: () => ["atha"], hash: "#rung=leo" }), mag = await opened("2024-05-11T06:00:00Z", { listing: () => ["atha"] });
     eq(leo.sets.slice(0, 2).sort().join(), "THEMIS_ASI_HOURLY_MONTAGE_JPG,TREX_RGB_HOURLY_MONTAGE", "in May 2024: THEMIS and TREx RGB, before the keograms' lists"); ok(!leo.sets.some(x => /SMILE.*MONTAGE/.test(x)), "SMILE was not in service");
     ok(!mag.sets.some(x => /MONTAGE/.test(x)) && mag.sets.length === 3, "another view asks for none");
+  });
+  await part("a CDAWeb that does not answer does not keep the view shut", async () => {
+    const T = "2024-05-11T06:00:00Z", at = Date.UTC(2024, 4, 11, 6), NOW = Date.UTC(2026, 11, 21, 12), row = (ms) => `${new Date(ms).toISOString().replace(".000", "")},5,1,2,-3,450,6,2\n`;
+    const wind = () => new Response(Array.from({ length: 60 }, (_, k) => row(at - 30 * MIN + k * MIN)).join(""));
+    const both = async (cdaweb) => { const p = await open(T, { cdaweb }); let ctx = null, when = 0; p.win.HSO_SOURCE.load().then((r) => { ctx = r.ctx; when = p.clock.now(); }); await p.clock.pass(400e3); return { p, scene: Math.round((p.ready - NOW) / 1000), wind: Math.round((when - NOW) / 1000), n: ctx ? Array.from(ctx.omni.v || []).filter(isFinite).length : -1 }; };
+    const dead = await both(() => "silent");
+    ok(dead.scene >= 18 && dead.scene <= 26 && dead.wind >= 18 && dead.wind <= 26, `silent: the scene after ${dead.scene} s, the rest after ${dead.wind} s`); eq(dead.n, 0, "with no solar wind");
+    eq((dead.p.win.HSO_SOURCE.tasks().find(x => x[0] === "OMNI solar wind") || [])[1], "error", "and the loading list says which request failed");
+    // one request it sits on, the others answered: asked again after 45 s, and the answer is used
+    const sat = await both((id, k) => (id !== "OMNI_HRO_1MIN" ? null : k < 2 ? "silent" : wind()));
+    ok(sat.n > 30 && sat.wind >= 44 && sat.wind <= 60, `a request it sits on is asked again: ${sat.n} minutes of wind after ${sat.wind} s`);
   });
 
   console.log(`\n${passes} passed, ${fails} failed`);
