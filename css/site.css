@@ -792,6 +792,17 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .mw-wx { flex: 1 0 100%; margin: 0; color: #e3e3eb; font: 400 10px/1.25 ui-monospace, "SF Mono", Menlo, monospace; }
 .mw-wx[hidden] { display: none; }
 .mw-wx.dim { color: #7d818b; }
+/* a short window (a phone on its side): the strip without its times and one line of words, so the picture has the room */
+.marsw { container: marsw / size; }
+@container marsw (max-height: 420px) {
+  .mw-head { gap: 3px; padding: 3px 10px 4px; }
+  .mw-strip { height: 46px; padding: 5px 8px; }
+  .mw-strip button { width: 50px; }
+  .mw-th { width: 50px; height: 36px; }
+  .mw-tc { display: none; }
+  .mw-foot { gap: 1px 10px; padding-top: 3px; padding-bottom: 3px; }
+  .mw-foot .sun-blurb { -webkit-line-clamp: 1; }
+}
 .fw-main .fw-body { min-width: 300px; }
 /* the tools sidebar and the LMN workbench, in Helios's ToolsKit: 13/12 pt type on the near-black chrome */
 .tk { flex: none; overflow-x: hidden; overflow-y: auto; background: #0e0e11; color: #e3e3eb; font: 400 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; letter-spacing: 0; }

@@ -86,9 +86,10 @@ for (const [m, w, bsSS, bsTD, mpSS, mpTD] of [[T, "Trotignon", 1.63, 2.63, 1.25,
   const smooth = M.conicRho(pcs[0], 0.01) - M.conicRho(pcs[0], -0.01);
   ok("the drawn profile across the terminator, its change less a smooth conic's", at(0.01) - at(-0.01) - smooth, 0, 0.002, " R_M");
 }
-// MRO (read 2026-12-21): Horizons' 5-minute states of −74 about 500@499, ecliptic J2000 km, TIME_TYPE=UT, at instants
-// between the bundled table's 6-hour states, on five days (2006 aerobraking, 2010, 2018, 2024, and 2026-12-15 in the
-// planning prediction); the page flies MRO from its table to each
+// MRO (read 2026-12-21, the last three days on 2026-12-24): Horizons' 5-minute states of −74 about 500@499, ecliptic J2000 km,
+// TIME_TYPE=UT, at instants between the bundled table's 6-hour states, on seven days: 2006 (aerobraking), 2010, 2018, 2024 and
+// 2026-12-15 in the reconstruction, 2027-03-18 and 2027-05-06 in the planning prediction (read those two again with every new
+// table); the page flies MRO from its table to each
 {
   const dir = path.join(root, "assets/data/mro"), index = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8")), years = {};
   for (const y of index.years) years[y] = JSON.parse(fs.readFileSync(path.join(dir, `${y}.json`), "utf8"));

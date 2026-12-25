@@ -4184,7 +4184,7 @@
     // they rest (a key held down passes many frames, and each full picture is a request)
     strip.addEventListener("keydown", (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
-      const all = [...strip.children], i = all.indexOf(e.target.closest("button")), page = Math.max(1, Math.floor(strip.clientWidth / 75) - 1);
+      const all = [...strip.children], i = all.indexOf(e.target.closest("button")), page = all.length ? Math.max(1, Math.floor(strip.clientWidth / (all[0].offsetWidth + 5)) - 1) : 1;
       const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, PageDown: i + page, PageUp: i - page, Home: 0, End: all.length - 1 }[e.key];
       if (i < 0 || to === undefined) return;
       e.preventDefault();
