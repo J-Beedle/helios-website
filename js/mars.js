@@ -22,7 +22,7 @@
    MAVEN's in-situ key parameters on CDAWeb (MVN_INSITU_KP-4SEC), fetched by the page for its own hours. MRO: Horizons
    states every 6 hours in assets/data/mro/ (tools/mro_data.js), flown between as the moons are. Tianwen-1: Horizons has
    none, and its public positions come in the Tianwen-1/MOMAG team's data files (USTC), which send no cross-origin header;
-   assets/data/tianwen1/ (tools/tianwen_data.js) holds one orbit per day derived from them. The rovers: the last end-of-drive
+   assets/data/tianwen1/ (tools/tianwen_data.js) holds one orbit per day derived from them. The rovers: the last
    localization at or before the sol, from NASA's MMGIS traverse files, fetched by the page. */
 (function () {
   "use strict";
@@ -478,7 +478,7 @@
   // Helios asks Horizons for 10-minute states instead (MarsSystemClient.mro); a page cannot.
   const MRO_ARRIVED = Date.UTC(2006, 2, 10, 21, 24);     // Mars orbit insertion, 2006-03-10 21:24 UTC (NASA)
   const MRO_STEP = 6 * 3600e3, MRO_NODE = 120, MRO_SPAN = 6 * 3600, MRO_H = 20;
-  const MR = { base: null, index: null, state: "idle", years: {}, local: null };
+  const MR = { base: null, index: null, state: "idle", years: {}, tracks: [] };
   // who is told when a table or a traverse arrives (the view and any open Mars window)
   const LISTEN = new Set(), changed = () => { for (const f of LISTEN) f(); };
   const indexOf = (d) => ({ first: Date.parse(d.first.replace(" ", "T") + "Z"), last: Date.parse(d.last.replace(" ", "T") + "Z"),
@@ -501,7 +501,7 @@
       MR.years[y] = { loading: true };
       // the table's end in the address: a refreshed table is fetched afresh, not taken from the browser's cache
       fetch(`${MR.base}${y}.json?v=${MR.index.last / 3600e3}`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-        .then((d) => { MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; MR.local = null; })
+        .then((d) => { MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; MR.tracks = []; })
         .catch(() => { MR.years[y] = { failed: true }; })
         .then(changed);
     }
@@ -512,18 +512,20 @@
     const y = new Date(t).getUTCFullYear();
     for (const yy of [y, y - 1]) {
       const Y = mroYear(yy);
-      if (!Y) continue;
+      if (!Y) { if (MR.index && MR.index.years.includes(yy)) return null; continue; }   // still loading (or failed): not the year before's
       const i = Math.round((t - Y.ms0) / Y.step), n = Y.s.length / 6;
       if (i >= 0 && i < n && Math.abs(Y.ms0 + i * Y.step - t) < 1000) return Y.s.slice(6 * i, 6 * i + 6);
     }
     return null;
   }
-  /** MRO's track about ms: a state every 2 minutes for six hours either side (as far as the table reaches), kept while
-   *  ms stays within three hours of its center; null while a table it needs loads, or outside the table. */
+  /** MRO's track about ms: a state every 2 minutes for six hours either side (as far as the table reaches), used while ms
+   *  stays within three hours of its center. The last four are kept, so a pinned window and the time bar's view do not
+   *  each throw out the other's. Null while a table it needs loads, or outside the table. */
   function mroLocal(ms) {
     const I = MR.index;
     if (!I || !(ms >= I.first && ms <= I.last)) return null;
-    if (MR.local && Math.abs(ms - MR.local.center) <= 3 * 3600e3) return MR.local;
+    const had = MR.tracks.find(t => Math.abs(ms - t.center) <= 3 * 3600e3);
+    if (had) return had;
     const center = Math.round(ms / 3600e3) * 3600e3, t0 = Math.max(center - MRO_SPAN * 1000, I.first), t1 = Math.min(center + MRO_SPAN * 1000, I.last);
     const a0 = Math.floor(t0 / MRO_STEP) * MRO_STEP, b0 = Math.ceil(t1 / MRO_STEP) * MRO_STEP, nodes = [];
     for (let t = a0; t <= b0; t += MRO_STEP) { const s = mroNode(t); if (!s) return null; nodes.push(s); }
@@ -540,8 +542,9 @@
         for (let c = 0; c < 6; c++) out[6 * i + c] = (1 - w) * fwd[j][c] + w * back[j][c];
       });
     }
-    MR.local = { center, t0, count, s: out };
-    return MR.local;
+    const track = { center, t0, count, s: out };
+    MR.tracks = [track, ...MR.tracks].slice(0, 4);
+    return track;
   }
   /** MRO's position (km) and velocity (km/s) about Mars's center, ecliptic J2000; null where there is none. */
   function mro(ms) {
@@ -674,9 +677,9 @@
   // touchdown (spacecraft event time, UTC: sol 0 of each mission clock) and the landing site's east longitude (the
   // clock's LMST meridian), NASA's MMGIS traverse, and the colors Helios draws them in (MarsScene.roverColor)
   const ROVERS = {
-    perseverance: { key: "perseverance", name: "Perseverance", site: "Jezero crater", landing: Date.UTC(2021, 1, 18, 20, 43, 49), lon: 77.4508, color: 0x5CE1E6,
+    perseverance: { key: "perseverance", name: "Perseverance", site: "Jezero crater", landing: Date.UTC(2021, 1, 18, 20, 43, 49), lon: 77.4508, lat: 18.4446, color: 0x5CE1E6,
                     traverse: "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints.json" },
-    curiosity: { key: "curiosity", name: "Curiosity", site: "Gale crater", landing: Date.UTC(2012, 7, 6, 5, 17, 57), lon: 137.4417, color: 0xFFC061,
+    curiosity: { key: "curiosity", name: "Curiosity", site: "Gale crater", landing: Date.UTC(2012, 7, 6, 5, 17, 57), lon: 137.4417, lat: -4.5895, color: 0xFFC061,
                  traverse: "https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints.json" },
   };
   const localMsd = (ms, lon) => msd(ms) + lon / 360;
@@ -692,27 +695,35 @@
     return `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h * 60) % 60)).padStart(2, "0")}`;
   }
   const TR = { perseverance: { state: "idle", w: [] }, curiosity: { state: "idle", w: [] } };
-  /** Parses an MMGIS waypoints file: each end-of-drive localization's sol, planetocentric latitude, east longitude and
-   *  distance driven so far (m), by sol. */
+  /** Parses an MMGIS waypoints file: each localization's sol, planetocentric latitude, east longitude and distance driven
+   *  so far (m), by sol. A localization made in mid-drive has 0 for the distance: null, once the rover has driven. */
   const parseTraverse = (d) => (d && Array.isArray(d.features) ? d.features : []).map(x => x && x.properties)
     .filter(p => p && Number.isFinite(p.sol) && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90)
-    .map(p => ({ sol: p.sol, lat: p.lat, lon: p.lon, dist: Number.isFinite(p.dist_total_m) ? p.dist_total_m : null })).sort((a, b) => a.sol - b.sol);
-  /** Both traverses, once a visit, through `fetcher(url, label)` → the parsed JSON; onChange's listeners hear when each
-   *  is in. */
-  function loadTraverses(fetcher) {
+    .map(p => ({ sol: p.sol, lat: p.lat, lon: p.lon, dist: Number.isFinite(p.dist_total_m) ? p.dist_total_m : null })).sort((a, b) => a.sol - b.sol)
+    .map((p, i, all) => (p.dist === 0 && all.slice(0, i).some(q => q.dist > 0) ? { ...p, dist: null } : p));
+  /** The traverses of `keys` (both unless given), once a visit, through `fetcher(url, label, { again, worth })` → the
+   *  parsed JSON; onChange's listeners hear when each is in. One that failed or came with no localization ("none") is
+   *  asked for again after a minute, and the browser does not keep the latter (`worth`); with `again` (a window's ↻) any
+   *  that is not loading is asked for at once, past the browser's kept copy. */
+  function loadTraverses(fetcher, { keys = Object.keys(ROVERS), again = false } = {}) {
     if (typeof fetcher !== "function") return;
-    for (const k of Object.keys(ROVERS)) {
+    for (const k of keys) {
+      if ((TR[k].state === "failed" || TR[k].state === "none") && (again || Date.now() - TR[k].at > 60e3)) TR[k].state = "idle";
+      if (again && TR[k].state === "ready") TR[k].state = "idle";
       if (TR[k].state !== "idle") continue;
       TR[k].state = "loading";
-      fetcher(ROVERS[k].traverse, `${ROVERS[k].name}'s traverse (NASA MMGIS)`).then((d) => {
-        TR[k].w = parseTraverse(d);
-        TR[k].state = TR[k].w.length ? "ready" : "none";
-      }).catch(() => { TR[k].state = "failed"; }).then(changed);
+      fetcher(ROVERS[k].traverse, `${ROVERS[k].name}'s traverse (NASA MMGIS)`, { again, worth: (d) => parseTraverse(d).length > 0 }).then((d) => {
+        const w = parseTraverse(d);
+        if (w.length || !TR[k].w.length) TR[k].w = w;    // an empty answer to ↻ leaves the traverse already in
+        TR[k].state = TR[k].w.length ? "ready" : "none"; TR[k].at = Date.now();
+      }).catch(() => { TR[k].state = "failed"; TR[k].at = Date.now(); }).then(changed);
     }
   }
-  /** Where the rover was on sol s: its last end-of-drive localization at or before it; null before the first. */
+  /** Where the rover was on sol s: its last localization at or before it, and before the first (Perseverance's is sol 13,
+   *  Curiosity's sol 3) its landing site. Null while the traverse is not in. */
   function waypoint(key, s) {
-    const w = TR[key].w;
+    const w = TR[key].w, R = ROVERS[key];
+    if (w.length && s >= 0 && s < w[0].sol) return { sol: 0, lat: R.lat, lon: R.lon, dist: null, landing: true };
     let lo = 0, hi = w.length - 1, best = null;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (w[m].sol <= s) { best = w[m]; lo = m + 1; } else hi = m - 1; }
     return best;
@@ -780,7 +791,7 @@
     scene,
     /** For tests: the tables, handed in (MRO's index as index.json holds it, and its years by number). */
     use(d) { DATA = d; LOCAL = null; },
-    useMro(index, years) { MR.index = indexOf(index); MR.state = "ready"; MR.base = null; MR.local = null; MR.years = {}; for (const [y, d] of Object.entries(years)) MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; },
+    useMro(index, years) { MR.index = indexOf(index); MR.state = "ready"; MR.base = null; MR.tracks = []; MR.years = {}; for (const [y, d] of Object.entries(years)) MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; },
     /** For tests: the acceleration (km/s²) of a state y at ms, under every force the flights use. */
     accel: (y, ms) => rate(y, ms, spin(ms)).slice(3),
     useTianwen(index, years) { TW.index = twIndex(index); TW.state = "ready"; TW.base = null; TW.tracks = []; TW.years = {}; for (const [y, d] of Object.entries(years)) TW.years[y] = twTable(d); },

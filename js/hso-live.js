@@ -158,10 +158,10 @@
     try { return AT < Date.now() - 45 * 864e5 && window.caches ? await caches.open("helios-live-v1") : null; } catch (e) { return null; }
   })();
   /** The bytes behind `key` (a request URL): this browser's copy when it has a fresh one, else make()'s — kept when
-   *  keep(bytes) says they are an answer and not a server's apology. */
-  async function kept(key, make, keep = (b) => b.length > 0) {
+   *  keep(bytes) says they are an answer and not a server's apology. `again`: asked for whatever this browser has. */
+  async function kept(key, make, keep = (b) => b.length > 0, again = false) {
     const c = await store;
-    if (c) try {
+    if (c && !again) try {
       const hit = await c.match(key);
       if (hit && Date.now() - +hit.headers.get("x-kept") < KEEP_MS) { const b = new Uint8Array(await hit.arrayBuffer()); keptBytes += b.length; emit(); return b; }
     } catch (e) { /* fetched instead */ }
@@ -3474,15 +3474,16 @@
     amda: (id, param, a, b, label) => track(label || id, amda(id, param, a, b)),
     /** The Mars rung's rovers and HiRISE (js/mars.js and hso.js's Mars windows): one JSON answer from mars.nasa.gov or
      *  the PDS Orbital Data Explorer through this page's queue, kept between visits for a settled moment as the archives'
-     *  answers are. Those two hosts only. */
-    json: (url, label) => {
+     *  answers are, where `worth(answer)` says it holds something (a list that is still empty is asked for next time).
+     *  `again`: past the kept copy (a window's ↻). Those two hosts only. */
+    json: (url, label, { again = false, worth = () => true } = {}) => {
       if (!/^https:\/\/(mars\.nasa\.gov|oderest\.rsl\.wustl\.edu)\//.test(url)) return Promise.reject(new Error("not a Mars feed"));
       return track(label || url, kept(url, () => slot(async () => {
         const r = await get(url, { credentials: "omit" }, 60000);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const body = await bodyOf(r); bytes += body.length; emit();
         return body;
-      }, false), (b) => { try { JSON.parse(textOf(b)); return true; } catch (e) { return false; } }).then((u8) => JSON.parse(textOf(u8))));
+      }, false), (b) => { try { return worth(JSON.parse(textOf(b))); } catch (e) { return false; } }, again).then((u8) => JSON.parse(textOf(u8))));
     },
     positions: () => mec().then((got) => Object.fromEntries(got.map((g, k) => [k + 1, g && g.n ? { t: g.t, r: Array.from({ length: g.n }, (_, i) => [g.cols[0][i], g.cols[1][i], g.cols[2][i]]), computed: !!got[0].computed } : null]))),
   };

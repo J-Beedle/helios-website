@@ -2321,13 +2321,14 @@
         request();
       });
     }
-    function marsLoad() {
+    function marsLoad(ms) {
       if (!MV) return;
       // MRO's table (assets/data/mro/) and the rovers' traverses (mars.nasa.gov, through the page's queue), once a visit
       if (!marsListening) { MV.onChange(marsBump); marsListening = true; }
       if (o.mro) MV.loadMro(o.mro);
       if (o.tianwen) MV.loadTianwen(o.tianwen);
-      if (o.marsJson) MV.loadTraverses(o.marsJson);
+      // a rover's traverse once it has landed at the moment on screen, and is not off in View ▸ Missions
+      if (o.marsJson) MV.loadTraverses(o.marsJson, { keys: Object.keys(MV.ROVERS).filter(k => ms >= MV.ROVERS[k].landing && shows(k)) });
       if (MV.ready || marsFailed) return;
       MV.load(o.mars || "assets/data/mars.json").then(() => { marsCache = null; request(); }, () => { marsFailed = true; request(); });
     }
@@ -2402,7 +2403,7 @@
       marsHits = [];
       const ms = epochMs(time);
       if (!MV || !isFinite(ms)) return;
-      marsLoad();
+      marsLoad(ms);
       // MAVEN's positions for the page's hours and half an orbit beyond them, through the page's queue (hso-live.js)
       if (o.mavenTrack) { const at = epochMs(S.epoch); MV.loadMaven(o.mavenTrack, at - 4.5 * 3600e3, at + 4.5 * 3600e3, () => { marsCache = null; request(); }); }
       const sc = marsShown(marsSceneAt(ms)), mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`, hidden = (p) => P.hidden(p);
@@ -2489,7 +2490,7 @@
       if (sc.tianwenOrbit.length > 2) { trail(sc.tianwenOrbit); stroke(ctx, rgba(MC.tw, 0.7), 1.1); }
       if (sc.mroOrbit.length > 2) { trail(sc.mroOrbit); stroke(ctx, rgba(MC.mro, 0.7), 1.0); }
       // an open MRO window's HiRISE centers, on the near side of the globe
-      for (const list of marsSpots.values()) for (const s of list) {
+      if (shows("mro")) for (const list of marsSpots.values()) for (const s of list) {
         const p = MV.surface(sc.bodyToMso, s.lat, s.lon);
         if (hidden(p)) continue;
         const q = P.pt(p);

@@ -119,10 +119,16 @@ for (const [k, t, s, l] of [
 ok("Perseverance before landing", M.sol("perseverance", Date.UTC(2021, 1, 18)) === null ? 0 : 1, 0, 0);
 // a traverse: the last localization at or before the sol
 M.useTraverse("curiosity", { features: [{ properties: { sol: 3, lat: -4.5895, lon: 137.4416, dist_total_m: 0 } }, { properties: { sol: 20, lat: -4.59, lon: 137.44, dist_total_m: 7 } }, { properties: { sol: 9, lat: 95, lon: 1 } }] });
-ok("traverse: sol 2 has no localization", M.waypoint("curiosity", 2) === null ? 0 : 1, 0, 0);
+ok("traverse: before the first localization, the landing site", M.waypoint("curiosity", 2).landing ? M.waypoint("curiosity", 2).lat : NaN, -4.5895, 1e-9);
 ok("traverse: sol 19 is the sol-3 localization", M.waypoint("curiosity", 19).sol, 3, 0);
 ok("traverse: sol 25 is the sol-20 localization", M.waypoint("curiosity", 25).sol, 20, 0);
 ok("traverse: a latitude past 90° is dropped", M.waypoint("curiosity", 10).sol, 3, 0);
+{ // a localization in mid-drive carries 0 for the distance driven
+  const w = M.parseTraverse({ features: [[13, 0], [20, 320], [25, 0], [30, 410]].map(([sol, d]) => ({ properties: { sol, lat: 18, lon: 77, dist_total_m: d } })) });
+  ok("traverse: the first entry's 0 m stays", w[0].dist, 0, 0);
+  ok("traverse: a later 0 m is unknown", w[2].dist === null ? 0 : 1, 0, 0);
+}
+
 // Tianwen-1: assets/data/tianwen1/ against positions in the Tianwen-1/MOMAG team's 1-Hz day files (University of Science
 // and Technology of China; Wang et al. 2023, Zou et al. 2023, Wang et al. 2024), every 4 hours of four days that the
 // tables were not fitted to (they use each day's first minutes): [UT ms, x, y, z km], MSO. The 2022 files give Mars radii
