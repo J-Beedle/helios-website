@@ -4243,15 +4243,15 @@
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
                  mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false,
-                 aurora: "both", sky: "white", skyBlend: true, skyCorrect: false, skySkipCloudy: false,
+                 aurora: "both", sky: "all", skyBlend: true, skyLight: true, skyCorrect: false, skySkipCloudy: false,
                  cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true, cmePick: "",
                  corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true,
                  cmeMin: false, coronaMin: false, auroraMin: false };
     const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
-                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend", "skyCorrect", "skySkipCloudy",
+                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend", "skyLight", "skyCorrect", "skySkipCloudy",
                    "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals", "corona", "coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch", "coronaDiff", "coronaFollow"];
     // the LEO view's Aurora card (Helios's AuroraMode): the oval, the sky images, both or neither; and the sky's line
-    const BELTS = ["off", "electron", "proton"], AURORAS = ["off", "oval", "observed", "both"], SKIES = ["white", "color", "red"], CME_MODES = ["drag", "constantSpeed"];
+    const BELTS = ["off", "electron", "proton"], AURORAS = ["off", "oval", "observed", "both"], SKIES = ["all", "white", "color", "red"], CME_MODES = ["drag", "constantSpeed"];
     // CMEs (DONKI): how the fronts are carried, and what the marks mean on each view, one item per sentence
     const CME_MODE_CAP = {
       drag: "Each front is slowed or picked up toward a 550 km/s solar wind (Vršnak et al. 2013). Where DONKI holds WSA–Enlil runs, the front meets the median of their Earth arrivals. That is skipped when most of the runs call the arrival a glancing blow. Two in three shocks DONKI linked to its CMEs from 2023 to 2026 came within 15 h of the drag model's time, and within 12 h of WSA–Enlil's.",
@@ -4266,9 +4266,10 @@
     const CORONA_FOLLOW = "While the time bar plays, each coronagraph reads ahead of the playhead, one picture per frame of its cadence and no more often than one every 2 s: K-Cor 2 min, COR1 5 min, LASCO 12 min, COR2 and CCOR 15 min, PUNCH 32 min. Each disc shows the nearest frame that has arrived. Off: the discs wait until the time bar is still.";
     // what each SKY choice draws, one item per sentence (the buttons' tooltips)
     const SKY_CAP = {
-      white: "THEMIS white-light cameras. Full frames at rest, hourly montage tiles while playing. One asinh stretch for every camera.",
-      color: "TREx RGB and SMILE true-color cameras, as UCalgary rendered them in their hourly montages.",
-      red: "REGO 630.0 nm cameras. Full frames at rest, in rayleighs where a calibration exists. Montage tiles while playing.",
+      all: "Every white-light and color camera as one sky: TREx RGB and SMILE in color where they have a picture, THEMIS in white light everywhere else. Color cameras are drawn from hourly montage tiles, coarser up close than THEMIS's full frames. With only the light drawn, the colors are those of the light left after the dark sky is taken out.",
+      white: "THEMIS white-light cameras. Full frames for a past time at rest. Hourly montage tiles while playing and in real time. One asinh stretch for every camera.",
+      color: "TREx RGB and SMILE color cameras, from UCalgary's hourly montage tiles. With only the light drawn, the colors are those of the light left after the dark sky is taken out.",
+      red: "REGO 630.0 nm cameras. Full frames for a past time at rest, in rayleighs where a calibration exists. Hourly montage tiles while playing and in real time.",
     };
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -4276,7 +4277,8 @@
       if (BELTS.includes(saved.belts)) st.belts = saved.belts;
       if (AURORAS.includes(saved.aurora)) st.aurora = saved.aurora;
       else if (saved.sky === "off") st.aurora = "oval";     // saved before the Aurora card: sky images off, the oval always drawn
-      if (SKIES.includes(saved.sky)) st.sky = saved.sky;
+      // (a save from before "All", 2026-12-21, has no skyLight: its "white" was the default then, not a choice)
+      if (SKIES.includes(saved.sky) && !(saved.sky === "white" && saved.skyLight === undefined)) st.sky = saved.sky;
       if (CME_MODES.includes(saved.cmeMode)) st.cmeMode = saved.cmeMode;
       if (typeof saved.cmePick === "string" && saved.cmePick.length < 80) st.cmePick = saved.cmePick;
       if (MODELS.includes(saved.picked)) st.model = st.picked = saved.picked;
@@ -4354,18 +4356,20 @@
                            observed: "The all-sky cameras' pictures, laid on the ground.", both: "The oval over the sky images." };
       const BLEND_TIP = "On: where two cameras meet, their images are mixed over about 100 km. Each camera also fades out over the last 50 km before the edge of its view. Off: each spot is drawn by the camera that sees it at the highest elevation, as in UCalgary's mosaics. The seams are then sharp.";
       const CORRECT_TIP = "Off by default, as in the University of Calgary's, SPEDAS's and asilib's tools. On: each pixel is divided by how much brighter a uniform emitting layer looks at that elevation. That factor is the van Rhijn path-length gain, times atmospheric extinction, times the THEMIS lens falloff measured by Harris et al. (2008). It evens out airglow and diffuse aurora toward the horizon. It is not right for a discrete arc, which is not a uniform layer.";
+      const LIGHT_TIP = "Each camera's dark sky, moonlight and town lights are taken out. What is left is drawn as light on the globe. More under About the data.";
       const SKIP_TIP = "While the timeline plays, cameras UCalgary's classifier calls cloudy are not fetched, so clear cameras get the requests. At rest every camera is drawn.";
-      const OVAL_TIP = "A model. The statistical auroral oval of Starkov (1994): its poleward and equatorward edges, from the coefficients in Sigernes et al. (2011). It is placed on IGRF-14's dipole, which stands in for corrected geomagnetic coordinates. That is a few degrees off at auroral latitudes.";
+      const OVAL_TIP = "A model. The statistical auroral oval of Starkov (1994): its poleward and equatorward edges, from the coefficients in Sigernes et al. (2011). It is placed on IGRF-14's dipole, which stands in for corrected geomagnetic coordinates. That is a few degrees off at auroral latitudes. Its size follows AL, the mean over the hour around the minute on show, or Kp where OMNI has no AL.";
       const aurora = `<section class="hs-card hs-aurora" data-for="aurora" data-key="aurora" aria-label="Aurora: the oval and the sky images">
         <p class="hs-h"><b>Aurora</b><span class="hv-seg hs-four" role="group" aria-label="What is drawn of the aurora">${AURORAS.map(k => `<button data-aurora="${k}" title="${AURORA_TIP[k]}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</span>` +
         `<button class="hs-min" type="button" data-min="auroraMin"></button></p>
         <div class="hs-body">
         <p class="ac-off">No oval and no sky images are drawn.</p>
-        <div class="ac-skyrow"><span class="ac-lbl">Sky</span><span class="hv-seg hs-three" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span></div>
+        <div class="ac-skyrow"><span class="ac-lbl">Sky</span><span class="hv-seg four" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ all: "All", white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span></div>
         <p class="ac-oval" title="${OVAL_TIP}"><i class="ac-band"></i><span></span></p>
         <div class="ac-obs">
         <p class="ac-scale"><span class="ac-k">sky</span><i class="ac-ramp"></i><span class="ac-scale-t"></span></p>
         <label class="hv-row" title="${CORRECT_TIP}"><input type="checkbox" data-view="skyCorrect"><span>Correct brightness for viewing angle</span></label>
+        <label class="hv-row" title="${LIGHT_TIP}"><input type="checkbox" data-view="skyLight"><span>Only the light, without the dark sky</span></label>
         <label class="hv-row" title="${BLEND_TIP}"><input type="checkbox" data-view="skyBlend"><span>Blend seams between cameras</span></label>
         <label class="hv-row" title="${SKIP_TIP}"><input type="checkbox" data-view="skySkipCloudy"><span>Skip cloudy cameras while playing</span></label>
         <p class="ac-cap ac-sky-t"></p>
@@ -4373,11 +4377,12 @@
         </div>
         <div class="ac-st">
         <p class="ac-sub">All-sky imagers</p>
-        <p class="ac-marks"><span><i class="ac-mk on"></i>imaging now</span><span><i class="ac-mk off"></i>not imaging now</span></p>
+        <p class="ac-marks"><span><i class="ac-mk on"></i>image shown</span><span><i class="ac-mk off"></i>no image shown</span></p>
         <p class="ac-nets"></p>
         <p class="ac-cap ac-status"></p>
         <p class="ac-cap ac-feet"></p>
         <p class="ac-hint"></p>
+        <details class="hv-more ac-list" hidden><summary></summary><div role="group" aria-label="Stations: each opens its keogram"></div></details>
         </div>
         <p class="ac-credit"></p>
         <p class="ac-links">University of Calgary · <a href="${window.Keogram ? Keogram.HOME : "https://data.phys.ucalgary.ca/"}" target="_blank" rel="noopener">data.phys.ucalgary.ca</a> · <a href="https://aurorax.space/realtimeViewer" target="_blank" rel="noopener">real-time mosaics</a></p>
@@ -4437,9 +4442,11 @@
     // Jupiter or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
     let group = "earth", rungNow = "mag";
     const groupOf = (r) => (r === "jupiter" || r === "interstellar" || r === "mars" || r === "mercury" ? r : r === "sun" ? "none" : "earth");
-    let tucked = false, tuckedOn = null;
+    let tucked = false, tuckedOn = null, opened = false;
+    // (the Aurora card starts folded to its title where the window is too narrow for the globe and the card side by side; once opened, it stays)
+    const NARROW = 1100;
     const showGroup = (r) => {
-      if (tuckedOn !== r) { tucked = false; tuckedOn = r; }
+      if (tuckedOn !== r) { tucked = r === "leo" && !opened && host.clientWidth > 0 && host.clientWidth < NARROW; tuckedOn = r; }
       group = groupOf(r); rungNow = r;
       let any = false;
       // the LEO view also lists its sky images, under the Earth views' groups; the Sun and L1 views list the CMEs
@@ -4518,9 +4525,16 @@
     // The Aurora card's lines (the LEO view's legend, told by the view as it draws), set as text. Its parts follow the
     // choice: the sky's row, scale, switches and captions with Observed or Both; the oval's line with Oval or Both; the
     // stations' key and the credits always.
-    const ACK_FOR = { white: ["themis"], color: ["trexRGB", "smile"], red: ["rego"] };
-    const UC_FOR = { white: "Frames, montages and skymaps: University of Calgary (data.phys.ucalgary.ca).", color: "Montages and skymaps: University of Calgary (data.phys.ucalgary.ca).",
+    const ACK_FOR = { all: ["themis", "trexRGB", "smile"], white: ["themis"], color: ["trexRGB", "smile"], red: ["rego"] };
+    const UC_FOR = { all: "Frames, montages and skymaps: University of Calgary (data.phys.ucalgary.ca).", white: "Frames, montages and skymaps: University of Calgary (data.phys.ucalgary.ca).", color: "Montages and skymaps: University of Calgary (data.phys.ucalgary.ca).",
                      red: "Frames, montages, skymaps and calibration: University of Calgary (data.phys.ucalgary.ca)." };
+    /** The LEO view's cards go on below the edge of their column: its last lines fade. */
+    const moreBelow = () => { if (side) side.classList.toggle("goes-on", rungNow === "leo" && !side.hidden && side.scrollHeight - side.clientHeight - side.scrollTop > 6); };
+    if (side) {
+      side.addEventListener("scroll", moreBelow, { passive: true });
+      side.addEventListener("toggle", moreBelow, true);
+      if (window.ResizeObserver) { const ro = new ResizeObserver(moreBelow); ro.observe(side); side.querySelectorAll(".hs-card").forEach(c => ro.observe(c)); }
+    }
     const renderAurora = () => {
       const g = side && side.querySelector('[data-for="aurora"]');
       if (!g) return;
@@ -4544,17 +4558,35 @@
         nets.dataset.k = nk;
         nets.replaceChildren(...list.map(n => { const s = document.createElement("span"), i = document.createElement("i"); i.className = "ac-dot"; i.style.setProperty("--c", n.color); s.append(i, n.name); return s; }));
       }
-      nets.hidden = !list.length;
+      // (before December 2005 no camera was running: no key, no hint and no switches for what is not there)
+      nets.hidden = g.querySelector(".ac-marks").hidden = !!info && !list.length;
+      g.querySelectorAll(".ac-obs .hv-row").forEach(el => { el.hidden = !!info && !list.length; });
       put(".ac-status", info && info.status);
       put(".ac-feet", info && info.feet);
-      put(".ac-hint", info && info.hint);
+      put(".ac-hint", info && list.length ? info.hint : "");
+      // every station of the day as a button: the marks on the globe can be reached with a pointer only
+      const all = g.querySelector(".ac-list"), sts = (info && info.stations) || [], sk = sts.map(s => `${s.code}${s.on ? 1 : 0}`).join(",");
+      all.hidden = !sts.length;
+      if (all.dataset.k !== sk) {
+        const had = all.contains(document.activeElement) ? document.activeElement.dataset.station : null;
+        all.dataset.k = sk;
+        all.querySelector("summary").textContent = `The day's ${sts.length} station${sts.length === 1 ? "" : "s"}`;
+        all.querySelector("div").replaceChildren(...sts.map(s => {
+          const b = document.createElement("button"), i = document.createElement("i");
+          b.type = "button"; b.dataset.station = s.code; b.className = s.on ? "on" : ""; b.title = `${s.name}. Opens its keogram.`; b.setAttribute("aria-label", `${s.name}, ${s.code.toUpperCase()}: ${s.on ? info.marks[0] : info.marks[1]}. Opens its keogram.`);
+          i.className = "ac-dot"; i.style.setProperty("--c", s.color); b.append(i, s.code.toUpperCase()); return b;
+        }));
+        if (had) { const b = all.querySelector(`[data-station="${had}"]`); if (b) b.focus(); }
+      }
       // the credits for what is drawn: the sky's networks (the line drawn, which may be white light standing in for
       // another), then the oval's sources
       const line = info && ACK_FOR[info.line] ? info.line : st.sky;
-      const parts = [...(obs && window.Keogram && Keogram.ACK ? [...ACK_FOR[line].map(k => Keogram.ACK[k]), UC_FOR[line], "Cloud verdicts: UCalgary's classifier, through AuroraX."] : []),
+      const drawn = sky && sky.nets && sky.nets.length ? ACK_FOR[line].filter(k => sky.nets.includes(k)) : ACK_FOR[line];   // (the networks with a picture on show; all that may be, before the first)
+      const parts = [...(obs && window.Keogram && Keogram.ACK ? [...drawn.map(k => Keogram.ACK[k]), UC_FOR[line], "Cloud verdicts: UCalgary's classifier, through AuroraX."] : []),
                      ...(oval ? ["Oval: Starkov (1994), with the coefficients of Sigernes et al. (2011), on IGRF-14's dipole (IAGA).", ...(info ? [info.ovalFrom] : [])] : [])];
       const cr = g.querySelector(".ac-credit"), full = parts.join(" ");
       cr.textContent = full; cr.title = full; cr.hidden = !full;
+      moreBelow();
     };
     window.addEventListener("hso-aurora", renderAurora);
     // a click on the Sun, on the Sun view: the coronagraph discs on and the view turned to them (the button below)
@@ -4618,7 +4650,8 @@
       const au = e.target.closest("[data-aurora]"); if (au && AURORAS.includes(au.dataset.aurora)) { st.aurora = au.dataset.aurora; sync(); }
       const fl = e.target.closest("[data-flip]"); if (fl && SIDE_FLIP.includes(fl.dataset.flip)) { st[fl.dataset.flip] = !st[fl.dataset.flip]; sync(); }
       const mn = e.target.closest("[data-min]");
-      if (mn && SIDE_MIN.includes(mn.dataset.min)) { if (tucked) { tucked = false; st[mn.dataset.min] = false; } else st[mn.dataset.min] = !st[mn.dataset.min]; sync(); }
+      if (mn && SIDE_MIN.includes(mn.dataset.min)) { if (tucked) { tucked = false; if (tuckedOn === "leo") opened = true; st[mn.dataset.min] = false; } else st[mn.dataset.min] = !st[mn.dataset.min]; sync(); }
+      const sn = e.target.closest("[data-station]"); if (sn && scene.openStation) scene.openStation(sn.dataset.station);
       if (e.target.closest("[data-corona-window]")) window.dispatchEvent(new CustomEvent("hso-open", { detail: "corona" }));
       const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
@@ -5115,6 +5148,11 @@
     if (APP) {                                             // the screen its address describes: #rung=…, ?open=1,thd
       const RUNG = /rung=(leo|mag|moon|l1|sun|mercury|mars|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
       if (rg && rg[1] !== "mag") scene.setRung(rg[1]);
+      // what the picture shows near Earth, for a screen reader (app.html's own words are the magnetosphere's)
+      const picture = root.querySelector("canvas[aria-label]"), first = picture && picture.getAttribute("aria-label"),
+        near = "Helios's HSO view near Earth: the globe by day and night, the model aurora oval, the light in the ground cameras' pictures, and the spacecraft in low orbits";
+      const tell = () => { if (picture) picture.setAttribute("aria-label", scene.rung === "leo" ? near : first); };
+      window.addEventListener("hso-rung", tell); tell();
       // an address edited or pasted with another #rung= changes the view (it only changed on a full reload before)
       window.addEventListener("hashchange", () => { const h = RUNG.exec(location.hash); if (h && h[1] !== scene.rung) scene.setRung(h[1]); });
       for (const k of (new URLSearchParams(location.search).get("open") || "").split(",").filter(Boolean).slice(0, 6)) {
@@ -5199,7 +5237,7 @@
   }
   /** The live view's extra handlers: Earth opens OMNI, an imager its keogram. */
   function liveClicks(openKey, host, getScene, S, time) {
-    return LIVE ? { onEarth: () => openKey("idx"), onStation: (site) => keogramPanel(host, getScene(), site, S, time) } : {};
+    return LIVE ? { onEarth: () => openKey("idx"), onStation: (site, t, net) => keogramPanel(host, getScene(), site, S, time, net) } : {};
   }
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const stamp = (t) => { const d = new Date(T0 + t * 1000); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()} · ${clock(t).slice(0, 5)} UTC`; };

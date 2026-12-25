@@ -41,18 +41,21 @@
   // ───────────────────────── the gate (UCalgaryGate) ─────────────────────────
   const MAX_INFLIGHT = 3, MAX_PER_SECOND = 3;
   let inflight = 0;
-  const starts = [], waiting = [], rest = { ucalgary: 0, aurorax: 0 };
+  // Three lanes. `second` takes every other turn with the first (color montages while full frames are asked for too); `third` goes
+  // when nothing else waits (the next hour's montages while playing: a camera just come into view waited four seconds behind them).
+  const starts = [], waiting = [], second = [], third = [], rest = { ucalgary: 0, aurorax: 0 };
+  let turn = 0;
   const service = (url) => (/^https:\/\/api\.aurorax\.space\//.test(url) ? "aurorax" : "ucalgary");
   const allowed = (url) => /^https:\/\/(api|data)\.phys\.ucalgary\.ca\//.test(url) || /^https:\/\/api\.aurorax\.space\//.test(url);
   function pump() {
     const now = Date.now();
     while (starts.length && now - starts[0] >= 1000) starts.shift();
-    while (waiting.length && inflight < MAX_INFLIGHT && starts.length < MAX_PER_SECOND) {
-      const go = waiting.shift();
+    while ((waiting.length || second.length || third.length) && inflight < MAX_INFLIGHT && starts.length < MAX_PER_SECOND) {
+      const go = (waiting.length && !(second.length && turn++ % 2) ? waiting : second.length ? second : third).shift().go;
       inflight++; starts.push(now);
       go();
     }
-    if (waiting.length && inflight < MAX_INFLIGHT) setTimeout(pump, Math.max(5, 1000 - (now - starts[0])));
+    if ((waiting.length || second.length || third.length) && inflight < MAX_INFLIGHT) setTimeout(pump, Math.max(5, 1000 - (now - starts[0])));
   }
   /** kind: "transient" | "notFound" | "cancelled"; `retry`: worth the gate's one more try (a timeout, a network
    *  failure, a 5xx other than a 503 naming a Retry-After). */
@@ -100,7 +103,7 @@
       const no = refusal();
       if (no) return Promise.reject(no);
       return new Promise((res, rej) => {
-        waiting.push(async () => {
+        (init.lane === 2 ? second : init.lane === 3 ? third : waiting).push({ url, go: async () => {
           // what changed while it waited for its turn (AuroraOverlayModel.cancelMontages; UCalgaryGate: "a cooldown
           // that started while this request waited for its slot")
           const late = refusal();
@@ -111,7 +114,7 @@
           if (init.signal) init.signal.addEventListener("abort", drop, { once: true });
           stats.requests++;
           try {
-            const r = await fetch(url, Object.assign({}, init, { signal: ac.signal }));
+            const { lane, ...asked } = init, r = await fetch(url, Object.assign(asked, { signal: ac.signal }));
             if (r.status === 429 || (r.status === 503 && r.headers.get("retry-after"))) {
               const s = retryAfterS(r.headers.get("retry-after"));
               const wait_s = Math.min(Math.max(s != null && isFinite(s) ? s : REST_FLOOR_S, REST_FLOOR_S), REST_CEILING_S);
@@ -137,7 +140,7 @@
             if (init.signal) init.signal.removeEventListener("abort", drop);
             inflight--; pump();
           }
-        });
+        } });
         pump();
       });
     };
@@ -198,9 +201,9 @@
     }
     return best ? best.url : null;
   }
-  async function urlList(dataset, a, b, site) {
+  async function urlList(dataset, a, b, site, lane = 1) {
     const r = await gated(`${UC_API}?name=${dataset}&start=${iso(a)}&end=${iso(b)}` + (site ? `&site_uid=${site}` : ""),
-                          { headers: { Accept: "application/json" } }, 20000);
+                          { headers: { Accept: "application/json" }, lane }, 20000);
     const body = new Uint8Array(await r.arrayBuffer());
     count("listings", body.length);
     const urls = (JSON.parse(new TextDecoder().decode(body)).urls || []).filter(u => /^https:\/\/data\.phys\.ucalgary\.ca\//.test(u));
@@ -210,6 +213,10 @@
   // ───────────────────────── full frames (UCalgaryRawFrameClient) ─────────────────────────
   const listings = new Map();          // "<dataset>|<hour ms>" → { fetched, final, urls } | Promise
   const KEPT_LISTINGS = 8;
+  /** A listing in hand whose newer one did not come: used as it is for LIST_HOLD, then asked for again. (Until 2026-12-22 the page asked at
+   *  every redraw of an outage, or offline: 24 times a minute.) */
+  const LIST_HOLD = 60e3;
+  const held = (old) => { old.hold = Date.now() + LIST_HOLD; return old; }, onHold = (old) => Date.now() < (old.hold || 0);
   /** Every site's files for the hour holding `ms`: one request per network-hour, the last 8 kept. When UCalgary
    *  answers that hour with HTTP 500 the listing is `perSite` (no urls): one site's files can break the whole hour's
    *  listing while each site's own listing still works (THEMIS 2021-03-01 07 UT, checked 2026-12-15). */
@@ -217,7 +224,7 @@
     const ds = RAW_DATASET[net];
     if (!ds) return Promise.resolve(null);
     const h = hourStart(ms), key = `${ds}|${h}`, now = Date.now(), old = listings.get(key);
-    if (old && !(old instanceof Promise) && (old.final || now - old.fetched < RECENT_TTL)) return Promise.resolve(old);
+    if (old && !(old instanceof Promise) && (old.final || onHold(old) || now - old.fetched < RECENT_TTL)) return Promise.resolve(old);
     if (old instanceof Promise) return old;
     const p = urlList(ds, h, h + HOUR - 1000).then((urls) => {
       const fetched = Date.now(), l = { fetched, urls, final: fetched - (h + HOUR) >= FINAL_AFTER };
@@ -230,17 +237,25 @@
         listings.set(key, l);
         return l;
       }
-      if (old) { listings.set(key, old); return old; } listings.delete(key); return null;
+      if (old) { listings.set(key, held(old)); return old; } listings.delete(key); return null;
     });
     listings.set(key, p);
     return p;
   }
   const siteListings = new Map();      // "<dataset>|<hour ms>|<site>" → urls | null | Promise, for a `perSite` hour
-  /** One site's files for the hour holding `ms` (only after the hour's listing failed with HTTP 500). */
+  const siteFailed = new Map();        // the same key → { n: failures in a row, until: not asked for before [ms] }
+  /** One site's files for the hour holding `ms` (only after the hour's listing failed with HTTP 500), or null. A site that answers with a
+   *  server error too is asked for again after 5 minutes, then 10, 20 and 30; after any other failure, in a minute. */
   function siteListing(net, site, ms) {
-    const ds = RAW_DATASET[net], h = hourStart(ms), key = `${ds}|${h}|${site}`;
+    const ds = RAW_DATASET[net], h = hourStart(ms), key = `${ds}|${h}|${site}`, bad = siteFailed.get(key);
     if (siteListings.has(key)) return Promise.resolve(siteListings.get(key));
-    const p = urlList(ds, h, h + HOUR - 1000, site).catch(() => { siteListings.delete(key); return null; });
+    if (bad && Date.now() < bad.until) return Promise.resolve(null);
+    const p = urlList(ds, h, h + HOUR - 1000, site).then((urls) => { siteFailed.delete(key); return urls; }, (e) => {
+      const n = ((bad && bad.n) || 0) + 1, server = /^HTTP 5/.test((e && e.message) || "");
+      siteFailed.set(key, { n, until: Date.now() + (server ? Math.min(30, 5 * 2 ** (n - 1)) : 1) * MIN });
+      while (siteFailed.size > 200) siteFailed.delete(siteFailed.keys().next().value);
+      siteListings.delete(key); return null;
+    });
     siteListings.set(key, p);
     while (siteListings.size > 96) siteListings.delete(siteListings.keys().next().value);
     return p;
@@ -347,7 +362,7 @@
           // the prefix length goes in the query: the Cache API ignores a "#…" part when matching, so a short prefix
           // kept earlier came back for the longer retry and the frame was "not found" (storm nights, 2026-12-15)
           gz = await keptBytes(`${url}?prefix=${want}`, settled, async () => {
-            const r = await gated(url, { headers: { Range: `bytes=0-${want - 1}` }, signal: opts.signal }, 30000);
+            const r = await gated(url, { headers: { Range: `bytes=0-${want - 1}` }, signal: opts.signal, lane: opts.lane }, 30000);
             const b = new Uint8Array(await r.arrayBuffer());
             count("frames", b.length);
             return b.length > want + 1024 ? b.subarray(0, want) : b;   // a server that ignored the range: only the start
@@ -389,12 +404,23 @@
 
   // ───────────────────────── hourly montages (KeogramClient) ─────────────────────────
   const montageDays = new Map();       // "<dataset>|<day ms>" → { fetched, recent, bySite } | Promise
-  /** Every site's hourly montages of the UT day holding `ms`, from one listing: { site: { hour: url } }, or null. */
-  function montageList(net, ms) {
+  /** How long a listing of the UT day `d` that may still grow stands [ms]: 5 minutes until an hour after the day (a camera that starts in its last ten
+   *  minutes is posted after 00 UT, and its list was asked for at 00:18), then 21; REGO's 5 until 3 hours after the day, as its files come 1 to 2 hours
+   *  late. It is one request for all of a network's cameras. (For some hours of 2026-12-22 it was 21 from :40 to the full hour, as if no new file came
+   *  then. A file is on the web minutes after it is written: RESU's of 22:10:05 came between 22:17:35 and 22:21:06. With a night simulated so, an
+   *  evening's first picture came at 01:40 and was found at 01:57.) */
+  const listTTL = (net, d, now) => ((net === "rego" ? now < d + 864e5 + FINAL_AFTER : now < d + 864e5 + HOUR) ? 5 : 21) * MIN;
+  /** In how many ms the listing in hand of the UT day holding `ms` is due again (`montageList` asks for it then), or Infinity: it is settled, on its
+   *  way, or not in hand. One that could not be had anew is due when its hold ends. */
+  const listingDue = (net, ms) => dueIn(montageDays.get(`${MONTAGE_DATASET[net]}|${dayStart(ms)}`), listTTL(net, dayStart(ms), Date.now()));
+  const dueIn = (o, ttl, now = Date.now()) => (!o || o instanceof Promise || !o.recent ? Infinity : Math.max(0, (onHold(o) ? o.hold : o.fetched + ttl) - now));
+  /** Every site's hourly montages of the UT day holding `ms`, from one listing: { site: { hour: url } }, or null. A listing in hand from before
+   *  `told` [ms], when another network's file told of a new hour, is asked for again. */
+  function montageList(net, ms, told = 0) {
     const ds = MONTAGE_DATASET[net];
     if (!ds) return Promise.resolve(null);
     const d = dayStart(ms), key = `${ds}|${d}`, old = montageDays.get(key), now = Date.now();
-    if (old && !(old instanceof Promise) && (!old.recent || now - old.fetched < 21 * MIN)) return Promise.resolve(old.bySite);
+    if (old && !(old instanceof Promise) && (!old.recent || onHold(old) || (now - old.fetched < listTTL(net, d, now) && old.fetched >= told))) return Promise.resolve(old.bySite);
     if (old instanceof Promise) return old.then(o => o && o.bySite);
     const p = urlList(ds, d, d + 864e5 - 1000).then((urls) => {
       const bySite = {};
@@ -415,14 +441,16 @@
       montageDays.set(key, o);
       if (montageDays.size > 16) montageDays.delete(montageDays.keys().next().value);
       return o;
-    }, () => { if (old) { montageDays.set(key, old); return old; } montageDays.delete(key); return null; });
+    }, () => { if (old) { montageDays.set(key, held(old)); return old; } montageDays.delete(key); return null; });
     montageDays.set(key, p);
     return p.then(o => o && o.bySite);
   }
   // ───────────────────────── daily keograms (KeogramClient.dailyKeograms, the keogram window) ─────────────────────────
   const KEOGRAM_DATASET = { themis: "THEMIS_ASI_DAILY_KEOGRAM_JPG", rego: "REGO_DAILY_KEOGRAM_JPG",
                             trexRGB: "TREX_RGB_DAILY_KEOGRAM", smile: "SMILE_ASI_DAILY_KEOGRAM" };
-  const keogramDays = new Map();       // "<dataset>|<day ms>" → { fetched, recent, bySite } | Promise
+  const keogramDays = new Map(), KEOGRAM_TTL = 21 * MIN;       // "<dataset>|<day ms>" → { fetched, recent, bySite } | Promise
+  /** `listingDue`, of the day's keograms. (js/hso-live.js took one that could not be had anew for an answer, and asked again 21 minutes later.) */
+  const keogramsDue = (net, ms) => dueIn(keogramDays.get(`${KEOGRAM_DATASET[net]}|${dayStart(ms)}`), KEOGRAM_TTL);
   /** "20240511__atha_themis02_full-keogram.pgm.jpg" → { day, site, rank }, or null. */
   function keogramName(name) {
     const m = /^(\d{8})__([a-z0-9]{4})_([^_]+)_.*keogram/i.exec(name);
@@ -443,21 +471,21 @@
   }
   /** Every site's daily keogram for the UT day holding `ms`, from one listing: { site: url }, or null when UCalgary did
    *  not answer. Two cameras at a site: the higher-numbered unit, then the first name (as the montages). A day less than
-   *  36 h past its end is asked again after 21 min, as summaries are posted after local dawn. */
-  function keogramList(net, ms) {
+   *  36 h past its end is asked again after 21 min: a day's files are posted while it goes on, and some hours after it. */
+  function keogramList(net, ms, lane = 1) {
     const ds = KEOGRAM_DATASET[net];
     if (!ds) return Promise.resolve(null);
     const d = dayStart(ms), key = `${ds}|${d}`, old = keogramDays.get(key), now = Date.now();
-    if (old && !(old instanceof Promise) && (!old.recent || now - old.fetched < 21 * MIN)) return Promise.resolve(old.bySite);
+    if (old && !(old instanceof Promise) && (!old.recent || onHold(old) || now - old.fetched < KEOGRAM_TTL)) return Promise.resolve(old.bySite);
     if (old instanceof Promise) return old.then(o => o && o.bySite);
     const ymd = new Date(d).toISOString().slice(0, 10).replace(/-/g, "");
-    const p = urlList(ds, d, d + 864e5 - 1000).then((urls) => {
+    const p = urlList(ds, d, d + 864e5 - 1000, undefined, lane).then((urls) => {
       const bySite = keogramBySite(urls, ymd);
       const o = { fetched: Date.now(), recent: Date.now() - (d + 864e5) < 36 * HOUR, bySite };
       keogramDays.set(key, o);
       if (keogramDays.size > 32) keogramDays.delete(keogramDays.keys().next().value);
       return o;
-    }, () => { if (old) { keogramDays.set(key, old); return old; } keogramDays.delete(key); return null; });
+    }, () => { if (old) { keogramDays.set(key, held(old)); return old; } keogramDays.delete(key); return null; });
     keogramDays.set(key, p);
     return p.then(o => o && o.bySite);
   }
@@ -472,49 +500,83 @@
   /** One daily keogram image through the gate → Blob. Throws a Miss (kind "cancelled" when `signal` dropped it). */
   async function keogramImage(url, signal) {
     if (!/^https:\/\/data\.phys\.ucalgary\.ca\//.test(url)) throw new Miss("notFound", "not a UCalgary file");
-    const r = await gated(url, { signal }, 30000);
+    const r = await gated(url, mayChange(url) ? { signal, cache: "no-cache" } : { signal }, 30000);
     const blob = await r.blob();
     count("keograms", blob.size);
     return blob;
   }
 
-  const montages = new Map(), montageMisses = new Map();
+  const montages = new Map(), montageMisses = new Map(), unreadable = new Set();
   /** At most 160 montages and 64 MB of their pixels (THEMIS ~1 MB, TREx RGB ~1.4 MB each), the oldest hours out first. */
   const MAX_MONTAGES = 160, MAX_MONTAGE_BYTES = 64 << 20;
   const montageSize = new Map();
   let montageBytes = 0;
+  /** A request waiting in a later lane goes to the first: its montage is wanted now. */
+  function hurry(url) {
+    for (const lane of [second, third]) { const k = lane.findIndex(x => x.url === url); if (k >= 0) waiting.push(...lane.splice(k, 1)); }
+  }
   function dropMontage(url) { montages.delete(url); montageBytes -= montageSize.get(url) || 0; montageSize.delete(url); }
   function trimMontages() {
     for (const url of montages.keys()) { if (montages.size <= MAX_MONTAGES && montageBytes <= MAX_MONTAGE_BYTES) break; dropMontage(url); }
   }
+  /** Whether a montage or a daily keogram may still be written anew: its hour (…/2026/12/22/<camera>/ut06/…) or its day (…/2026/12/22/<camera>/…)
+   *  ended less than three hours ago, REGO's less than 48. The browser then asks whether its own copy is the newest. (Left to itself it reuses
+   *  a copy for a tenth of the file's age: at 06:42 UT on 2026-12-22 it gave minutes 0–9 of ten cameras that had been posted to minute 29.
+   *  RESU's REGO files were written anew 6 h 12 min to 35 h 48 min after their hour, its keograms 10 h 15 min and 35 h 47 min after their day. A file
+   *  that has not changed is answered with a 304, without its bytes.) */
+  function mayChange(url) {
+    const d = /\/(\d{4})\/(\d\d)\/(\d\d)\/([^/]+)\/(?:ut(\d\d)\/)?[^/]*$/.exec(url);
+    return !!d && Date.now() - Date.UTC(+d[1], +d[2] - 1, +d[3], +(d[5] || 0)) - (d[5] ? HOUR : 864e5) < (/_rego/i.test(d[4]) ? 48 * HOUR : FINAL_AFTER);
+  }
+  /** One montage's file: { blob, tag: what tells two versions of it apart, at: when it came [ms] }. */
+  async function montageFile(url, init) {
+    const r = await gated(url, mayChange(url) ? { ...init, cache: "no-cache" } : init, 30000), blob = await r.blob();
+    count("montages", blob.size);
+    return { blob, tag: `${r.headers.get("last-modified") || ""}|${blob.size}`, at: Date.now() };
+  }
+  async function decoded({ blob, tag, at }) {
+    const bmp = await createImageBitmap(blob);
+    const c = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height });
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0);
+    const rgba = g.getImageData(0, 0, bmp.width, bmp.height).data;
+    const out = { w: bmp.width, h: bmp.height, rgba, tileW: bmp.width / 10, tileH: bmp.height / 6, tag, at };
+    if (bmp.close) bmp.close();
+    return out;
+  }
+  /** An hour's montage asked for again: UCalgary writes the running hour's anew as it fills. The browser asks whether the file has
+   *  changed. The new one, the one in hand when it has not, or null when it did not come (the one in hand stays). */
+  async function montageAgain(url, signal, lane = 2) {
+    if (!/^https:\/\/data\.phys\.ucalgary\.ca\//.test(url)) return null;
+    const had = await (montages.get(url) || null);
+    let m = null;
+    try { const got = await montageFile(url, { signal, lane, cache: "no-cache" }); m = had && had.tag === got.tag ? had : await decoded(got); m.at = got.at; } catch (e) { return null; }
+    if (m !== had) {
+      dropMontage(url);
+      montages.set(url, Promise.resolve(m)); montageSize.set(url, m.rgba.byteLength); montageBytes += m.rgba.byteLength;
+      trimMontages();
+      onChange();
+    }
+    return m;
+  }
   /** A montage decoded once: { w, h, rgba (Uint8ClampedArray), tileW, tileH } — 10 × 6 one-minute tiles — or null
    *  (montageMiss(url) says why). `signal` drops the request while it waits for the gate or downloads. A failure
-   *  anywhere (the request, the body, the decoding) answers null and is not kept, so the montage is asked again. */
-  function montage(url, signal) {
+   *  anywhere (the request, the body, the decoding) answers null and is not kept, so the montage is asked again. `lane`: the
+   *  gate's (1, 2 or 3). */
+  function montage(url, signal, lane = 1) {
     if (!/^https:\/\/data\.phys\.ucalgary\.ca\//.test(url)) return Promise.resolve(null);
     if (montages.has(url)) return montages.get(url);
     const p = (async () => {
-      let blob;
-      try {
-        const r = await gated(url, { signal }, 30000);
-        blob = await r.blob();
-      } catch (e) {
+      let got;
+      try { got = await montageFile(url, { signal, lane }); } catch (e) {
         montageMisses.set(url, (e && e.kind) || (signal && signal.aborted ? "cancelled" : "transient"));
         return null;
       }
       montageMisses.delete(url);
-      count("montages", blob.size);
-      try {
-        const bmp = await createImageBitmap(blob);
-        const c = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height });
-        const g = c.getContext("2d", { willReadFrequently: true });
-        g.drawImage(bmp, 0, 0);
-        const rgba = g.getImageData(0, 0, bmp.width, bmp.height).data;
-        const out = { w: bmp.width, h: bmp.height, rgba, tileW: bmp.width / 10, tileH: bmp.height / 6 };
-        if (bmp.close) bmp.close();
-        return out;
-      } catch (e) {
-        montageMisses.set(url, "transient");                 // a body that does not decode (cut short, or not a JPEG)
+      try { return await decoded(got); } catch (e) {
+        // a body that does not decode was cut short, or is not a JPEG: asked once more, then held as a file that is not there (it was
+        // downloaded again at every retry)
+        montageMisses.set(url, unreadable.has(url) ? "notFound" : "transient"); unreadable.add(url);
         return null;
       }
     })().catch(() => null).then((m) => {
@@ -683,9 +745,10 @@
   const api = {
     NETWORKS: ["themis", "rego", "trexRGB", "smile"],
     configure(o) { if (o.onBytes) onBytes = o.onBytes; if (o.onChange) onChange = o.onChange; },
-    rawListing, frame, frameMiss, montageList, montage, montageMiss: (url) => montageMisses.get(url),
-    keogramList, seedKeogramList, keogramImage, keogramBySite,
+    rawListing, frame, frameMiss, montageList, listingDue, montage, montageAgain, montageMiss: (url) => montageMisses.get(url),
+    keogramList, keogramsDue, seedKeogramList, keogramImage, keogramBySite,
     installation, lookupFor, regoCal, cloudHour,
+    hurry,
     resting: () => ({ ucalgary: Math.max(0, rest.ucalgary - Date.now()), aurorax: Math.max(0, rest.aurorax - Date.now()) }),
     stats: () => JSON.parse(JSON.stringify(stats)),
     _test: { pick, cameraRank, keogramName, minuteStamp, parseClouds, inflateFirstImage, decodeFlat, adaptivePrefix, gated, retryAfterS,

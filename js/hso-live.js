@@ -2428,30 +2428,116 @@
                     (DP || DE ? ` The differential fluxes are SWPC's real-time ${pf}-feed products (SEISS SGPS protons, MPS-HI electrons), kept for 7 days only, so they appear for recent moments alone; each is named by the satellite that served it.` : "") };
   }
 
-  // ───────────────────────── all-sky imagers: which cameras imaged that day, and their keograms (UCalgary) ─────────────────────────
-  const UC_API = "https://api.phys.ucalgary.ca/api/v1/data_distribution/urls";
-  const KEO_DATASET = { themis: "THEMIS_ASI_DAILY_KEOGRAM_JPG", rego: "REGO_DAILY_KEOGRAM_JPG", trexRGB: "TREX_RGB_DAILY_KEOGRAM", smile: "SMILE_ASI_DAILY_KEOGRAM" };
-  /** Each network's daily keograms for the moment's UT day: { network: { site: url } }, null where not answered. */
-  async function keogramLists() {
-    const d = new Date(AT).toISOString().slice(0, 10), out = {};
-    await Promise.all(Object.entries(KEO_DATASET).map(async ([net, ds]) => {
-      try {
-        const r = await get(`${UC_API}?name=${ds}&start=${d}T00:00:00&end=${d}T23:59:59`, undefined, 15000);
-        if (!r.ok) { out[net] = null; return; }
-        const urls = ((await r.json()).urls || []).filter(u => /^https:\/\/data\.phys\.ucalgary\.ca\//.test(u));
-        // Two cameras at a site: the same pick as the keogram window's own listing (the higher-numbered unit), not
-        // whichever the listing happens to name last.
-        const bySite = window.LeoSkyData && window.LeoSkyData.keogramBySite;
-        if (bySite) { out[net] = bySite(urls, d.replace(/-/g, "")); return; }
-        const map = {};
-        for (const u of urls) {
-          const m = /\/\d{8}__([a-z0-9]{4})_[^/]*-keogram[^/]*$/i.exec(u);
-          if (m) map[m[1].toLowerCase()] = u;
-        }
-        out[net] = map;
-      } catch (e) { out[net] = null; }
-    }));
-    return out;
+  // ───────────────────────── all-sky imagers: each UTC day's stations, by their keograms (UCalgary) ─────────────────────────
+  const KEO_NETS = ["themis", "rego", "trexRGB", "smile"], KEO_TASK = "All-sky imager keograms (UCalgary)";
+  /** A listing that did not come is asked for again after 30 s, then 1, 2, 4 and at most 5 minutes. */
+  const KEO_RETRY = 30e3, KEO_RETRY_MAX = 300e3;
+  /** UCalgary posts a day's keograms while the day goes on. Read on 2026-12-22 at 02:42 and 03:03 UT: the 22nd's were there,
+   *  THEMIS's rewritten every 30 minutes and SMILE's every 20; the 21st's had last been written by 00:00:10 (THEMIS, TREx,
+   *  SMILE) and at 02:15 (REGO). So:
+   *    - a day is open until 3 h after its end: a keogram that is not there may still come;
+   *    - a listing is asked for again every 21 minutes until 36 h after the day's end, as often as LeoSkyData.keogramList
+   *      asks UCalgary for one. */
+  const KEO_OPEN = 864e5 + 3 * 3600e3, KEO_AGAIN = 21 * 60e3 + 1000, KEO_FINAL = 864e5 + 36 * 3600e3;
+  const dayStart = (ms) => Math.floor(ms / 864e5) * 864e5;
+  /** The networks of a site's cameras in service in the month of `day` (asi-sites.json cams: network, first month, last month). */
+  function inServiceOn(site, day) {
+    const d = new Date(day), ym = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
+    return site.cams.filter(c => ym >= c[1] && ym <= c[2]).map(c => c[0]);
+  }
+  /**
+   * One UTC day's stations, from the site table and the keogram listings in so far (keo: { network: { site: url } }):
+   *   - list: the sites with a camera in service that day. Where UCalgary has answered for a network, its cameras are the
+   *     ones that published a keogram that day (Helios: in service at the instant, and once the listing is in, with a
+   *     keogram that UT day); an empty listing leaves none of them. A site's `nets` are those cameras, `inService` every
+   *     camera in service, keogram or not (the hover card, the keogram window's chips), `cams` its row of the table;
+   *   - open: the day is not over (KEO_OPEN), and a listing without a camera does not say that it did not run. The day before's
+   *     does (`last`: that day's listings): its cameras stay, with those that have a keogram already. (In real time every
+   *     station went at 00 UT, with the new day's empty listing, 2026-12-21. Every site in service would be too many: in June
+   *     2026, 23 were and 6 recorded);
+   *   - listed: which networks' listings are in; nets: the networks with a camera in service anywhere; keoLists: the
+   *     listings; waiting: the networks whose first answer is awaited.
+   */
+  function stationsOfDay(sites, day, keo, waiting, last = null) {
+    const told = last || keo;                               // the listings that say which cameras ran
+    const list = sites.map((s) => {
+      const inService = inServiceOn(s, day), urls = {};
+      for (const net of inService) if (keo[net] && keo[net][s.code]) urls[net] = keo[net][s.code];
+      const nets = inService.filter(net => urls[net] || !told[net] || told[net][s.code]);
+      return { code: s.code, name: s.name, lat: s.lat, lon: s.lon, nets, inService, cams: s.cams, keo: urls,
+               ...(s.placements ? { placements: s.placements } : {}) };   // placements: where a moved camera stood (js/leo-sky.js position)
+    }).filter(s => s.nets.length);
+    return { day, list, listed: Object.fromEntries(KEO_NETS.map(n => [n, !!keo[n]])), nets: KEO_NETS.filter(n => sites.some(s => inServiceOn(s, day).includes(n))), keoLists: keo, waiting, open: !!last };
+  }
+  /**
+   * The stations by UTC day. Until 2026-12-21 they were worked out once, for the day of the moment loaded: past 00 UT the
+   * marks, the legend and the cameras asked for were still that day's.
+   *   - on(ms): the stations of the day holding ms. Its listings are asked for the first time it is wanted, through
+   *     LeoSkyData's gate, for the networks with a camera in service that day. (The page asked for all four at once,
+   *     beside the gate's three requests.) A day the timeline does not reach is not asked for.
+   *   - A listing that fails is asked for again (KEO_RETRY), never during a rest UCalgary asked for; the others are kept.
+   *     So is one that came, while the day's keograms may still be posted (KEO_AGAIN, KEO_FINAL). While the day is open, the
+   *     day before's listings are asked for once the first of its own is in.
+   *     Only on() asks: a timer calls `changed` when a listing is due, and the view, if it still shows that day, draws it.
+   *   - `changed` is called when an answer comes too. held(ms): the same day's stations, asking nothing.
+   *   - first(ms): settles once each of that day's listings has come or failed; it rejects when none came.
+   */
+  function stationDays(sites, changed) {
+    const days = new Map(), from = dayStart(T0), to = dayStart(T0 + SPAN * 1000);      // the days the timeline reaches
+    let timer = 0, timerAt = Infinity;
+    // the soonest first; on() sets the next one. (Timers stand still while the computer sleeps, and the clock goes on: one that is overdue was
+    // set before a sleep, and refused every wait set after it for up to 21 minutes until 2026-12-22.)
+    function wake(at) {
+      if (timerAt <= at && timerAt > Date.now() - 2e3) return;
+      clearTimeout(timer); timerAt = at;
+      timer = setTimeout(() => { timerAt = Infinity; changed(); }, Math.max(0, at - Date.now()) + 20);
+    }
+    /** Asks for the listings of `e` that are due. `again` false (the day before's): a listing that came is not asked for again, and the
+     *  requests let the sky's go first. */
+    function ask(e, again = true) {
+      const D = window.LeoSkyData, now = Date.now();
+      if (!D) return;
+      for (const [net, a] of Object.entries(e.asks)) {
+        if (a.pending || (!again && e.keo[net])) continue;
+        const due = Math.max(a.due, now + D.resting().ucalgary);
+        if (due > now) { wake(due); continue; }
+        a.pending = true; e.out = null;
+        a.answer = D.keogramList(net, e.day, again ? 1 : 2).catch(() => null).then((bySite) => {
+          const now = Date.now();
+          a.pending = false;
+          for (const x of days.values()) x.out = null;       // (the day after may stand on this one too)
+          // (what came can be LeoSkyData's older copy: due when that is, a minute on when UCalgary did not answer)
+          if (bySite) { e.keo = Object.assign({}, e.keo, { [net]: bySite }); a.fails = 0; a.due = now < e.day + KEO_FINAL ? now + Math.min(KEO_AGAIN, D.keogramsDue(net, e.day) + 1000) : Infinity; }
+          else a.due = now + Math.max(Math.min(KEO_RETRY * 2 ** a.fails++, KEO_RETRY_MAX), D.resting().ucalgary);
+          changed();                                         // (the view, drawing that day, sets the timer for a.due)
+        });
+      }
+    }
+    function dayOf(ms) {
+      const day = dayStart(ms);
+      if (!days.has(day)) days.set(day, { day, keo: {}, out: null, asks: Object.fromEntries(stationsOfDay(sites, day, {}, []).nets.map(n => [n, { pending: false, fails: 0, due: 0 }])) });
+      return days.get(day);
+    }
+    const isOpen = (e) => Date.now() < e.day + KEO_OPEN, before = (e) => dayOf(e.day - 1);
+    const held = (ms) => {
+      const e = dayOf(ms), open = isOpen(e);
+      if (!e.out || e.out.open !== open)
+        e.out = stationsOfDay(sites, e.day, e.keo, Object.keys(e.asks).filter(n => e.asks[n].pending && !e.asks[n].fails && !e.keo[n]), open ? before(e).keo : null);
+      return e.out;
+    };
+    const on = (ms) => {
+      const e = dayOf(ms);
+      if (e.day >= from && e.day <= to) { ask(e); if (isOpen(e) && Object.keys(e.keo).length) ask(before(e), false); }
+      return held(ms);
+    };
+    async function first(ms) {
+      on(ms);
+      const e = dayOf(ms), nets = Object.keys(e.asks);
+      await Promise.all(nets.map(n => e.asks[n].answer));
+      if (nets.length && !nets.some(n => e.keo[n])) throw new Error("UCalgary's listings did not come");
+      return { empty: !nets.some(n => Object.keys(e.keo[n] || {}).length) };
+    }
+    return { on, held, first };
   }
 
   // ───────────────────────── ESA's Cluster Science Archive: PEACE, as CEF in a gzipped tar ─────────────────────────
@@ -2829,37 +2915,82 @@
     return [0, n - 1];
   }
 
-  /** What sizes the oval and T89 (Helios AuroralDriverClient / OmniClient.fetchKpBlock): Kp from the OMNI2 hourly row
-   *  nearest the moment (KP1800, rows repeat their 3-h block; tens + (units ÷ 3)/3, fill 99), and AL as the mean of
-   *  OMNI's 1-min AL_INDEX over the hour centered on it (≥ 30 valid minutes; HRO2, then HRO). */
+  const MINUTE = 60e3, KP_BLOCK = 3 * 3600e3, AL_LEAST = 30;
+  const minuteOf = (ms) => Math.floor(ms / MINUTE);
+  /** OMNI's one-minute AL as { minute (since 1970): nT }, its fill (99999) left out. */
+  function alMinutes(r) {
+    const out = new Map();
+    for (let i = 0; i < r.n; i++) { const v = r.cols[0][i]; if (isFinite(v) && Math.abs(v) < 99990) out.set(minuteOf(Math.round(T0 + r.t[i] * 1000)), v); }
+    return out;
+  }
+  /** AL [nT] at minute m: the mean over the hour around it, from 30 minutes before through 29 after; null with fewer than
+   *  AL_LEAST of its minutes. */
+  function alAround(al, m) {
+    let s = 0, n = 0;
+    for (let k = m - 30; k < m + 30; k++) if (al.has(k)) { s += al.get(k); n++; }
+    return n >= AL_LEAST ? +(s / n).toFixed(0) || 0 : null;   // (|| 0: −0.3 rounds to −0)
+  }
+  /** OMNI2's Kp at ms (k: its hourly KP1800, tens + units: 33 is 3+, 37 is 4−; fill 99): the value of the three-hour block
+   *  ms is in (00–03 UT …; the hourly rows repeat it), else of the nearest row within 90 minutes, else null. */
+  function kpAt(k, ms) {
+    let code = null, near = 5400e3;
+    for (let i = 0; k && i < k.n; i++) {
+      const c = Math.round(k.cols[0][i]), at = Math.round(T0 + k.t[i] * 1000);
+      if (!(c >= 0 && c < 99)) continue;
+      if (Math.floor(at / KP_BLOCK) === Math.floor(ms / KP_BLOCK)) { code = c; break; }
+      if (Math.abs(at - ms) <= near) { near = Math.abs(at - ms); code = c; }
+    }
+    return code === null ? null : +(Math.floor(code / 10) + Math.floor((code % 10) / 3) / 3).toFixed(2);
+  }
+  /**
+   * What sizes the auroral oval, by the minute: ms → { al, kp, from, kpFrom }. A UTC minute has one oval however it is
+   * reached. Until 2026-12-21 the moment loaded gave one for the whole timeline: 2024-05-11 06:00 UT was drawn at AL
+   * −972 nT when stepped to from 05:12, and at −585 nT when loaded.
+   *   - al [nT]: alAround, from HRO2 where it has the minutes, else from HRO on its own (`from`), else null. (Helios's
+   *     AuroralDriverClient takes the clock hour's mean; this page's has always been centered.)
+   *   - kp: OMNI2's for the minute (kpAt), else MEC's at the minute (`mecKp`), else 2 (`kpFrom`: OMNI2, MEC or assumed).
+   */
+  function ovalInput({ k, hro2, hro }, mecKp) {
+    let last = null;
+    return (ms) => {
+      const m = minuteOf(ms);
+      if (last && last.m === m) return last.out;
+      const t = m * MINUTE, al2 = hro2 && alAround(hro2, m), al1 = al2 == null && hro ? alAround(hro, m) : null, own = kpAt(k, t), mk = own === null ? mecKp(t) : null;
+      const out = { al: al2 ?? al1 ?? null, kp: own ?? mk ?? 2, from: al2 != null ? "HRO2" : al1 != null ? "HRO" : null, kpFrom: own !== null ? "OMNI2" : mk !== null ? "MEC" : "assumed" };
+      last = { m, out };
+      return out;
+    };
+  }
+  /** ovalInput's rows for the whole timeline: OMNI2's Kp for the blocks it touches and two hours either side (an hourly row
+   *  is stamped HH:30 and sent only when its whole hour is asked for), and OMNI's one-minute AL_INDEX, HRO2's and HRO's,
+   *  with half an hour more at each end. The present has NOAA's Kp (hso-now.js) and no AL. */
   async function auroralDriver() {
-    if (NOW) {                                               // the present: NOAA's Kp (hso-now.js); no real-time AL here
-      const k = await within(track("Kp (NOAA SWPC)", window.HSO_NOW.kp().then((v) => { if (!v) throw new Error("NOAA SWPC's Kp did not load"); return v; })), null);
-      return { kp: k ? k.kp : null, al: null, nowSrc: k ? k.src : null };
-    }
-    const [k, al2, al1] = await Promise.all([
-      hapi("OMNI2_H0_MRG1HR", ["KP1800"], AT - 5400e3, AT + 5400e3, true).catch(() => null),
-      hapi("OMNI_HRO2_1MIN", ["AL_INDEX"], AT - 1800e3, AT + 1800e3, true).catch(() => null),
-      hapi("OMNI_HRO_1MIN", ["AL_INDEX"], AT - 1800e3, AT + 1800e3, true).catch(() => null),
-    ]);
-    let kp = null;
-    if (k && k.n) {
-      let best = -1;
-      for (let i = 0; i < k.n; i++) { const v = k.cols[0][i]; if (v >= 0 && v < 99 && (best < 0 || Math.abs(k.t[i] - HALF) < Math.abs(k.t[best] - HALF))) best = i; }
-      if (best >= 0) { const c = Math.round(k.cols[0][best]); kp = Math.floor(c / 10) + Math.floor((c % 10) / 3) / 3; }
-    }
-    let al = null;
-    for (const r of [al2, al1]) {
-      if (!r || !r.n) continue;
-      const v = Array.from(r.cols[0]).filter(x => isFinite(x) && Math.abs(x) < 99990);
-      if (v.length >= 30) { al = v.reduce((p, q) => p + q, 0) / v.length; break; }
-    }
-    return { kp, al };
+    if (NOW) return { now: await within(track("Kp (NOAA SWPC)", window.HSO_NOW.kp().then((v) => { if (!v) throw new Error("NOAA SWPC's Kp did not load"); return v; })), null) };
+    const end = T0 + SPAN * 1000, block = (ms, d) => (Math.floor(ms / KP_BLOCK) + d) * KP_BLOCK;
+    const index = (id) => hapi(id, ["AL_INDEX"], (minuteOf(T0) - 30) * MINUTE, (minuteOf(end) + 30) * MINUTE, true).then(alMinutes).catch(() => null);
+    const [k, hro2, hro] = await Promise.all([hapi("OMNI2_H0_MRG1HR", ["KP1800"], block(T0, 0) - 7200e3, block(end, 1) + 7200e3, true).catch(() => null),
+                                              index("OMNI_HRO2_1MIN"), index("OMNI_HRO_1MIN")]);
+    return { k, hro2, hro };
   }
   async function scene() {
-    const keoP = track("All-sky imager keograms (UCalgary)", keogramLists()).catch(() => ({}));
+    // The all-sky stations by UTC day. The listings of the day loaded are asked for now, and the view is told as they come.
+    // The scene does not wait for them (it did, and with UCalgary silent the page opened over a minute late).
+    const stationsP = fetch("assets/data/live/asi-sites.json").then(r => r.json()).then((table) => {
+      // an address that opens the LEO view: the lists of its sky pictures come first (they came last, and the first picture 8 s after the view)
+      if (/rung=leo/.test(location.hash) && window.LeoSkyData) {
+        const ym = new Date(AT).toISOString().slice(0, 7).replace("-", "");
+        for (const net of ["themis", "trexRGB", "smile"]) if (table.some(s => s.cams.some(c => c[0] === net && ym >= c[1] && ym <= c[2]))) window.LeoSkyData.montageList(net, AT);
+      }
+      const st = stationDays(table, () => {
+        const was = tasks.get(KEO_TASK), d = st.held(AT);    // it came at a later try, or was posted since
+        if (was === "error" ? Object.values(d.listed).some(Boolean) : was === "none" && d.list.some(s => Object.keys(s.keo).length)) { tasks.set(KEO_TASK, "ok"); emit(); }
+        window.dispatchEvent(new Event("hso-stations"));
+      });
+      return st;
+    });
+    track(KEO_TASK, stationsP.then(st => st.first(AT))).catch(() => {});
     // (the present's Kp is on the data list by itself, above: here it would be ticked as loaded when it was not)
-    const driverP = (NOW ? auroralDriver() : track("Kp (OMNI2) and AL (OMNI)", auroralDriver())).catch(() => ({ kp: null, al: null }));
+    const driverP = (NOW ? auroralDriver() : track("Kp (OMNI2) and AL (OMNI)", auroralDriver())).catch(() => ({}));
     // STEREO-A on the Sun rung: CDAWeb's hourly heliocentric position (COHOWeb's HELIO1HR: distance and Solar Ecliptic
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
@@ -2873,9 +3004,9 @@
     // Solar Orbiter the same way (SOLO_HELIO1HR_POSITION), from its launch
     const soloP = AT >= SOLO_LAUNCH ? track("Solar Orbiter position (CDAWeb HELIO1HR)", hapi("SOLO_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3)).catch(() => null) : Promise.resolve(null);
     const pspP = AT >= PSP_LAUNCH ? track("Parker Solar Probe position (CDAWeb HELIO1HR)", hapi("PSP_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3)).catch(() => null) : Promise.resolve(null);
-    const [[m1, ...others], sites, starsBuf, fleetA, fleetB, fleetC, fleetD] = await Promise.all([
+    const [[m1, ...others], stations, starsBuf, fleetA, fleetB, fleetC, fleetD] = await Promise.all([
       mec(),
-      fetch("assets/data/live/asi-sites.json").then(r => r.json()),
+      stationsP,
       fetch("assets/data/hso/stars.bin").then(r => r.arrayBuffer()),
       track("Fleet: THEMIS, SDO, Van Allen Probes, Arase, TRACERS", sscBest(["themisa", "themisd", "themise", "sdo", "rbspa", "rbspb",
         ...(AT >= Date.UTC(2017, 0, 1) ? ["arase"] : []), ...(AT >= Date.UTC(2025, 6, 23) ? ["tracers1", "tracers2"] : [])], AT - 13 * 3600e3, AT + 13 * 3600e3)).catch(() => ({})),
@@ -3009,28 +3140,6 @@
       const view = (ecl) => r3(app(J2G, eclToEq(ecl).map(v => v * RE_AU)), 0);
       solar.fleet.push({ name: "Solar Orbiter", pos: view(solo.pos), au: +Math.hypot(...solo.pos).toFixed(3), loop: solo.loop.map(view) });
     }
-    // the all-sky imagers running that month (Helios's site list)
-    const d = new Date(AT), ym = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
-    const keo = await keoP;
-    const asi = sites.map((s) => {
-      const inService = s.cams.filter(c => ym >= c[1] && ym <= c[2]).map(c => c[0]);
-      let nets = inService.slice();
-      const urls = {};
-      for (const net of Object.keys(KEO_DATASET)) if (keo[net] && keo[net][s.code]) urls[net] = keo[net][s.code];
-      // where UCalgary answered for a network, its cameras in service that month are the ones that published a keogram
-      // that day (Helios: in service at the instant, and once the listing is in, with a keogram that UT day)
-      nets = nets.filter(net => !keo[net] || urls[net]);
-      for (const net of Object.keys(urls)) if (!nets.includes(net)) delete urls[net];
-      // inService: every camera in service that month, keogram or not (the hover card and the keogram window's chips);
-      // cams: the site's camera table (asi-sites.json: network, first month, last month), for the window's spans
-      return { code: s.code, name: s.name, lat: s.lat, lon: s.lon, nets, inService, cams: s.cams, keo: urls,
-               ...(s.placements ? { placements: s.placements } : {}) };   // placements: where a moved camera stood (js/leo-sky.js position)
-    }).filter(s => s.nets.length);
-    // for the LEO view's legend and hover card and the keogram window (js/keogram.js), all for this UT day: which
-    // networks' listings answered, the networks with a camera in service across the table, and the listings themselves
-    const asiDay = Math.floor(AT / 864e5) * 864e5;
-    const asiListed = Object.fromEntries(Object.keys(KEO_DATASET).map(n => [n, !!keo[n]]));
-    const asiNets = Object.keys(KEO_DATASET).filter(n => sites.some(s => s.cams.some(c => c[0] === n && ym >= c[1] && ym <= c[2])));
     // the stars: the demo's list is in GSE at its own moment; turned back to J2000 and on to GSE at this one
     const demoMs = Date.UTC(2015, 9, 16, 13, 7, 2), R = mul(j2000ToGSEApprox(AT), T_(j2000ToGSEApprox(demoMs)));
     const sv = new DataView(starsBuf), out = new DataView(new ArrayBuffer(starsBuf.byteLength));
@@ -3039,14 +3148,17 @@
       for (let c = 0; c < 3; c++) out.setInt16(o + c * 2, Math.round(Math.max(-1, Math.min(1, u[c])) * 32767), true);
       for (let c = 6; c < 10; c++) out.setUint8(o + c, sv.getUint8(o + c));
     }
+    const driver = await driverP, mecKp = (ms) => { const v = m1.cols[3][nearest(m1.t, (ms - T0) / 1000)]; return isFinite(v) && v >= 0 && v <= 9 ? +v.toFixed(2) : null; };   // Kp 0 is a value, not a gap
+    const present = NOW && { al: null, kp: driver.now ? +driver.now.kp.toFixed(2) : 2, from: null, kpFrom: driver.now ? "NOAA" : "assumed" };
+    const ovalAt = present ? () => present : ovalInput(driver, mecKp), loaded = ovalAt(AT);
     const S = {
-      epoch: HALF, mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, frames, planets, solar, asi,
-      asiDay, asiListed, asiNets, keoLists: keo,
-      ...(await driverP.then(({ kp, al, nowSrc }) => {
-        const mk = m1.cols[3][i0], k = kp ?? (isFinite(mk) && mk >= 0 && mk <= 9 ? mk : 2);    // Kp 0 is a value, not a gap
-        return { kp: +k.toFixed(2), al: al === null ? null : +al.toFixed(0), kpSrc: kp !== null ? (NOW ? "NOAA" : "OMNI2") : isFinite(mk) ? "MEC" : "assumed",
-                 ...(NOW ? { kpSrcNow: kp !== null ? nowSrc : null } : {}) };
-      })), ...(NOW ? { nowMissing: missing } : {}),
+      epoch: HALF, mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, frames, planets, solar,
+      /** The LEO view's stations of a UTC day (stationDays, stationsOfDay); "hso-stations" is dispatched when they change. */
+      stationsOn: stations.on,
+      // the day loaded's, for the keogram window (js/hso.js): its listings as they are when it opens
+      asiDay: dayStart(AT), get asi() { return stations.held(AT).list; }, get keoLists() { return stations.held(AT).keoLists; },
+      /** What sizes the oval at a minute (ovalInput). kp, al and kpSrc are the moment loaded's; T89 is traced with that Kp. */
+      ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: driver.now ? driver.now.src : null, nowMissing: missing } : {}),
       sources: NOW ? "Now: SSCWeb (predicted orbits), NOAA SWPC, JPL approximate planetary elements, Yale BSC" : "Live: MMS MEC and the positions of STEREO-A and Parker Solar Probe via CDAWeb HAPI, SSCWeb, JPL approximate planetary elements, Yale BSC",
     };
     return [S, out.buffer];

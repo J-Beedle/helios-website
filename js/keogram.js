@@ -20,6 +20,14 @@
  *     loaded timeline moves the page's time to that instant.
  *   - The all-sky frame is the cursor minute's tile of the hour's montage (10 × 6 one-minute tiles). The day's montages
  *     are fetched once as a strip, nearest the cursor first, three at a time, 18 kept.
+ *   - What UCalgary does not answer (a dropped connection, a 5xx, a cooldown) the window asks for again by itself while it is
+ *     open on that day and camera: 30 s after the failure, then after twice as long each time, 5 min at most, never inside a
+ *     cooldown. It asks only for what is missing. "No keogram" is an answer. (2026-12-21: it stayed failed until Ask again.)
+ *     A file that comes and is not a picture is asked for once more only.
+ *   - UCalgary adds to a day's files as the night goes on. Past the end of a keogram that was not finished the window says so, not
+ *     that the camera was off. A montage from before the keogram's last addition is asked for again, and a minute that it leaves
+ *     blank is not drawn as a frame. The window looks again by itself: every 5 min while the night goes on, then once an hour for
+ *     what may still change (REGO's files, for two days; a keogram that is still missing, for one).
  *
  * Every request goes through js/leo-sky-data.js's gate (≤ 3 in flight, ≤ 3 a second, UCalgary's rests honored).
  * Pure parts are exported for tools/keogram_check.js.
@@ -237,9 +245,9 @@
     return runs;
   }
   /** The footer's brightness line (KeogramPanel.brightnessNote). A file with a tenth or more of its pixels at full
-   *  white says so: on a storm night the aurora is brighter than the scale UCalgary's summary files use. */
+   *  white says so (a storm's aurora can put it there, and so can the Moon, cloud and twilight). */
   function brightnessNote(gain, hasBright, on, sat = 0) {
-    if (!hasBright && gain < STRETCH.minGain && sat >= 0.1) return `As published: ${Math.round(sat * 100)} % of the file is at full white. The aurora was brighter than the summary file's scale.`;
+    if (!hasBright && gain < STRETCH.minGain && sat >= 0.1) return `As published: ${Math.round(sat * 100)} % of the file is at full white`;
     if (!hasBright) return gain < STRETCH.minGain ? "As published: the file already reaches white" : "As published";
     if (!on) return "As published";
     return gain >= STRETCH.maxGain ? `Brightened ×${STRETCH.maxGain}, the most applied: the day is dim, and its brightest 0.5 % stays below white`
@@ -296,23 +304,70 @@
     const tw = Math.floor(w / 10), th = Math.floor(h / 6);
     return { x: (minute % 10) * tw, y: Math.floor(minute / 10) * th, w: tw, h: th };
   }
+  /** Whether a montage holds no picture of `minute`: UCalgary leaves the tile light, white or (THEMIS, 197 to 245 on 2026-12-22) gray: its grays are
+   *  ranks within the hour, and under a bright sky a blank minute's falls below 128 (js/skymosaic.js isEmptyTile). A picture never is light
+   *  throughout: outside the lens's circle, a fifth of the tile, it is black. */
+  function blankTile(m, minute) {
+    const r = tileRect(minute, m.w, m.h);
+    if (!r) return true;
+    let bright = 0;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      const i = (y * m.w + x) * 4;
+      if (m.rgba[i] >= 64 && m.rgba[i + 1] >= 64 && m.rgba[i + 2] >= 64) bright++;
+    }
+    return bright * 50 >= r.w * r.h * 49;
+  }
+
+  // ───────────────────────── asking again ─────────────────────────
+  /** How long until what was not answered is asked for again [ms], after `tries` rounds without an answer before this one, with
+   *  `rest` left of UCalgary's cooldown (LeoSkyData.resting). */
+  const AGAIN = { first: 30e3, most: 300e3 };
+  const againWait = (tries, rest) => Math.max(Math.min(AGAIN.first * 2 ** tries, AGAIN.most), rest);
+  /** "30 s", "90 s", "2 min", "7 min 17 s". */
+  function waitText(ms) {
+    const s = Math.ceil(ms / 1000), m = Math.floor(s / 60);
+    return s % 60 === 0 ? `${m} min` : s < 120 ? `${s} s` : `${m} min ${s % 60} s`;
+  }
+  /** What is said while it waits: what happened (`unread`: a file came and is not a picture), and when UCalgary is asked again (the
+   *  whole wait: it does not count down). */
+  const againText = (a, unread) => [unread ? "UCalgary's keogram file could not be read" : a.rest ? "UCalgary asked for a pause" : "UCalgary did not answer",
+                                    `Asking again in ${waitText(a.wait)}.`];
 
   // ───────────────────────── what the window says ─────────────────────────
+  /** Whether the Sun got 10° below the horizon there that UT day: a night to image. */
+  function hasNight(lat, lon, dayMs) {
+    for (let s = 0; s < 86400; s += 1200) if (sunElevationDeg(lat, lon, dayMs + s * 1000) < IMAGER_DEG) return true;
+    return false;
+  }
+  /** UCalgary posts a day's keograms as the night goes on (2026-12-22 at 02:44 UT: that day's were there for all four networks, written
+   *  14 to 35 min before; those of the day before were last written by 02:15 UT), and writes REGO's files anew up to 36 h later (RESU's hour 13
+   *  of 2026-12-20, and that day's keogram). So a file asked for less than 3 h after its day ended, REGO's less than 48, may not be finished
+   *  (as js/hso-live.js KEO_OPEN), and a day without one may get it for a day more. */
+  const unfinished = (dayMs, at, net) => at - dayMs < DAY + (net === "rego" ? 48 : 3) * HOUR, mayCome = (dayMs, now) => now - dayMs < 2 * DAY;
+  /** Whether a file read at `at` may have come before the pictures of the time `ms`: they are posted within some 20 minutes, and an hour's
+   *  for the last time as it ends; REGO's come late (KeogramPanel.mayStillCome). */
+  const early = (ms, at, net) => at - ms < (net === "rego" ? 48 : 4) * HOUR;
+  /** The address of a file that may have changed since a copy of it was kept: LeoSkyData keeps a montage as it first came, and the browser
+   *  a file that it could not read. To UCalgary it is the same file. (A keogram that may still change LeoSkyData.keogramImage has the browser
+   *  ask about: IOWA's, written at 03:29:05 on 2026-12-22, was still the one of 03:09:05 when ↻ was pressed at 03:30:27.) */
+  const anew = (url, at) => `${url}?${at}`;
+  /** When this page began: what LeoSkyData has kept since of a day that was not finished then may be from before it was. */
+  const START = Date.now();
   /** KeogramPanel.missingReason: why a day has no keogram. `others`: the site's other cameras with one that day. */
   function missingReason(o) {
-    let dark = false;
-    for (let s = 0; s < 86400 && !dark; s += 1200) dark = sunElevationDeg(o.lat, o.lon, o.dayMs + s * 1000) < IMAGER_DEG;
-    let why = !dark ? `The Sun never got 10° below the horizon at ${o.code} that UT day, and the cameras start at about −11° — summer: no night to image.`
-      : o.now - o.dayMs < 2 * DAY ? "UCalgary posts each night's summary after local dawn — this one may not be processed yet."
+    let why = !hasNight(o.lat, o.lon, o.dayMs) ? `The Sun never got 10° below the horizon at ${o.code} that UT day, and the cameras start at about −11° — summer: no night to image.`
+      : mayCome(o.dayMs, o.now) ? "UCalgary posts each night's summary as the night goes on. This one may not be posted yet."
       : "The camera did not run that night (maintenance, a weather shutdown, or the station was down).";
     if (o.others && o.others.length) why += ` This site's ${o.others.map(n => LABEL[n]).join(" and ")} has one — pick it above.`;
     return why;
   }
-  /** KeogramPanel.notImagingText. */
-  function notImagingText(code, el, ms) {
+  /** KeogramPanel.notImagingText. `end`: the last column [ms; null: none] of a file that was not finished, for an instant past it (`early`).
+   *  Whether the camera ran then is not known (it said "the camera was off"). */
+  function notImagingText(code, el, ms, end) {
     const t = hhmm(ms);
     if (el >= 0) return `Not imaging at ${t} UT — daylight at ${code} (Sun ${signed0(el)}°)`;
     if (el > IMAGER_DEG) return `Not imaging at ${t} UT — twilight at ${code} (Sun ${signed0(el)}°)`;
+    if (end !== undefined) return `No frame for ${t} UT yet. UCalgary's keogram ${end == null ? "was empty" : `ended at ${hhmm(end)} UT`} when it was loaded. ↻ asks for a newer one.`;
     return `Not imaging at ${t} UT — dark enough (Sun ${signed0(el)}°) but the camera was off`;
   }
 
@@ -336,6 +391,8 @@
     el.className = "kw";
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-label", `${CODE} keogram`);
+    el.tabIndex = -1;
+    const before = document.activeElement;
     el.innerHTML = `
       <div class="kw-h">
         <div class="kw-id"><p class="kw-t"><i class="kw-dot"></i><b>${esc(CODE)}</b><span>${esc(site.name)}</span></p><p class="kw-co"></p></div>
@@ -357,6 +414,7 @@
         <p class="kw-links"><a class="kw-l-keo" target="_blank" rel="noopener" hidden>This day's keogram</a><a class="kw-l-mon" target="_blank" rel="noopener" hidden>This hour's montage</a><a class="kw-l-page" target="_blank" rel="noopener"></a></p>
         <p class="kw-ack"></p><p class="kw-src"></p><p class="kw-src kw-gain"></p></div>`;
     host.appendChild(el);
+    el.focus({ preventScroll: true });                       // Escape then closes it, however it was opened
     const $ = (s) => el.querySelector(s);
     const keoCv = $(".kw-k canvas"), frameCv = $(".kw-frame canvas"), empty = $(".kw-empty"), fm = $(".kw-fm");
 
@@ -364,10 +422,14 @@
     // the opener can name the camera that was picked (`o.picked`), for the same reason
     const pref = (k) => { try { return localStorage.getItem(k) !== "0"; } catch (e) { return true; } };
     const keep = (k, on) => { try { localStorage.setItem(k, on ? "1" : "0"); } catch (e) { /* this visit only */ } };
+    // have: UT day → { network: whether the site has a keogram }, of the listings that came in; lists: while listings are asked for, the
+    // networks whose own is not in yet; ac: the keogram and frames asked for now; unread: the keograms that came once and were not a picture;
+    // failedSheets: hours not answered; noSheets: hours UCalgary lists and does not have; strip.short: not all frames were answered;
+    // look: when the day on show, whose files may have grown, is looked at again; quiet: whether the load under way is such a look
     const st = { picked: (site.cams || []).some(c => c[0] === o.picked) ? o.picked : null,
-                 night: pref("helios-keogram-night"), bright: pref("helios-keogram-bright"), reload: 0, availKey: "", dayTask: "", ac: null,
-                 days: new Map(), have: new Map(), sheets: new Map(), listed: new Map(), hourURLs: new Map(), failedSheets: new Set(),
-                 strip: { loaded: 0, total: 0 }, dirty: true, lastMs: NaN, lastSent: 0, tile: null, closed: false };
+                 night: pref("helios-keogram-night"), bright: pref("helios-keogram-bright"), reload: 0, availKey: "", lists: null, dayTask: "", ac: null,
+                 days: new Map(), have: new Map(), sheets: new Map(), listed: new Map(), hourURLs: new Map(), failedSheets: new Set(), noSheets: new Set(), unread: new Set(),
+                 strip: { loaded: 0, total: 0, short: false }, again: null, tries: 0, look: Infinity, quiet: false, dirty: true, lastMs: NaN, lastSent: 0, tile: null, closed: false };
     const dayID = (net, dk) => `${net}|${code}|${dk}`, sheetID = (id, h) => `${id}|${h}`;
     const touch = () => { st.dirty = true; };
 
@@ -376,34 +438,77 @@
       if (st.picked && (!inS.length || inS.includes(st.picked))) return st.picked;
       return autoNetwork(ms, inS);
     };
+    /** The first camera with a keogram that day. One whose listing is on its way is waited for, so that the camera on show does not go to
+     *  the next one and back. */
     function autoNetwork(ms, inS) {
-      const nets = inS.length ? inS : (site.cams || []).map(c => c[0]);
-      const have = st.have.get(isoDay(ms));
-      const first = have ? nets.find(n => have.has(n)) : null;
-      return first || nets[0] || "themis";
+      const nets = inS.length ? inS : (site.cams || []).map(c => c[0]), have = st.have.get(isoDay(ms)) || new Map();
+      for (const n of nets) {
+        if (have.get(n)) return n;
+        if (!have.has(n) && st.lists && st.lists.has(n)) break;
+      }
+      return nets[0] || "themis";
     }
 
-    // which of the site's cameras have a keogram that UT day (the chips' dots); then the picked camera is locked in
-    async function loadAvailability(ms, inS, key) {
-      const day = isoDay(ms);
-      const answers = await Promise.all(inS.map(n => D.keogramList(n, ms).then(m => [n, m], () => [n, null])));
-      if (st.closed || st.availKey !== key) return;
-      if (answers.some(([, m]) => m)) st.have.set(day, new Set(answers.filter(([, m]) => m && m[code]).map(([n]) => n)));
-      if (st.picked == null) st.picked = autoNetwork(ms, inS);
+    // What was not answered is asked for again at `st.again.at`; `st.tries` counts the rounds since the last answer. There is no
+    // timer: the frame loop looks at the clock, so a window that is closed, or in a hidden tab, asks for nothing.
+    function askLater() {
+      const rest = D.resting().ucalgary, wait = againWait(st.tries, rest);
+      st.again = { at: Date.now() + wait, wait, rest: rest > 0 };
       touch();
     }
-    // the keogram, then the day's frame strip — keyed on the day, so a scrub inside it only moves the cursor
+    const answered = () => { st.tries = 0; touch(); };
+    /** Keeps whether the site has a `net` keogram on the day `dk`, from a listing that came in. */
+    function note(dk, net, map) {
+      if (!st.have.has(dk)) st.have.set(dk, new Map());
+      const have = st.have.get(dk);
+      if (!have.has(net)) answered();
+      have.set(net, !!map[code]);
+    }
+    /** The cameras in service whose listing for the day has not come in. */
+    const unlisted = (dk, inS) => inS.filter(n => !(st.have.has(dk) && st.have.get(dk).has(n)));
+
+    // Which of the site's cameras have a keogram that UT day (the chips' dots), each as its listing comes in (one that hung held the
+    // others back for 42 s). When a day is chosen every camera is asked about, known or not: LeoSkyData answers for a settled day from
+    // its own copy, and asks again about a recent one, as UCalgary goes on posting. Later, only those missing (`ask`). Then the camera
+    // on show is locked in, but not one without a keogram while a listing is missing: another may have run (after an outage the
+    // window stayed on the first camera).
+    async function loadAvailability(ms, inS, ask = inS) {
+      const dk = isoDay(ms), run = (st.lists = new Set(ask)), dropped = () => st.closed || st.lists !== run;
+      await Promise.all(ask.map(async (n) => {
+        const map = await D.keogramList(n, ms).catch(() => null);
+        if (dropped()) return;
+        run.delete(n);
+        if (map) note(dk, n, map);
+        touch();
+      }));
+      if (dropped()) return;
+      st.lists = null;
+      const have = st.have.get(dk), left = unlisted(dk, inS).length, auto = autoNetwork(ms, inS);
+      if (st.picked == null && (!left || (have && have.get(auto)))) st.picked = auto;
+      if (left) askLater();
+      touch();
+    }
+    // The keogram, then the day's frame strip — keyed on the day, so a scrub inside it only moves the cursor. Each tells whether
+    // all it asked for was answered. A load that was dropped writes nothing: one that ended late wiped the day loaded since, and
+    // the window said "Loading" for good.
     async function loadDay(net, ms, id, signal) {
-      const cur = st.days.get(id);
-      if (cur && (cur.state === "ready" || cur.state === "missing")) return;
-      st.days.set(id, { state: "loading" }); touch();
-      const map = await D.keogramList(net, ms);
-      if (signal.aborted) { st.days.delete(id); return; }
-      if (!map) { st.days.set(id, { state: "failed" }); touch(); return; }
-      const url = map[code];
-      if (!url) { st.days.set(id, { state: "missing" }); touch(); return; }
+      const cur = st.days.get(id), was = cur ? cur.state : "", shown = was === "ready" ? cur : null;       // shown: stays until a newer one is in
+      if (was === "gone" || was === "unread" || (shown && !shown.old)) return true;
+      const loading = () => { if (!shown) { st.days.set(id, { state: "loading" }); touch(); } };
+      const failed = (unread) => { if (shown) shown.unread = unread; else st.days.set(id, { state: "failed", unread }); return false; };
+      if (was !== "missing") loading();                       // a day without a keogram says so until a newer listing has one
+      const map = await D.keogramList(net, ms).catch(() => null);
+      if (signal.aborted) return false;
+      if (!map) return was === "missing" || failed(false);
+      note(isoDay(ms), net, map);
+      const url = map[code], at = Date.now();
+      if (!url) { st.days.set(id, { state: "missing" }); return true; }
+      loading();
+      let came = false;
       try {
-        const blob = await D.keogramImage(url, signal);
+        const blob = await D.keogramImage(st.unread.has(id) ? anew(url, at) : url, signal);
+        if (signal.aborted) return false;
+        came = true; answered();
         const bmp = await createImageBitmap(blob);
         const cv = document.createElement("canvas");
         cv.width = bmp.width; cv.height = bmp.height;
@@ -420,58 +525,123 @@
           bright.width = cv.width; bright.height = cv.height;
           bright.getContext("2d").putImageData(new ImageData(brighten(img.data, gain), cv.width, cv.height), 0, 0);
         }
-        st.days.set(id, { state: "ready", canvas: cv, bright, gain, sat, has, url, file: url.slice(url.lastIndexOf("/") + 1) });
+        if (signal.aborted) return false;
+        st.unread.delete(id);
+        st.days.set(id, { state: "ready", canvas: cv, bright, gain, sat, has, url, file: url.slice(url.lastIndexOf("/") + 1), at, hours: new Set() });
         for (const k of st.days.keys()) { if (st.days.size <= 6) break; if (k !== id) st.days.delete(k); }
+        touch();
+        return true;
       } catch (e) {
-        if (signal.aborted) st.days.delete(id); else st.days.set(id, { state: "failed" });
+        if (signal.aborted) return false;
+        // It came and is not a picture: asked for once more, as it may have been read half written. (That was taken for no answer, and a
+        // broken file was downloaded every 5 min.)
+        if (came && !st.unread.has(id)) { st.unread.add(id); return failed(true); }
+        if (!came && (!e || e.kind !== "notFound")) return failed(false);
+        if (shown) shown.old = false; else st.days.set(id, { state: came ? "unread" : "gone" });       // answers (gone: listed, but HTTP 404)
+        return true;
       }
-      touch();
     }
     async function loadStrip(net, ms, id, signal) {
       const day = st.days.get(id);
-      if (!day || day.state !== "ready") { st.strip = { loaded: 0, total: 0 }; return; }
-      const bySite = await D.montageList(net, ms);
-      if (signal.aborted || !bySite) return;
-      const hours = bySite[code] || {};
+      if (!day || day.state !== "ready") return true;
+      const bySite = await D.montageList(net, ms).catch(() => null);
+      if (signal.aborted || !bySite) return false;
+      const hours = bySite[code] || {}, n = day.has.length, running = unfinished(dayStart(ms), START, net);
+      /** Whether a montage ends before the keogram does in its hour. LeoSkyData keeps one as it first came, and on a running night the LEO
+       *  view may have asked for it before UCalgary's last addition: its later tiles are blank (drawn as white frames, 2026-12-22). One that came
+       *  long after its hour (`at`) is whole. */
+      const behind = (m, h) => { const c = running && !(m.at - dayStart(ms) >= (h + 1 + (net === "rego" ? 48 : 3)) * HOUR) ? day.has.lastIndexOf(1, (h + 1) * n / 24 - 1) : -1; return c >= h * n / 24 && blankTile(m, Math.floor(c * 1440 / n) % 60); };
+      // (day.hours: the hours answered since this keogram came)
+      const inHand = (h) => { const sid = sheetID(id, h), m = st.sheets.get(sid); return st.noSheets.has(sid) || (!!m && (day.hours.has(h) || !behind(m, h))); };
+      if (!st.listed.has(id)) answered();
       st.listed.set(id, new Set(Object.keys(hours).map(Number)));
       st.hourURLs.set(id, hours);
-      const cursor = clamp(Math.floor((o.now() - dayStart(ms)) / HOUR), 0, 23);
+      const cursor = clamp(Math.floor((o.now() - dayStart(ms)) / HOUR), 0, 23), late = (h) => (st.failedSheets.has(sheetID(id, h)) ? 1 : 0);
       const order = Object.keys(hours).map(Number).sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor) || a - b);
-      const pending = order.filter(h => !st.sheets.has(sheetID(id, h)));
-      st.strip = { loaded: order.length - pending.length, total: order.length };
+      const pending = order.filter(h => !inHand(h)).sort((a, b) => late(a) - late(b));       // an hour that failed: after those not asked for yet
+      for (const h of pending) st.failedSheets.delete(sheetID(id, h));
+      const strip = (st.strip = { loaded: order.length - pending.length, total: order.length, short: false });
       // the newest day's sheets kept; older days go first when over the cap
       if (st.sheets.size + pending.length > SHEET_CAP) for (const k of [...st.sheets.keys()]) if (!k.startsWith(id + "|")) st.sheets.delete(k);
       touch();
-      let next = 0;
-      const worker = async () => {
-        while (next < pending.length && !signal.aborted) {
-          const h = pending[next++];
-          let m = await D.montage(hours[h], signal);
-          // The request is shared with the LEO view's sky pictures. When they asked first and then dropped it, this
-          // caller got their null: asked again under this window's own signal (twice at most).
-          for (let again = 0; !m && again < 2 && !signal.aborted && D.montageMiss(hours[h]) === "cancelled"; again++) m = await D.montage(hours[h], signal);
-          if (signal.aborted) return;
-          st.strip.loaded++;
-          if (m) { st.sheets.set(sheetID(id, h), m); st.failedSheets.delete(sheetID(id, h)); } else st.failedSheets.add(sheetID(id, h));
-          touch();
-        }
+      const get = async (url) => {
+        let m = await D.montage(url, signal);
+        // The request is shared with the LEO view's sky pictures. When they asked first and then dropped it, this
+        // caller got their null: asked again under this window's own signal (twice at most).
+        for (let again = 0; !m && again < 2 && !signal.aborted && D.montageMiss(url) === "cancelled"; again++) m = await D.montage(url, signal);
+        return m;
       };
-      await Promise.all([worker(), worker(), worker()]);
+      const hour = async (h) => {
+        const sid = sheetID(id, h);
+        let url = hours[h], m = st.sheets.get(sid) || await get(url);
+        if (m && !signal.aborted && behind(m, h)) { st.sheets.set(sid, m); url = anew(url, day.at); m = await get(url); }       // (the older one is shown until then)
+        if (signal.aborted) return;
+        if (m || D.montageMiss(url) === "notFound") {                                        // (a listed montage that is not there is an answer)
+          if (m) st.sheets.set(sid, m); else if (!st.sheets.has(sid)) st.noSheets.add(sid);
+          day.hours.add(h); strip.loaded++; missed = 0; answered();
+        } else { st.failedSheets.add(sid); missed++; }
+        touch();
+      };
+      // Three at a time, until four in a row are not answered: UCalgary is out, and the rest of the night waits with them (the gate
+      // tries each twice, so a night of 24 h was 48 requests to a server that was out). Four, so that three broken hours beside
+      // the cursor do not hold back the others.
+      let next = 0, busy = 0, missed = 0;
+      await new Promise((done) => {
+        const go = () => {
+          while (next < pending.length && busy < 3 && busy + missed < 4 && !signal.aborted) { busy++; hour(pending[next++]).catch(() => { missed++; }).then(() => { busy--; go(); }); }
+          if (!busy) done();
+        };
+        go();
+      });
+      return strip.loaded === strip.total;
     }
+    /** Asks for what is not in hand of the day and camera on show, and again later for what is not answered. `quiet`: a look at what may have
+     *  grown (`lookAt`), of which the window says nothing unless it fails. */
+    function loadChosen(net, ms, id, quiet = false) {
+      const ac = (st.ac = new AbortController()), signal = ac.signal;
+      st.strip.short = false; st.quiet = quiet; st.look = Infinity;
+      (async () => (await loadDay(net, ms, id, signal)) && !signal.aborted && loadStrip(net, ms, id, signal))().catch(() => false).then((all) => {
+        if (signal.aborted) return;
+        st.ac = null;
+        if (!all) { st.strip.short = true; askLater(); } else st.look = lookAt(net, ms, id);
+        touch();
+      });
+    }
+    /** When a day whose files may still be written anew, or one that may still get a keogram, is looked at again: in 5 min while its night is being
+     *  posted, else in an hour. (Until 2026-12-22 an open window stayed as it was, beside a globe that went on.) As with `again` there is no timer. */
+    function lookAt(net, ms, id) {
+      const d = st.days.get(id), d0 = dayStart(ms), now = Date.now(), p = position(site, ms);
+      const grows = !!d && (d.state === "ready" ? unfinished(d0, d.at, net) : d.state === "missing" && mayCome(d0, now) && hasNight(p.lat, p.lon, d0));
+      return grows ? now + (unfinished(d0, now) ? AGAIN.most : HOUR) : Infinity;
+    }
+    const lookDue = () => !st.again && !st.ac && Date.now() >= st.look;
     function sync(ms) {
-      const inS = inServiceOnDay(site, ms), dk = isoDay(ms);
-      const aKey = `${dk}|${st.reload}`;
-      if (aKey !== st.availKey && inS.length) { st.availKey = aKey; loadAvailability(ms, inS, aKey); }
-      const net = network(ms), tKey = `${net}|${dk}|${st.reload}`;
+      const inS = inServiceOnDay(site, ms), dk = isoDay(ms), aKey = `${dk}|${st.reload}`;
+      if (aKey !== st.availKey) { st.availKey = aKey; st.lists = null; if (inS.length) loadAvailability(ms, inS); }
+      const net = network(ms), id = dayID(net, dk), tKey = `${net}|${dk}|${st.reload}`;
       if (tKey !== st.dayTask) {
+        // another day or camera, or Ask again: asked for at once. What waited for the one before is dropped with its count.
         st.dayTask = tKey;
         if (st.ac) st.ac.abort();
-        st.ac = null;
-        st.strip = { loaded: 0, total: 0 };
-        if (inS.includes(net)) {
-          const ac = (st.ac = new AbortController()), id = dayID(net, dk);
-          loadDay(net, ms, id, ac.signal).then(() => { if (!ac.signal.aborted) return loadStrip(net, ms, id, ac.signal); }).then(touch, touch);
+        st.ac = null; st.again = null; st.tries = 0; st.look = Infinity;
+        st.strip = { loaded: 0, total: 0, short: false };
+        if (inS.includes(net)) loadChosen(net, ms, id);
+        if (!st.lists && unlisted(dk, inS).length) askLater();       // another camera's listing is still missing
+        touch();
+      } else if (st.again && Date.now() >= st.again.at) {
+        const rest = D.resting().ucalgary, d = st.days.get(id);
+        if (rest > 0) st.again = { at: Date.now() + rest, wait: rest, rest: true };          // a cooldown that began meanwhile
+        else {
+          st.again = null; st.tries++;
+          if (!st.lists && unlisted(dk, inS).length) loadAvailability(ms, inS, unlisted(dk, inS));
+          if (!st.ac && inS.includes(net) && (!d || d.old || d.state === "failed" || st.strip.short)) loadChosen(net, ms, id);
         }
+        touch();
+      } else if (lookDue()) {
+        const d = st.days.get(id);
+        if (d && d.state === "ready") d.old = true;
+        if (!st.lists) loadAvailability(ms, inS);
+        loadChosen(net, ms, id, true);
         touch();
       }
     }
@@ -603,21 +773,26 @@
       const net = network(ms), id = dayID(net, isoDay(ms)), d = st.days.get(id);
       const secs = (ms - dayStart(ms)) / 1000, hour = clamp(Math.floor(secs / 3600), 0, 23), minute = clamp(Math.floor((secs % 3600) / 60), 0, 59);
       if (!d || d.state === "loading") return { loading: true };
-      if (d.state === "missing") return { msg: "No imaging that UT day" };
-      if (d.state === "failed") return { msg: "Not loaded" };
-      if (!imagingAt(d.has, secs)) {
-        const p = position(site, ms);
-        return { msg: notImagingText(CODE, sunElevationDeg(p.lat, p.lon, ms), ms) };
-      }
+      const p = position(site, ms), d0 = dayStart(ms);
+      if (d.state === "missing") return { msg: mayCome(d0, Date.now()) && hasNight(p.lat, p.lon, d0) ? "No frames to show" : "No imaging that UT day" };
+      if (d.state !== "ready") return { msg: "Not loaded" };
+      // A picture in hand is shown, whatever the keogram says of its minute: the hour's file can be newer than the day's
       const sid = sheetID(id, hour), sheet = st.sheets.get(sid);
-      if (sheet) {
+      if (sheet && !blankTile(sheet, minute)) {
         const r = tileRect(minute, sheet.w, sheet.h);
-        if (r) return { tile: { sid, minute, r, sheet }, px: `${r.w}×${r.h} px` };
+        return { tile: { sid, minute, r, sheet }, px: `${r.w}×${r.h} px` };
       }
-      const listed = st.listed.get(id);
-      if (listed && !listed.has(hour)) return { msg: `No summary frame for ${pad(hour)} UT` };
-      if (st.failedSheets.has(sid)) return { msg: "Not loaded" };
-      return { loading: true };
+      // "yet" only of what may still come: past the last that is posted, and not hours after it (an hour long past was "not … yet" all day)
+      const comes = unfinished(d0, d.at, net) && early(ms, d.at, net), listed = st.listed.get(id);
+      if (!imagingAt(d.has, secs)) {
+        const last = lastCol(d.has), end = last == null ? null : d0 + last * DAY / d.has.length;
+        return { msg: notImagingText(CODE, sunElevationDeg(p.lat, p.lon, ms), ms, comes && (end == null || ms > end) ? end : undefined) };
+      }
+      if ((listed && !listed.has(hour)) || st.noSheets.has(sid)) return { msg: `No summary frame for ${pad(hour)} UT${comes && hour >= Math.max(-1, ...listed || []) ? " yet" : ""}` };
+      if (st.failedSheets.has(sid) || (st.strip.short && !sheet)) return { msg: "Not loaded" };
+      if (!sheet || (st.ac && !st.quiet)) return { loading: true };
+      let last = 59; while (last > minute && blankTile(sheet, last)) last--;
+      return { msg: `No summary frame for ${hhmm(ms)} UT${comes && last === minute ? " yet" : ""}` };          // (its tile is blank)
     }
     function drawTile(t) {
       const side = frameCv.clientWidth || 150, g = sizeCanvas(frameCv, side, side);
@@ -640,12 +815,12 @@
     const chips = $(".kw-chips"), night = $(".kw-night:not(.kw-bright) input"), bright = $(".kw-bright input");
     let chipsKey = "";
     function renderChips(ms, net, inS) {
-      const have = st.have.get(isoDay(ms)), key = `${inS.join()}|${net}|${have ? [...have].join() : "?"}`;
+      const have = st.have.get(isoDay(ms)), key = `${inS.join()}|${net}|${have ? [...have].join() : ""}`;
       if (key === chipsKey) return;
       chipsKey = key;
       chips.innerHTML = inS.map((n) => {
-        const has = have ? have.has(n) : null;
-        const tip = BLURB[n] + (has === true ? "\nKeogram available for this UT day." : has === false ? "\nNo keogram for this UT day." : "");
+        const has = have ? have.get(n) : undefined;
+        const tip = BLURB[n] + (has === true ? "\nKeogram available for this UT day." : has === false ? "\nNo keogram for this UT day." : "\nUCalgary has not answered for this UT day yet. The window keeps asking.");
         return `<button type="button" class="kw-chip${n === net ? " on" : ""}" data-net="${esc(n)}" style="--c:${COLOR[n]}" title="${esc(tip)}"><i class="${has === true ? "y" : has === false ? "n" : ""}"></i>${esc(SHORT[n])}</button>`;
       }).join("");
     }
@@ -653,7 +828,12 @@
     night.checked = st.night; bright.checked = st.bright;
     night.addEventListener("change", () => { st.night = night.checked; keep("helios-keogram-night", st.night); touch(); });
     bright.addEventListener("change", () => { st.bright = bright.checked; keep("helios-keogram-bright", st.bright); touch(); });
-    const reload = () => { st.days.clear(); st.sheets.clear(); st.listed.clear(); st.hourURLs.clear(); st.have.clear(); st.failedSheets.clear(); st.tile = null; st.reload++; touch(); };
+    // ↻ and Ask again: the listings, the keogram and what is missing are asked for at once. What is on show stays until the new one
+    // is in: the dots, the keogram, the frames in hand.
+    const reload = () => {
+      for (const [k, d] of st.days) if (d.state === "ready") d.old = true; else st.days.delete(k);
+      st.failedSheets.clear(); st.noSheets.clear(); st.unread.clear(); st.reload++; touch();
+    };
     $(".kw-re").addEventListener("click", reload);
     $(".kw-again").addEventListener("click", reload);
     $(".kw-x").addEventListener("click", () => close());
@@ -675,11 +855,18 @@
       } else if (!d || d.state === "loading") {
         emptyState = { t: `Loading the ${LABEL[net]} keogram for ${dk} UT…`, d: "", busy: true };
       } else if (d.state === "missing") {
-        const have = st.have.get(dk);
-        const others = (site.cams || []).map(c => c[0]).filter((n, i, a) => a.indexOf(n) === i && n !== net && have && have.has(n));
-        emptyState = { t: `No ${LABEL[net]} keogram for ${CODE} on ${dk} UT`, d: missingReason({ code: CODE, lat: p.lat, lon: p.lon, dayMs: dayStart(ms), now: Date.now(), others }) };
+        const have = st.have.get(dk), left = unlisted(dk, inS);
+        const others = (site.cams || []).map(c => c[0]).filter((n, i, a) => a.indexOf(n) === i && n !== net && have && have.get(n));
+        // a camera whose listing is missing: said, as the window goes to that camera when it has a keogram
+        const more = left.length ? ` Whether ${left.map(n => LABEL[n]).join(" or ")} has one is not known yet. ${st.again ? againText(st.again).join(". ") : "Asking UCalgary…"}` : "";
+        emptyState = { t: `No ${LABEL[net]} keogram for ${CODE} on ${dk} UT`, d: missingReason({ code: CODE, lat: p.lat, lon: p.lon, dayMs: dayStart(ms), now: Date.now(), others }) + more, retry: !!(more && st.again) };
       } else if (d.state === "failed") {
-        emptyState = { t: "Couldn't reach data.phys.ucalgary.ca", d: "Check the connection, then ask again.", retry: true };
+        const [what, when] = againText(st.again, d.unread);
+        emptyState = { t: what, d: when, retry: true };
+      } else if (d.state === "unread") {
+        emptyState = { t: `UCalgary's ${LABEL[net]} keogram file for ${CODE} on ${dk} UT could not be read`, d: "It was downloaded twice.", retry: true };
+      } else if (d.state === "gone") {
+        emptyState = { t: `UCalgary lists a ${LABEL[net]} keogram for ${CODE} on ${dk} UT, but the file is not there`, d: "Its archive answered “not found” (HTTP 404).", retry: true };
       }
       empty.hidden = !emptyState; keoCv.hidden = !!emptyState;
       if (emptyState) {
@@ -698,9 +885,16 @@
       fs.style.color = el_ < IMAGER_DEG ? C.green : C.gold;
       setText($(".kw-fc"), fc.tile ? `The 1-minute summary frame (${fc.px}) from the camera's hourly montage — its stamp is in the corner.`
         : "1-minute summary frames from the camera's hourly montages.");
-      const fp = $(".kw-fp"), showP = st.strip.total > 0 && st.strip.loaded < st.strip.total;
-      fp.hidden = !showP;
-      if (showP) { const pr = fp.querySelector("progress"); pr.max = st.strip.total; pr.value = st.strip.loaded; setText(fp.querySelector("span"), `${st.strip.loaded}/${st.strip.total} h of frames`); }
+      // the hours in hand while they load; what was not answered, and when it is asked for again
+      const fp = $(".kw-fp"), s = st.strip, count = s.loaded < s.total && !(st.ac && st.quiet) ? `${s.loaded}/${s.total} h of frames` : "";
+      const shown = !!d && d.state === "ready", waits = shown && s.short, renews = shown && d.old && !!st.ac && !st.quiet;
+      fp.hidden = !(count || waits || renews);
+      if (!fp.hidden) {
+        const pr = fp.querySelector("progress"), says = fp.querySelector("span");
+        pr.hidden = !count || waits; pr.max = s.total || 1; pr.value = s.loaded;
+        says.style.font = waits ? `9.5px/1.3 ${UI}` : ""; says.style.color = waits ? C.sec : "";
+        setText(says, waits ? `${count && `${count}. `}${againText(st.again, d.old && d.unread).join(". ")}` : count || "Asking UCalgary again…");
+      }
       setText($(".kw-fh"), canScrub() ? "Play the HSO timebar to animate; click the keogram to jump." : "Pinned to this window's time.");
       // the footer: UCalgary's platform, the files on screen (the day's keogram, the hour's montage the frame is cut
       // from) and the network's page, then the camera's acknowledgment
@@ -725,7 +919,7 @@
     const tick = () => {
       if (st.closed || !el.isConnected) { close(); return; }
       const ms = o.now(), w = keoCv.clientWidth;
-      if (ms !== st.lastMs || st.dirty || w !== lastW) { st.lastMs = ms; st.dirty = false; lastW = w; render(ms); }
+      if (ms !== st.lastMs || st.dirty || w !== lastW || (st.again && Date.now() >= st.again.at) || lookDue()) { st.lastMs = ms; st.dirty = false; lastW = w; render(ms); }
       raf = requestAnimationFrame(tick);
     };
 
@@ -755,7 +949,9 @@
       st.closed = true;
       if (st.ac) st.ac.abort();
       cancelAnimationFrame(raf);
+      const inside = el.contains(document.activeElement);
       el.remove();
+      if (inside && before && before.isConnected && before.focus) before.focus({ preventScroll: true });
       if (openWin === api) openWin = null;
     }
     const api = { close, el, _state: st };
@@ -769,8 +965,8 @@
     get current() { return openWin; },
     open, cardLines, legendStatus, sunLine, dataLine, sunElevationDeg, spans, camSpan, inServiceOnDay, networksAt, coordText,
     LABEL, SHORT, COLOR, NETS, DARK_DEG, IMAGER_DEG, PAGE, EXPLORE, HOME, ACK,
-    _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, saturatedShare, dataRuns, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect,
-             missingReason, notImagingText, signed0, FIRST_LIGHT },
+    _test: { maskBlank, stretchGain, brightnessHistogram, brighten, brightnessNote, saturatedShare, dataRuns, STRETCH, nightWindow, column, imagingAt, plotRect, xAt, secAtX, imageRect, hourTicks, outsideParts, tileRect, blankTile,
+             missingReason, notImagingText, againWait, waitText, signed0, FIRST_LIGHT },
   };
   root.Keogram = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

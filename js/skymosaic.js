@@ -53,15 +53,16 @@
    *  overcast GILL 136; the brightest auroral sky found, GILL in the storm of 2024-05-11, 52). It keeps its colors and
    *  is drawn dim, its median at 0.15, under every other camera (the saturated layer). */
   const BRIGHT_SKY_QUARTILE = 70, BRIGHT_SKY_LEVEL = 0.15;
-  /** SkyMosaic.tileSky: a montage tile's sky above 15°, by its brightest channel (0–255): the share at or above
-   *  SATURATED_GRAY, the lower quartile and the median, with isSaturated, isBright and dimmedScale (the top of the scale
-   *  that draws a bright sky's median at BRIGHT_SKY_LEVEL). `image` is the tile as montageImage made it (a = 1 where
+  /** SkyMosaic.tileSky: a montage tile's sky above 15°, by its brightest channel (0–255): the lower quartile and the median,
+   *  and the share at or above SATURATED_GRAY, which goes by green in a color tile (a full Moon takes a clear sky's blue to
+   *  white over 40 % of it: RABB, 2022-12-08 07:30 UT; until 2026-12-21 that was called saturated), with isSaturated, isBright and
+   *  dimmedScale (the top of the scale that draws a bright sky's median at BRIGHT_SKY_LEVEL). `image` is the tile as montageImage made it (a = 1 where
    *  drawn). null with fewer than 64 sky pixels. */
   function tileSky(image, lookup, color) {
     const w = image.width, h = image.height, W = lookup.frameWidth, H = lookup.frameHeight, px = image.rgba;
     if (!(w > 0 && h > 0) || px.length !== 4 * w * h || lookup.frameElevation.length !== W * H) return null;
     const bins = new Uint32Array(256);
-    let sky = 0;
+    let sky = 0, full = 0;
     for (let r = 0; r < h; r++) {
       const fy = Math.min(H - 1, Math.trunc((r + 0.5) * H / h));
       for (let c = 0; c < w; c++) {
@@ -70,13 +71,12 @@
         const el = lookup.frameElevation[fy * W + Math.min(W - 1, Math.trunc((c + 0.5) * W / w))];
         if (el === 255 || el < 15) continue;
         sky++;
+        if (Math.round(px[color ? o + 1 : o]) >= SATURATED_GRAY) full++;
         bins[Math.max(0, Math.min(255, Math.round(color ? Math.max(px[o], px[o + 1], px[o + 2]) : px[o])))]++;
       }
     }
     if (sky < 64) return null;
     const level = (share) => { const want = Math.max(1, Math.ceil(share * sky)); let seen = 0; for (let v = 0; v < 256; v++) { seen += bins[v]; if (seen >= want) return v; } return 255; };
-    let full = 0;
-    for (let v = SATURATED_GRAY; v < 256; v++) full += bins[v];
     const saturated = full / sky, quartile = level(0.25), median = level(0.5), isSaturated = saturated > SATURATED_SHARE;
     return { saturated, quartile, median, isSaturated, isBright: !isSaturated && quartile >= BRIGHT_SKY_QUARTILE,
              dimmedScale: Math.max(255, median / BRIGHT_SKY_LEVEL) };
@@ -686,6 +686,10 @@
     if (!h.length) return previous ?? floor;
     return stepped(Math.max(floor, Math.max(...h)), previous);
   }
+  /** SkyMosaic.easedTop: a stretch's top while tiles are played, `minutes` of data after one that had it at `held`: raised at once, and lowered
+   *  by a tenth a minute (to the nearest `grain`). A tile's brightest grays stand for its counts only roughly, and a top that followed them
+   *  minute by minute would flicker. Until 2026-12-22 it was held while it was not 1.8 times too high, and then let go in one step. */
+  const easedTop = (top, held, minutes, grain = 100) => Math.max(top, Math.round(held * 0.9 ** Math.max(0, minutes) / grain) * grain);
 
   /** SkyMosaic.softening: the softening of the automatic stretch. It is the median over cameras of each one's median
    *  sky above 10° (element n/2 of the sorted list), at least `floor`, to the nearest step (in log). The previous one
@@ -741,8 +745,8 @@
    * Each pixel is counts above the dark level, clamped at 0. With a calibration it is in rayleighs: × flat field
    * × R per DN per second ÷ exposure [s], UCalgary's steps. Pixels the flat field does not cover (zero there) are not
    * drawn.
-   * Returns {image, dark, high, median, rayleighs}: high and median are the 99.5th percentile and the median of the
-   * sky above 10°. null when the frame and the lookup are not the same size, or fewer than 64 sky pixels are above 10°.
+   * Returns {image, dark, high, median, rayleighs, rim}: high and median are the 99.5th percentile and the median of the
+   * sky above 10°; rim: the radius of the flat field's circle, as a share of the frame's width (0: without a calibration). null when the frame and the lookup are not the same size, or fewer than 64 sky pixels are above 10°.
    */
   function rawImage(raw, lookup, calibration = null) {
     const w = raw.width, h = raw.height;
@@ -759,6 +763,11 @@
     }
     const rgba = new Float32Array(4 * w * h);
     const sky = new Float32Array(w * h);
+    if (gain && calibration.rim === undefined) {
+      let far = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (gain[y * w + x] > 0) far = Math.max(far, (x + 0.5 - w / 2) ** 2 + (y + 0.5 - h / 2) ** 2);
+      calibration.rim = Math.sqrt(far) / w;
+    }
     let n = 0;
     for (let i = 0; i < w * h; i++) {
       const e = lookup.frameElevation[i];
@@ -778,7 +787,7 @@
     if (n < 64) return null;
     const s = sky.subarray(0, n).sort();
     const high = s[Math.min(n - 1, Math.trunc(n * 0.995))];
-    return { image: makeImage(w, h, rgba), dark, high, median: s[Math.trunc(n / 2)], rayleighs: gain != null };
+    return { image: makeImage(w, h, rgba), dark, high, median: s[Math.trunc(n / 2)], rayleighs: gain != null, rim: gain ? calibration.rim : 0 };
   }
 
   // ───────────────────────── montage tiles ─────────────────────────
@@ -797,7 +806,8 @@
    * - SMILE: 83-px RGB tiles, the lit pixels with a 2-px margin.
    * - REGO: 64-px tiles. The stamp moved with UCalgary's 2025 pipeline; the two boxes are its candidates, and
    *   `resolvedCamera` picks the montage's own.
-   * - TREx RGB: 83 × 72-px RGB tiles.
+   * - TREx RGB: 83 × 72-px RGB tiles. The stamp is on rows 53–61, and on 54–63 in YKNF's montages of 2023 (its lowest row was
+   *   left in until 2026-12-21, as white dots under the digits).
    * `greenChannel` means brightness is the green channel. The gray → counts curves of SkyImageFrame are not part of
    * the mosaic and are not here.
    */
@@ -806,7 +816,7 @@
     smile: { stampRows: [62 / 83, 75 / 83], stampCols: [20 / 83, 58 / 83], greenChannel: true, stampCandidates: [] },
     rego: { stampRows: [44 / 64, 64 / 64], stampCols: [11 / 64, 43 / 64], greenChannel: false,
       stampCandidates: [{ rows: [55 / 64, 64 / 64], cols: [12 / 64, 40 / 64] }, { rows: [44 / 64, 55 / 64], cols: [11 / 64, 43 / 64] }] },
-    trexRGB: { stampRows: [51 / 72, 63 / 72], stampCols: [19 / 83, 57 / 83], greenChannel: true, stampCandidates: [] },
+    trexRGB: { stampRows: [51 / 72, 64 / 72], stampCols: [19 / 83, 57 / 83], greenChannel: true, stampCandidates: [] },
   });
 
   /** The montage camera of `network` (MontageCamera), or null for a network with no montage. */
@@ -840,7 +850,19 @@
       const r = rgba[4 * i], g = rgba[4 * i + 1], b = rgba[4 * i + 2];
       gray[i] = r === g && g === b ? r : Math.round(0.299 * r + 0.587 * g + 0.114 * b);
     }
-    return { width: w, height: h, gray, peak: null, rgb: null };
+    return { width: w, height: h, gray: network === "themis" ? withoutEmpties(gray, w, h) : gray, peak: null, rgb: null };
+  }
+  /** The grays of a THEMIS montage as they would be without its empty minutes. A gray is a pixel's rank in the hour, the empty tiles ranked
+   *  with the pictures: in an hour half written they held every rank from 113 to 245, the sky below and the Moon's glare at white
+   *  (GAKO, 2026-12-22 05 UT, 31 of 60 empty). Their share is taken out of the ranks; the empty tiles stay as they are. */
+  function withoutEmpties(gray, W, H) {
+    const tiles = Array.from({ length: 60 }, (_, m) => tileRect(m, W, H)), empty = tiles.map(r => !!r && isFlatWhite(gray, W, r.x, r.y, r.width, r.height)), k = empty.filter(Boolean).length;
+    if (!k || k === 60) return gray;
+    const first = tiles[empty.indexOf(true)], own = gray[(first.y + (first.height >> 1)) * W + first.x + (first.width >> 1)], share = k / 60, top = 255 * (own / 255 - share) / (1 - share);
+    if (!(top > 0)) return gray;                            // (not ranks)
+    const table = Uint8Array.from({ length: 256 }, (_, g) => Math.round(g < own ? Math.min(top, g / (1 - share)) : Math.max(top, 255 * (g / 255 - share) / (1 - share)))), out = Uint8Array.from(gray);
+    tiles.forEach((r, m) => { if (r && !empty[m]) for (let y = r.y; y < r.y + r.height; y++) for (let x = r.x; x < r.x + r.width; x++) out[y * W + x] = table[gray[y * W + x]]; });
+    return out;
   }
 
   /** SkyImageFrame.Camera.isStamp: whether tile pixel (r, c) of a w × h tile is in the stamp's box. */
@@ -886,12 +908,16 @@
     return { stampRows: box.rows, stampCols: box.cols, greenChannel: camera.greenChannel, stampCandidates: [] };
   }
 
-  /** A flat white tile: a minute that was not imaged. */
+  /** Whether a tile's `n` grays, of this sum and sum of squares, are those of a minute that was not imaged: flat and not dark. TREx and
+   *  SMILE leave it white. In a THEMIS montage, whose grays are ranks within the hour, it was 252 to 255 in 2023 and 2024, and 240 and 245 in
+   *  the hours being written on 2026-12-22 (until then the rule was 250 or more, and GAKO's empty minute was drawn as a sky full of light).
+   *  It ranks as 32,767 counts, so under moonlit cloud it can fall below 128, which was the rule until later that day. No picture is that
+   *  flat: outside the lens's circle it is black. */
+  const isEmptyTile = (sum, sq, n) => sum / n >= 64 && sq / n - (sum / n) ** 2 < 4;
   function isFlatWhite(gray, W, x0, y0, w, h) {
     let sum = 0, sq = 0;
     for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const g = gray[(y0 + r) * W + x0 + c]; sum += g; sq += g * g; }
-    const n = w * h, mean = sum / n;
-    return mean >= 250 && Math.sqrt(Math.max(0, sq / n - mean * mean)) < 2;
+    return isEmptyTile(sum, sq, w * h);
   }
 
   /** SkyMosaic.stampStrokeThreshold: a stamp pixel is a digit stroke when it differs from the same pixel of the
@@ -1025,39 +1051,1353 @@
         drawn++;
       }
     }
-    const n = w * h, mean = sum / n;
-    if (mean >= 250 && Math.sqrt(Math.max(0, sq / n - mean * mean)) < 2) return null;
+    if (isEmptyTile(sum, sq, w * h)) return null;
     if (drawn < 64) return null;
     fillStrokes(rgba, w, h, toFill);
     return makeImage(w, h, rgba);
   }
 
-  /** SkyMosaic.montageGrayPerDecade: UCalgary renders a THEMIS montage on a roughly logarithmic scale, about this many
-   *  grays to a decade of counts (fitted on 335 frame pairs of 2015-10-07). */
-  const MONTAGE_GRAY_PER_DECADE = 195.7;
-  /** SkyMosaic.montageAssumedMedian: the median sky [counts above dark] a camera-hour's tiles are given when no full
-   *  frame has been seen and no stretch is kept. */
-  const MONTAGE_ASSUMED_MEDIAN = 1000;
+  /** The gray that 95 % of a THEMIS tile's sky (16° of elevation and up) lies under. A gray is a rank within the hour: under TILE_BOTTOM the whole
+   *  sky is at the bottom of the scale, a few grays apart, and nothing can be read from it (RANK, 2026-12-25 01:00 UT: grays of 10 to 24, drawn
+   *  as white patches). The lowest of 3779 skies of 50 nights near full Moon was 110. */
+  const TILE_BOTTOM = 64;
+  function tileTop(image, lookup) {
+    const d = geometry(lookup, image.width, image.height, "directions"), high = Math.sin(16 * DEG), v = [];
+    for (let i = 0; i < image.width * image.height; i++) if (image.rgba[4 * i + 3] > 0 && d[3 * i + 2] >= high) v.push(image.rgba[4 * i]);
+    return v.length < 64 ? 255 : nth(v, 0, v.length, Math.trunc(0.95 * v.length));
+  }
 
-  /**
-   * SkyMosaic.MontageScale: one camera-hour's montage scale, counts above dark = 10^((gray − zeroGray) / 195.7).
-   * A scale is {zeroGray, measured}; `measured` is true when a full frame of the camera set it.
-   * - make(zeroGray, measured) builds one.
-   * - fromMedians(medianGray, medianCounts, measured) builds one from one sky seen both ways; it is null when either
-   *   is not a positive, finite number.
-   * - counts(scale, gray) gives counts above dark.
-   * - carried(scale, from, to) is the neighboring hour's scale: the sky's median, `from` gray in this hour's tiles,
-   *   is `to` in the other hour's.
-   */
-  const MontageScale = Object.freeze({
-    make: (zeroGray, measured) => ({ zeroGray, measured: !!measured }),
-    fromMedians(medianGray, medianCounts, measured) {
-      if (!(Number.isFinite(medianGray) && medianGray >= 0 && Number.isFinite(medianCounts) && medianCounts > 0)) return null;
-      return { zeroGray: medianGray - MONTAGE_GRAY_PER_DECADE * Math.log10(medianCounts), measured: !!measured };
-    },
-    counts: (scale, gray) => Math.pow(10, (gray - scale.zeroGray) / MONTAGE_GRAY_PER_DECADE),
-    carried: (scale, from, to) => ({ zeroGray: scale.zeroGray + (to - from), measured: scale.measured }),
+  /** What the grays of a THEMIS montage stand for, as counts over the sky's median: the middle of 83 camera-hours, 2008 to 2024.
+   *  UCalgary equalizes each montage's histogram over its hour: a gray is a rank among the hour's counts (the tenths of every montage
+   *  lie at 25, 51, 76 … 229), so every camera-hour has a curve of its own (`MontageScale`). This one is for the grays past those a
+   *  curve was measured at, and for an hour with nothing to measure one by. Until 2026-12-21 every hour was read at 195.7 grays to
+   *  a decade of counts, as Helios does: the brightest 3 % of a sky came out at 0.37 to 0.99 of what the full frames hold, and
+   *  with each hour's own curve at 0.85 to 1.19 (484 pairs of frames of one hour). */
+  const MONTAGE_SHAPE = Float64Array.from({ length: 257 }, (_, g) => {
+    const at = [[0, 0.12], [20, 0.19], [40, 0.28], [60, 0.38], [80, 0.52], [100, 0.69], [120, 0.80], [140, 0.88], [160, 0.98], [180, 1.07], [200, 1.30], [220, 1.71], [240, 2.62], [250, 3.86], [256, 6.2]];
+    let j = 1;
+    while (at[j][0] < g) j++;
+    const [a, x] = at[j - 1], [b, y] = at[j];
+    return x * Math.pow(y / x, (g - a) / (b - a));
   });
+  /** "Only the light": each camera's own dark sky is taken out before the stretch, and what is left is added to the globe.
+   *  1. The tiles' own dark level (`montageDark`), pixel by pixel: the level under which DARK_SHARE of the minutes lie, in two
+   *     windows of 35 minutes of the hour's montage. It holds what is fixed in a camera's picture: town lights, the lens's
+   *     falloff, the rim, moonlight. A curve by angle alone (2026-12-21, the first version) left those as rings and fringes
+   *     around every disc while the timeline played, and took broad arcs for sky (FSMI, 2024-03-24 06:16 UT).
+   *  2. The Moon and twilight change within the hour, so each window's level is carried to the minute on show by a model of what
+   *     they add to a clear sky (`skyModel`), as far as the camera's own picture followed it (`followed`). Held instead, the level
+   *     left a crescent of light on moonlit skies in the first and last quarter hour (LUCK, 2024-01-25: a third of the sky).
+   *  3. A curve of what is left, by angle (`skyLevels`): the level that SKY_FLOOR_QUANTILE of the sky lies under, at
+   *     SKY_FLOOR_NODES angles from the Moon where it is up, and from the zenith where it is not. It takes at most `slack` of
+   *     the tiles' dark level.
+   *  Aurora can last too, so a dark level counts as sky only up to what the sky without aurora can be (`skyMost`). Past that it
+   *  is a lamp or aurora that lasted. A lamp is steady and small; aurora is neither (quiet and storm nights, 2026-12-21: lamps
+   *  flicker by 2–11 % within the half hour and move by 4 % between the two windows, aurora by 20–70 % and 10–75 %). So it is
+   *  taken as far as the pixel's light was steady, and what half of the sky at that elevation holds as well is left
+   *  (`capDark`). Under a sky UCalgary's classifier is sure is cloudy there is no such limit: town light on cloud can be anything.
+   *  In twilight, what is left is drawn only where it stands well over what twilight can hold (`lessDusk`).
+   *  The scale's top is never under LIGHT_TOP, so a quiet night's noise is not drawn as light. Cloudy cameras are drawn at
+   *  CLOUDY_GAIN of their brightness: what is left of them is cloud. */
+  const LIGHT_TOP = Object.freeze({ counts: 4000, rayleighs: 1500, color: 60, regoTile: 60 }), CLOUDY_GAIN = 0.4;
+  /** Light that UCalgary's classifier has no verdict on stays under this share of full brightness: with the veil that marks a camera's sky and the night
+   *  map under it, under 100 of 255. All of a white-light camera's (gray pictures do not tell cloud from aurora for certain: moonlit cloud over SNKQ was the brightest light on the
+   *  globe on 2026-12-25 at 07:48 UT), and what of a color camera's has not aurora's color (`auroraSpots`). The shader holds it, for each pixel
+   *  before anything is blended (js/leo-sky-gl.js `judged`), so that nothing that comes before can break it. */
+  const UNJUDGED_TOP = 0.3;
+  /** A brightness of 0 to 1 pressed under `cap`: x / (1 + x (1/cap − 1)). Faint light stays as it is, and brighter light is still brighter: an arc
+   *  keeps its form, where one cut off at the cap would be an even patch. */
+  const underCap = (x, cap = UNJUDGED_TOP) => x / (1 + x * (1 / cap - 1));
+  const SKY_FLOOR_QUANTILE = Object.freeze({ dark: 0.35, moonlit: 0.5 }), SKY_FLOOR_NODES = 12;
+  /** The sky without aurora, in each unit the pictures come in (a color tile's three channels in turn). Measured 2026-12-21 on
+   *  tiles and frames of camera-hours UCalgary's classifier calls clear.
+   *  `dark`: the most it holds overhead with no Moon, twilight or cloud. Nine in ten pixels above 40° lie under 340–670 counts
+   *  (THEMIS, six sites), 0–25 of 255 (TREx RGB, seven; the 25 is snow on FSMI's dome), 0–17 (SMILE, seven), 8–25 (REGO's
+   *  tiles, five) and 8–275 R in the median.
+   *  `far`, `near`, `fall`: what a full Moon overhead adds, in the middle of the cameras measured, θ degrees from it:
+   *  far · (1 + cos² θ) + near · exp(−θ / fall), over LunarSky.moonlight. From 46 camera-hours of five full Moons (2023-02-05 to
+   *  2024-02-24); the brightest cameras hold 1.5 times as much, GILL's TREx RGB 1.6. SMILE's is from one, GILL 2025-03-13.
+   *  `dusk`, `duskMost`: what twilight adds overhead with the Sun 12° down, in the middle and at most; `duskOf` is how it fades, and
+   *  `duskShape` how it lies over the sky. From 65 clear dusks and dawns without a Moon (THEMIS, nine sites) and 46 of TREx RGB (seven),
+   *  2022-02 to 2024-01, each less the same night's sky with the Sun 20.5° down; REGO's from 36.
+   *  `cap`: a tile's level is never allowed up to its white. */
+  const SKY = Object.freeze({
+    counts:    { dark: [800], far: [7000], near: [150000], fall: 13, dusk: [600], duskMost: [1300], cap: Infinity },
+    rayleighs: { dark: [400], far: [3200], near: [58000], fall: 9.5, dusk: [120], duskMost: [220], cap: Infinity },
+    color:     { dark: [14, 14, 14], far: [72, 158, 270], near: [484, 400, 0], fall: 12, dusk: [3, 8, 32], duskMost: [7, 20, 60], cap: 240 },
+    smile:     { dark: [14, 14, 14], far: [115, 135, 135], near: [2600, 2600, 2600], fall: 12.5, dusk: [3, 8, 32], duskMost: [7, 20, 60], cap: 240 },
+    regoTile:  { dark: [25], far: [102], near: [1000], fall: 15.5, dusk: [5], duskMost: [10], cap: 240 },
+  });
+  /** How many times the middle camera's moonlit sky a camera's may be. */
+  const MOON_MOST = 1.6;
+  /** The Moon's own glare: nothing is drawn within MOON_GLARE[0]° of it, everything past MOON_GLARE[1]°, and the levels
+   *  leave it out. (It moves 9° in a window of the tiles' dark level, so its glare is not wholly in that level.) Low in the sky
+   *  cloud and haze near it are lit as well: at 10° of elevation the glare reaches MOON_LOW° farther, from 30° up no farther
+   *  (LUCK, 2024-03-24 06:10 UT: a bank of cloud on the horizon, 35° from the Moon, was the brightest thing drawn). */
+  const MOON_GLARE = Object.freeze([12, 35]), MOON_LOW = 25;
+  /** Where a camera's lens and dome show the Moon again, on the line through the Moon and the zenith: [the zenith angle there over the
+   *  Moon's own (negative: across from the Moon), the radius left out in degrees, everything drawn GHOST_FADE° farther]. THEMIS's is a
+   *  disc with a bright rim across from the Moon, 10–14° in radius (ATHA, FSIM, GILL, INUV, KIAN, TALO and TPAS, 2022 to 2024): the brightest
+   *  white light of a moonlit night until 2026-12-21. REGO's at LUCK are two (2023-12-27 and 2024-01-25); its other cameras, TREx RGB
+   *  and SMILE show none. */
+  const GHOSTS = Object.freeze({ themis: [[-1.04, 14]], "rego:luck": [[-1.65, 12], [2.4, 16]] }), GHOST_FADE = 6;
+  /** Those places in the station's sky with the Moon at `moon` (east, north, up): [east, north, up, radius in degrees] each, two at most. */
+  function ghosts(network, site, moon) {
+    const list = moon && (GHOSTS[`${network}:${site}`] || GHOSTS[network]) || [], z = moon ? Math.acos(clamp(moon[2], -1, 1)) : 0, h = moon ? Math.hypot(moon[0], moon[1]) || 1 : 1;
+    return list.filter(([k, r]) => Math.abs(k * z) < 90 * DEG + r * DEG).map(([k, r]) => [moon[0] / h * Math.sin(k * z), moon[1] / h * Math.sin(k * z), Math.cos(k * z), r]);
+  }
+  /** How much of the light toward `dir` is drawn beside those places (`list`), with a glare of the strength `w` (the shader's `spared`). */
+  const spared = (dir, list, w) => list.reduce((f, g) => f * (1 - w * (1 - rise(g[3], g[3] + GHOST_FADE, Math.acos(clamp(dir[0] * g[0] + dir[1] * g[1] + dir[2] * g[2], -1, 1)) / DEG))), 1);
+  /** The strength of the Moon's glare, 0 to 1: nothing under a tenth lit, all from 40 %; and it comes in as the Moon climbs from −1° to
+   *  5° (`up`: the sine of its elevation; until 2026-12-21 a sector of the sky went blank in the minute it rose). */
+  const glareOf = (lit, up) => Math.max(0, Math.min(1, (lit - 0.1) / 0.3)) * rise(-1, 5, Math.asin(clamp(up, -1, 1)) / DEG);
+  /** How gray a color camera's moonlit sky is (`dark`, its dark level) beside a clear one: its red over blue against `most`'s, which four
+   *  fifths of the sky exceed. The Moon lights a clear sky blue, and cloud, haze and snow on the dome gray. Of 13 camera-hours with a
+   *  verdict of clear, the storm of 2024-03-24 among them, none was over 1.10; PINA under a snowed-in dome, 2026-12-22 04–06 UT, 1.45 to
+   *  1.75. null with fewer than 64 pixels above 20° and 15° from the Moon. */
+  const MOONLIT_GRAY = Object.freeze([1.15, 1.45]);                                  // from not cloud to cloud, by that measure
+  function moonlitGray(dark, most, at) {
+    const v = [], d = dark.rgba, near = 256 * Math.sin(15 * DEG / 2);
+    for (let i = 0; i < dark.width * dark.height; i++) if (dark.elevation[i] >= 20 && d[4 * i + 3] > 0 && at.half[i] > near) v.push((d[4 * i] / most[3 * i]) / Math.max(1e-3, d[4 * i + 2] / most[3 * i + 2]));
+    return v.length < 64 ? null : nth(v, 0, v.length, Math.trunc(v.length / 5));
+  }
+  /** How surely a moonlit color sky is cloud or haze, 0 to 1, by its tile alone: its middle (above 20° and 20° from the Moon) is brighter than
+   *  a clear sky can be (`most`) in all three channels at once, where aurora leaves one of them low; or a good part of it is at white
+   *  (`white`: tileSky's `saturated`). Beside UCalgary's verdicts, every five minutes of 12 moonlit hours of 2023 to 2026, it is a half or
+   *  more for 350 of 442 cloudy tiles and 3 of 251 clear ones. (Until 2026-12-22 only 30 % at white counted: 257 and 1, and RANK's overcast went
+   *  from dark to a bright orange when its share fell to 29 %.) */
+  const CLOUD_OVER = Object.freeze([0.95, 1.05]), CLOUD_WHITE = Object.freeze([0.2, 0.35]);
+  function moonlitCloud(image, elevation, most, at, white) {
+    const n = image.width * image.height, px = image.rgba, near = 256 * Math.sin(20 * DEG / 2), v = [0, 1, 2].map(() => new Float32Array(n));
+    let m = 0;
+    if (elevation.length === n) for (let i = 0; i < n; i++) if (elevation[i] >= 20 && px[4 * i + 3] > 0 && at.half[i] > near) { for (let q = 0; q < 3; q++) v[q][m] = px[4 * i + q] / most[3 * i + q]; m++; }
+    const over = m < 64 ? 0 : rise(...CLOUD_OVER, Math.min(...v.map(a => nth(a, 0, m, m >> 1))));
+    return Math.max(over, rise(...CLOUD_WHITE, white));
+  }
+  /** How surely aurora, and not cloud, fills a moonlit color sky, 0 to 1: the share of it (20° above the horizon and from the Moon) that holds more
+   *  green than red over a clear moonlit sky, by a tenth, and `moved`, how much the hour's tiles changed. Moonlit cloud adds as much red as
+   *  green or more. Three storms laid over seven moonlit nights: 75 of 325 camera-minutes in clear air were taken for cloud, and with this
+   *  22; of 363 cloudy ones 32 fewer are told. Or as much of it holds green light that its `dark` level does not: aurora of ten minutes over a sky
+   *  that did not move else (GILL, 2026-04-02 06:16 UT). (Until 2026-12-22 a storm under a full Moon came out gray at 2 to 11 % of its brightness where
+   *  no verdict said that the sky was clear.) */
+  const AURORA_GREEN = Object.freeze([0.2, 0.4]), AURORA_MOVED = Object.freeze([0.1, 0.25]);
+  function moonlitAurora(image, elevation, most, at, moved, dark = null) {
+    const n = image.width * image.height, px = image.rgba, near = 256 * Math.sin(20 * DEG / 2), was = dark && dark.rgba.length === 4 * n ? dark.rgba : null;
+    let m = 0, green = 0, lit = 0;
+    if (elevation.length === n) for (let i = 0; i < n; i++) {
+      if (!(elevation[i] >= 20 && px[4 * i + 3] > 0 && at.half[i] > near)) continue;
+      const over = (q) => px[4 * i + q] - 7 - (Math.min(239, most[3 * i + q]) - 14 * at.low[i]) / MOON_MOST, g = over(1);
+      m++; if (g > 6 && g > 1.12 * over(0)) green++;
+      // (light that came within the hour: over the sky's own dark level, cloud that comes in is gray, and aurora of a few minutes is green; nothing is
+      // told where red or blue is at white, and has no room to show it)
+      if (was && px[4 * i] < 248 && px[4 * i + 2] < 248) { const e = (q) => px[4 * i + q] - was[4 * i + q], x = e(1); if (x > 8 && x > 1.12 * e(0) && x > 1.1 * e(2)) lit++; }
+    }
+    return m < 64 ? 0 : Math.max(rise(...AURORA_GREEN, green / m) * rise(...AURORA_MOVED, moved), rise(...AURORA_GREEN, lit / m));
+  }
+  /** How much a sky moved in all, above 20°: the mean of its dark level's `moved` (`steadied`), 0 to 1. */
+  function movedMean(dark) {
+    let sum = 0, m = 0;
+    for (let i = 0; i < dark.width * dark.height; i++) if (dark.elevation[i] >= 20 && dark.rgba[4 * i + 3] > 0) { sum += dark.rgba[4 * i + 3] - 1; m++; }
+    return m > 0 ? sum / m : 0;
+  }
+  /** 20 bright stars over northern North America: [right ascension in hours, declination in degrees, magnitude], J2000. */
+  const STARS = Object.freeze([[6.7525, -16.716, -1.46], [14.261, 19.182, -0.05], [18.6156, 38.784, 0.03], [5.2782, 45.998, 0.08], [5.2423, -8.202, 0.13], [7.655, 5.225, 0.34], [5.9195, 7.407, 0.42], [19.8464, 8.868, 0.76], [4.5987, 16.509, 0.86], [13.4199, -11.161, 0.97],
+    [7.7553, 28.026, 1.14], [20.6905, 45.28, 1.25], [10.1395, 11.967, 1.4], [7.5767, 31.888, 1.58], [5.4189, 6.35, 1.64], [5.4382, 28.608, 1.65], [12.9005, 55.96, 1.77], [11.0621, 61.751, 1.79], [3.4054, 49.861, 1.79], [13.7923, 49.313, 1.86]]);
+  // the places each star is held against: this far beside its own, along its parallel and in declination [°]
+  const STARS_BESIDE = Object.freeze([-14, -9, 9, 14].flatMap(a => [-9, 0, 9].map(b => [a, b])));
+  /** How far a point stands over its surroundings, every other minute of an hour, where the stars are and beside them: the brightest of 3 × 3 pixels less
+   *  the middle one of the 16 around them. `tiles`: 60 pictures of S.montageImage or null. → 30 lists, a place a star and STARS_BESIDE; NaN where
+   *  nothing is seen or the star stands under 25°. 5 ms. */
+  function starPoints(tiles, lookup, hour) {
+    const n = STARS.length, la = lookup.siteLatDeg * DEG, sl = Math.sin(la), cl = Math.cos(la), ring = new Float32Array(16), places = [[0, 0], ...STARS_BESIDE].flatMap(([a, b]) => STARS.map(([h, dec]) => {
+      let ra = h * 15 + a / Math.max(0.3, Math.cos(dec * DEG)), de = dec + b;
+      if (de > 89.9) { de = 180 - de; ra += 180; }
+      return [ra * DEG, Math.sin(de * DEG), Math.cos(de * DEG)];
+    }));
+    return Array.from({ length: 30 }, (_, j) => {
+      const image = tiles[2 * j], out = new Float32Array(places.length).fill(NaN);
+      if (!image) return out;
+      const w = image.width, h = image.height, px = image.rgba, turn = gmst(hour + 2 * j * 60e3) + lookup.siteLonDeg * DEG;
+      places.forEach(([ra, sd, cd], k) => {
+        const ha = turn - ra, up = sl * sd + cl * cd * Math.cos(ha), at = up > 0.42262 ? frameAt(lookup, [-cd * Math.sin(ha), sd * cl - cd * Math.cos(ha) * sl, up]) : null;
+        if (!at) return;
+        const x = Math.floor(at.u * w), y = Math.floor(at.v * h);
+        if (x < 2 || y < 2 || x > w - 3 || y > h - 3) return;
+        let core = 0, m = 0;
+        for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const o = 4 * ((y + b) * w + x + a); if (!(px[o + 3] > 0)) return; if (Math.max(Math.abs(a), Math.abs(b)) === 2) ring[m++] = px[o]; else core = Math.max(core, px[o]); }
+        ring.sort(); out[k] = core - (ring[7] + ring[8]) / 2;
+      });
+      return out;
+    });
+  }
+  /** Whether stars are seen, from `points` (starPoints) between two minutes: the share of the places beside the stars that the stars' own stand over, the
+   *  brighter ones counting more. 0.5 is chance, as under cloud; 0.65 and more, stars. (Against UCalgary's verdicts of 1,350 THEMIS camera-hours of 2011
+   *  to 2026, it stands higher in a clear one than in a cloudy one 92 times in 100 with no Moon or a low one, and 78 with a high one.) */
+  function starsSeen(points, from, to) {
+    const n = STARS.length, v = [], mid = new Float32Array(points[0].length).fill(NaN);
+    for (let k = 0; k < mid.length; k++) { v.length = 0; for (let j = Math.ceil(from / 2); j <= Math.min(29, to / 2); j++) if (points[j][k] === points[j][k]) v.push(points[j][k]); if (v.length >= 4) { v.sort((a, b) => a - b); mid[k] = (v[v.length >> 1] + v[(v.length - 1) >> 1]) / 2; } }
+    const beside = mid.slice(n).filter(x => x === x);
+    let sum = 0, all = 0, seen = 0;
+    if (beside.length >= 20) for (let k = 0; k < n; k++) if (mid[k] === mid[k]) { let under = 0; for (const x of beside) under += x < mid[k] ? 1 : x === mid[k] ? 0.5 : 0; const weight = 10 ** (-0.4 * STARS[k][2]); sum += weight * under / beside.length; all += weight; seen++; }
+    return seen >= 3 ? sum / all : 0.5;
+  }
+  /** What the tiles of a THEMIS camera's half hour say of aurora or cloud. A THEMIS picture is gray, and cloud under the Moon, over a town or in the
+   *  light of the aurora itself is as bright in it, so what tells them apart is its form, how it moves, and whether the sky behind it is clear. Over the sky
+   *  above 20°, and with the Moon up farther than 30° from it and off the places where the lens shows it again:
+   *  - `fast`: how much its liveliest twentieth changed against the pictures two minutes before and after (gray(m−2) + gray(m+2) − 2·gray(m)),
+   *    in the livelier minutes. Aurora flickers and jumps, cloud drifts.
+   *  - `turns`: twice how much turned back within those minutes, up and down again or down and up. `fast` counts for TURNS times that at most: a sky that
+   *    brightens once and stays bright does not flicker (cloud under the Moon over SNKQ, 2026-12-25 07:36 to 07:59 UT).
+   *  - `slow`: how much the middle of the sky changed in a minute. Where all of it changes, cloud passes.
+   *  - `nearMoon`: how the change in each spot goes with how near the Moon it is (a rank correlation, −1 to 1; 0 without one). Cloud changes most by the
+   *    Moon.
+   *  - `along`: whether what came lies along the magnetic east and west (1), as arcs do, or across (−1).
+   *  - `ridges`: [minute, how sharp the ridges of what came are], every third minute. Arcs and rays are sharp, cloud is soft.
+   *  - `rough`: how much a pixel differs from those around it: the grain of a dark sky, whose grays are ranks within the hour.
+   *  - `low`: the gray the sky's middle goes back to. Cloud keeps the whole sky up.
+   *  Takes `tiles`, 60 pictures of S.montageImage or null, and the window's first minute; `moon`: the Moon's direction in it, null when it is down.
+   *  → those, `n`: the pictures it had, or null with fewer than DARK_MINUTES of them or too little sky. 5 ms. */
+  const SIGNS_CENTERS = Object.freeze([15, 25, 35, 44]), AURORA_POLE = Object.freeze([80.7, -72.7]);           // (the geomagnetic pole, 2020 to 2025)
+  function auroraSigns(tiles, first, lookup, network, moon) {
+    const at = [];
+    for (let m = first; m <= first + 30 && m < 60; m++) if (tiles[m]) at.push(m);
+    if (at.length < DARK_MINUTES) return null;
+    const last = at[at.length - 1], w = tiles[at[0]].width, h = tiles[at[0]].height, n = w * h, d = geometry(lookup, w, h, "directions"), around = moon ? ghosts(network[0], network[1], moon) : [], px = [], on = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!(d[3 * i + 2] >= Math.sin(20 * DEG)) || !at.every(m => tiles[m].rgba[4 * i + 3] > 0)) continue;
+      const to = (z) => d[3 * i] * z[0] + d[3 * i + 1] * z[1] + d[3 * i + 2] * z[2];
+      if (moon && (to(moon) > Math.cos(30 * DEG) || around.some(z => to(z) > Math.cos((z[3] + 3) * DEG)))) continue;
+      px.push(i); on[i] = 1;
+    }
+    const N = px.length;
+    if (N < 150) return null;
+    const gray = (m, i) => tiles[m].rgba[4 * i], part = (a, count, p) => nth(a, 0, count, Math.min(count - 1, Math.trunc(p * count))), of = (list, p) => (list.length ? part(Float32Array.from(list), list.length, p) : 0);
+    const v = new Float32Array(N), fast = [], turns = [], slow = [];
+    for (const m of at) {
+      if (m < last && tiles[m + 1]) { px.forEach((i, j) => { v[j] = Math.abs(gray(m + 1, i) - gray(m, i)); }); slow.push(part(v, N, 0.5)); }
+      if (m - 2 >= at[0] && m + 2 <= last && tiles[m - 2] && tiles[m + 2]) { px.forEach((i, j) => { v[j] = Math.abs(gray(m - 2, i) + gray(m + 2, i) - 2 * gray(m, i)); }); fast.push(part(v, N, 0.95));
+        px.forEach((i, j) => { const x = gray(m - 2, i), y = gray(m, i), z = gray(m + 2, i); v[j] = 2 * Math.max(0, Math.min(y - x, y - z), Math.min(x - y, z - y)); }); turns.push(part(v, N, 0.95)); }
+    }
+    if (!fast.length) return null;
+    // each spot's low level, and how far it goes up from it
+    const base = new Float32Array(n), spread = new Float32Array(N), lows = new Float32Array(N), t = new Float32Array(at.length);
+    px.forEach((i, j) => { for (let k = 0; k < at.length; k++) t[k] = gray(at[k], i); lows[j] = part(t, at.length, 0.1); base[i] = part(t, at.length, 0.3); spread[j] = part(t, at.length, 0.9) - lows[j]; });
+    const ranks = (a) => { const id = Uint32Array.from({ length: N }, (_, j) => j).sort((x, y) => a[x] - a[y]), r = new Float32Array(N); for (let i = 0, j; i < N; i = j) { for (j = i; j < N && a[id[j]] === a[id[i]];) j++; for (let k = i; k < j; k++) r[id[k]] = (i + j) / 2; } return r; };
+    let xy = 0, xx = 0, yy = 0;
+    if (moon) { const ra = ranks(spread), rb = ranks(Float32Array.from(px, i => d[3 * i] * moon[0] + d[3 * i + 1] * moon[1] + d[3 * i + 2] * moon[2])); for (let j = 0; j < N; j++) { const a = ra[j] - N / 2, b = rb[j] - N / 2; xy += a * b; xx += a * a; yy += b * b; } }
+    // the picture's own axes in zenith angle toward east and north, by least squares
+    const east = new Float32Array(N), north = new Float32Array(N), mean = [0, 0, 0, 0], s = new Float64Array(7);
+    px.forEach((i, j) => { const f = Math.acos(clamp(d[3 * i + 2], -1, 1)) / DEG / (Math.hypot(d[3 * i], d[3 * i + 1]) || 1); east[j] = f * d[3 * i]; north[j] = f * d[3 * i + 1]; [i % w, Math.trunc(i / w), east[j], north[j]].forEach((x, k) => { mean[k] += x / N; }); });
+    px.forEach((i, j) => { const x = i % w - mean[0], y = Math.trunc(i / w) - mean[1], e = east[j] - mean[2], o = north[j] - mean[3]; [x * x, x * y, y * y, x * e, y * e, x * o, y * o].forEach((q, k) => { s[k] += q; }); });
+    const det = s[0] * s[2] - s[1] * s[1], ex = (s[3] * s[2] - s[4] * s[1]) / det, ey = (s[4] * s[0] - s[3] * s[1]) / det, nx = (s[5] * s[2] - s[6] * s[1]) / det, ny = (s[6] * s[0] - s[5] * s[1]) / det;
+    // the azimuth of the magnetic pole there, doubled: a line has no direction along itself
+    const la = lookup.siteLatDeg * DEG, lo = lookup.siteLonDeg * DEG, pa = AURORA_POLE[0] * DEG, pl = AURORA_POLE[1] * DEG, pole = 2 * Math.atan2(Math.sin(pl - lo) * Math.cos(pa), Math.cos(la) * Math.sin(pa) - Math.sin(la) * Math.cos(pa) * Math.cos(pl - lo)), cp = Math.cos(pole), sp = Math.sin(pole);
+    // the ridges of what came, every third minute, in the picture smoothed by 1 4 6 4 1 over the sky alone
+    const K = [1, 4, 6, 4, 1], a = new Float32Array(n), b = new Float32Array(n), wa = new Float32Array(n), ridges = [], rough = [];
+    const inner = px.filter(i => on[i - 1] && on[i + 1] && on[i - w] && on[i + w] && on[i - w - 1] && on[i - w + 1] && on[i + w - 1] && on[i + w + 1]), M = inner.length, sharp = new Float32Array(M), grain = new Float32Array(M);
+    let lies = 0, all = 0;
+    if (M < 100) return null;
+    for (const m of at) {
+      if ((m - at[0]) % 3) continue;
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { let q = 0, u = 0; for (let k = -2; k <= 2; k++) if (x + k >= 0 && x + k < w && on[i + k]) { q += K[k + 2] * (gray(m, i + k) - base[i + k]); u += K[k + 2]; } a[i] = q; wa[i] = u; }
+      for (const i of px) { let q = 0, u = 0; for (let k = -2; k <= 2; k++) { const j = i + k * w; if (j >= 0 && j < n) { q += K[k + 2] * a[j]; u += K[k + 2] * wa[j]; } } b[i] = q / u; }
+      inner.forEach((i, j) => {
+        const p = b[i + 1] + b[i - 1] - 2 * b[i], c = b[i + w] + b[i - w] - 2 * b[i], e = (b[i + w + 1] - b[i + w - 1] - b[i - w + 1] + b[i - w - 1]) / 4, half = (p + c) / 2, u = Math.hypot((p - c) / 2, e), ridge = Math.max(0, u - half - Math.abs(half + u));
+        sharp[j] = ridge; grain[j] = Math.abs(gray(m, i) - (gray(m, i - 1) + gray(m, i + 1) + gray(m, i - w) + gray(m, i + w) + gray(m, i - w - 1) + gray(m, i - w + 1) + gray(m, i + w - 1) + gray(m, i + w + 1)) / 8);
+        if (!(ridge > 0)) return;
+        let vx = e, vy = half + u - p;
+        if (Math.hypot(vx, vy) < 1e-6) { vx = half + u - c; vy = e; }
+        const E = ex * vx + ey * vy, O = nx * vx + ny * vy, q = E * E + O * O;
+        if (q > 0) { lies -= ridge * ridge * ((O * O - E * E) * cp + 2 * E * O * sp) / q; all += ridge * ridge; }
+      });
+      ridges.push([m, part(sharp, M, 0.95)]); rough.push(part(grain, M, 0.5));
+    }
+    return { fast: of(fast, 0.85), turns: of(turns, 0.85), slow: of(slow, 0.5), nearMoon: xx > 0 && yy > 0 ? xy / Math.sqrt(xx * yy) : 0, along: all > 0 ? lies / all : 0, low: part(lows, N, 0.5), rough: of(rough, 0.5), ridges, n: at.length };
+  }
+  /** How surely those signs are aurora's, 0 to 1 (SIGNS_KEEP), by a weighted sum, with one set of weights for a dark sky and one for moonlight (all of it
+   *  from SIGNS_MOON on): under the Moon cloud is bright and sharp, and its gray says more. `s`: the signs, with `ridge`, one number, for `ridges`. */
+  const SIGNS = Object.freeze({ dark: Object.freeze({ none: -10.2, fast: 1.23, slow: 0, nearMoon: 0, along: 3.95, stars: 6.65, low: -0.017, rough: -2.94, ridge: 6.74 }),
+                                moon: Object.freeze({ none: -3.4, fast: 2.15, slow: -2.18, nearMoon: -2.1, along: 1.1, stars: 6.8, low: -0.038, rough: -3.78, ridge: 3.42 }) });
+  const SIGNS_KEEP = Object.freeze([0.5, 2.5]), SIGNS_MOON = 0.15, RIDGES_NEAR = 7, TURNS = 2;
+  function signsSum(s, shine) {
+    const by = (w) => w.none + w.fast * Math.log(1 + Math.min(s.fast, TURNS * (s.turns ?? Infinity))) + w.slow * Math.log(1 + s.slow) + w.nearMoon * s.nearMoon + w.along * s.along + w.stars * clamp(s.stars - 0.5, -0.1, 0.35) + w.low * s.low + w.rough * Math.log(1 + s.rough) + w.ridge * Math.log(1 + s.ridge);
+    const dark = by(SIGNS.dark);
+    return dark + (by(SIGNS.moon) - dark) * clamp(shine / SIGNS_MOON, 0, 1);
+  }
+  /** The signs of a THEMIS camera-hour, at SIGNS_CENTERS: [auroraSigns' and `stars`, or null, …]. `sky`: the minute → { moon } (LunarSky), `hour` [ms]. */
+  function hourSigns(montage, camera, lookup, network, site, sky, hour) {
+    const tiles = Array.from({ length: 60 }, (_, m) => montageImage(montage, m, camera, lookup, false)), some = SIGNS_CENTERS.map((c) => auroraSigns(tiles, c - 15, lookup, [network, site], sky(c).moon));
+    const points = some.some(Boolean) ? starPoints(tiles, lookup, hour) : null;
+    some.forEach((s, j) => { if (s) s.stars = starsSeen(points, SIGNS_CENTERS[j] - 15, SIGNS_CENTERS[j] + 15); });
+    if (points) {                                          // for `overcastAt`: where the stars are, and the darkest and the brightest gray of the hour
+      const g = [], d = geometry(lookup, tiles.find(Boolean).width, tiles.find(Boolean).height, "directions");
+      for (const t of tiles) if (t) for (let i = 0; i < t.width * t.height; i += 7) if (d[3 * i + 2] >= Math.sin(20 * DEG) && t.rgba[4 * i + 3] > 0) g.push(t.rgba[4 * i]);
+      g.sort((a, b) => a - b); some.points = points; some.span = [g[Math.trunc(0.02 * g.length)], g[Math.trunc(0.98 * g.length)]];
+    }
+    return some;
+  }
+  /** How surely the sky of a THEMIS picture is cloud by the minute itself, 0 to 1, whatever its half hour says: bright all over (its darkest tenth, 0.3 to 0.45
+   *  of the hour's grays up from the darkest), even (a tenth of it at most stands 0.08 to 0.05 of them off a smooth surface), and without stars in the 8
+   *  minutes around it (`starsSeen` 0.7 to 0.6). (SNKQ, 2026-12-25 07:44 to 07:59 UT: white all over, after a half hour of aurora. Of 516 pictures
+   *  of aurora, told by eye, that reach the map without a verdict, 5 are: arcs that fill the sky evenly.) `image`: the minute's tile. */
+  const OVERCAST = Object.freeze({ bright: [0.3, 0.45], even: [0.05, 0.08], stars: [0.6, 0.7] });
+  function overcastAt(signs, image, minute, lookup, network, moon) {
+    if (!signs || !signs.points || !image) return 0;
+    const w = image.width, h = image.height, n = w * h, d = geometry(lookup, w, h, "directions"), around = moon ? ghosts(network[0], network[1], moon) : [], px = [], on = new Uint8Array(n), all = Math.max(20, signs.span[1] - signs.span[0]);
+    for (let i = 0; i < n; i++) {
+      if (!(d[3 * i + 2] >= Math.sin(20 * DEG)) || !(image.rgba[4 * i + 3] > 0)) continue;
+      const to = (z) => d[3 * i] * z[0] + d[3 * i + 1] * z[1] + d[3 * i + 2] * z[2];
+      if (moon && (to(moon) > Math.cos(30 * DEG) || around.some(z => to(z) > Math.cos((z[3] + 3) * DEG)))) continue;
+      px.push(i); on[i] = 1;
+    }
+    const N = px.length;
+    if (N < 150) return 0;
+    const part = (v, p) => nth(v, 0, N, Math.min(N - 1, Math.trunc(p * N))), bright = rise(...OVERCAST.bright, (part(Float32Array.from(px, i => image.rgba[4 * i]), 0.1) - signs.span[0]) / all);
+    if (!(bright > 0)) return 0;
+    // the picture smoothed by 1 4 6 4 1, and a surface of second order laid through it by least squares
+    const K = [1, 4, 6, 4, 1], v = new Float32Array(N), A = Array.from({ length: 6 }, () => new Float64Array(7)), at = (i) => { const x = (i % w) / w - 0.5, y = Math.trunc(i / w) / h - 0.5; return [1, x, y, x * x, x * y, y * y]; };
+    px.forEach((i, j) => { let q = 0, u = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const k = i + b * w + a; if (k >= 0 && k < n && on[k]) { q += K[a + 2] * K[b + 2] * image.rgba[4 * k]; u += K[a + 2] * K[b + 2]; } } v[j] = q / u; const f = at(i); for (let a = 0; a < 6; a++) { for (let b = 0; b < 6; b++) A[a][b] += f[a] * f[b]; A[a][6] += f[a] * v[j]; } });
+    for (let c = 0; c < 6; c++) { let p = c; for (let r = c + 1; r < 6; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; if (!(Math.abs(A[c][c]) > 1e-9)) return 0; for (let r = 0; r < 6; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 7; k++) A[r][k] -= f * A[c][k]; } }
+    const even = 1 - rise(...OVERCAST.even, part(Float32Array.from(px, (i, j) => { const f = at(i); let s = 0; for (let a = 0; a < 6; a++) s += f[a] * A[a][6] / A[a][a]; return Math.abs(v[j] - s); }), 0.9) / all);
+    if (!(even > 0)) return 0;
+    const seen = signs.points.map((p, j) => (p.some(x => x === x) ? 2 * j : -1)).filter(m => m >= 0), end = Math.max(8, ...seen), from = Math.max(0, Math.min(minute - 4, end - 8));      // (at the hour's edge, and at the newest picture, the 8 minutes to one side)
+    return bright * even * (1 - rise(...OVERCAST.stars, starsSeen(signs.points, from, from + 8)));
+  }
+  /** Their sum at a minute, with the ridges of RIDGES_NEAR minutes to both sides and that minute's moonlight (`shine`): between the two nearest half
+   *  hours that have half of their pictures, else by the one that has the most. null: none. */
+  function signsAt(signs, minute, shine) {
+    const all = SIGNS_CENTERS.map((c, j) => ({ c, s: signs[j] })).filter(x => x.s), good = all.filter(x => x.s.n >= 15);
+    const of = (s) => { const by = s.ridges.map(([m, r]) => [Math.abs(m - minute), r]).sort((a, b) => a[0] - b[0]), near = by.filter(x => x[0] <= RIDGES_NEAR), v = (near.length > 2 ? near : by.slice(0, 3)).map(x => x[1]).sort((a, b) => a - b); return signsSum(Object.assign({}, s, { ridge: v[v.length >> 1] }), shine); };
+    if (!good.length) return all.length ? of(all.reduce((a, b) => (b.s.n > a.s.n ? b : a)).s) : null;
+    const k = good.findIndex(x => x.c >= minute);
+    if (k <= 0) return of(good[k < 0 ? good.length - 1 : 0].s);
+    const a = good[k - 1], b = good[k], x = of(a.s);
+    return x + (of(b.s) - x) * (minute - a.c) / (b.c - a.c);
+  }
+  /** Below this elevation nothing is drawn, and above the second everything: one pixel covers a hundred km of the map there. */
+  const LOW_FADE = Object.freeze([6, 16]);
+  /** The angle [deg] of the curve's last node: from the Moon, and from the zenith. */
+  const skyFloorSpan = (moon) => (moon ? 150 : 84);
+  const rise = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  /** How much of a camera's light is drawn at elevation `e` and `a` degrees from a Moon whose glare has the strength `w` (0–1):
+   *  the shader's `worth`, but for the camera's own gain. */
+  const worth = (e, a, w) => (1 - w * (1 - rise(MOON_GLARE[0], MOON_GLARE[1], a - MOON_LOW * (1 - rise(10, 30, e))))) * rise(LOW_FADE[0], LOW_FADE[1], e);
+
+  /** How much brighter than overhead a dark sky may be at elevation `e` [deg]: 1.5 times by 10° (the airglow's longer path there, less
+   *  what the air and the lens take: 1.1 to 1.7). At 2.5 times, until 2026-12-21, aurora low between two stations was taken for sky. */
+  const lowSky = (e) => 1 + 0.5 * rise(0, 1, (30 - e) / 20);
+  const LOW_SKY = Float32Array.from({ length: 91 }, (_, e) => lowSky(e));
+  /** Twilight with the Sun at `sun` degrees, as a share of what it is at −12°. It falls to 0.4 in the degree under −12° and to a half in
+   *  the one under −15° (65 dusks and dawns; the same in every direction). */
+  const duskOf = (sun) => { const x = -12 - Math.min(0, sun), y = Math.min(x, 6); return Math.pow(2, -(1.43 * y - (y > 0 ? 0.08 * y * y : 0) + 0.47 * (x - y))); };
+  /** How twilight lies over the sky, 1 overhead: over the Sun it stands 4.4 times as high at 13° of elevation and 2.5 times at 32°, and
+   *  across from it as overhead. (Taken for the same all around, until 2026-12-21, the glow over the Sun was left as light: TPAS,
+   *  2022-12-22 23:57 UT, 640 counts on the western horizon.) By elevation [°]: [e, a, b] for exp(a + b · ((1 + cos A) / 2)³), A the
+   *  angle in azimuth from the Sun; in the mean over azimuth (`duskRing`) for the curves. */
+  const DUSK_SHAPE = Object.freeze([[0, 0.05, 1.42], [13, 0.05, 1.42], [20, 0.08, 1.2], [32, 0.1, 0.83], [50, 0, 0.46], [75, -0.07, 0.15], [90, 0, 0]]), DUSK_STEPS = 32;
+  const DUSK_TABLE = (() => {
+    const out = new Float32Array(91 * (DUSK_STEPS + 1));
+    for (let e = 0; e <= 90; e++) {
+      const j = Math.max(1, DUSK_SHAPE.findIndex(r => r[0] >= e)), [e0, a0, b0] = DUSK_SHAPE[j - 1], [e1, a1, b1] = DUSK_SHAPE[j], t = (e - e0) / (e1 - e0);
+      for (let k = 0; k <= DUSK_STEPS; k++) out[(DUSK_STEPS + 1) * e + k] = Math.exp(a0 + (a1 - a0) * t + (b0 + (b1 - b0) * t) * Math.pow(k / DUSK_STEPS, 3));
+    }
+    return out;
+  })();
+  /** … at elevation `e` and with (1 + cos A) / 2 = `c`. */
+  const duskShape = (e, c) => DUSK_TABLE[(DUSK_STEPS + 1) * Math.max(0, Math.min(90, Math.round(e))) + Math.round(DUSK_STEPS * clamp(c, 0, 1))];
+  const duskRing = (e) => { let s = 0; for (let k = 0; k < 36; k++) s += duskShape(e, (1 + Math.cos(k * 10 * DEG)) / 2) / 36; return s; };
+  /** … toward `dir` (east, north, up), with the Sun over `west`: its [east, north], a unit vector. */
+  const duskToward = (x, y, z, west) => { const r = Math.hypot(x, y); return duskShape(Math.asin(clamp(z, -1, 1)) / DEG, r > 1e-6 ? (1 + (x * west[0] + y * west[1]) / r) / 2 : 0.5); };
+  const moonTables = new Map();
+  /** What a full Moon overhead adds, by k = 256 · sin(θ/2), θ the angle from it. */
+  function moonTable(unit, q) {
+    const key = `${unit}${q}`, S = SKY[unit];
+    if (!moonTables.has(key)) moonTables.set(key, Float32Array.from({ length: 257 }, (_, k) => { const s = k / 256, c = 1 - 2 * s * s; return S.far[q] * (1 + c * c) + S.near[q] * Math.exp(-2 * Math.asin(s) / DEG / S.fall); }));
+    return moonTables.get(key);
+  }
+  /** Where each pixel of a w × h image of the camera looks: { n, low: `lowSky` there, half: 256 · sin(θ/2) with θ the angle from
+   *  `moon` (its direction in the station's sky; 90° without one), dusk: how twilight lies over the sky there (`duskShape`) with the Sun over
+   *  `west`, or null }. `elevation`: for pixels no cell of the lookup falls in. */
+  function looks(lookup, w, h, moon = null, elevation = null, west = null) {
+    const d = geometry(lookup, w, h, "directions"), n = w * h, by = perLookup.get(lookup), key = `low${w}x${h}`, half = new Uint16Array(n).fill(181);
+    if (!by.has(key)) by.set(key, Float32Array.from({ length: n }, (_, i) => { const up = d[3 * i + 2]; return LOW_SKY[Math.max(0, Math.min(90, Math.round(up === up ? Math.asin(clamp(up, -1, 1)) / DEG : elevation ? elevation[i] : 0)))]; }));
+    if (moon) for (let i = 0; i < n; i++) { const c = d[3 * i] * moon[0] + d[3 * i + 1] * moon[1] + d[3 * i + 2] * moon[2]; if (c === c) half[i] = Math.round(256 * Math.sqrt(Math.max(0, Math.min(1, (1 - c) / 2)))); }
+    let dusk = null;
+    if (west) {
+      dusk = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const z = d[3 * i + 2]; dusk[i] = z === z ? duskToward(d[3 * i], d[3 * i + 1], z, west) : duskShape(elevation ? elevation[i] : 0, 0.5); }
+    }
+    return { n, low: by.get(key), half, dusk };
+  }
+  /** The nodes of a curve (`skyLevels`) as `looks`: by angle from the Moon at 60° of elevation, else from the zenith. */
+  const nodeLooks = (moon) => {
+    const step = skyFloorSpan(moon) / (SKY_FLOOR_NODES - 1), over = (f) => Array.from({ length: SKY_FLOOR_NODES }, (_, j) => f(j * step));
+    return { n: SKY_FLOOR_NODES, low: Float32Array.from(over(a => (moon ? 1 : lowSky(90 - a)))), dusk: Float32Array.from(over(a => duskRing(moon ? 60 : 90 - a))), half: Uint16Array.from(over(a => (moon ? Math.round(256 * Math.sin(a / 2 * DEG)) : 181))) };
+  };
+  /** What the Moon and twilight add to a clear sky (`at`: `looks`), in `unit`, the channels in turn. `sun`: its elevation [deg];
+   *  `shine`: LunarSky.moonlight. */
+  function skyModel(unit, at, { sun = -90, shine = 0 } = {}) {
+    const S = SKY[unit], chs = S.dark.length, out = new Float32Array(chs * at.n), E = duskOf(sun);
+    const lie = at.dusk || at.low;
+    for (let q = 0; q < chs; q++) { const T = moonTable(unit, q), dusk = S.dusk[q] * E; for (let i = 0; i < at.n; i++) out[chs * i + q] = dusk * lie[i] + shine * T[at.half[i]]; }
+    return out;
+  }
+  /** What the Moon and twilight add to a clear sky above 10° [counts], in its middle (`now`: { sun, shine, moon }). */
+  function skyAdds(lookup, now) {
+    const w = 32, d = geometry(lookup, w, w, "directions"), m = skyModel("counts", looks(lookup, w, w, now.moon, null, now.west), now), v = new Float32Array(w * w), least = Math.sin(SCALE_ELEVATION_DEG * DEG);
+    let n = 0;
+    for (let i = 0; i < w * w; i++) if (d[3 * i + 2] >= least) v[n++] = m[i];
+    return n ? nth(v, 0, n, n >> 1) : 0;
+  }
+  /** The most a camera's sky can hold without aurora or lamps there. */
+  function skyMost(unit, at, { sun = -90, shine = 0 } = {}) {
+    const S = SKY[unit], chs = S.dark.length, out = new Float32Array(chs * at.n), E = duskOf(sun);
+    const lie = at.dusk || at.low;
+    for (let q = 0; q < chs; q++) { const T = moonTable(unit, q), dusk = S.duskMost[q] * E; for (let i = 0; i < at.n; i++) out[chs * i + q] = Math.min(S.cap, S.dark[q] * at.low[i] + dusk * lie[i] + MOON_MOST * shine * T[at.half[i]]); }
+    return out;
+  }
+  /** Twilight's most overhead as a share of the dark sky's, in the channel it lights most: over a fifth, faint light is left out. */
+  const duskShare = (unit, sun) => duskOf(sun) * Math.max(...SKY[unit].dark.map((d, q) => SKY[unit].duskMost[q] / d));
+
+  /** The k-th smallest of a[from … to) (Hoare's selection). Reorders it. */
+  function nth(a, from, to, k) {
+    let lo = from, hi = to - 1;
+    const at = from + k;
+    while (lo < hi) {
+      const p = a[(lo + hi) >> 1];
+      let i = lo, j = hi;
+      while (i <= j) { while (a[i] < p) i++; while (a[j] > p) j--; if (i <= j) { const t = a[i]; a[i++] = a[j]; a[j--] = t; } }
+      if (at <= j) hi = j; else if (at >= i) lo = i; else break;
+    }
+    return a[at];
+  }
+
+  const DARK_SHARE = 0.1, DARK_WINDOWS = Object.freeze([[0, 34], [25, 59]]), DARK_CENTERS = Object.freeze([17, 42]), DARK_MINUTES = 8;
+  /** When a pixel's light was not steady: its mean over the dark level by this share (0 at the first, 1 at the second), or
+   *  the two windows' levels apart by this share. The tiles' own noise is taken off first: at 5–20 of 255 it alone read as
+   *  flicker (TREx RGB at GILL, 2024-02-10). */
+  const FLICKER = Object.freeze([0.1, 0.3]), CHANGED = Object.freeze([0.1, 0.35]);
+  const ramp = (x, [a, b]) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  /** The tiles' own noise (JPEG's, mostly) is put on top of the level: NOISE_ABOVE standard deviations of the pixel's changes
+   *  from minute to minute, 1.3 to the middle of a steady pixel's values and 1.5 past it. At most NOISE_MOST gray, and 2.5
+   *  times what a quarter of the sky has, so that aurora that flickers all night is not taken for noise. */
+  const NOISE_ABOVE = 2.8, NOISE_MOST = 8;
+  /** The dark level of each pixel of a camera-hour's tiles, in the tiles' own gray: { width, height, windows: [rgba, rgba],
+   *  spans: each window's first and last minute, white: the share of the sky above 20° whose level is the tiles' white, elevation,
+   *  channels, noises: per window and channel }. One RGBA image per window: R, G, B the levels (`color`:
+   *  the montage's; else gray in the first), and how much the pixel's light moved as the alpha, 1 not at all to 2. The stamp's
+   *  strokes are left out, minute by minute. Off the sky, and under strokes that never move, the level is grown from the pixels
+   *  beside it, so that it can be read between pixels up to the rim. A window with fewer than DARK_MINUTES imaged minutes takes
+   *  the whole hour; null when the hour has fewer. How much a pixel moved is judged on the tiles' own gray here, and again by
+   *  `steadied` for THEMIS, whose grays are ranks. 17 ms a camera-hour in color, 5 ms in gray (Chrome on a 2024 laptop). */
+  function montageDark(montage, camera, lookup, color) {
+    const W0 = montage.width, H0 = montage.height, first = tileRect(0, W0, H0);
+    if (!first || montage.gray.length !== W0 * H0) return null;
+    const w = first.width, h = first.height, n = w * h, W = lookup.frameWidth, H = lookup.frameHeight, cam = resolvedCamera(camera, montage);
+    const rgb = color && montage.rgb && montage.rgb.length === 3 * W0 * H0 ? montage.rgb : null, ch = rgb ? 3 : 1, px = rgb || montage.gray;
+    const at = [], minute = [], strokes = [], spans = [], noises = [];
+    for (let m = 0; m < 60; m++) {
+      const r = tileRect(m, W0, H0);
+      if (isFlatWhite(montage.gray, W0, r.x, r.y, w, h)) continue;
+      at.push(r.y * W0 + r.x); minute.push(m); strokes.push(stampStrokes(montage, m, cam, rgb));
+    }
+    if (at.length < DARK_MINUTES) return null;
+    const low = new Uint8Array(16), elevation = new Uint8Array(n), tally = new Uint8Array(256), noise = new Float32Array(3 * n), two = () => [new Float32Array(n), new Float32Array(n)], means = two(), least = two(), owns = two(), sees = new Uint8Array(n);
+    let left = [];
+    const windows = DARK_WINDOWS.map(([from, to], win) => {
+      let use = [];
+      minute.forEach((m, k) => { if (m >= from && m <= to) use.push(k); });
+      if (use.length < DARK_MINUTES) use = minute.map((_, k) => k);
+      spans.push([minute[use[0]], minute[use[use.length - 1]]]);
+      const out = new Float32Array(4 * n), sky = [];
+      left = [];
+      for (let r = 0; r < h; r++) {
+        const fy = Math.min(H - 1, Math.trunc((r + 0.5) * H / h));
+        for (let c = 0; c < w; c++) {
+          const i = r * w + c, e = lookup.frameElevation[fy * W + Math.min(W - 1, Math.trunc((c + 0.5) * W / w))];
+          if (e === 255) { left.push(i); continue; }
+          elevation[i] = e;
+          let mins = use;
+          if (isStamp(cam, r, c, w, h)) { mins = use.filter(k => strokes[k] && !strokes[k][i]); if (mins.length < DARK_MINUTES) { left.push(i); continue; } }
+          const rank = Math.trunc(DARK_SHARE * mins.length);     // the rank-th lowest: at most the seventh of 60, so a short list
+          let sum = 0, dark = 0;
+          for (let q = 0; q < ch; q++) {
+            let held = 0, last = -1, total = 0;
+            for (let k = 0; k < mins.length; k++) {
+              const v = px[ch * (at[mins[k]] + r * W0 + c) + q];
+              sum += v;
+              if (last >= 0) { tally[v > last ? v - last : last - v]++; total++; }
+              last = v;
+              if (held > rank) { if (v >= low[rank]) continue; held = rank; }
+              let j = held++;
+              while (j > 0 && low[j - 1] > v) { low[j] = low[j - 1]; j--; }
+              low[j] = v;
+            }
+            out[4 * i + q] = low[rank]; dark += low[rank];
+            let half = total >> 1, x = 0;
+            while (x < 255 && (half -= tally[x]) >= 0) x++;
+            tally.fill(0);
+            noise[3 * i + q] = x / 0.954;                        // the median change of a steady pixel is 0.954 of its deviation
+          }
+          sky.push(i); least[win][i] = dark; means[win][i] = sum / mins.length; out[4 * i + 3] = 1; sees[i] = 1;
+        }
+      }
+      const own = owns[win], least3 = new Float32Array(3 * n);
+      for (let q = 0; q < ch; q++) {
+        const all = Float32Array.from(sky, i => noise[3 * i + q]), most = Math.min(NOISE_MOST, 2.5 * Math.max(1, all.length ? nth(all, 0, all.length, all.length >> 2) : 0));
+        for (const i of sky) { const x = Math.min(most, noise[3 * i + q]); out[4 * i + q] += NOISE_ABOVE * x; own[i] += x; least3[3 * i + q] = x; }
+      }
+      noises.push(least3);
+      fillStrokes(out, w, h, left);
+      return out;
+    });
+    let sky = 0, white = 0;
+    for (let i = 0; i < n; i++) if (elevation[i] >= 20) { sky++; if (windows.some(o => Math.max(o[4 * i], o[4 * i + 1], o[4 * i + 2]) >= 248)) white++; }
+    return steadied({ width: w, height: h, windows, noises, spans, white: sky ? white / sky : 0, elevation, channels: ch, means, least, owns, sees, left, judged: null });
+  }
+  /** Judges how much each pixel of a camera-hour's tiles moved (`dark`, from `montageDark`), in place: the alpha of its windows, 1 not at
+   *  all to 2. Each window goes by its own minutes. That its level is higher than the other window's counts too: a glow that came and stayed is
+   *  light. In color tiles that is as far as what came is greener or redder than it is blue (STAYED), or its own light changed (over a tenth of it:
+   *  all): moonlit frost and cloud come and stay as well. (Taken for both windows, in any color, until 2026-12-22, a patch of frost that had
+   *  crossed the dome came out as blue light in the half hour it stood still: FSMI, 2024-02-10 06:19 to 06:58 UT.) `scale`: THEMIS's gray → counts (MontageScale); a ratio of its grays means nothing. Once per scale; 1 ms. */
+  const STAYED = Object.freeze([0.3, 0.6]);                                         // (gray cloud adds a little more red than blue to a blue sky: 0.2)
+  function steadied(dark, scale = null) {
+    const id = scale ? scale.id : 0;
+    if (dark.judged === id || !dark.means) return dark;
+    const { width: w, height: h, means, least, owns, sees, elevation, windows } = dark, n = w * h, moving = new Float32Array(4 * n);
+    const val = scale ? (g) => MontageScale.counts(scale, g) : (g) => g, past = (a, b) => (a - b) / Math.max(1, b), over = (a, b) => past(val(a), val(b));
+    for (let i = 0; i < n; i++) {
+      if (!sees[i]) continue;
+      const changed = ramp(over(Math.max(least[0][i], least[1][i]) - Math.max(owns[0][i], owns[1][i]), Math.min(least[0][i], least[1][i])), CHANGED);
+      for (const q of [0, 1]) {
+        const x = over(means[q][i] - 2 * owns[q][i], least[q][i]); let came = least[q][i] > least[1 - q][i] ? 1 : 0;
+        if (came && changed > 0 && dark.channels === 3) { const [r, g, b] = [0, 1, 2].map(c => windows[q][4 * i + c] - windows[1 - q][4 * i + c]); came = ramp((Math.max(r, g) - b) / Math.max(1, r, g, b), STAYED); }
+        moving[4 * i + q] = Math.max(ramp(x, FLICKER), changed * Math.max(came, Math.min(1, x / 0.1)));
+      }
+      moving[4 * i + 3] = 1;
+    }
+    fillStrokes(moving, w, h, dark.left);
+    // How much a pixel moved, over the pixels within two of it that are as bright (within a third): the test alone is noisy from
+    // pixel to pixel, and a storm's colors came out speckled (LUCK, 2024-05-11 06:10 UT). A lamp has only its own to go by.
+    const level = Float32Array.from(least[0], (x, i) => val(Math.max(x, least[1][i]))), moved = [new Float32Array(n), new Float32Array(n)];
+    for (let i = 0; i < n; i++) {
+      moved[0][i] = moving[4 * i]; moved[1][i] = moving[4 * i + 1];
+      if (!elevation[i]) continue;
+      const c = i % w, r = (i - c) / w;
+      let sum = 0, late = 0, k = 0;
+      for (let y = Math.max(0, r - 2); y <= Math.min(h - 1, r + 2); y++) for (let x = Math.max(0, c - 2); x <= Math.min(w - 1, c + 2); x++) {
+        const j = y * w + x;
+        if (elevation[j] && past(Math.max(level[i], level[j]), Math.min(level[i], level[j])) < 0.35) { sum += moving[4 * j]; late += moving[4 * j + 1]; k++; }
+      }
+      moved[0][i] = sum / k; moved[1][i] = late / k;
+    }
+    windows.forEach((out, q) => { for (let i = 0; i < n; i++) if (out[4 * i + 3] > 0) out[4 * i + 3] = 1 + moved[q][i]; });
+    dark.judged = id;
+    return dark;
+  }
+  /** The model's own dark level in each window of a camera-hour (`dark`, from `montageDark`), in `unit`: what a tenth of the
+   *  window's minutes lie under, from five of them. `sky`: the minute → { moon: its direction or null, sun, west, shine }. */
+  function modelDark(dark, unit, lookup, sky) {
+    const five = new Float32Array(5);
+    return dark.spans.map(([a, b]) => {
+      const all = [0, 1, 2, 3, 4].map(j => { const s = sky(a + (b - a) * j / 4); return skyModel(unit, looks(lookup, dark.width, dark.height, s.moon, dark.elevation, s.west), s); }), out = new Float32Array(all[0].length);
+      for (let i = 0; i < out.length; i++) { for (let j = 0; j < 5; j++) five[j] = all[j][i]; const x = nth(five, 0, 5, 0), y = nth(five, 1, 5, 0); out[i] = x + 0.4 * (y - x); }
+      return out;
+    });
+  }
+  /** How far the sky has followed the model since window `win`'s dark level, per channel, 0 to 1.5: `tile` is the minute's own
+   *  picture, `now` and `level` the model at that minute and in that window, all in `unit` (`u`: the dark level's gray → `unit`).
+   *  The slope through the origin that leaves the least absolute difference over the sky above 20°, so that aurora over less than
+   *  half of it does not set it. 1 where the model hardly changed. (From window to window it was half of that: the glow around
+   *  the Moon falls off faster than the model.) */
+  function followed(dark, win, level, now, tile, unit, u = null) {
+    const n = dark.width * dark.height, chs = level.length / n, as = u || ((x) => x), D = dark.windows[win], N = dark.noises[win], BINS = 125, bins = new Float64Array(BINS);
+    return SKY[unit].dark.map((_, q) => {
+      let count = 0, reach = 0;
+      bins.fill(0);
+      for (let i = 0; i < n; i++) {
+        const g = D[4 * i + q], x = now[chs * i + q] - level[chs * i + q];
+        if (!x || !(D[4 * i + 3] > 0 && tile.rgba[4 * i + 3] > 0) || dark.elevation[i] < 20 || g >= 248) continue;
+        const r = (tile.rgba[4 * i + q] - as(g - (NOISE_ABOVE - 1.3) * N[3 * i + q])) / x, w = Math.abs(x);     // (the level is that much over the middle of a steady pixel's values)
+        bins[Math.max(0, Math.min(BINS - 1, Math.trunc((r + 0.5) * 50)))] += w; reach += w; count++;            // −0.5 to 2 in steps of 0.02
+      }
+      if (count < 64 || reach < 0.03 * SKY[unit].dark[q] * count) return 1;
+      let run = 0, k = 0;
+      while (k < BINS - 1 && (run += bins[k]) < reach / 2) k++;
+      return Math.max(0, Math.min(1.5, (k + 0.5) / 50 - 0.5));
+    });
+  }
+  /** `minute`'s dark level from the windows: between their centers (:17 and :42) in proportion, and beyond them toward the
+   *  neighboring hour's nearest window where `before` or `after` is given (its montageDark, in the same units), else held.
+   *  `unit`: gray → the image's units (one function, or { now, before, after }). `from`: the minute from which :42's window gives
+   *  way to the next hour's (`before.from` for the hour before), later than :42 when its tiles came in late.
+   *  `model`: { unit, level: the model at this minute, tile: the minute's picture, now, before, after: the hours' `modelDark` }, in
+   *  the image's units: each window's level is first carried to the minute by how the model changed since (`followed`).
+   *  → { width, height, rgba (alpha as in montageDark), elevation }, not to be written to. */
+  function darkAt(dark, minute, { before = null, after = null, unit = null, from = DARK_CENTERS[1], fromBefore = DARK_CENTERS[1], model = null } = {}) {
+    const [c0, c1] = DARK_CENTERS, u = typeof unit === "function" || !unit ? { now: unit, before: unit, after: unit } : unit, as = (f) => f || ((x) => x), M = model || {};
+    let a = dark.windows[0], b = dark.windows[1], ua = as(u.now), ub = ua, t = (minute - c0) / (c1 - c0), pa = [M.now, 0], pb = [M.now, 1];
+    if (t < 0) { b = a; pb = pa; if (before) { a = before.windows[1]; ua = as(u.before); pa = [M.before, 1]; t = (minute + 60 - fromBefore) / (c0 + 60 - fromBefore); } else t = 0; }
+    else if (t > 1) { a = b; pa = pb; if (after && minute >= from) { b = after.windows[0]; ub = as(u.after); pb = [M.after, 0]; t = (minute - from) / (c0 + 60 - from); } else t = 0; }
+    const n = a.length, out = new Float32Array(n), chs = M.level ? M.level.length / (n / 4) : 0;
+    const La = pa[0] && pa[0][pa[1]], Lb = pb[0] && pb[0][pb[1]], hourOf = (x) => (x === M.before ? before : x === M.after ? after : dark);
+    const sa = La && followed(hourOf(pa[0]), pa[1], La, M.level, M.tile, M.unit, ua), sb = !Lb ? null : t > 0 ? followed(hourOf(pb[0]), pb[1], Lb, M.level, M.tile, M.unit, ub) : sa;
+    for (let k = 0, i = 0; k < n; k += 4, i++) {
+      if (!(a[k + 3] > 0 && b[k + 3] > 0)) continue;
+      for (let q = 0; q < 3; q++) { const x = ua(a[k + q]); out[k + q] = x + (ub(b[k + q]) - x) * t; }
+      for (let q = 0; q < chs; q++) {
+        const now = M.level[chs * i + q];
+        out[k + q] = Math.max(0, out[k + q] + (1 - t) * (La ? sa[q] * (now - La[chs * i + q]) : 0) + t * (Lb ? sb[q] * (now - Lb[chs * i + q]) : 0));
+      }
+      out[k + 3] = a[k + 3] + (b[k + 3] - a[k + 3]) * t;
+    }
+    return { width: dark.width, height: dark.height, rgba: out, elevation: dark.elevation };
+  }
+  /** A full frame's dark level on the tiles' grid, in the frame's own units: its mean over each tile pixel, times how the tile's
+   *  dark level (`dark`, from `darkAt`) stands to the tile of that same minute (`now`), both on one linear scale (THEMIS's
+   *  grays put in counts by the frame itself: MontageScale). The tiles' white does not matter. The ratio itself is kept in the
+   *  second channel, for `lessDark`. */
+  function frameDark(image, dark, now) {
+    const w = dark.width, h = dark.height, n = w * h, sum = new Float32Array(n), count = new Uint16Array(n), out = new Float32Array(4 * n), left = [];
+    for (let y = 0; y < image.height; y++) {
+      const r = Math.min(h - 1, Math.trunc((y + 0.5) / image.height * h)) * w;
+      for (let x = 0; x < image.width; x++) {
+        const o = 4 * (y * image.width + x);
+        if (image.rgba[o + 3] > 0) { const i = r + Math.min(w - 1, Math.trunc((x + 0.5) / image.width * w)); sum[i] += image.rgba[o]; count[i]++; }
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      if (!(count[i] > 0 && now.rgba[4 * i + 3] > 0 && dark.rgba[4 * i + 3] > 0)) { left.push(i); continue; }
+      const k = Math.min(2, dark.rgba[4 * i] / Math.max(1, now.rgba[4 * i]));
+      out[4 * i] = sum[i] / count[i] * k; out[4 * i + 1] = k; out[4 * i + 2] = dark.rgba[4 * i + 3]; out[4 * i + 3] = 1;
+    }
+    fillStrokes(out, w, h, left);
+    for (let i = 0; i < n; i++) if (out[4 * i + 3] > 0) { out[4 * i + 3] = out[4 * i + 2]; out[4 * i + 2] = 0; }
+    return { width: w, height: h, rgba: out, elevation: dark.elevation, ratio: true };
+  }
+  /** Haze, snow on the dome, or cloud lit from below the horizon: a sky past the limit by over a quarter in four to six tenths of it
+   *  (none of it to all), five to seven tenths of that steady, and three to four and a half times the limit in the middle (all of it to none:
+   *  no haze is that bright). (GILL, 2024-01-11 13:08 UT, cloud at dawn: all of it still. In the storms of 2023 and 2024 at most four
+   *  tenths was.) By degrees, for a camera that crossed one limit lit up whole within a minute (FSMI, 2022-12-23 07:02 UT). Not where a
+   *  fifth of the sky is at the tiles' white, where nothing seems to move (REGO at LUCK, 2024-05-11). */
+  const GLOW = Object.freeze({ past: 1.25, lit: [0.4, 0.6], still: [0.5, 0.7], most: [3, 4.5], white: 0.2 });
+  /** `dark` (`darkAt` or `frameDark`) held to what the sky without aurora can be (`most`, per pixel and channel: `skyMost`). What a
+   *  pixel holds over it is in two parts, and each is let go as far as the pixel's light moved. As much as half of the sky at
+   *  its elevation holds as well is no lamp: it is let go too in proportion to how far that is over the limit, all of it at
+   *  twice. The rest is a lamp's, unless half of the sky stands at two to four times the limit: then the sky is full of aurora,
+   *  and its brightest parts are no lamps (at the tiles' white nothing moves: REGO at LUCK, 2024-05-11).
+   *  - `white`: `montageDark`'s. `haze`: whether a steady glow over the whole sky may be taken for haze (GLOW): then only what moved
+   *    is let go, and `glow` says how surely, 0 to 1. Not for REGO, whose steady red skies are light (GILL, 2022-12-23 11 UT).
+   *  - `unit`, `at` (its `looks`): for a color tile. Where half the sky stands over the limit in one channel, all three limits come down
+   *    together, to 0.4 of a dark sky's: each channel losing as much as it may turned a storm's green to a deeper one (GILL,
+   *    2024-05-11 06:10 UT: 1.4 of red to green became 1.9).
+   *  - `open`, 0 to 1: how surely the sky is cloudy, when there is no limit (town light on cloud can be anything).
+   *  A frame's level keeps its ratio, and what was let go goes to the third channel: scaled down instead, a lamp's edge came back
+   *  wherever the sky stood over the limit. */
+  function capDark(dark, most, { white = 0, haze = true, unit = null, at = null, open = 0 } = {}) {
+    const n = dark.width * dark.height, d = dark.rgba, el = dark.elevation, chs = most.length / n, RINGS = 9;
+    const counts = new Uint32Array(RINGS + 1), ringOf = (e) => Math.min(RINGS - 1, Math.trunc(e / 10));
+    for (let i = 0; i < n; i++) if (el[i] > 0 && d[4 * i + 3] > 0) counts[ringOf(el[i]) + 1]++;
+    for (let j = 0; j < RINGS; j++) counts[j + 1] += counts[j];
+    const half = new Float32Array(RINGS * chs), v = new Float32Array(counts[RINGS]), put = new Uint32Array(RINGS), past = new Float32Array(n);
+    for (let q = 0; q < chs; q++) {
+      put.set(counts.subarray(0, RINGS));
+      for (let i = 0; i < n; i++) if (el[i] > 0 && d[4 * i + 3] > 0) { const x = d[4 * i + q] / most[chs * i + q]; v[put[ringOf(el[i])]++] = x; past[i] = Math.max(past[i], x); }
+      for (let j = 0; j < RINGS; j++) { const from = counts[j], to = counts[j + 1]; half[j * chs + q] = to > from ? Math.max(1, nth(v, from, to, (to - from) >> 1)) : 1; }
+    }
+    const own = chs === 3 && unit && at ? SKY[unit].dark : null, down = Float32Array.from({ length: RINGS }, (_, j) => (own ? 0.6 * ramp(Math.max(half[3 * j], half[3 * j + 1], half[3 * j + 2]), [1, 2]) : 0));
+    let sky = 0, lit = 0, still = 0;
+    for (let i = 0; i < n; i++) if (el[i] >= 20 && d[4 * i + 3] > 0) { v[sky++] = past[i]; if (past[i] > GLOW.past) { lit++; still += 2 - d[4 * i + 3]; } }
+    const glow = haze && lit > 0 && white < GLOW.white ? rise(...GLOW.lit, lit / sky) * rise(...GLOW.still, still / lit) * (1 - rise(...GLOW.most, nth(v, 0, sky, sky >> 1))) : 0;
+    const out = Float32Array.from(d), ring = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      if (!(d[4 * i + 3] > 0)) continue;
+      const f = Math.max(0, Math.min(RINGS - 1, (el[i] - 5) / 10)), j = Math.min(RINGS - 2, Math.trunc(f)), g = f - j, moving = d[4 * i + 3] - 1;
+      const lower = own ? (down[j] * (1 - g) + down[j + 1] * g) * at.low[i] : 0;
+      let top = 0;
+      for (let q = 0; q < chs; q++) top = Math.max(top, ring[q] = half[j * chs + q] * (1 - g) + half[(j + 1) * chs + q] * g);
+      // (one share for the three colors: channel by channel, the green of a town's white light went and its red and blue stayed)
+      const all = Math.max(moving, Math.min(1, top - 1)), rest = Math.max(moving, Math.min(1, Math.max(0, top / 2 - 1)));
+      for (let q = 0; q < chs; q++) {
+        const x = d[4 * i + q], m0 = most[chs * i + q], m = own ? m0 - lower * own[q] : m0;
+        if (!(x > m)) continue;
+        const shared = Math.min(x, m0 * ring[q]);
+        let keep = x - all * (shared - m) - rest * (x - shared);
+        if (glow > 0) keep += glow * (x - Math.max(0, 2 * moving - 1) * (x - m) - keep);
+        out[4 * i + q] = keep + open * (x - keep);
+      }
+      if (dark.ratio) out[4 * i + 2] = d[4 * i] - out[4 * i];
+      out[4 * i + 3] = 1;
+    }
+    return { width: dark.width, height: dark.height, rgba: out, elevation: el, ratio: dark.ratio, glow };
+  }
+  /** Where a w × h image's pixel lies among a dw × dh one's: [y0, y1, ty] of its row, or of its column. */
+  const between = (k, size, dsize) => { const f = (k + 0.5) / size * dsize - 0.5, a = Math.max(0, Math.min(dsize - 1, Math.floor(f))); return [a, Math.min(dsize - 1, a + 1), Math.max(0, Math.min(1, f - a))]; };
+  /** `image` less `dark`, read between its pixels when the image is a full frame. What is left can be negative. In a frame, where
+   *  the tile says there is nothing over the dark level (`frameDark`'s ratio at 1), each pixel's own value goes, not the tile
+   *  pixel's mean: a lamp's sharp edge would stay as a fringe. */
+  function lessDark(image, dark) {
+    const w = image.width, h = image.height, dw = dark.width, dh = dark.height, d = dark.rgba, src = image.rgba, out = new Float32Array(src.length);
+    const same = dw === w && dh === h, across = Array.from({ length: w }, (_, x) => between(x, w, dw));
+    for (let y = 0; y < h; y++) {
+      const [y0, y1, ty] = between(y, h, dh);
+      for (let x = 0; x < w; x++) {
+        const o = 4 * (y * w + x);
+        if (!(src[o + 3] > 0)) continue;
+        out[o + 3] = src[o + 3];
+        if (same && !dark.ratio) { for (let q = 0; q < 3; q++) out[o + q] = src[o + q] - d[o + q]; continue; }
+        const [x0, x1, tx] = across[x], a = 4 * (y0 * dw + x0), b = 4 * (y0 * dw + x1), r = 4 * (y1 * dw + x0), s = 4 * (y1 * dw + x1);
+        const read = (q) => (d[a + q] * (1 - tx) + d[b + q] * tx) * (1 - ty) + (d[r + q] * (1 - tx) + d[s + q] * tx) * ty;
+        if (dark.ratio) {
+          const k = read(1), own = rise(0.9, 1, k), v = src[o], kept = read(2);
+          out[o] = v - ((read(0) + kept) * (1 - own) + v * k * own) + kept;
+        } else for (let q = 0; q < 3; q++) out[o + q] = src[o + q] - read(q);
+      }
+    }
+    return makeImage(w, h, out);
+  }
+  /** What is `left` of a color tile over its dark level, with a channel that had no room for more raised to the smallest of those that had:
+   *  at the tiles' white, less than 20 of 255 above the dark level, a channel cannot show light (from 50 on it can). A full Moon puts
+   *  a sky's blue there, and its green over cloud, and what was left of white cloud was yellow or red (LUCK, 2024-01-25 07:10 UT;
+   *  GILL, 2024-03-24 06:30 UT). Aurora keeps its hue: the smallest is the red of a green arc, or the green of a red one.
+   *  With the `picture` itself, a channel counts as short of room up to 90 over the dark level, and where the picture has it at white: what was over the
+   *  level of a bright arc that is white in the picture was orange (RABB, 2024-03-24 06:10 UT: 202, 254, 241 over 80, 142, 205). White is the color of
+   *  moonlit cloud too, so this is for a sky known to be clear. */
+  const ROOM = Object.freeze([20, 50]), ROOM_CLEAR = Object.freeze([20, 90]), AT_WHITE = Object.freeze([246, 254]);
+  function withRoom(left, dark, picture = null) {
+    const n = left.width * left.height, src = left.rgba, d = dark.rgba, px = picture && picture.rgba, span = px ? ROOM_CLEAR : ROOM, room = [0, 0, 0];
+    let out = null;
+    for (let i = 0; i < n; i++) {
+      const o = 4 * i;
+      if (!(src[o + 3] > 0) || (255 - Math.max(d[o], d[o + 1], d[o + 2]) >= span[1] && !(px && Math.max(px[o], px[o + 1], px[o + 2]) > AT_WHITE[0]))) continue;
+      for (let q = 0; q < 3; q++) room[q] = Math.min(rise(...span, 255 - d[o + q]), px ? 1 - rise(...AT_WHITE, px[o + q]) : 1);
+      for (let q = 0; q < 3; q++) {
+        const a = (q + 1) % 3, b = (q + 2) % 3, u = room[a], v = room[b], x = src[o + a], y = src[o + b], both = Math.min(u, v);
+        if (room[q] === 1 || !(u + v > 0)) continue;
+        const least = both * Math.min(x, y) + (1 - both) * (u * x + v * y) / (u + v);
+        if (src[o + q] < least) { out = out || Float32Array.from(src); out[o + q] += (1 - room[q]) * Math.max(u, v) * (least - src[o + q]); }
+      }
+    }
+    return out ? makeImage(left.width, left.height, out) : left;
+  }
+  /** Reads the curves `floors` (one per channel: `skyLevels`) at a w × h image's pixels → (x, y, out): out[0] is how twilight lies over the
+   *  sky there with the Sun over `west` (`duskShape`), out[1 + q] channel q's curve. By way of a coarse grid: they change slowly. The
+   *  reader is kept with its `floors`: a picture's steps read the same curves one after the other. */
+  const readers = new WeakMap();
+  function curvesAt(lookup, moon, floors, w, h, west = null) {
+    const had = readers.get(floors);
+    if (had && had.lookup === lookup && had.moon === moon && had.w === w && had.h === h && had.west === west) return had.read;
+    const N = 64, d = geometry(lookup, N, N, "directions"), ax = moon || [0, 0, 1], M = SKY_FLOOR_NODES - 1, chs = floors.length, span = skyFloorSpan(moon);
+    const maps = Array.from({ length: Math.ceil((chs + 1) / 3) }, () => new Float32Array(4 * N * N)), left = [];
+    for (let i = 0; i < N * N; i++) {
+      const c = d[3 * i] * ax[0] + d[3 * i + 1] * ax[1] + d[3 * i + 2] * ax[2];
+      if (c !== c) { left.push(i); continue; }
+      const a = Math.min(M - 1e-3, Math.acos(clamp(c, -1, 1)) / DEG / span * M), j = Math.trunc(a), t = a - j;
+      maps[0][4 * i] = west ? duskToward(d[3 * i], d[3 * i + 1], d[3 * i + 2], west) : 1;
+      for (let q = 1; q <= chs; q++) { const f = floors[q - 1]; maps[q < 3 ? 0 : 1][4 * i + q % 3] = f[j] * (1 - t) + f[j + 1] * t; }
+      for (const m of maps) m[4 * i + 3] = 1;
+    }
+    for (const m of maps) fillStrokes(m, N, N, left);          // (grown past the rim)
+    const across = Array.from({ length: w }, (_, x) => between(x, w, N)), down = Array.from({ length: h }, (_, y) => between(y, h, N));
+    const read = (x, y, out) => {
+      const X = across[x], Y = down[y], tx = X[2], ty = Y[2], a = 4 * (Y[0] * N + X[0]), b = 4 * (Y[0] * N + X[1]), r = 4 * (Y[1] * N + X[0]), s = 4 * (Y[1] * N + X[1]);
+      for (let q = 0; q <= chs; q++) { const m = maps[q < 3 ? 0 : 1], p = q % 3; out[q] = (m[a + p] * (1 - tx) + m[b + p] * tx) * (1 - ty) + (m[r + p] * (1 - tx) + m[s + p] * tx) * ty; }
+      return out;
+    };
+    readers.set(floors, { lookup, moon, w, h, west, read });
+    return read;
+  }
+  /** In twilight a camera's sky changes by the minute, and cloud and haze are lit from below the horizon, so what is left of
+   *  `image` over its curves (`floors`, one per channel) is drawn only where it stands `times` over what twilight itself can hold
+   *  there, in any one channel: the middle camera's twilight for THEMIS's counts, the most for the rest. (FSMI, 2024-05-11 07:10 UT, the
+   *  Sun 12° down: at 1.5 to 3 times the most, until 2026-12-21, a third of the sky's storm aurora was left out.) The rule comes in
+   *  as twilight's most grows from a twentieth to three tenths of a dark sky.
+   *  → { image, out: the share of the light above 16° of elevation, and over the noise, that was left out }. */
+  const DUSK_GATE = Object.freeze({ counts: { of: "dusk", times: [1, 2] }, other: { of: "duskMost", times: [1.5, 3] } }), DUSK_IN = Object.freeze([0.05, 0.3]);
+  function lessDusk(image, lookup, moon, floors, unit, { sun, west = null }) {
+    const E = duskOf(sun) * rise(...DUSK_IN, duskShare(unit, sun)), S = SKY[unit], gate = DUSK_GATE[unit] || DUSK_GATE.other, chs = S.dark.length;
+    if (!(E > 0)) return { image, out: 0 };
+    const w = image.width, h = image.height, src = image.rgba, out = Float32Array.from(src), read = curvesAt(lookup, moon, floors, w, h, west), at = new Float32Array(chs + 1), least = 0.02 * LIGHT_TOP[unit === "smile" ? "color" : unit];
+    const d = geometry(lookup, w, h, "directions"), high = Math.sin(LOW_FADE[1] * DEG);
+    let all = 0, gone = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = 4 * i;
+      if (!(src[o + 3] > 0)) continue;
+      read(x, y, at);
+      let k = 0, most = 0;
+      for (let q = 0; q < chs; q++) { const t = S[gate.of][q] * at[0] * E, v = src[o + q] - at[1 + q]; most = Math.max(most, v); k = Math.max(k, rise(gate.times[0] * t, gate.times[1] * t, v)); }
+      if (most > least && d[3 * i + 2] > high) { all += most; gone += (1 - k) * most; }
+      if (k < 1) for (let q = 0; q < chs; q++) { const f = at[1 + q], v = src[o + q] - f; out[o + q] = f + Math.min(0, v) + k * Math.max(0, v); }
+    }
+    return { image: makeImage(w, h, out), out: all > 0 ? gone / all : 0 };
+  }
+  /** A color picture's light over its curves (`floors`), its color told by the three channels together. Each channel's level is put over
+   *  its own noise, and where the light is faint one channel or another passed it alone, pixel by pixel: a moonlit sky with a little haze
+   *  was drawn in streaks of red, green and blue (PFRR and RESU, 2026-12-22 06:29 UT). So, with the 5 × 5 mean of what is over the
+   *  curves (before anything is cut off at zero):
+   *    - no light where no channel's mean is over its curve;
+   *    - faint light has the color of the mean, each channel counted from the middle of the steady sky's values (as far under the curves as
+   *      half the sky is), and as much of it as the pixel's own three channels have of that color, or the mean has where it is within the grain;
+   *    - from six times the grain on, the picture as it is, faint to bright from two. */
+  function trueHue(image, lookup, moon, floors) {
+    const w = image.width, h = image.height, n = w * h, src = image.rgba, out = Float32Array.from(src), read = curvesAt(lookup, moon, floors, w, h), at = new Float32Array(4);
+    const v = new Float32Array(4 * n), a = new Float32Array(4 * n), mean = new Float32Array(3 * n), off = [0, 0, 0];                       // (v's and a's fourth: the weight)
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (src[4 * i + 3] > 0) { const o = 4 * i; read(x, y, at); v[o] = src[o] - at[1]; v[o + 1] = src[o + 1] - at[2]; v[o + 2] = src[o + 2] - at[3]; v[o + 3] = 1; }
+    for (let y = 0; y < h; y++) for (let o = 4 * y * w, first = o, end = o + 4 * w; o < end; o++) {                                      // 1 4 6 4 1 across, then down
+      let s = 6 * v[o];
+      if (o - 4 >= first) { s += 4 * v[o - 4]; if (o - 8 >= first) s += v[o - 8]; }
+      if (o + 4 < end) { s += 4 * v[o + 4]; if (o + 8 < end) s += v[o + 8]; }
+      a[o] = s;
+    }
+    for (let i = 0, W4 = 4 * w; i < n; i++) {
+      const o = 4 * i;
+      if (!(v[o + 3] > 0)) continue;
+      const u1 = o - W4 >= 0, u2 = o - 2 * W4 >= 0, d1 = o + W4 < 4 * n, d2 = o + 2 * W4 < 4 * n;
+      let ws = 0;
+      for (let q = 3; q >= 0; q--) {
+        const j = o + q, s = 6 * a[j] + (u1 ? 4 * a[j - W4] : 0) + (u2 ? a[j - 2 * W4] : 0) + (d1 ? 4 * a[j + W4] : 0) + (d2 ? a[j + 2 * W4] : 0);
+        if (q === 3) ws = s; else mean[3 * i + q] = s / ws;
+      }
+    }
+    const some = new Float32Array(n), rest = new Float32Array(n);
+    let grain = 1e-6;
+    for (let q = 0; q < 3; q++) {
+      let m = 0;
+      for (let i = 0; i < n; i += 3) if (src[4 * i + 3] > 0) { some[m] = v[4 * i + q]; rest[m++] = Math.abs(v[4 * i + q] - mean[3 * i + q]); }
+      if (m < 64) return image;
+      off[q] = Math.max(0, -nth(some, 0, m, m >> 1)); grain = Math.max(grain, nth(rest, 0, m, m >> 1) / 0.6745);
+    }
+    for (let i = 0; i < n; i++) {
+      const o = 4 * i;
+      if (!(src[o + 3] > 0)) continue;
+      const m = Math.max(mean[3 * i], mean[3 * i + 1], mean[3 * i + 2]), t = rise(2, 6, m / grain);
+      if (t >= 1) continue;
+      let top = 1e-9, along = 0, all = 0;
+      for (let q = 0; q < 3; q++) top = Math.max(top, mean[3 * i + q] + off[q]);
+      for (let q = 0; q < 3; q++) { const c = Math.max(0, mean[3 * i + q] + off[q]) / top; along += c * v[o + q]; all += c * c; }
+      const own = rise(1, 3, m / grain), much = m > 0 && all > 0 ? own * Math.max(0, along / all) + (1 - own) * m : 0;
+      for (let q = 0; q < 3; q++) { const x = v[o + q], l = (1 - t) * much * Math.max(0, mean[3 * i + q] + off[q]) / top + t * Math.max(0, x); out[o + q] = src[o + q] - x + (l > 0 ? l : Math.min(0, x)); }
+    }
+    return makeImage(w, h, out);
+  }
+  /** Light with the color of lamps: red over green over blue, as sodium light has on cloud and haze, and what is left of moonlit cloud
+   *  once a tile's blue is at white. Aurora's red has little green, and its green little red. */
+  const lampLit = (r, g, b) => r > 1.25 * g && g > 1.3 * b && g > 0.25 * r;
+  /** A paler yellow, as town light has in clear air (IOWA: 110, 97, 60): red about as strong as green, and both over blue. Some aurora has it, where
+   *  red lies over green, so it counts only where it fills the sky. */
+  const PALE_FILLS = Object.freeze({ sky: Object.freeze([0.85, 0.95]), light: Object.freeze([0.6, 0.9]) }), LAMPS_MOST = Object.freeze([0.5, 0.75]), paleLit = (r, g, b) => r > 0.95 * g && r < 1.6 * g && g > 1.25 * b;
+  /** What of a color picture's light over its curves (above 16° of elevation, over a tenth of the top as drawn) is town light: { share: the
+   *  part that is lamp-colored, pale: that or a paler yellow, both 0 to 1, and 0 when that light covers under a twentieth of the sky, town: how surely it is
+   *  town light on cloud or haze, by its share, and fills: how surely a pale yellow light fills the sky (PALE_FILLS), both 0 to 1 }. By degrees: at one
+   *  threshold RANK's aurora went out for the two minutes that its share stood at 0.51 (2026-02-17 04:41 UT). (IOWA, 7 minutes of
+   *  four nights from September to December 2026: the light covers the whole sky, and 98 % of it or more is pale. In six storms from 2023 to 2026, with
+   *  light over 90 % of the sky and no lamps near, 56 camera-minutes: 43 % at most.) */
+  function lampShare(image, lookup, moon, floors) {
+    const w = image.width, h = image.height, src = image.rgba, read = curvesAt(lookup, moon, floors, w, h), at = new Float32Array(4), d = geometry(lookup, w, h, "directions"), high = Math.sin(LOW_FADE[1] * DEG), least = 0.06 * LIGHT_TOP.color;
+    let sky = 0, over = 0, all = 0, lamp = 0, pale = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!(src[4 * i + 3] > 0) || !(d[3 * i + 2] > high)) continue;
+      read(x, y, at); sky++;
+      const r = Math.max(0, src[4 * i] - at[1]), g = Math.max(0, src[4 * i + 1] - at[2]), b = Math.max(0, src[4 * i + 2] - at[3]), m = Math.max(r, g, b);
+      if (!(m > least)) continue;
+      over++; all += m; if (lampLit(r, g, b)) lamp += m; else if (paleLit(r, g, b)) pale += m;
+    }
+    if (!(over > 0.05 * sky)) return { share: 0, pale: 0, town: 0, fills: 0 };
+    return { share: lamp / all, pale: (lamp + pale) / all, town: rise(...LAMPS_MOST, lamp / all), fills: rise(...PALE_FILLS.sky, over / sky) * rise(...PALE_FILLS.light, (lamp + pale) / all) };
+  }
+  /** A color picture whose light over its curves is gray, the least of its three channels: all of it as far as `every` says (0 to 1), and where it is
+   *  lamp-colored (`pale`: or a paler yellow) as far as `share` says. For cloud: its hue is that of whatever lights it, less the channels at the tiles' white (under a full Moon GILL's and PINA's
+   *  drew as red aurora, 2024-03-24 and 2024-02-24).
+   *  - `other`, 0 to 1: how far all that is not green goes gray, and dim: what is left over the dark level of a moonlit sky with little green in it,
+   *    in small patches by a mast, a tree or the Moon. `picture`: the sky's own (`auroraHue`). */
+  function grayed(image, lookup, moon, floors, { every = 0, share = 1, pale = false, other = 0, picture = null } = {}) {
+    const w = image.width, h = image.height, src = image.rgba, out = Float32Array.from(src), read = curvesAt(lookup, moon, floors, w, h), at = new Float32Array(4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = 4 * (y * w + x);
+      if (!(src[o + 3] > 0)) continue;
+      read(x, y, at);
+      const r = Math.max(0, src[o] - at[1]), g = Math.max(0, src[o + 1] - at[2]), b = Math.max(0, src[o + 2] - at[3]);
+      const k = lampLit(r, g, b) || (pale && paleLit(r, g, b)) ? Math.max(every, share, other) : other > every && (!greenLit(r, g, b) || redder(picture, o)) ? other : every;
+      if (k > 0) { const m = Math.min(r, g, b), dim = 1 - (1 - CLOUDY_GAIN) * (k > every && k === other ? k - every : 0); for (let q = 0; q < 3; q++) out[o + q] = at[1 + q] + dim * (m + (1 - k) * ([r, g, b][q] - m)); }
+    }
+    return makeImage(w, h, out);
+  }
+  /** A color picture's light over its curves, with what has the Moon's color drawn in gray at CLOUDY_GAIN, as far as `share` (0 to 1) says: gray, as cloud
+   *  and haze are under the Moon, and blue, as the clear sky is. Aurora is green over blue, or red over green with little blue, or violet over both.
+   *  (Red over green alone counted until 2026-12-22, and broken cloud drew bright pink: its red stands out most over a moonlit sky. LUCK,
+   *  2024-03-24 06:59 UT. And green over blue alone, with red as strong: cloud whose blue the moonlight hides, drawn pale yellow. RABB, 2024-02-24 06:52 UT.) { image, part: how much of the light above 16° that is }. (In the moonlit hours of `moonlitCloud` a tenth or less of the
+   *  light was that in 17 of the 25 clear skies that drew any, with every bright aurora among them, and over half in 5 of the 11 cloudy ones not
+   *  dimmed as a whole.)
+   *  - `dim`, 0 to 1: how much of that dimming is still to do (a camera under a verdict of cloud is drawn dim already).
+   *  - `blue`, 0 to 1: how much of aurora's blue the moonlight hides. A full Moon puts a clear sky's blue at half of the tiles' range and more, and
+   *    green light came out olive (ATHA with a storm laid over it: 25, 28, 5). Green light is given back the blue it has in dark skies, 0.7 of its green
+   *    (0.66 to 0.78 in the storm of 2024-10-11), and never more than its red. */
+  const MOON_HUE = Object.freeze([0.1, 0.3]), AURORA_BLUE = 0.7;
+  function lessMoonlit(image, lookup, moon, floors, share, { dim = 1, blue = 0 } = {}) {
+    const w = image.width, h = image.height, src = image.rgba, out = Float32Array.from(src), read = curvesAt(lookup, moon, floors, w, h), at = new Float32Array(4), d = geometry(lookup, w, h, "directions"), high = Math.sin(LOW_FADE[1] * DEG);
+    let all = 0, part = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = 4 * i;
+      if (!(src[o + 3] > 0)) continue;
+      read(x, y, at);
+      const r = Math.max(0, src[o] - at[1]), g = Math.max(0, src[o + 1] - at[2]), b = Math.max(0, src[o + 2] - at[3]), m = Math.max(r, g, b);
+      if (!(m > 0)) continue;
+      const by = Math.max(1e-6, r), beside = rise(0.4, 0.6, b / by), pink = beside * (1 - rise(1, 1.2, b / by)), pale = beside * (1 - rise(1, 1.12, g / by));
+      const moonlit = 1 - rise(...MOON_HUE, Math.max((g - b) * (1 - pale), (r - g) * (1 - pink)) / m), k = share * moonlit, gray = Math.min(r, g, b) * (1 - (1 - CLOUDY_GAIN) * dim);
+      const light = [r, g, g >= r && g > b && !lampLit(r, g, b) ? b + blue * Math.max(0, Math.min(r, AURORA_BLUE * g) - b) : b];
+      for (let q = 0; q < 3; q++) if (light[q] > 0) out[o + q] = at[1 + q] + (1 - k) * light[q] + k * gray;
+      if (d[3 * i + 2] > high) { all += m; part += m * moonlit; }
+    }
+    return { image: makeImage(w, h, out), part: all > 0 ? share * part / all : 0 };
+  }
+  /** What of a color picture's light over its curves (above 16° of elevation) has aurora's color: { hued: by how bright it is, lit: the share of the sky
+   *  that has light, over a tenth of the lowest top, gray: the picture has no color at all }. That color is green, and as far as `dark` (0 to 1: no Moon)
+   *  says violet and deep red, as in storms: what is left of moonlit cloud can be red. Cloud is gray, brown, white or a pale blue, whatever
+   *  lights it. (HUE_KEEP is set by the TREx RGB and SMILE cameras' nights with verdicts, SKY-RULES has the numbers.) `picture`: the sky's own picture.
+   *  Where that has more red than green the light is not green, whatever is left over the dark level: town light on cloud is brown, and its level can be
+   *  redder still (WASH, 2026-12-25 03:29 UT). Where it has the color of lamps, deep red over its level counts only with green in the same sky: without
+   *  it, it is town light that changed (TOOL, 2025-12-20 05:48 UT). Nor does a small red or violet patch alone (TOOL, 2026-03-05 05:48 UT). */
+  const HUE_KEEP = Object.freeze([0.3, 0.6]), HUE_LIT = Object.freeze([0.01, 0.03]), NO_COLOR = Object.freeze([6, 0.01]);     // (NO_COLOR: channels that differ by more, of 255, in over this share of the sky)
+  const greenLit = (r, g, b) => g > 1.15 * r && g > 1.1 * b;
+  const violetLit = (r, g, b) => r > 1.1 * g && b > 1.1 * g, deepRedLit = (r, g, b) => r > 2.2 * g;
+  const warmLit = (r, g, b) => Math.max(r, g) > 1.25 * b;                          // red, orange and yellow: aurora's where red lies over green, in a sky with the red line
+  const redder = (picture, o) => !!picture && picture.rgba[o] > picture.rgba[o + 1];
+  /** How surely a color picture shows the red line of oxygen, 0 to 1: the share of its sky above 30° that is deep red itself (over 2.2 times its green, 60 of
+   *  255 and more, with 0.42 of its green or more in blue). Town light is amber, with little blue, and its red under 2.1 times its green: of 14,288
+   *  color pictures of 230 hours, those of two storms had more than 3 % (PFRR 3 to 26 % and TOOL 3 to 22 %, 2025-11-12 06 UT), and with the Moon
+   *  up a cloudy RABB. PFRR's red arcs were called town light, and drawn almost black, until 2026-12-24. */
+  const RED_LINE = Object.freeze([0.01, 0.03]);
+  function redLine(picture, lookup) {
+    const w = picture.width, h = picture.height, px = picture.rgba, d = geometry(lookup, w, h, "directions");
+    let sky = 0, red = 0;
+    for (let i = 0; i < w * h; i++) {
+      const o = 4 * i;
+      if (!(px[o + 3] > 0) || !(d[3 * i + 2] > 0.5)) continue;
+      sky++; if (px[o] >= 60 && px[o] > 2.2 * px[o + 1] && px[o + 2] > 0.42 * px[o + 1]) red++;
+    }
+    return sky > 0 ? rise(...RED_LINE, red / sky) : 0;
+  }
+  /** The same for a minute of a camera-hour's tiles, held over the minutes between: the most of any three minutes in a row that show it, up to RED_HELD minutes away.
+   *  Red aurora flares and fades within minutes, and its share fell under the limit while green arcs and red were still over the sky (PFRR and TOOL, 2025-11-12 06:36
+   *  to 06:54 UT, were drawn dim and gray). One minute alone does not count: a test pattern or a torn picture has red too. Each minute is read once. */
+  const RED_HELD = 12, reds = new WeakMap();
+  function redHeld(montage, minute, camera, lookup) {
+    let had = reds.get(montage);
+    if (!had || had.lookup !== lookup) reds.set(montage, had = { lookup, at: new Map() });
+    const of = (m) => { if (m < 0 || m > 59) return 0; if (!had.at.has(m)) { const tile = montageImage(montage, m, camera, lookup, true); if (!tile) return 0; had.at.set(m, redLine(tile, lookup)); } return had.at.get(m); };
+    let most = of(minute);
+    for (let m = minute - RED_HELD; m <= minute + RED_HELD && most < 1; m++) most = Math.max(most, Math.min(of(m - 1), of(m), of(m + 1)));
+    return most;
+  }
+  function auroraHue(image, lookup, moon, floors, { picture = image, dark = 0, red = 0 } = {}) {
+    const w = image.width, h = image.height, src = image.rgba, px = picture.rgba, read = curvesAt(lookup, moon, floors, w, h), at = new Float32Array(4), d = geometry(lookup, w, h, "directions"), high = Math.sin(LOW_FADE[1] * DEG);
+    let sky = 0, lit = 0, all = 0, hued = 0, colored = 0, green = 0, amber = 0, storm = 0, wide = 0, warm = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = 4 * i;
+      if (!(src[o + 3] > 0) || !(d[3 * i + 2] > high)) continue;
+      read(x, y, at); sky++;
+      if (Math.max(px[o], px[o + 1], px[o + 2]) - Math.min(px[o], px[o + 1], px[o + 2]) > NO_COLOR[0]) colored++;
+      const r = src[o] - at[1], g = src[o + 1] - at[2], b = src[o + 2] - at[3], m = Math.max(r, g, b);
+      if (!(m > 0)) continue;
+      if (m > 0.1 * LIGHT_TOP.color) lit++;
+      all += m;
+      if (greenLit(r, g, b)) { if (!redder(picture, o)) { hued += m; if (m > 0.1 * LIGHT_TOP.color) green++; } else warm += m; }
+      else if (violetLit(r, g, b) || deepRedLit(r, g, b)) {
+        if (!violetLit(r, g, b) && lampLit(px[o], px[o + 1], px[o + 2])) amber += m; else { storm += m; if (m > 0.1 * LIGHT_TOP.color) wide++; }
+      } else if (warmLit(r, g, b)) warm += m;
+    }
+    const wideOf = sky > 0 ? dark * rise(...HUE_LIT, (green + wide) / sky) : 0, amberOf = sky > 0 ? Math.max(red, dark * rise(...HUE_LIT, green / sky)) : 0;
+    hued += Math.max(red, wideOf) * storm + amberOf * amber + red * warm;
+    return { hued: all > 0 ? hued / all : 0, lit: sky > 0 ? lit / sky : 0, gray: !(colored > NO_COLOR[1] * sky), storm: Math.max(red, wideOf), amber: amberOf, red };
+  }
+  /** Where a color picture's light over its curves has aurora's color, 0 to 1 for each pixel: the colors of `auroraHue`, by degrees, as far as `hue` (what it
+   *  gave) says that they count in this sky. The color is that of the light within two pixels, by 1 4 6 4 1 both ways: the middle of a green
+   *  arc that is white in the picture is aurora, and a wide white patch is not. Without `floors`: of the picture as it is. */
+  const SPOT = Object.freeze({ green: [1.05, 1.2], blue: [1.02, 1.12], deep: [1.8, 2.2], warm: [1.05, 1.25] });
+  function auroraSpots(image, lookup, moon, floors, { picture = image, hue = {} } = {}) {
+    const w = image.width, h = image.height, n = w * h, src = image.rgba, px = picture.rgba, read = floors ? curvesAt(lookup, moon, floors, w, h) : null, at = new Float32Array(4), out = new Float32Array(n), K = [1, 4, 6, 4, 1], over = (a, b) => (b > 1e-6 ? a / b : a > 0 ? 9 : 0);
+    const v = new Float32Array(6 * n), a = new Float32Array(6 * n);      // the light, and the picture's own color
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const o = 4 * i;
+      if (!(src[o + 3] > 0)) continue;
+      if (read) read(x, y, at);
+      for (let q = 0; q < 3; q++) { v[6 * i + q] = Math.max(0, src[o + q] - (read ? at[1 + q] : 0)); v[6 * i + 3 + q] = px[o + q]; }
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let q = 0; q < 6; q++) { let s = 0; for (let k = -2; k <= 2; k++) if (x + k >= 0 && x + k < w) s += K[k + 2] * v[6 * (y * w + x + k) + q]; a[6 * (y * w + x) + q] = s; }
+    const c = new Float32Array(6);
+    for (let i = 0; i < n; i++) {
+      if (!(src[4 * i + 3] > 0)) continue;
+      for (let q = 0; q < 6; q++) { let s = 0; for (let k = -2; k <= 2; k++) { const j = i + k * w; if (j >= 0 && j < n) s += K[k + 2] * a[6 * j + q]; } c[q] = s; }
+      const [r, g, b] = c, brown = (1 - (hue.red || 0)) * rise(1, 1.05, over(c[3], c[4])), lamps = lampLit(c[3], c[4], c[5]);
+      const green = (1 - brown) * rise(...SPOT.green, over(g, r)) * rise(...SPOT.blue, over(g, b)), violet = (hue.storm || 0) * rise(...SPOT.blue, over(Math.min(r, b), g));
+      out[i] = Math.max(green, violet, (lamps ? hue.amber || 0 : hue.storm || 0) * rise(...SPOT.deep, over(r, g)), (hue.red || 0) * rise(...SPOT.warm, over(Math.max(r, g), b)));
+    }
+    return out;
+  }
+  /** Where the whole picture (`image`) of a color camera without a verdict goes past the cap, 0 to 1 for each pixel. The color of a whole picture does not tell: around
+   *  the Moon, and low in a moonlit sky, the sky itself is green enough (PFRR, 2026-12-25 07:40 to 07:56 UT, was drawn at 183 to 246 of 255 where the light of that
+   *  minute over its dark sky came to 38). So the light alone of the same minute decides, as "only the light" draws it: `light`, its picture with `free` (`auroraSpots`), or
+   *  null where there is none, and what `drawnAt` needs (`moon`, `glare`, `around`, `floors`, `gain`).
+   *  - It counts where it has aurora's color and is bright itself, away from the Moon: BRIGHT, on the scale of the lowest top (LIGHT_TOP.color). It starts where light passes the cap.
+   *  - There the light is drawn in full, and the sky under it stays under the cap: underCap(sky) + light. */
+  const BRIGHT = Object.freeze([UNJUDGED_TOP, 2 * UNJUDGED_TOP]);
+  function wholeSpots(image, light, lookup, { moon = null, glare = 0, around = [], floors = null, gain = 1 } = {}) {
+    const w = image.width, h = image.height, n = w * h, out = new Float32Array(n);
+    if (!light || !light.free || !floors) return out;
+    const px = image.rgba, at = drawnAt(light, lookup, { moon, glare, around, floors, gain, full: LIGHT_TOP.color, low: false }), over = drawnAt(light, lookup, { floors, moon });
+    for (let i = 0; i < n; i++) {
+      const o = 4 * i, by = px[o + 3] > 0 && light.free[i] > 0 ? light.free[i] * rise(...BRIGHT, at(i)) : 0;
+      if (!(by > 0)) continue;
+      const all = Math.min(1, Math.max(px[o], px[o + 1], px[o + 2]) / 255), lit = by * Math.min(all, over(i)), held = underCap(all);
+      if (all > held) out[i] = clamp((underCap(all - lit) + lit - held) / (all - held), 0, 1);
+    }
+    return out;
+  }
+  /** `image` (its first channel) with its faint parts smoothed: a frame's grain, seen at last once its dark sky is out. Where the
+   *  5 × 5 mean is under two deviations of the grain, the mean; past five, the picture as it is; in between, between them. */
+  function lessGrain(image) {
+    const w = image.width, h = image.height, src = image.rgba, K = [1, 4, 6, 4, 1], a = new Float32Array(w * h), wa = new Float32Array(w * h), out = Float32Array.from(src);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0, ws = 0;
+      for (let k = -2; k <= 2; k++) { const u = x + k; if (u >= 0 && u < w && src[4 * (y * w + u) + 3] > 0) { s += K[k + 2] * src[4 * (y * w + u)]; ws += K[k + 2]; } }
+      a[y * w + x] = s; wa[y * w + x] = ws;
+    }
+    const mean = new Float32Array(w * h), off = new Float32Array((w * h >> 3) + w);
+    let m = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!(src[4 * i + 3] > 0)) continue;
+      let s = 0, ws = 0;
+      for (let k = -2; k <= 2; k++) { const v = y + k; if (v >= 0 && v < h) { s += K[k + 2] * a[v * w + x]; ws += K[k + 2] * wa[v * w + x]; } }
+      mean[i] = s / ws;
+      if (((x + y) & 7) === 0) off[m++] = Math.abs(src[4 * i] - mean[i]);
+    }
+    if (m < 64) return image;
+    const grain = Math.max(1e-6, nth(off, 0, m, m >> 1) / 0.6745);
+    for (let i = 0; i < w * h; i++) {
+      if (!(src[4 * i + 3] > 0)) continue;
+      const t = Math.max(0, Math.min(1, (mean[i] / grain - 2) / 3));
+      out[4 * i] = mean[i] + (src[4 * i] - mean[i]) * t * t * (3 - 2 * t);
+    }
+    return makeImage(w, h, out);
+  }
+
+  /** The column the Moon at `dir` stands in, as a share of the frame's width, or null: below the lookup's rim, carried on in a straight
+   *  line from 1° and 11° above it. (LUCK, 2023-12-01 02:36 UT: the Moon 6–8° up, where no lookup reaches, spilled as well.) */
+  function moonColumn(lookup, dir) {
+    const own = frameAt(lookup, dir);
+    if (own) return own.u;
+    const el = Math.asin(clamp(dir[2], -1, 1)) / DEG, h = Math.hypot(dir[0], dir[1]) || 1, [a, b] = [1, 11].map(x => { const e = (lookup.minElevationDeg + x) * DEG, p = frameAt(lookup, [dir[0] / h * Math.cos(e), dir[1] / h * Math.cos(e), Math.sin(e)]); return p && p.u; });
+    return a == null || b == null || el < -1 ? null : a + (a - b) * (lookup.minElevationDeg + 1 - el) / 10;
+  }
+  /** Where a station's camera sees `dir` (east, north, up) in its frame, { u, v } as shares of its width and height, or null. */
+  function frameAt(lookup, dir) {
+    const k = R_E / (R_E + lookup.altitudeKm), el = Math.asin(clamp(dir[2], -1, 1)), g = Math.acos(clamp(k * Math.cos(el), -1, 1)) - el, az = Math.atan2(dir[0], dir[1]), s = Math.sin(g) / Math.sin(lookup.gammaMax);
+    return g <= lookup.gammaMax ? frameUV(lookup, (s * Math.sin(az) + 1) / 2 * lookup.size, (1 - s * Math.cos(az)) / 2 * lookup.size) : null;
+  }
+  /** `image` (its first channel) without the columns the Moon overflowed into: REGO's sensor spills a saturated Moon along its
+   *  own columns, two to five of 512, up to the frame's edge (LUCK and TALO, 2024-03-24). `x`: the Moon's column, as a share of the
+   *  width. A column within 2 % of it that stands 8 % over the columns to both sides, row by row, in more than seven in ten of the
+   *  rows, is filled between its neighbors; the image itself when there is none. (Row by row: near the disc's edge a whole
+   *  column holds only low, bright sky, and stood over the ones farther in without any spill.) */
+  function lessBloom(image, x) {
+    const w = image.width, h = image.height, src = image.rgba, x0 = Math.round(x * w - 0.5), near = Math.max(1, Math.round(0.02 * w)), v = new Float32Array(Math.max(h, 2 * near + 4)), beside = new Float32Array(h);
+    const has = (y, c) => c >= 0 && c < w && src[4 * (y * w + c) + 3] > 0;
+    for (let y = 0; y < h; y++) {
+      let n = 0, sides = 0;
+      for (let k = near + 1; k <= 2 * near + 2; k++) { if (has(y, x0 - k)) { v[n++] = src[4 * (y * w + x0 - k)]; sides |= 1; } if (has(y, x0 + k)) { v[n++] = src[4 * (y * w + x0 + k)]; sides |= 2; } }
+      beside[y] = sides === 3 ? Math.max(1, nth(v, 0, n, n >> 1)) : 0;
+      if (w < 128 && beside[y] >= 235) beside[y] = 0;          // (a tile's rows at white show no column; three in ten of them hid it)
+    }
+    const over = (c) => { let n = 0; for (let y = 0; y < h; y++) if (beside[y] > 0 && has(y, c)) v[n++] = src[4 * (y * w + c)] / beside[y]; return n > 8 ? nth(v, 0, n, Math.trunc(0.3 * n)) : 0; };
+    const bad = new Set();
+    for (let c = x0 - near; c <= x0 + near; c++) if (over(c) > 1.08) bad.add(c);
+    if (!bad.size) return image;
+    // the columns next to a spilled one hold some of it too
+    if (w >= 256) for (const c of [...bad]) { bad.add(c - 1); bad.add(c + 1); }
+    const out = Float32Array.from(src);
+    for (const c of bad) {
+      if (c < 0 || c >= w) continue;
+      let a = c, b = c;
+      while (a >= 0 && bad.has(a)) a--;
+      while (b < w && bad.has(b)) b++;
+      for (let y = 0; y < h; y++) {
+        const o = 4 * (y * w + c), p = 4 * (y * w + a), q = 4 * (y * w + b), A = a >= 0 && src[p + 3] > 0, B = b < w && src[q + 3] > 0;
+        if (!(src[o + 3] > 0) || !(A || B)) continue;
+        out[o] = A && B ? src[p] + (src[q] - src[p]) * (c - a) / (b - a) : A ? src[p] : src[q];
+      }
+    }
+    return makeImage(w, h, out);
+  }
+
+  /** What is worked out once per lookup and image size: `samples`, the sky above SCALE_ELEVATION_DEG sampled through the lookup, so
+   *  evenly over the ground (each sample's place in a w × h image and its direction in the station's sky: east, north, up); and
+   *  `directions`, every image pixel's direction (NaN off the sky), made when first asked for. */
+  const perLookup = new WeakMap();
+  function geometry(lookup, w, h, what) {
+    let by = perLookup.get(lookup);
+    if (!by) perLookup.set(lookup, (by = new Map()));
+    const key = `${what}${w}x${h}`;
+    if (by.has(key)) return by.get(key);
+    if (what === "high") {
+      // the picture's own pixels at 16° or more (`skyHigh`), one in 1, 4 or 16: of each square the first with a direction (overhead
+      // the lookup's cells are wider than a frame's pixels, and three in four have none)
+      const d = geometry(lookup, w, h, "directions"), step = w > 300 ? 4 : w > 128 ? 2 : 1, least = Math.sin(LOW_FADE[1] * DEG), px = [], dir = [];
+      for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) for (let q = 0; q < step * step; q++) {
+        const p = (y + Math.trunc(q / step)) * w + x + q % step;
+        if (d[3 * p + 2] >= least) { px.push(p); dir.push(d[3 * p], d[3 * p + 1], d[3 * p + 2]); break; }
+      }
+      const out = { n: px.length, px: Int32Array.from(px), dir: Float32Array.from(dir), step };
+      by.set(key, out);
+      return out;
+    }
+    const N = lookup.size, uv = lookup.uv, k = R_E / (R_E + lookup.altitudeKm), sg = Math.sin(lookup.gammaMax), all = what === "directions", sinMin = all ? -1 : Math.sin(SCALE_ELEVATION_DEG * DEG);
+    const step = all ? 1 : w < 128 ? 8 : 4, max = all ? 0 : Math.ceil(N / step) ** 2, px = new Int32Array(max), dir = new Float32Array(3 * max), sum = all ? new Float32Array(3 * w * h) : null;   // (a montage tile has fewer pixels than cells)
+    let n = 0;
+    for (let j = step >> 1; j < N; j += step) for (let i = step >> 1; i < N; i += step) {
+      const c = 2 * (j * N + i), u0 = uv[c], v0 = uv[c + 1];
+      if (u0 === LOOKUP_NONE || v0 === LOOKUP_NONE) continue;
+      const e = ((i + 0.5) / N * 2 - 1) * sg, no = (1 - (j + 0.5) / N * 2) * sg, s2 = e * e + no * no;
+      if (s2 >= sg * sg || s2 < 1e-12) continue;
+      const sn = Math.sqrt(s2), el = Math.atan2(Math.sqrt(1 - s2) - k, sn), ce = Math.cos(el), up = Math.sin(el);
+      if (up < sinMin) continue;
+      const at = Math.min(h - 1, Math.trunc(v0 / 65534 * h)) * w + Math.min(w - 1, Math.trunc(u0 / 65534 * w));
+      if (all) { sum[3 * at] += ce * e / sn; sum[3 * at + 1] += ce * no / sn; sum[3 * at + 2] += up; continue; }
+      px[n] = at; dir[3 * n] = ce * e / sn; dir[3 * n + 1] = ce * no / sn; dir[3 * n++ + 2] = up;
+    }
+    if (all) for (let i = 0; i < w * h; i++) { const l = Math.hypot(sum[3 * i], sum[3 * i + 1], sum[3 * i + 2]); for (let q = 0; q < 3; q++) sum[3 * i + q] = l > 0 ? sum[3 * i + q] / l : NaN; }
+    const out = all ? sum : { n, px: px.slice(0, n), dir: dir.slice(0, 3 * n), step };
+    by.set(key, out);
+    return out;
+  }
+  /** Each sample's angle from the curve's axis, in nodes, and whether the light there is drawn at half or more (`worth`, `spared`). */
+  function sampled(S, moon, glare, around = []) {
+    const span = skyFloorSpan(moon), ax = moon || [0, 0, 1], M = SKY_FLOOR_NODES - 1, at = new Float32Array(S.n), seen = new Uint8Array(S.n);
+    for (let q = 0; q < S.n; q++) {
+      const a = Math.acos(clamp(S.dir[3 * q] * ax[0] + S.dir[3 * q + 1] * ax[1] + S.dir[3 * q + 2] * ax[2], -1, 1)) / DEG;
+      at[q] = Math.min(M, a / span * M);
+      seen[q] = worth(Math.asin(clamp(S.dir[3 * q + 2], -1, 1)) / DEG, moon ? a : 180, moon ? glare : 0) * (around.length ? spared([S.dir[3 * q], S.dir[3 * q + 1], S.dir[3 * q + 2]], around, glare) : 1) >= 0.5 ? 1 : 0;
+    }
+    return { at, seen };
+  }
+  /** The 99.5th percentile of what `image` holds above the curve `floor`, over its pixels at 16° or more (LOW_FADE: what is lower is
+   *  drawn fainter) where the Moon and its ghosts leave its light at half or more; null with fewer than 64 there. Taken from 10° on
+   *  and by ground covered, a lamp by the horizon set the scale of every camera: KUUJ, 2022-12-22 23:58 UT, 20,000 counts for a sky of
+   *  1,500; PFRR, 2026-02-17 04:10 UT, 185 of 255 for a sky of 50. */
+  function skyHigh(image, lookup, moon, ch, floor, glare = 1, around = []) {
+    const S = geometry(lookup, image.width, image.height, "high"), { at, seen } = sampled(S, moon, glare, around), rgba = image.rgba, left = new Float32Array(S.n), M = SKY_FLOOR_NODES - 1;
+    let m = 0;
+    for (let q = 0; q < S.n; q++) {
+      const o = 4 * S.px[q];
+      if (!seen[q] || !(rgba[o + 3] > 0)) continue;
+      const f = Math.min(M - 1, Math.floor(at[q])), t = at[q] - f;
+      left[m++] = rgba[o + ch] - (floor[f] * (1 - t) + floor[f + 1] * t);
+    }
+    return m < 64 ? null : nth(left, 0, m, Math.min(m - 1, Math.trunc(m * 0.995)));
+  }
+  /** How bright a camera's light is drawn, 0 to 1, { wide: where only one in 300 of its pixels is brighter, spot: one in 1000, most: none }: as the shader draws it (js/leo-sky-gl.js), from 6° of
+   *  elevation up. `floors`: its curves in the image's units (null: none taken out), `full`, `softening`, `gain`, `cap`: as `camera` in js/leo-sky.js
+   *  has them, `unjudged`: only what the cap holds, `color`: all three channels (with curves, by how many there are). */
+  function brightestDrawn(image, lookup, how = {}) {
+    const w = image.width, h = image.height, step = w > 128 ? 2 : 1, at = drawnAt(image, lookup, how), v = new Float32Array(Math.ceil(w / step) * Math.ceil(h / step));
+    let m = 0;
+    for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) { const b = at(y * w + x); if (b === b) v[m++] = b; }
+    const over = (n) => (m < 64 ? 0 : nth(v, 0, m, Math.min(m - 1, Math.trunc(m * (1 - 1 / n)))));
+    return { wide: over(300), spot: over(1000), most: over(Infinity) };
+  }
+  /** How bright `image` is drawn at its pixel i, 0 to 1, as a function of i (NaN off the sky and under 6° of elevation): see `brightestDrawn`. `low`: fainter low in the sky (LOW_FADE). */
+  function drawnAt(image, lookup, { moon = null, glare = 0, around = [], floors = null, full = 255, softening = 0, gain = 1, cap = 0, unjudged = false, color = !!floors && floors.length > 1, low = true } = {}) {
+    const px = image.rgba, d = geometry(lookup, image.width, image.height, "directions"), chs = color ? 3 : 1, ax = moon || [0, 0, 1], span = skyFloorSpan(moon), M = SKY_FLOOR_NODES - 1, q = softening > 0 ? full / softening : 0;
+    return (i) => {
+      const o = 4 * i, up = d[3 * i + 2];
+      if (!(px[o + 3] > 0) || !(up > 0.1)) return NaN;
+      const a = Math.acos(clamp(d[3 * i] * ax[0] + d[3 * i + 1] * ax[1] + up * ax[2], -1, 1)) / DEG, j = Math.min(M - 1, Math.trunc(a / span * M)), t = Math.min(1, a / span * M - j);
+      let best = 0;
+      for (let c = 0; c < chs; c++) { const f = floors && (floors[c] || floors[0]); best = Math.max(best, clamp(display((px[o + c] - (f ? f[j] * (1 - t) + f[j + 1] * t : 0)) / full, q), 0, 1)); }
+      best *= gain;
+      if (cap > 0) { const free = image.free ? image.free[i] : 0; best = unjudged && free >= 0.5 ? 0 : free * best + (1 - free) * underCap(best, cap); }
+      if (!floors) return best;
+      const e = Math.asin(clamp(up, -1, 1)) / DEG;
+      return best * (low ? 1 : 1 / Math.max(1e-3, rise(...LOW_FADE, e))) * worth(e, moon ? a : 180, moon ? glare : 0) * (around.length ? spared([d[3 * i], d[3 * i + 1], up], around, glare) : 1);
+    };
+  }
+  /** The dark-sky curve of `image` (channel `ch`) and its levels: { floor: the curve's nodes, median: of the sky as it was
+   *  recorded, high: `skyHigh` }. `moon`: its direction in the station's sky (east, north, up), null when it does not light the
+   *  sky, `glare` how strong its glare is (0–1), and `around` where the lens shows it again (`ghosts`). The Moon would otherwise set every camera's scale: it is the brightest
+   *  half percent of ten of twelve cameras on 2024-03-24 06:10 UT (62,000 of 65,535 counts). `dark`: the dark level already taken
+   *  out of `image`; the curve then takes at most `slack` of it, and at most `take` in all. With `most` (`skyMost` at `nodeLooks(moon)`), no more is taken in
+   *  all than the sky without aurora can be. null with fewer than 64 samples. */
+  function skyLevels(image, lookup, moon = null, ch = 0, most = null, { dark = null, slack = 0.35, take = Infinity, glare = 1, around = [] } = {}) {
+    const w = image.width, h = image.height, rgba = image.rgba, S = geometry(lookup, w, h, "samples"), M = SKY_FLOOR_NODES - 1, chs = most ? most.length / SKY_FLOOR_NODES : 1;
+    const where = sampled(S, moon, glare, around), v = new Float32Array(S.n), base = new Float32Array(S.n), at = new Float32Array(S.n), seen = new Uint8Array(S.n), counts = new Uint32Array(SKY_FLOOR_NODES + 1);
+    let n = 0;
+    for (let q = 0; q < S.n; q++) {
+      const p = S.px[q], o = 4 * p;
+      if (!(rgba[o + 3] > 0)) continue;
+      v[n] = rgba[o + ch];
+      if (dark) {
+        const x = p % w, y = (p - x) / w, i = dark.width === w ? p : Math.min(dark.height - 1, Math.trunc((y + 0.5) / h * dark.height)) * dark.width + Math.min(dark.width - 1, Math.trunc((x + 0.5) / w * dark.width));
+        base[n] = dark.rgba[4 * i + ch];
+      }
+      seen[n] = where.seen[q]; at[n] = where.at[q]; counts[Math.round(at[n++]) + 1]++;
+    }
+    if (n < 64) return null;
+    for (let j = 0; j < SKY_FLOOR_NODES; j++) counts[j + 1] += counts[j];
+    const least = S.step === 8 ? 5 : 12, share = moon ? SKY_FLOOR_QUANTILE.moonlit : SKY_FLOOR_QUANTILE.dark, box = new Float32Array(n);
+    const curve = (val) => {
+      const put = counts.slice(0, SKY_FLOOR_NODES);
+      for (let q = 0; q < n; q++) box[put[Math.round(at[q])]++] = val[q];
+      const raw = Array.from({ length: SKY_FLOOR_NODES }, (_, j) => { const from = counts[j], m = counts[j + 1] - from; return m < least ? null : nth(box, from, from + m, Math.trunc(m * share)); });
+      const near = raw.map((x, q) => { if (x != null) return x; for (let d = 1; d <= M; d++) { if (raw[q - d] != null) return raw[q - d]; if (raw[q + d] != null) return raw[q + d]; } return 0; });
+      return near.map((x, q) => (near[Math.max(0, q - 1)] + 2 * x + near[Math.min(M, q + 1)]) / 4);
+    };
+    const limit = (q) => (most ? most[chs * q + Math.min(ch, chs - 1)] : Infinity), own = dark ? curve(base) : null;
+    const floor = Float32Array.from(curve(v), (x, q) => (own ? Math.max(0, Math.min(x, slack * own[q], take, limit(q) - own[q])) : Math.min(limit(q), x)));
+    let m = 0;
+    for (let q = 0; q < n; q++) if (seen[q]) box[m++] = v[q] + base[q];
+    if (m < 64) return null;
+    const high = skyHigh(image, lookup, moon, ch, floor, glare, around);
+    return { floor, median: nth(box, 0, m, Math.trunc(m / 2)), high };
+  }
+  /** The median sky [counts above dark] a camera-hour's tiles are given when nothing has measured it: that much, and what the Moon and
+   *  twilight add (`skyModel`). Half of 180 frames' skies held 0.5 to 1.7 times it. */
+  const MONTAGE_ASSUMED_MEDIAN = 1000;
+  /** The least median sky a carried scale is given, without a Moon [counts above dark]. The darkest of 234 full frames held 122 (WHIT,
+   *  2015-10-16), of 168 others 165 (TPAS, 2024-02-10). At 225, the rule until 2026-12-22, their tiles were drawn 1.8 and 1.4 times too bright. */
+  const MONTAGE_LEAST_MEDIAN = 100;
+  /** A full frame whose sky has a median under this [counts above dark] is no picture of a sky (a frame of zeros): it measures nothing. */
+  const FRAME_LEAST_MEDIAN = 10;
+  /** How many minutes' full frames measure one camera-hour's scale (`MontageScale.joined`). */
+  const SCALE_READINGS = 5;
+
+  /** The table gray → counts at 0…256 through `nodes` ([gray, counts], in order), by MONTAGE_SHAPE past the first and the last (extending
+   *  their own slopes was off by 1.27 times at the bright end, the shape by 1.17); null with fewer than 8. */
+  function curveThrough(nodes) {
+    if (nodes.length < 8) return null;
+    const T = new Float32Array(257), [a, low] = nodes[0], [b, high] = nodes[nodes.length - 1];
+    for (let k = 0, j = 1; k <= 256; k++) {
+      if (k <= a) T[k] = low * MONTAGE_SHAPE[k] / MONTAGE_SHAPE[a];
+      else if (k >= b) T[k] = high * MONTAGE_SHAPE[k] / MONTAGE_SHAPE[b];
+      else { while (nodes[j][0] < k) j++; const [x0, y0] = nodes[j - 1], [x1, y1] = nodes[j]; T[k] = y0 + (y1 - y0) * (k - x0) / (x1 - x0); }
+    }
+    return T;
+  }
+  let scalesMade = 0;
+  /** One THEMIS camera-hour's scale: { id, curve: counts above dark at gray 0…256, age: 0 from the hour's own full frames, 1 and more
+   *  carried over from as many hours away, 100 assumed (and more, carried on from there), top: the brightest gray it was measured at,
+   *  readings: what each full frame measured, { minute, curve, top } }.
+   *  - counts(scale, gray): counts above dark.
+   *  - measured(tile, image, lookup, minute): from a full frame (`rawImage`'s image) and the tile of its minute, over the sky above 10°.
+   *  - joined(held, made): of two measured ones of an hour, the one from the frames of both.
+   *  - kept(held, made): the one to keep: what the hour's own frames measured, all of them together, else the one measured nearer.
+   *  - carried(scale, from, minutesFrom, to, minutesTo, camera, lookup, least): the hour beside it, whose minutes next to this one's show
+   *    nearly the same sky: the grays of `to` are given the counts of the same ranks in `from`. Its median is not let under `least`.
+   *  - assumed(gray, counts): MONTAGE_SHAPE with the sky's median, `gray` in the tiles, at `counts`. */
+  const MontageScale = Object.freeze({
+    make: (curve, age = 0, top = 255, readings = []) => (curve ? { id: ++scalesMade, curve, age, top, readings } : null),
+    counts(scale, gray) { const x = Math.max(0, Math.min(256, gray)), j = Math.min(255, Math.trunc(x)), T = scale.curve; return T[j] + (T[j + 1] - T[j]) * (x - j); },
+    measured(tile, image, lookup, minute = null) {
+      const w = tile.width, h = tile.height, W = image.width, H = image.height, least = W * H / (w * h) / 2, sum = new Float64Array(w * h), num = new Uint16Array(w * h), g = [], v = [];
+      if (lookup.frameElevation.length !== W * H) return null;
+      for (let y = 0; y < H; y++) {
+        const r = Math.min(h - 1, Math.trunc((y + 0.5) / H * h)) * w;
+        for (let x = 0; x < W; x++) {
+          const p = y * W + x, e = lookup.frameElevation[p];
+          if (!(image.rgba[4 * p + 3] > 0) || e === 255 || e < SCALE_ELEVATION_DEG) continue;
+          const i = r + Math.min(w - 1, Math.trunc((x + 0.5) / W * w));
+          sum[i] += image.rgba[4 * p]; num[i]++;
+        }
+      }
+      for (let i = 0; i < w * h; i++) if (num[i] >= least && tile.rgba[4 * i + 3] > 0) { g.push(tile.rgba[4 * i]); v.push(sum[i] / num[i]); }
+      if (g.length < 256) return null;
+      // both in order of brightness: a gray is given the mean of the counts at its ranks
+      const G = Float64Array.from(g).sort(), V = Float64Array.from(v).sort(), all = new Float64Array(256), count = new Uint32Array(256), nodes = [];
+      if (!(V[V.length >> 1] >= FRAME_LEAST_MEDIAN)) return null;
+      for (let i = 0; i < G.length; i++) { const k = Math.max(0, Math.min(255, Math.round(G[i]))); all[k] += V[i]; count[k]++; }
+      for (let k = 0; k < 256; k++) if (count[k]) nodes.push([k, Math.max(1, all[k] / count[k])]);
+      const curve = curveThrough(nodes), top = nodes.length ? nodes[nodes.length - 1][0] : 0;
+      return MontageScale.make(curve, 0, top, [{ minute, curve, top }]);
+    },
+    /** At each gray the middle of the curves measured (of two their geometric mean). A minute's full frame is its first and its tile is the
+     *  minute's mean, so under fast, bright aurora one frame can put the hour's brightest counts wrong by up to 5 times (FSIM, 2026-04-06
+     *  07 UT), and until 2026-12-22 the first one looked at set the hour for good. A curve whose tile did not reach the brightest grays goes
+     *  on past its own as the one that reached the farthest. */
+    joined(held, made) {
+      const all = [...held.readings.filter(r => !made.readings.some(x => x.minute === r.minute)), ...made.readings].slice(-SCALE_READINGS), n = all.length;
+      if (n < 2) return made;
+      const far = all.reduce((x, y) => (y.top > x.top ? y : x)), curve = Float32Array.from({ length: 257 }, (_, g) => {
+        const v = all.map(r => (g <= r.top ? r.curve[g] : r.curve[r.top] * far.curve[g] / far.curve[r.top])).sort((x, y) => x - y);
+        return n % 2 ? v[n >> 1] : Math.sqrt(v[n / 2 - 1] * v[n / 2]);
+      });
+      return MontageScale.make(curve, 0, far.top, all);
+    },
+    kept(held, made) {
+      if (!held || !made) return made || held || null;
+      return held.age === 0 && made.age === 0 ? MontageScale.joined(held, made) : made.age < held.age ? made : held;
+    },
+    carried(scale, from, minutesFrom, to, minutesTo, camera, lookup, least = 0) {
+      const A = skyTally(from, minutesFrom, camera, lookup), B = skyTally(to, minutesTo, camera, lookup), nodes = [];
+      if (!A || !B) return null;
+      for (let g = 0, i = 0, left = A.bins[0] / A.n; g < 256; g++) {
+        if (!B.bins[g]) continue;
+        const all = B.bins[g] / B.n;
+        let need = all, sum = 0;
+        while (need > 1e-12) { while (left <= 1e-12 && i < 255) left = A.bins[++i] / A.n; const k = i < 255 ? Math.min(need, left) : need; sum += k * MontageScale.counts(scale, i); need -= k; left -= k; }
+        nodes.push([g, Math.max(1, sum / all)]);
+      }
+      const curve = curveThrough(nodes), gray = montageSkyMedian(to, minutesTo, camera, lookup);
+      if (!curve || gray == null) return null;
+      const k = Math.max(1, least / curve[gray]);
+      if (k > 1) for (let g = 0; g < 257; g++) curve[g] *= k;
+      return MontageScale.make(curve, scale.age + 1, nodes[nodes.length - 1][0]);
+    },
+    assumed(gray, counts) {
+      if (!(Number.isFinite(gray) && gray >= 0 && Number.isFinite(counts) && counts > 0)) return null;
+      return MontageScale.make(MONTAGE_SHAPE.map(x => counts * x / MONTAGE_SHAPE[Math.min(256, Math.round(gray))]), 100, 0);
+    },
+  });
+  /** The pixels of a montage's tiles that show the sky above 10°, outside the stamp's box, as offsets in the first tile. */
+  function skyPixels(montage, camera, lookup) {
+    const first = tileRect(0, montage.width, montage.height), W = lookup.frameWidth, H = lookup.frameHeight, cam = resolvedCamera(camera, montage), at = [];
+    if (first) for (let r = 0; r < first.height; r++) for (let c = 0; c < first.width; c++) {
+      const e = lookup.frameElevation[Math.min(H - 1, Math.trunc((r + 0.5) * H / first.height)) * W + Math.min(W - 1, Math.trunc((c + 0.5) * W / first.width))];
+      if (e !== 255 && e >= SCALE_ELEVATION_DEG && !isStamp(cam, r, c, first.width, first.height)) at.push(r * montage.width + c);
+    }
+    return at;
+  }
+  /** How many of those pixels hold each gray in the tiles of `minutes`: { bins, n }, or null with fewer than 256. */
+  function skyTally(montage, minutes, camera, lookup) {
+    const at = skyPixels(montage, camera, lookup), bins = new Uint32Array(256), W = montage.width, H = montage.height;
+    let n = 0;
+    for (const m of minutes) {
+      const p = tileRect(m, W, H);
+      if (!p || isFlatWhite(montage.gray, W, p.x, p.y, p.width, p.height)) continue;
+      for (const i of at) bins[montage.gray[p.y * W + p.x + i]]++;
+      n += at.length;
+    }
+    return n < 256 ? null : { bins, n };
+  }
+  /** The minutes of a THEMIS montage, the one with the brightest tenth of a sky first: a scale measured on that one covers the most of the
+   *  hour's grays. */
+  function brightestMinutes(montage, camera, lookup) {
+    const at = skyPixels(montage, camera, lookup), out = [], bins = new Uint32Array(256);
+    for (const m of at.length < 256 ? [] : imagedMinutes(montage)) {
+      const p = tileRect(m, montage.width, montage.height), from = p.y * montage.width + p.x;
+      bins.fill(0);
+      for (const i of at) bins[montage.gray[from + i]]++;
+      let left = Math.trunc(at.length / 10), sum = 0;
+      for (let g = 255; g > 0 && left > 0; g--) { const k = Math.min(left, bins[g]); sum += k * g; left -= k; }
+      out.push([m, sum]);
+    }
+    return out.sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  }
+  /** The minutes of an hour's montage that were imaged. */
+  function imagedMinutes(montage) {
+    const out = [], W = montage.width, H = montage.height;
+    for (let m = 0; m < 60; m++) { const r = tileRect(m, W, H); if (r && !isFlatWhite(montage.gray, W, r.x, r.y, r.width, r.height)) out.push(m); }
+    return out;
+  }
 
   /** SkyMosaic.montageSkyMedian: the median gray of the sky above 10° in the tiles of `minutes` (the sky `rawImage`
    *  takes its median from), leaving out the stamp's box. A minute that was not imaged is skipped. null with fewer
@@ -1088,8 +2428,7 @@
           tile[g]++; inTile++;
         }
       }
-      const n = w * h, mean = sum / n;
-      if (mean >= 250 && Math.sqrt(Math.max(0, sq / n - mean * mean)) < 2) continue;
+      if (isEmptyTile(sum, sq, w * h)) continue;
       for (let g = 0; g < 256; g++) sky[g] += tile[g];
       count += inTile;
     }
@@ -1106,10 +2445,6 @@
   function montageCounts(tile, scale, lookup) {
     const w = tile.width, h = tile.height, W = lookup.frameWidth, H = lookup.frameHeight;
     if (!(w > 0 && h > 0 && tile.rgba.length === 4 * w * h && lookup.frameElevation.length === W * H)) return null;
-    // 256 grays: one table, not a power per pixel. A filled stroke is between two.
-    const table = new Float32Array(256);
-    for (let g = 0; g < 256; g++) table[g] = MontageScale.counts(scale, g);
-    const f = Math.fround;
     const rgba = Float32Array.from(tile.rgba);
     const sky = new Float32Array(w * h);
     let n = 0;
@@ -1118,9 +2453,7 @@
       for (let c = 0; c < w; c++) {
         const o = 4 * (r * w + c);
         if (!(rgba[o + 3] > 0)) continue;
-        const g = Math.max(0, Math.min(255, rgba[o]));
-        const lo = Math.trunc(g), t = f(g - lo);
-        const v = lo >= 255 ? table[255] : f(f(table[lo] * f(1 - t)) + f(table[lo + 1] * t));
+        const v = MontageScale.counts(scale, Math.min(255, rgba[o]));   // (a filled stroke is between two grays)
         rgba[o] = v;
         const fx = Math.min(W - 1, Math.trunc((c + 0.5) * W / w));
         const e = lookup.frameElevation[fy * W + fx];
@@ -1242,7 +2575,7 @@
     const point = (d, g, phi) => { const cg = Math.cos(g), sg = Math.sin(g), cp = Math.cos(phi), sp = Math.sin(phi);
       return [0, 1, 2].map((k) => cg * d.s[k] + sg * (cp * d.e[k] + sp * d.nn[k])); };
     const screen = (p, h) => o.project(Math.asin(clamp(p[2], -1, 1)) / DEG, Math.atan2(p[1], p[0]) / DEG, h);
-    const cg = new Float64Array(n), part = new Float64Array(n), member = new Uint8Array(n);
+    const cg = new Float64Array(n), part = new Float64Array(n), member = new Uint8Array(n), sampled = new Uint8Array(n);   // sampled: a sample of the disc is on screen
     const weights = [], worth = [];
     let total = 0;
     const dG = 1 / COVERAGE_RINGS, dPhi = 2 * Math.PI / COVERAGE_SPOKES, eps = 1e-3;
@@ -1258,6 +2591,7 @@
           if (!s0 || s0[0] < 0 || s0[1] < 0 || s0[0] > o.width || s0[1] > o.height) continue;
           const s1 = screen(point(d, g + eps, phi), d.h), s2 = screen(point(d, g, phi + eps / Math.max(Math.sin(g), 1e-6)), d.h);
           if (!s1 || !s2) continue;
+          for (let c = 0; c < n; c++) if (cg[c] >= discs[c].cosMax) sampled[c] = 1;
           // the cell's area on screen: its area on the sphere times the projection's stretch there
           const stretch = Math.abs((s1[0] - s0[0]) * (s2[1] - s0[1]) - (s1[1] - s0[1]) * (s2[0] - s0[0])) / (eps * eps);
           const w = stretch * Math.sin(g) * d.gMax * dG * dPhi;
@@ -1305,9 +2639,17 @@
         }
       }
     });
-    if (!(total > 0)) return { order: [], share };
+    // a disc that reaches the screen by its rim alone falls between the samples (the outermost ring is 46 km inside a
+    // THEMIS disc): its rim is tried at 72 points, halfway into the edge's fade
+    const rim = [...cams.keys()].filter((c) => {
+      if (sampled[c]) return false;
+      let seen = 0;
+      for (let a = 0; a < 72; a++) { const s = screen(point(discs[c], discs[c].gMax - discs[c].fade / 2, (a + 0.5) * Math.PI / 36), discs[c].h); if (s && s[0] >= 0 && s[1] >= 0 && s[0] <= o.width && s[1] <= o.height && ++seen === 2) return true; }
+      return false;
+    });
+    if (!(total > 0)) return { order: rim, share };
     for (let c = 0; c < n; c++) share[c] /= total;
-    // the greedy cover over the cameras worth fetching
+    // the greedy cover over the cameras worth fetching; the ones only their rim shows come last
     let left = [...cams.keys()].filter((c) => share[c] >= COVERAGE_MIN_SHARE);
     const best = new Float64Array(weights.length), order = [];
     while (left.length) {
@@ -1320,7 +2662,21 @@
       order.push(pick); left = left.filter((c) => c !== pick);
       for (let s = 0; s < weights.length; s++) if (worth[s * n + pick] > best[s]) best[s] = worth[s * n + pick];
     }
-    return { order, share };
+    return { order: order.concat(rim), share };
+  }
+
+  /** SkyCoverage.mayBeOnScreen: whether any of a camera's sky can be on the screen: the box around its station and the corners of the octagon
+   *  about its picture meets it. Without a plan, and never false for a camera a plan keeps. (`c`, `o`: as for `coveragePlan`.) */
+  function mayBeOnScreen(c, o) {
+    const b = basis(c.latDeg, c.lonDeg), g = gammaMax(c.minElevationDeg, c.altitudeKm) / Math.cos(Math.PI / 8);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let k = 0; k <= 8; k++) {
+      const phi = k * Math.PI / 4, r = k === 8 ? 0 : g, cr = Math.cos(r), sr = Math.sin(r), cp = Math.cos(phi), sp = Math.sin(phi), p = [0, 1, 2].map(q => cr * b.s[q] + sr * (cp * b.e[q] + sp * b.n[q]));
+      const s = o.project(Math.asin(clamp(p[2], -1, 1)) / DEG, Math.atan2(p[1], p[0]) / DEG, c.altitudeKm);
+      if (!s) continue;
+      x0 = Math.min(x0, s[0]); x1 = Math.max(x1, s[0]); y0 = Math.min(y0, s[1]); y1 = Math.max(y1, s[1]);
+    }
+    return x0 <= o.width && x1 >= 0 && y0 <= o.height && y1 >= 0;
   }
 
   /** SkyMosaic.bilinearRGBA: bilinear RGBA at pixel coordinates (centers at +0.5), alpha-weighted. A pixel that is not
@@ -1635,6 +2991,20 @@
     return { longitude: (lam % 360) * DEG, obliquity: (23.439 - 0.013 * T) * DEG };
   }
 
+  /** The Sun's elevation [deg] at a station (geographic latitude, east longitude [deg]), geometric. */
+  function sunElevationDeg(latDeg, lonDeg, t) {
+    const s = sun(t), dec = Math.asin(Math.sin(s.obliquity) * Math.sin(s.longitude)), ra = Math.atan2(Math.cos(s.obliquity) * Math.sin(s.longitude), Math.cos(s.longitude));
+    const lat = latDeg * DEG, ha = gmst(t) + lonDeg * DEG - ra;
+    return Math.asin(clamp(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha), -1, 1)) / DEG;
+  }
+
+  /** The [east, north] the Sun is over, a unit vector. */
+  function sunOver(latDeg, lonDeg, t) {
+    const s = sun(t), dec = Math.asin(Math.sin(s.obliquity) * Math.sin(s.longitude)), ra = Math.atan2(Math.cos(s.obliquity) * Math.sin(s.longitude), Math.cos(s.longitude));
+    const lat = latDeg * DEG, ha = gmst(t) + lonDeg * DEG - ra, e = -Math.cos(dec) * Math.sin(ha), n = Math.cos(lat) * Math.sin(dec) - Math.sin(lat) * Math.cos(dec) * Math.cos(ha), r = Math.hypot(e, n) || 1;
+    return [e / r, n / r];
+  }
+
   // ───────────────────────── LunarSky ─────────────────────────
   /** LunarSky: the Moon in a ground station's sky, its elevation and how much of it is lit, for the mosaic's moonlit
    *  rule. It uses the Astronomical Almanac's low-precision lunar formulas (section D) on the mean equinox of date,
@@ -1680,6 +3050,15 @@
       return Math.asin(clamp(dot(v, up) / len, -1, 1)) / DEG;
     },
 
+    /** The Moon's direction in a station's sky, a unit vector (east, north, up). */
+    direction(latDeg, lonDeg, t) {
+      const m = LunarSky.gei(t), lat = latDeg * DEG, theta = gmst(t) + lonDeg * DEG;
+      const up = [Math.cos(lat) * Math.cos(theta), Math.cos(lat) * Math.sin(theta), Math.sin(lat)];
+      const east = [-Math.sin(theta), Math.cos(theta), 0], north = [-Math.sin(lat) * Math.cos(theta), -Math.sin(lat) * Math.sin(theta), Math.cos(lat)];
+      const v = [0, 1, 2].map(k => m.dir[k] * m.distanceRE - up[k]), len = Math.sqrt(dot(v, v));
+      return [dot(v, east) / len, dot(v, north) / len, dot(v, up) / len];
+    },
+
     /** LunarSky.illuminatedFraction: the lit share of the Moon's disc (0 new … 1 full). */
     illuminatedFraction(t) {
       const m = LunarSky.geocentric(t);
@@ -1689,6 +3068,36 @@
       const sunRE = AU_KM / R_E;
       const phase = Math.atan2(sunRE * Math.sin(psi), m.distanceRE - sunRE * Math.cos(psi));
       return (1 + Math.cos(phase)) / 2;
+    },
+
+    /** The share of its light the Moon has in a lunar eclipse, 1 outside one: how much of the Sun is in sight from its disc, on the mean.
+     *  The Moon's place is from the larger terms of Meeus (1998, ch. 47), within 0.02°: `geocentric`'s 0.3° is over half an hour of an
+     *  eclipse. (2025-03-14, 07 to 09 UT, over every camera: the returning moonlight was drawn as light until 2026-12-21.) */
+    eclipse(t) {
+      const m = LunarSky.geocentric(t), S = sun(t), away = (lon, lat) => Math.acos(clamp(-Math.cos(lat) * Math.cos(lon - S.longitude), -1, 1)) / DEG;
+      if (away(m.longitude, m.latitude) > 2.2) return 1;
+      const T = daysSinceJ2000(t) / 36525, D = 297.8501921 + 445267.1114034 * T, Ms = 357.5291092 + 35999.0502909 * T, Mm = 134.9633964 + 477198.8675055 * T, F = 93.2720950 + 483202.0175233 * T;
+      const sum = (rows, base) => rows.reduce((a, [k, d, ms, mm, f]) => a + k * Math.sin((d * D + ms * Ms + mm * Mm + f * F) * DEG), base);
+      const lon = sum([[6.288774, 0, 0, 1, 0], [1.274027, 2, 0, -1, 0], [0.658314, 2, 0, 0, 0], [0.213618, 0, 0, 2, 0], [-0.185116, 0, 1, 0, 0], [-0.114332, 0, 0, 0, 2], [0.058793, 2, 0, -2, 0], [0.057066, 2, -1, -1, 0], [0.053322, 2, 0, 1, 0], [0.045758, 2, -1, 0, 0],
+        [-0.040923, 0, 1, -1, 0], [-0.034720, 1, 0, 0, 0], [-0.030383, 0, 1, 1, 0], [0.015327, 2, 0, 0, -2], [-0.012528, 0, 0, 1, 2], [0.010980, 0, 0, 1, -2], [0.010675, 4, 0, -1, 0], [0.010034, 0, 0, 3, 0], [0.008548, 4, 0, -2, 0]], 218.3164477 + 481267.88123421 * T) * DEG;
+      const lat = sum([[5.128122, 0, 0, 0, 1], [0.280602, 0, 0, 1, 1], [0.277693, 0, 0, 1, -1], [0.173237, 2, 0, 0, -1], [0.055413, 2, 0, -1, 1], [0.046271, 2, 0, -1, -1], [0.032573, 2, 0, 0, 1], [0.017198, 0, 0, 2, 1], [0.009266, 2, 0, 1, -1], [0.008822, 0, 0, 2, -1]], 0) * DEG;
+      // Earth's shadow at the Moon, a fiftieth wider for the air: no Sun in sight within `umbra`, all of it from `penumbra`
+      const parallax = Math.asin(1 / m.distanceRE) / DEG, half = 0.2725 * parallax, umbra = 1.02 * (0.99834 * parallax + 0.0024 - 0.2666), penumbra = 1.02 * (0.99834 * parallax + 0.0024 + 0.2666), off = away(lon, lat);
+      if (off > penumbra + half) return 1;
+      let light = 0, area = 0;
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 16; j++) {
+        const r = half * (i + 0.5) / 8, a = (j + 0.5) / 16 * 2 * Math.PI, x = clamp((Math.hypot(off + r * Math.cos(a), r * Math.sin(a)) - umbra) / (penumbra - umbra) * 2 - 1, -1, 1);
+        light += r * (0.5 + (x * Math.sqrt(1 - x * x) + Math.asin(x)) / Math.PI); area += r;
+      }
+      return light / area;
+    },
+
+    /** The light the Moon gives a station, as a share of a full Moon overhead: its phase (Allen's law, 0.026 φ + 4e-9 φ⁴
+     *  magnitudes at the phase angle φ [deg]) × the sine of its elevation. A half Moon 40° up gives 6 %, a 12 % crescent
+     *  3° up five parts in ten thousand. */
+    moonlight(latDeg, lonDeg, t) {
+      const f = Math.acos(clamp(2 * LunarSky.illuminatedFraction(t) - 1, -1, 1)) / DEG;
+      return Math.pow(10, -0.4 * (0.026 * f + 4e-9 * f ** 4)) * Math.max(0, Math.sin(LunarSky.elevationDeg(latDeg, lonDeg, t) * DEG)) * LunarSky.eclipse(t);
     },
 
     /** LunarSky.moonlit: the Moon above the station's horizon and more than a quarter lit. */
@@ -1702,26 +3111,27 @@
     R_E, AU_KM, NETWORKS, Palette, Condition, MIN_ELEVATION_DEG, REGO_MIN_ELEVATION_DEG, LOOKUP_SIZE, SCALE_ELEVATION_DEG,
     LOOKUP_NONE, SKYMAP_NONE, SITE_CORRECTIONS, BLEND_WIDTH_KM, EDGE_FADE_KM, SCALE_STEPS, SOFTENING_STEPS,
     THEMIS_SOFTENING_FLOOR, REGO_SOFTENING_FLOOR, CAMERA_SCALE_FLOOR, REGO_RAYLEIGHS_SCALE, STAMP_STROKE_THRESHOLD,
-    STAMP_HALO_THRESHOLD, MONTAGE_GRAY_PER_DECADE, MONTAGE_ASSUMED_MEDIAN, THEMIS_LENS,
+    STAMP_HALO_THRESHOLD, MONTAGE_SHAPE, MONTAGE_ASSUMED_MEDIAN, MONTAGE_LEAST_MEDIAN, SCALE_READINGS, THEMIS_LENS,
     // geometry
     unit, basis, gammaMax, minElevationDegFor, centralAngleDeg, elevationFromCos, inverseBilinear, correctedSite, sphereRotation,
     // skymaps and lookups
     decodeSkymap, upsampleSkymap, lookup, lookupEdge, frameUV, encodeLookup, decodeLookup,
     // images, cameras, layers, scales
-    makeImage, makeCamera, layer, cameraLayer, stretchMask, blendTau, edgeFade, display, stepped, stretchTop, softening,
+    makeImage, makeCamera, layer, cameraLayer, stretchMask, blendTau, edgeFade, display, stepped, stretchTop, easedTop, softening,
     commonScale, cameraScale, regoScale, darkLevel, rawImage,
     // montage tiles
     tileRect, MontageCamera, isStamp, resolvedCamera, montageImage, stampStrokes, fillStrokes, MontageScale,
-    montageSkyMedian, montageCounts,
+    montageSkyMedian, montageCounts, brightestMinutes, imagedMinutes,
     // viewing correction, color, sampling
     extinction, themisLensResponse, viewingFactor, viewingTable, tableValue, heat, prepare, sample, sampleBlended,
     smooth, color, bilinearRGBA,
     // which cameras to fetch (Helios's SkyCoverage)
-    coveragePlan, COVERAGE_MIN_SHARE,
+    coveragePlan, COVERAGE_MIN_SHARE, mayBeOnScreen, montageDark, steadied, modelDark, followed, darkAt, frameDark, capDark, moonlitGray, MOONLIT_GRAY, moonlitCloud, moonlitAurora, movedMean, auroraHue, auroraSpots, wholeSpots, BRIGHT, redLine, redHeld, HUE_KEEP, HUE_LIT, UNJUDGED_TOP, underCap, tileTop, TILE_BOTTOM, auroraSigns, starPoints, starsSeen, STARS, signsSum, overcastAt, hourSigns, signsAt, SIGNS, SIGNS_KEEP, SIGNS_CENTERS, LAMPS_MOST, lessMoonlit, trueHue, rise, frameAt, moonColumn, lessBloom, lessDark, lessDusk, lessGrain, brightestDrawn, drawnAt, lampShare, grayed, withRoom, DARK_CENTERS, skyLevels, skyHigh, skyFloorSpan, SKY_FLOOR_NODES,
+    SKY, looks, nodeLooks, skyModel, skyAdds, skyMost, duskShare, duskOf, duskShape, worth, ghosts, spared, glareOf, GHOST_FADE, MOON_GLARE, MOON_LOW, LOW_FADE, DUSK_GATE, LIGHT_TOP, CLOUDY_GAIN,
     // raw-frame parsing and file choice
     gzipPayloadStart, pgmHeader, pgmLength, parseFirstPGM, headerDate, cameraRank, pickRawFile, chooseCalibration,
     // astronomy
-    daysSinceJ2000, gmst, sun, LunarSky,
+    daysSinceJ2000, gmst, sun, sunElevationDeg, sunOver, LunarSky,
     // montage decoding
     cameraSpec, montagePixels,
     // aliases the page's sky model calls (the same functions and values as above). CONDITION is the Swift rawValues:
@@ -1729,7 +3139,6 @@
     CONDITION: Condition, minElevationDeg: minElevationDegFor,
     saturatedShare: SATURATED_SHARE, saturatedLevel: SATURATED_LEVEL, saturatedShareOfTile, tileSky,
     brightSkyQuartile: BRIGHT_SKY_QUARTILE, brightSkyLevel: BRIGHT_SKY_LEVEL,
-    makeMontageScale: MontageScale.fromMedians, montageCountsOf: MontageScale.counts, carriedScale: MontageScale.carried,
     cameraScaleFloor: CAMERA_SCALE_FLOOR, themisSofteningFloor: THEMIS_SOFTENING_FLOOR,
     regoSofteningFloor: REGO_SOFTENING_FLOOR, regoRayleighsScale: REGO_RAYLEIGHS_SCALE,
     montageAssumedMedian: MONTAGE_ASSUMED_MEDIAN, scaleElevationDeg: SCALE_ELEVATION_DEG,
