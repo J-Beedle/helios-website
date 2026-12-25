@@ -4058,7 +4058,7 @@
         else {
           const w = M.waypoint(kind, s), ts = M.traverseState(kind);
           if (w) place = [`${Math.abs(w.lat).toFixed(4)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(4)}°E`, w.dist != null ? `${(w.dist / 1000).toFixed(2)} km driven` : null, w.landing ? "landing site" : `localized sol ${w.sol}`];
-          else place = ts === "failed" ? "The traverse could not be loaded from mars.nasa.gov" : ts === "ready" || ts === "none" ? "No localization on the traverse yet" : "Locating on the traverse…";
+          else place = ts === "failed" ? "Its route could not be loaded from mars.nasa.gov" : ts === "none" ? "Its route file has no positions" : ts === "ready" ? "No position on its route yet" : "Loading its route…";
         }
         setFacts(l2, Array.isArray(place) ? place : [place]);
       } else {

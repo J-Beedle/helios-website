@@ -748,13 +748,14 @@
     }
     const mv = maven(ms), earth = earthFromMars(ms), au = len(earth), ss = subsolar(ms), mo = mro(ms), tw = tianwen(ms);
     // each rover where its traverse puts it on its sol at ms, none before landing. While its traverse is not in, at its
-    // landing site (both rovers have stayed within 15 km of theirs, 0.005 R_M), with `route` saying so: "loading" or "failed"
+    // landing site (both rovers have stayed within 15 km of theirs, 0.005 R_M), with `route` saying so: "loading", "failed", or "empty" for a file with no
+    // localization in it
     const rovers = [];
     for (const k of Object.keys(ROVERS)) {
       const R = ROVERS[k], s = sol(k, ms), at = s == null ? null : waypoint(k, s);
       if (s == null) continue;
       const w = at || { sol: 0, lat: R.lat, lon: R.lon, dist: null, landing: true };
-      rovers.push({ key: k, name: R.name, color: R.color, sol: s, wp: w, pos: surface(b2m, w.lat, w.lon), route: at ? "ready" : TR[k].state === "failed" || TR[k].state === "none" ? "failed" : "loading" });
+      rovers.push({ key: k, name: R.name, color: R.color, sol: s, wp: w, pos: surface(b2m, w.lat, w.lon), route: at ? "ready" : ({ failed: "failed", none: "empty" })[TR[k].state] || "loading" });
     }
     return {
       ms, model, mso: F, bodyToMso: b2m, bs: WIRES.bs, mpb: WIRES.mpb, sheathMid: WIRES.mid, fade: FADE,

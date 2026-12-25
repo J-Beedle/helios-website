@@ -2523,7 +2523,7 @@
       for (const r of sc.rovers) {
         if (hidden(r.pos)) continue;
         const w = r.wp, where = `${Math.abs(w.lat).toFixed(2)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(2)}°E`;
-        const at = r.route === "ready" ? where : r.route === "failed" ? `${where}, its landing site (its route could not be loaded)` : `${where}, its landing site (its route is loading)`;
+        const at = r.route === "ready" ? where : `${where}, its landing site (${{ failed: "its route could not be loaded", empty: "its route file has no positions" }[r.route] || "its route is loading"})`;
         marks.push({ p: r.pos, name: r.name, color: r.color, behind: false,
                      title: `${r.name} · sol ${r.sol} · ${at} · open the raw images of sol ${r.sol}`, act: open(r.name, `${r.name}'s raw images of sol ${r.sol}`) });
       }
@@ -2606,7 +2606,8 @@
       else if (sc.tianwenNote) mv += `<p class="jc-d">${sc.tianwenNote}</p>`;
       // a rover whose route (NASA's MMGIS traverse) is not in yet, or did not come
       for (const [route, one, two] of [["loading", (n) => `Loading ${n}'s route. Until then it is drawn at its landing site.`, "Loading the rovers' routes. Until then they are drawn at their landing sites."],
-                                       ["failed", (n) => `${n}'s route could not be loaded. It is drawn at its landing site.`, "The rovers' routes could not be loaded. They are drawn at their landing sites."]]) {
+                                       ["failed", (n) => `${n}'s route could not be loaded. It is drawn at its landing site.`, "The rovers' routes could not be loaded. They are drawn at their landing sites."],
+                                       ["empty", (n) => `${n}'s route file has no positions. It is drawn at its landing site.`, "The rovers' route files have no positions. They are drawn at their landing sites."]]) {
         const list = sc.rovers.filter(r => r.route === route);
         if (list.length) mv += `<p class="jc-d">${list.length > 1 ? two : one(list[0].name)}</p>`;
       }

@@ -278,5 +278,11 @@ const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,107
   yes("HiRISE: the policy allows it and its thumbnail", h && allows("img-src", h.browse) && allows("img-src", h.thumb));
   yes("the policy allows the rovers' feeds and their traverses", ["perseverance", "curiosity"].every(k => allows("connect-src", F.ROVER_FEED[k](1, 0)) && allows("connect-src", M.ROVERS[k].traverse)));
 }
-console.log(bad ? `${bad} of ${n} FAILED` : `all ${n} passed`);
-process.exit(bad ? 1 : 0);
+// A route that did not come, and a route file with no localization in it, are told apart.
+(async () => {
+  const ask = async (answer) => { M.loadTraverses(answer, { keys: ["perseverance"], again: true }); await new Promise(r => setTimeout(r, 5)); return M.scene(Date.UTC(2022, 2, 10, 12)).rovers.find(r => r.key === "perseverance").route; };
+  const file = (list) => () => Promise.resolve({ features: list });
+  ok("rovers: a route that does not come is \"failed\", an empty file \"empty\", then a full one \"ready\"", [await ask(() => Promise.reject(new Error("503"))), await ask(file([])), await ask(file([{ properties: { sol: 13, lat: 18.44, lon: 77.45, dist_total_m: 0 } }]))].join() === "failed,empty,ready" ? 0 : 1, 0, 0);
+  console.log(bad ? `${bad} of ${n} FAILED` : `all ${n} passed`);
+  process.exit(bad ? 1 : 0);
+})();
