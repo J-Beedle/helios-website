@@ -249,7 +249,7 @@
     }
     /** Works out what a montage that came in will be asked for, here and not in the next mosaic, for all its cameras at once: its dark level (`darkOf`),
      *  and a THEMIS camera's signs (25 ms a camera-hour), unless the hour's verdicts are in and have one of that camera. */
-    function ready(m, c, lookup, hour) {
+    function workOut(m, c, lookup, hour) {
       darkOf(m, c.net, lookup);
       const block = clouds.get(hour);
       if (m && lookup && c.net === "themis" && !(block && verdictOf(c, block, 30))) signsOf(m, c, lookup, hour);
@@ -802,7 +802,7 @@
                 return;
               }
               const m = SM().montagePixels(px.rgba, px.w, px.h, w.c.net);
-              if (m) { m.tag = px.tag; m.at = px.at ?? Date.now(); storeMontage(w.key, m); ready(m, w.c, lookups.get(`${camKey(w.c)}|${w.day}`), w.h); }
+              if (m) { m.tag = px.tag; m.at = px.at ?? Date.now(); storeMontage(w.key, m); workOut(m, w.c, lookups.get(`${camKey(w.c)}|${w.day}`), w.h); }
               bump();
             }).catch(() => { if (montageAsk.get(w.key) === ac) montageAsk.delete(w.key); have.again = Date.now() + MONTAGE_RETRY; });
             continue;
@@ -825,7 +825,7 @@
               bump(); return;
             }
             const m = SM().montagePixels(px.rgba, px.w, px.h, w.c.net);
-            if (m) { m.tag = px.tag; m.at = px.at ?? Date.now(); storeMontage(w.key, m); ready(m, w.c, lookups.get(`${camKey(w.c)}|${w.day}`), w.h); }
+            if (m) { m.tag = px.tag; m.at = px.at ?? Date.now(); storeMontage(w.key, m); workOut(m, w.c, lookups.get(`${camKey(w.c)}|${w.day}`), w.h); }
             bump();
           }).catch(() => {                                   // never left asked: asked again after a minute
             if (montageAsk.get(w.key) === ac) montageAsk.delete(w.key);
@@ -851,7 +851,7 @@
           if (l) {
             lookups.set(k, l); lookupMiss.delete(k); lookupNone.delete(k);
             // the dark levels of its montages already in hand, here and not all cameras' at once in the next mosaic (190 ms)
-            for (const [mk, m] of montages) if (mk.startsWith(`${camKey(c)}|`) && Math.floor(+mk.split("|")[1] / DAY) * DAY === day) ready(m, c, l, +mk.split("|")[1]);
+            for (const [mk, m] of montages) if (mk.startsWith(`${camKey(c)}|`) && Math.floor(+mk.split("|")[1] / DAY) * DAY === day) workOut(m, c, l, +mk.split("|")[1]);
           } else { lookupMiss.set(k, Date.now() + LOOKUP_NOT_FOUND); lookupNone.add(k); }
           bump();
         }, () => { lookupAsk.delete(k); lookupMiss.set(k, Date.now() + LOOKUP_RETRY); bump(); });
