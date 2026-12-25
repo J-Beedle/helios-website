@@ -2442,6 +2442,7 @@
     messenger: { name: "MESSENGER", col: "#ffc857", mission: "messenger", family: ["messenger"] },   // the Mercury view's MESSENGER
     // the Mars view's imagery craft (MarsWindow), in Helios's MarsScene colors
     mro: { name: "MRO", col: "#b7e07a", mission: "mro", family: ["mro"] },
+    tianwen1: { name: "Tianwen-1", col: "#ff6f91", mission: "tianwen1", family: ["tianwen1"] },   // its position and orbit; its MOMAG data window is the Mac app's
     perseverance: { name: "Perseverance", col: "#5ce1e6", mission: "perseverance", family: ["perseverance"] },
     curiosity: { name: "Curiosity", col: "#ffc061", mission: "curiosity", family: ["curiosity"] },
   });
@@ -4142,7 +4143,7 @@
                       ["rbsp", "Van Allen Probes"], ["geotail", "Geotail"], ["tracers", "TRACERS"], ["sdo", "SDO"]]],
       ["L1", [["ace", "ACE"], ["wind", "Wind"], ["dscovr", "DSCOVR"], ["imap", "IMAP"], ["solar1", "SOLAR-1"]]],
       ["Heliosphere", [["psp", "Parker Solar Probe"], ["solo", "Solar Orbiter"], ...(window.Mercury ? [["bepi", "BepiColombo"]] : []), ["stereo", "STEREO"], ...(window.Jupiter ? [["juno", "Juno"]] : []), ["maven", "MAVEN"]]],
-      ["At the planets", [...(window.Mars ? [["mro", "MRO"], ["perseverance", "Perseverance"], ["curiosity", "Curiosity"]] : []), ...(window.Mercury ? [["messenger", "MESSENGER"]] : [])]],
+      ["At the planets", [...(window.Mars ? [["mro", "MRO"], ["tianwen1", "Tianwen-1"], ["perseverance", "Perseverance"], ["curiosity", "Curiosity"]] : []), ...(window.Mercury ? [["messenger", "MESSENGER"]] : [])]],
       ...(window.Heliosphere ? [["Interstellar", [["voyager", "Voyager"], ["newHorizons", "New Horizons"], ["pioneer", "Pioneer"]]]] : []),
     ];
     const OFFERED = MISSIONS.flatMap(([, ms]) => ms.map(([k]) => k));
@@ -4700,7 +4701,7 @@
         if (NOWM) { const k = representative(name); if (k && nowOK(k)) open(k, scrubbed ? t : null); else nowNote(name); return true; }
         const key = representative(name);
         // live: a craft that is drawn but has no window here says so; the view's own fallback names the old demo's three craft
-        if (!key && LIVE) { scene.say(`${name}'s data window is in the Helios app. Helios Live draws its orbit only, for now.`); return true; }
+        if (!key && LIVE) { scene.say(`${name}'s data window is in the Helios app. Helios Live draws its position and orbit only, for now.`); return true; }
         if (!key) return false;
         open(key, scrubbed ? t : null);
         if (!LIVE && name !== CRAFT[key].name && key !== "sdo") scene.say(`${name}'s data are in Helios; the demo opens ${CRAFT[key].name}, its ${key === "tha" ? "THEMIS" : "Cluster"} example.`);
@@ -5083,7 +5084,7 @@
     const d = new Date(T0 + 7200e3);
     return LIVE ? { sun: null, sunDisc: sunDisc(), belts: "assets/data/belts.json", day: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`, sky: SRC.sky, leoZoom: true, plainWheel: APP, sunClick: true,
                    epochMs: (t) => T0 + t * 1000, heliosphere: "assets/data/heliosphere.json?v=1", jupiter: "assets/data/jupiter.json?v=1",   // the Interstellar rung (js/heliosphere.js)
-                   mars: "assets/data/mars.json?v=1", mavenTrack, mro: "assets/data/mro/", marsJson: SRC.json,   // the Mars rung (js/mars.js)
+                   mars: "assets/data/mars.json?v=1", mavenTrack, mro: "assets/data/mro/", tianwen: "assets/data/tianwen1/", marsJson: SRC.json,   // the Mars rung (js/mars.js)
                    mercury: "assets/data/mercury.json?v=1", ...(SRC.amda ? { messengerTrack } : {}),       // the Mercury rung (js/mercury.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=40" } } : {};

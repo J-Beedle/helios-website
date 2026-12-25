@@ -14,9 +14,10 @@
    - The boundaries: the standoffs and terminator radii the papers and Helios's MarsBoundariesTests give (docs/MARS.md §2.2).
    - MRO (read 2026-12-21): the bundled 6-hour table in assets/data/mro/, flown to Horizons' 5-minute states on five days.
    - The rovers: their sols and LMST against the stamps on NASA's raw images, and the traverse lookup.
+   - Tianwen-1 (read 2026-12-21): the bundled daily orbits in assets/data/tianwen1/ against the MOMAG team's positions.
    - The gravity field: the flights' acceleration less Mars's mass and the Sun, against the gradient of a potential written
      here from JGMRO_120F's normalized coefficients, at several altitudes, latitudes and turns of Mars.
-   Each tolerance is the accuracy the page claims (app.html: Phobos 0.4 km, Deimos 0.2 km, MRO 3 km). */
+   Each tolerance is the accuracy the page claims (app.html: Phobos 0.4 km, Deimos 0.2 km, MRO 3 km, Tianwen-1 10 km). */
 const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
 (0, eval)(fs.readFileSync(path.join(root, "js/mars.js"), "utf8"));
 const M = globalThis.Mars;
@@ -122,6 +123,52 @@ ok("traverse: sol 2 has no localization", M.waypoint("curiosity", 2) === null ? 
 ok("traverse: sol 19 is the sol-3 localization", M.waypoint("curiosity", 19).sol, 3, 0);
 ok("traverse: sol 25 is the sol-20 localization", M.waypoint("curiosity", 25).sol, 20, 0);
 ok("traverse: a latitude past 90° is dropped", M.waypoint("curiosity", 10).sol, 3, 0);
+// Tianwen-1: assets/data/tianwen1/ against positions in the Tianwen-1/MOMAG team's 1-Hz day files (University of Science
+// and Technology of China; Wang et al. 2023, Zou et al. 2023, Wang et al. 2024), every 4 hours of four days that the
+// tables were not fitted to (they use each day's first minutes): [UT ms, x, y, z km], MSO. The 2022 files give Mars radii
+// to three decimals, so those are good to 3 km. TW_EXT: every periapsis and apoapsis of the same four days, where the
+// altitude is least and most, [UT ms, altitude km] (|r| − 3389.5 km; the 2022 files' R_M taken as 3389.5 km).
+const TW = [[1643594400519,-3836.9,-3498.0,-12751.3],[1643608800519,-3267.5,-8351.7,-986.3],[1643623200373,-2216.7,400.0,-11778.5],[1643637600373,-4755.5,-9290.6,-6480.7],[1643652000222,3.4,4047.1,-7470.5],[1643666400222,-4999.5,-7748.4,-10378.6],[1654826400611,-11324.3,1552.4,7501.0],[1654840800453,450.8,1047.4,-4538.5],[1654855200298,-13080.1,2918.4,4579.2],[1654869600298,1050.7,-1871.0,5850.3],[1654884000140,-12663.2,3809.8,901.6],[1654898400140,-5531.7,-606.7,9063.5],[1716170400737,-4847.2,-3883.4,12728.8],[1716184800557,463.2,-6386.8,-831.2],[1716199200413,-4772.3,-82.4,12301.4],[1716213600327,-1959.9,-9075.0,5465.5],[1716228000239,-3684.7,3676.8,9336.4],[1716242400150,-3722.4,-7985.7,9879.6],[1749952800192,-3688.5,-94.4,-8461.4],[1749967200115,-10695.5,-9831.1,-820.1],[1749981600038,-2558.5,735.3,-7846.5],[1749996000461,-11009.1,-9791.9,-1500.0],[1750010400380,-1319.5,1551.8,-6952.7],[1750024800300,-11260.2,-9700.4,-2166.4]];
+const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,10752.2],[1643630199373,266.2],[1643643002222,10748.8],[1643655672222,266.9],[1643668451074,10752.7],
+  [1654829279453,10792.6],[1654841963453,228.9],[1654854751298,10790.4],[1654867447298,229.0],[1654880187140,10792.4],[1654892935140,228.5],
+  [1716169765745,10799.3],[1716182515585,223.7],[1716195262437,10799.9],[1716208013360,224.3],[1716220758283,10798.1],[1716233506205,223.5],[1716246254283,10800.5],
+  [1749956878170,277.8],[1749970938095,11951.7],[1749985003020,277.5],[1749999058444,11947.6],[1750013119365,278.1],[1750027174287,11946.5]];
+{
+  const dir = path.join(root, "assets/data/tianwen1"), idx = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8"));
+  M.useTianwen(idx, Object.fromEntries(idx.years.map(y => [y, JSON.parse(fs.readFileSync(path.join(dir, `${y}.json`), "utf8"))])));
+  for (const [t, ...p] of TW) { const s = M.tianwen(t); ok(`Tianwen-1 ${new Date(t).toISOString().slice(0, 16)} from the MOMAG file's position`, s ? len(sub(M.components(M.mso(t), s.r), p)) : NaN, 0, 10, " km"); }
+  for (const [t, h] of TW_EXT) { const s = M.tianwen(t); ok(`Tianwen-1 ${new Date(t).toISOString().slice(0, 16)} ${h < 1000 ? "periapsis" : "apoapsis"} altitude`, s ? len(s.r) - M.RM : NaN, h, 10, " km"); }
+  const says = (t, re) => M.tianwen(t) === null && re.test(M.tianwenAbsence(t)) ? 0 : 1;
+  ok("Tianwen-1: nothing before the first file", says(Date.UTC(2021, 10, 1), /begin on 2021-11-16\./), 0, 0);
+  ok("Tianwen-1: no file while MOMAG was off (2023-01-10)", says(Date.UTC(2023, 0, 10), /^The MOMAG team has no file for this day\.$/), 0, 0);
+  ok("Tianwen-1: a file that starts without positions (2022-01-09)", says(Date.UTC(2022, 0, 9, 12), /^Tianwen-1 is left out on this day: its MOMAG file starts without positions\.$/), 0, 0);
+  ok("Tianwen-1: after the last orbit (2026-06-01)", says(Date.UTC(2026, 5, 1), new RegExp(`^The page's Tianwen-1 orbits end on 2025-12-17\\. MOMAG's files for 2026-04-24 to 2026-06-30 arrive empty \\(checked ${idx.read}\\)\\.$`)), 0, 0);
+  ok("Tianwen-1: just after the last orbit (2025-12-18 00:00:30)", says(Date.UTC(2025, 11, 18, 0, 0, 30), /end on 2025-12-17\./), 0, 0);
+  ok("Tianwen-1: 2023-12-15 (a 0.937-s time tag in its first minutes) has an orbit", M.tianwen(Date.UTC(2023, 11, 15, 12)) ? 0 : 1, 0, 0);
+  ok("Tianwen-1: 2022-08-08 (jumps just over 3 m/s, no maneuver) is flown", M.tianwen(Date.UTC(2022, 7, 8, 12)) ? 0 : 1, 0, 0);
+  { // on its own orbit, which runs into 2022-08-09's row without a step (2022-08-07's carried on missed it by 3.6 km)
+    const y = JSON.parse(fs.readFileSync(path.join(dir, "2022.json"), "utf8")), k = y.t.findIndex(t => new Date(y.t0 + t * 1000).toISOString().startsWith("2022-08-09"));
+    const t = y.t0 + y.t[k] * 1000, a = M.tianwen(t - 1), b = M.tianwen(t + 1);
+    ok("Tianwen-1: the step where 2022-08-09's row takes over", a && b ? len(sub(a.r, b.r)) : NaN, 0, 1, " km");
+  }
+  ok("Tianwen-1: drawn from the first positions after a gap (2023-12-16 00:01)", M.tianwen(Date.UTC(2023, 11, 16, 0, 1)) ? 0 : 1, 0, 0);
+  ok("Tianwen-1: a day whose file begins late (2024-02-08 12:00)", says(Date.UTC(2024, 1, 8, 12), /^Tianwen-1's positions in MOMAG's file for this day begin at \d\d:\d\d UTC\.$/), 0, 0);
+  { // New Year with the year before's table still loading, then failed: not "no file"
+    const y25 = JSON.parse(fs.readFileSync(path.join(dir, "2025.json"), "utf8"));
+    M.useTianwen(idx, { 2025: y25 });
+    const t = Date.UTC(2025, 0, 1, 0, 1);
+    M.tianwenYears[2024] = { loading: true };
+    ok("Tianwen-1: 2025-01-01 00:01 while 2024's table loads", says(t, /^Loading Tianwen-1's orbit…$/), 0, 0);
+    M.tianwenYears[2024] = { failed: true };
+    ok("Tianwen-1: 2025-01-01 00:01 when 2024's table failed", says(t, /^Tianwen-1's orbit table could not be loaded\.$/), 0, 0);
+    M.useTianwen(idx, Object.fromEntries(idx.years.map(y => [y, JSON.parse(fs.readFileSync(path.join(dir, `${y}.json`), "utf8"))])));
+  }
+  // in orbit: above the surface, and under the highest point of its remote-sensing orbit, through every table day
+  let lo = Infinity, hi = 0, none = 0, tried = 0;
+  for (let t = Date.UTC(2021, 10, 17); t < Date.UTC(2025, 11, 17); t += 37.3 * 3600e3) { const s = M.tianwen(t); tried++; if (!s) { none++; continue; } const h = len(s.r) - M.RM; lo = Math.min(lo, h); hi = Math.max(hi, h); }
+  ok("Tianwen-1: lowest altitude over the tables", lo, 270, 90, " km"); ok("Tianwen-1: highest altitude over the tables", hi, 11500, 1000, " km");
+  console.log(`     (${tried - none} of ${tried} moments have a position)`);
+}
 // The gravity field: M.accel less Mars's mass (MU) and the Sun's pull as felt about Mars, against a central-difference
 // gradient of the degree-2-to-4 potential U = μ/r Σ (R/r)ⁿ P̄ₙₘ(sin φ)(C̄ₙₘ cos mλ + S̄ₙₘ sin mλ), written here: JGMRO_120F's
 // normalized coefficients (jgmro_120f_sha.tab, R 3396 km), Legendre functions from Rodrigues' formula, and the body frame
