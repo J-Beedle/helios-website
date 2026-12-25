@@ -1,5 +1,5 @@
 {
- "source": "JPL Horizons, read 2026-12-21: state vectors of the Mars Reconnaissance Orbiter (-74) about Mars's center (500@499), ecliptic of J2000, km and km/s, TIME_TYPE=UT, geometric, every 6 hours, from MRO Navigation's reconstructions; after 2026-12-06 a planning prediction. Written by tools/mro_data.js.",
+ "source": "JPL Horizons, read 2026-12-25: state vectors of the Mars Reconnaissance Orbiter (-74) about Mars's center (500@499), ecliptic of J2000, km and km/s, TIME_TYPE=UT, geometric, every 6 hours, from MRO Navigation's reconstructions; after 2026-12-22 a planning prediction. Written by tools/mro_data.js.",
  "query": {
   "COMMAND": "'-74'",
   "EPHEM_TYPE": "VECTORS",
@@ -11,8 +11,8 @@
   "STEP_SIZE": "'360 m'"
  },
  "first": "2006-03-11 00:00",
- "last": "2027-01-04 06:00",
- "predictedAfter": "2026-12-06",
+ "last": "2027-05-07 12:00",
+ "predictedAfter": "2026-12-22",
  "years": [
   2006,
   2007,
