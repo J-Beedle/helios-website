@@ -2776,8 +2776,13 @@
   }
   function nearest(t, x) { let b = 0; for (let i = 1; i < t.length; i++) if (Math.abs(t[i] - x) < Math.abs(t[b] - x)) b = i; return b; }
 
+  /** What the present needs from NOAA to open: `p`, or `none` once NOAA has refused it or has been silent for PRESENT. hso-now.js goes on asking and
+   *  draws the boundaries again when the wind is in. (2026-12-22: with every request to NOAA refused, the present did not open at all.) */
+  const PRESENT = 10e3, NOW_WIND = "Real-time solar wind (NOAA SWPC RTSW)";
+  const within = (p, none) => Promise.race([p, sleep(PRESENT).then(() => none)]).catch(() => none);
+
   async function context() {
-    const [[m1], omni] = await Promise.all([mec(), NOW ? track("Real-time solar wind (NOAA SWPC RTSW)", window.HSO_NOW.wind())
+    const [[m1], omni] = await Promise.all([mec(), NOW ? within(track(NOW_WIND, window.HSO_NOW.wind()), { t: new Float32Array(0), cols: {} })
       : track("OMNI solar wind", hapi("OMNI_HRO_1MIN",
       ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"], T0 - 3600e3, T0 + (SPAN + 3600) * 1000))]);
     if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC (from 2015-09-01) nor SSCWeb has any. MMS launched in March 2015.");
@@ -2829,7 +2834,7 @@
    *  OMNI's 1-min AL_INDEX over the hour centered on it (≥ 30 valid minutes; HRO2, then HRO). */
   async function auroralDriver() {
     if (NOW) {                                               // the present: NOAA's Kp (hso-now.js); no real-time AL here
-      const k = await window.HSO_NOW.kp().catch(() => null);
+      const k = await within(track("Kp (NOAA SWPC)", window.HSO_NOW.kp().then((v) => { if (!v) throw new Error("NOAA SWPC's Kp did not load"); return v; })), null);
       return { kp: k ? k.kp : null, al: null, nowSrc: k ? k.src : null };
     }
     const [k, al2, al1] = await Promise.all([
@@ -2853,7 +2858,8 @@
   }
   async function scene() {
     const keoP = track("All-sky imager keograms (UCalgary)", keogramLists()).catch(() => ({}));
-    const driverP = track(NOW ? "Kp (NOAA SWPC)" : "Kp (OMNI2) and AL (OMNI)", auroralDriver()).catch(() => ({ kp: null, al: null }));
+    // (the present's Kp is on the data list by itself, above: here it would be ticked as loaded when it was not)
+    const driverP = (NOW ? auroralDriver() : track("Kp (OMNI2) and AL (OMNI)", auroralDriver())).catch(() => ({ kp: null, al: null }));
     // STEREO-A on the Sun rung: CDAWeb's hourly heliocentric position (COHOWeb's HELIO1HR: distance and Solar Ecliptic
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
@@ -3447,6 +3453,8 @@
     get bytes() { return bytes; },
     /** How many fetches have begun, and the list of them: a data window's loading card shows those begun after it opened. */
     get taskSeq() { return taskN; }, tasks: taskList,
+    /** hso-now.js, when a feed the data list has as failed came at a later try. */
+    report: (label, status) => { if (tasks.has(label)) { tasks.set(label, status); emit(); } },
     load: () => context(),
     craft: (n) => (craftCache[n] = craftCache[n] || mms(n)),
     /** Whether an MMS probe's data began before its window opened (an address that opens it: see below). */

@@ -268,6 +268,7 @@
         const n = newestRow();
         if (!n) throw new Error("no active-source rows");
         pushWind();
+        if (state.rtsw.fails && window.HSO_SOURCE) window.HSO_SOURCE.report("Real-time solar wind (NOAA SWPC RTSW)", "ok");   // it came at a later try
         return n.t;
       } },
     eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, stale: 3 * 3600e3,
