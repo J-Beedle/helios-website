@@ -2442,7 +2442,7 @@
     messenger: { name: "MESSENGER", col: "#ffc857", mission: "messenger", family: ["messenger"] },   // the Mercury view's MESSENGER
     // the Mars view's imagery craft (MarsWindow), in Helios's MarsScene colors
     mro: { name: "MRO", col: "#b7e07a", mission: "mro", family: ["mro"] },
-    tianwen1: { name: "Tianwen-1", col: "#ff6f91", mission: "tianwen1", family: ["tianwen1"] },   // its position and orbit; its MOMAG data window is the Mac app's
+    tianwen1: { name: "Tianwen-1", col: "#ff6f91", mission: "tianwen1", family: ["tianwen1"], noWindow: true },   // its position and orbit; its MOMAG data window is the Mac app's
     perseverance: { name: "Perseverance", col: "#5ce1e6", mission: "perseverance", family: ["perseverance"] },
     curiosity: { name: "Curiosity", col: "#ffc061", mission: "curiosity", family: ["curiosity"] },
   });
@@ -5120,7 +5120,7 @@
       for (const k of (new URLSearchParams(location.search).get("open") || "").split(",").filter(Boolean).slice(0, 6)) {
         const key = /^\d$/.test(k) ? +k : k;
         if (typeof key === "number" && D.m.event.noMMS) continue;   // before MMS: no MMS windows
-        if (Object.hasOwn(CRAFT, key) || (Object.hasOwn(PANELS, key) && window.CORONA)) open(key);
+        if ((Object.hasOwn(CRAFT, key) && !CRAFT[key].noWindow) || (Object.hasOwn(PANELS, key) && window.CORONA)) open(key);
       }
       // ?keogram=<site>: a click on a keogram beyond the loaded timeline moved the page's time; its window opens again
       // (Helios keeps the window when it loads a track around that instant). Read once, then taken off the address.
@@ -5209,7 +5209,7 @@
     const q = new URLSearchParams(location.search), key = /^\d$/.test(SOLO) ? +SOLO : SOLO;
     document.body.classList.add("solo");
     if (SOLO === "hso") { document.body.classList.add("solo-hso"); return false; }
-    if (!Object.hasOwn(CRAFT, key) || key === "sdo" || MARS_WIN.has(key)) return false;   // a key from the URL: only the table's own data windows
+    if (!Object.hasOwn(CRAFT, key) || CRAFT[key].noWindow || key === "sdo" || MARS_WIN.has(key)) return false;   // a key from the URL: only the table's own data windows
     document.body.classList.add("solo-win");
     const el = document.createElement("div");
     el.setAttribute("role", "region");

@@ -276,6 +276,15 @@ const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,107
   const g = F.parseHirise({ ODEResults: { Products: { Product: [{ pdsid: "ESP_073220_2585_RED", Observation_time: "2022-03-10T16:00:00.000", Product_files: { Product_file: [".NOMAP.browse.jpg", ".browse.jpg", ".NOMAP.thumb.jpg", ".thumb.jpg"].map(s => ({ URL: R + s })) } }] } } })[0];
   same("HiRISE: the small thumbnail before the unprojected one", g && `${g.thumb} ${g.browse}`, `${R}.thumb.jpg ${R}.browse.jpg`);
   yes("HiRISE: the policy allows it and its thumbnail", h && allows("img-src", h.browse) && allows("img-src", h.thumb));
+  // Tianwen-1 has an orbit here and no window: ?open=tianwen1 and ?solo=tianwen1 open the page as if it were not named.
+  const opens = /\n\s*if \((.+)\) open\(key\);\n/.exec(src), none = /\n\s*if \((!Object\.hasOwn\(CRAFT, key\).+)\) return false;/.exec(src);
+  yes("addresses: the two guards are found in js/hso.js", opens && none);
+  if (opens && none) {
+    const entry = (k) => new Function(`return ${new RegExp(`\\n    ${k}: (\\{.+?\\}),`).exec(src)[1]}`)(), CRAFT = { mro: entry("mro"), tianwen1: entry("tianwen1"), maven: { mission: "maven" } };
+    const by = (cond, k) => !!new Function("CRAFT", "PANELS", "MARS_WIN", "window", "key", `return ${cond}`)(CRAFT, {}, new Set(["mro"]), {}, k);
+    same("addresses: ?open= opens MRO and MAVEN, not Tianwen-1 or a name it does not know", ["mro", "maven", "tianwen1", "toString"].map(k => by(opens[1], k)).join(), "true,true,false,false");
+    same("addresses: ?solo= gives MAVEN a tab of its own, not MRO or Tianwen-1", ["maven", "mro", "tianwen1"].map(k => !by(none[1], k)).join(), "true,false,false");
+  }
   yes("the policy allows the rovers' feeds and their traverses", ["perseverance", "curiosity"].every(k => allows("connect-src", F.ROVER_FEED[k](1, 0)) && allows("connect-src", M.ROVERS[k].traverse)));
 }
 // A route that did not come, and a route file with no localization in it, are told apart.
