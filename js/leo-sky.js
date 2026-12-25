@@ -988,9 +988,10 @@
         const over = sum == null || !own ? 0 : memo(`${camKey(i.c)}|overcast|${i.montage.n || ""}`, () => S.overcastAt(own, tileOf(k), minute, i.lookup, ["themis", i.c.site], skyOver(i.lookup, t).moon));
         return { sum, over, by: sum == null ? 1 : Math.max(over, 1 - S.rise(...S.SIGNS_KEEP, sum)) };
       });
-      // Without a verdict, all of a white-light camera's light stays under S.UNJUDGED_TOP, whatever its signs, and what of a color camera's has not
-      // aurora's color (`free` in `lightOf`). The shader holds it
-      const capOf = (k) => (inputs[k].c.net !== "rego" && !cloud[k].known ? S.UNJUDGED_TOP : 0);
+      // Without a verdict, all of a white-light camera's light stays under S.UNJUDGED_TOP, whatever its signs, all of a REGO camera's, and what of a
+      // color camera's has not aurora's color (`free` in `lightOf`). The shader holds it. (Until 2026-12-25 REGO had no cap: the Moon's star in RESU's
+      // lens was drawn at full brightness and not named, 2026-12-24 07:30 UT)
+      const capOf = (k) => (cloud[k].known ? 0 : inputs[k].c.net === "rego" ? S.UNJUDGED_RED : S.UNJUDGED_TOP);
       // Whose light alone is worked out: every camera's with only the light drawn, and in the whole pictures every color camera's where one has no verdict.
       // There it says where that one's picture may go past the cap (`wholeOf`); the others' tell how bright light must be for that
       const unjudged = inputs.some((i, k) => colorNet(i.c.net) && !!i.montage && capOf(k) > 0), alone = inputs.map(i => light || (unjudged && colorNet(i.c.net) && !!i.montage));
@@ -1164,7 +1165,7 @@
         + `${alone[k] || !cloud[k].known ? "" : "k"}${i.pending ? "p" : ""}${i.cal ? "C" : ""}${conds[k]}${skies[k].condition}${i.scale ? `s${i.scale.id}` : ""}`).join(",");
       if (key === mosaicKey) { work.open = false; return; }
       const summary = { time: stamp, raw: 0, montage: 0, drawn: {}, themisTiles: 0, themisLow: null, themisHigh: null,
-                        regoScale: null, regoRayleighs: false, regoOffScale: 0, regoEarly: [], cloudy: [], moonlit: [], moonUp: [], saturated: [], brightSky: [], glow: [], dusk: [], town: [], fog: [], either: [], maybe: [], hued: [], hazy: [], few: [], unjudged: 0, pressed: [], notes: {}, own: [], classified: 0, moonLit: moonNow.lit, eclipse: moonNow.eclipse, light };
+                        regoScale: null, regoRayleighs: false, regoOffScale: 0, regoEarly: [], cloudy: [], moonlit: [], moonUp: [], saturated: [], brightSky: [], glow: [], dusk: [], town: [], fog: [], either: [], maybe: [], hued: [], hazy: [], few: [], red: [], unjudged: 0, pressed: [], notes: {}, own: [], classified: 0, moonLit: moonNow.lit, eclipse: moonNow.eclipse, light };
       if (!inputs.length) { mosaicKey = key; mosaic = { cams: [], summary, line }; work.open = false; return; }
       const raws = new Map();
       inputs.forEach((i, k) => {
@@ -1297,13 +1298,14 @@
         if (skies[k].note) summary.notes[site] = skies[k].note;
         if (skies[k].classified) summary.classified++;
       };
-      /** Names camera k, drawn as `cam`, where it has no verdict and its light shows on the map: a white-light one whatever its signs say, a color one
+      /** Names camera k, drawn as `cam`, where it has no verdict and its light shows on the map: a white-light one whatever its signs say, a REGO one too, a color one
        *  for what has not aurora's color, and one with aurora's color alone as that. */
       const nameUnjudged = (k, cam) => {
         const site = inputs[k].c.site, n = inputs[k].c.net, L = raws.get(k) || litTiles.get(k) || tiles.get(k) || {}, had = ["town", "saturated", "brightSky", "hazy"].some(x => summary[x].includes(site));
         if (!cam.cap || had) return;
         const shows = (unjudged) => { const x = S.brightestDrawn(cam.image, cam.lookup, Object.assign({ unjudged }, cam.drawn)); return x.wide >= NAMED_FROM[unjudged ? "fringe" : "wide"] || x.spot >= NAMED_FROM.spot || (!unjudged && x.most >= NAMED_FROM.most); };
-        if (n === "themis") { summary.unjudged++; if (shows(false)) { summary[light && L.lamp === "fog" ? "fog" : "either"].push(site); if (!light || !L.lamp) summary.pressed.push(site); } }
+        if (n === "rego") { summary.unjudged++; if (shows(false)) summary.red.push(site); }
+        else if (n === "themis") { summary.unjudged++; if (shows(false)) { summary[light && L.lamp === "fog" ? "fog" : "either"].push(site); if (!light || !L.lamp) summary.pressed.push(site); } }
         else if (!light) { if (shows(false)) { summary.maybe.push(site); summary.pressed.push(site); } }
         else if (L.lamp) { if (!L.asked || shows(false)) summary[L.lamp].push(site); }
         else if (shows(!L.maybe)) { summary.maybe.push(site); if (!L.maybe) summary.pressed.push(site); }
@@ -1402,6 +1404,7 @@
       for (const site of summary.fog) say(site, `Its light at ${hhmm(stamp)} UT looks like cloud, haze or snow on the dome, by its brightness, its color or how it moves. It is drawn dim, under its neighbors.`);
       for (const site of summary.either) say(site, `Its light at ${hhmm(stamp)} UT may be cloud or aurora. Its pictures do not tell the two apart. It is drawn dim${summary.pressed.includes(site) ? "" : ", under its neighbors"}.`);
       for (const site of summary.maybe) say(site, summary.pressed.includes(site) ? `Some of its light at ${hhmm(stamp)} UT does not have aurora's color and may be cloud. That part is drawn less bright.` : `Its light at ${hhmm(stamp)} UT may be cloud. It is drawn less bright.`);
+      for (const site of summary.red) say(site, `The page has no cloud verdict near ${hhmm(stamp)} UT. The red line alone does not tell aurora from cloud, moonlight or twilight. Its light is drawn dim.`);
       for (const site of summary.few) say(site, `No light is drawn from it at ${hhmm(stamp)} UT: it has too few pictures yet to know its dark sky by, or they are too dark to measure.`);
       for (const site of summary.glow) say(site, `A steady glow over the whole sky at ${hhmm(stamp)} UT, as from town light, haze or snow on the dome, is taken out. Only what changes is drawn.`);
       for (const [k, i] of inputs.entries()) if (light && summary.dusk.includes(i.c.site)) say(i.c.site, `Twilight at ${hhmm(stamp)} UT: the Sun is ${Math.round(-lamps[k].sun)}° below the horizon. Light that twilight could be is left out.`);
@@ -1418,7 +1421,7 @@
       const l = i.lookup, h = l.altitudeKm, b = S.basis(l.siteLatDeg, l.siteLonDeg);
       const g = S.gammaMax(l.minElevationDeg, h), layer = S.cameraLayer(line === "all" ? "themis" : i.c.net, condition);
       return { network: i.c.net, site: i.c.site, lookup: l, image, layer, order, condition, fullScale, softening, cap,
-               drawn: { moon: moon && moon.m, glare: moon ? moon.w : 0, around: moon ? moon.around : [], floors: floor, full: fullScale, softening, gain, cap, color: palette === 2 },
+               drawn: { moon: moon && moon.m, glare: moon ? moon.w : 0, around: moon ? moon.around : [], floors: floor, full: fullScale, softening, gain, cap, color: palette === 2, heat: palette === 1 },
                k: [[...b.s, Math.cos(g)], [...b.e, 1 / Math.sin(g)], [...b.n, R_E / (R_E + h)],
                    [0, 0, 1 / Math.max(1e-9, fullScale), palette], [0, 0, TABLE_ROW[i.c.net], layer],
                    [softening > 0 ? fullScale / softening : 0, S.blendTau(h), S.edgeFade(h), g], moon ? [...moon.m, moon.w] : [0, 0, 1, 0], ...dark, [gain, good, rim, cap],
@@ -1508,10 +1511,12 @@
       if (line === "all" && m && m.themisHigh != null) scale = `THEMIS: white is ${Math.round(m.themisHigh)} counts ${above}${theirs(false)}${rough}` + (m.drawn.trexRGB || m.drawn.smile ? `\n${color}` : "");
       else if (line === "all" && m && (m.drawn.trexRGB || m.drawn.smile)) scale = color;
       else if (line === "red" && m) {
-        if (m.regoRayleighs) scale = `Full brightness is ${Math.round(m.regoScale ?? 5000)} R${lit ? " above the dark sky" : ""}${theirs(false)}` + (m.regoOffScale > 0 ? ` · ${m.regoOffScale} not calibrated` : "")
+        const held = m.unjudged > 0 ? `; without a cloud verdict, light stays under ${Math.round(100 * SM().UNJUDGED_TOP)} % of full red` : "";
+        if (m.regoRayleighs) scale = `Full brightness is ${Math.round(m.regoScale ?? 5000)} R${lit ? " above the dark sky" : ""}${theirs(false)}${held}` + (m.regoOffScale > 0 ? ` · ${m.regoOffScale} not calibrated` : "")
           + (m.regoEarly && m.regoEarly.length ? " · " + m.regoEarly.map(e => `${e.site.toUpperCase()} uses its first calibration (${e.from.slice(0, 4)}-${e.from.slice(4, 6)}-${e.from.slice(6)})`).join(" · ") : "");
-        else if (m.regoScale != null) scale = `Full brightness is ${Math.round(m.regoScale)} counts ${above}${theirs(false)}`;
-        else if (lit && m.drawn.rego) scale = `Montage tiles: full brightness is ${Math.round(m.regoTileTop)} above the dark sky, on the pictures' 0–255 scale`;
+        else if (m.regoScale != null) scale = `Full brightness is ${Math.round(m.regoScale)} counts ${above}${theirs(false)}${held}`;
+        else if (lit && m.drawn.rego) scale = `Montage tiles: full brightness is ${Math.round(m.regoTileTop)} above the dark sky, on the pictures' 0–255 scale${held}`;
+        else scale += held;
       } else if (line === "white" && m && m.themisHigh != null) scale = `White is ${Math.round(m.themisHigh)} counts ${above}${theirs(false)}${rough}`;
       // the scale's ramp: gray for white light, gist_heat for the red line, none for true color
       const ramp = line === "red" ? "heat" : line === "color" || (line === "all" && m && !m.drawn.themis) ? null : "gray";
@@ -1534,6 +1539,7 @@
           + (m.fog.length ? " · Cloud, haze or snow, drawn dim: " + m.fog.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.either.length ? " · Cloud or aurora, not told apart, drawn dim: " + m.either.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.maybe.length ? " · May be cloud, drawn less bright: " + m.maybe.map(s => s.toUpperCase()).sort().join(", ") : "")
+          + (m.red.length ? " · Without a cloud verdict, drawn dim: " + m.red.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.hued.length ? " · Light of aurora's color, no cloud verdict: " + m.hued.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.hazy.length ? " · Mostly gray or blue light, as moonlit haze is, drawn dim: " + m.hazy.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.town.length ? " · Town light, drawn dim: " + m.town.map(s => s.toUpperCase()).sort().join(", ") : "")

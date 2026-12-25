@@ -124,19 +124,23 @@
     }
     x = clamp(x, 0.0, 1.0);
     if (img.w < 0.5) return vec3(x.r);
-    // (only the light: the palette comes last, once the cameras are blended, so that a fainter red is a darker one)
-    if (img.w < 1.5) return uLight == 1 ? vec3(x.r) : heat(x.r);
+    // (REGO's palette comes after the cap: see tint)
+    if (img.w < 1.5) return vec3(x.r);
     return x;
   }
 
   // A camera's light as it is drawn there, before anything is blended. Without UCalgary's verdict it stays under the cap (SkyMosaic.UNJUDGED_TOP), pressed
   // and not cut off, by its strongest channel, so that form and hue stay (SkyMosaic.underCap): all of a white-light camera's, and of a color camera's
-  // what has not aurora's color. Where it has (SkyMosaic.auroraSpots), the picture's alpha is 2 instead of 1.
+  // what has not aurora's color. Where it has (SkyMosaic.auroraSpots), the picture's alpha is 2 instead of 1. A REGO camera's is one brightness, before its palette:
+  // its cap is lower, so that the red it is drawn in stays under the same share (SkyMosaic.UNJUDGED_RED).
   vec3 judged(vec3 c, int i, float alpha) {
     float cap = K(i, 16).w;
     if (cap <= 0.0) return c;
     return mix(c / (1.0 + max(c.r, max(c.g, c.b)) * (1.0 / cap - 1.0)), c, clamp(alpha - 1.0, 0.0, 1.0));
   }
+  // REGO's brightness in its palette, for the whole pictures, where each camera is colored by itself. (Only the light: the palette comes last, once the cameras are
+  // blended, so that a fainter red is a darker one)
+  vec3 tint(vec3 c, int i) { float w = K(i, 3).w; return w > 0.5 && w < 1.5 ? heat(c.r) : c; }
 
   // Only the light: a layer laid over what is under it. A: how far it reaches here (its cameras' edges), L: its light, cover: how
   // much of this sky it shows. What it does not show of it (the Moon's glare, the low sky) is left to the layer below.
@@ -189,7 +193,7 @@
           vec2 k = worth(i, dir), gain = K(i, 16).xy;
           moon = k.x; ex += 8.0 * log(k.x * gain.x * gain.y + 0.001); E += k.x * k.y * rim;
           col = moon * judged(gain.x * skyColor(v.rgb / v.a, i, cg, darkAt(i, apart(dir, K(i, 6).xyz))), i, v.a);
-        } else col = judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, v.a);
+        } else col = tint(judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, v.a), i);
         if (ex > m) { float r = exp(m - ex); S *= r; V *= r; M *= r; m = ex; }
         float w = exp(ex - m) * fade;
         S += w; V += w * col; M += w * moon; A = max(A, fade);
@@ -221,7 +225,7 @@
           if (best > -2.0 && !(good >= 0.33 ? had < 0.33 || cg > best : had < 0.33 && good > had)) continue;
           had = good; shows = k.x * k.y * rimAt(i, l.xy / l.z);
           pick = shows * judged(gain.x * skyColor(v.rgb / v.a, i, cg, darkAt(i, apart(dir, K(i, 6).xyz))), i, v.a);
-        } else pick = judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, v.a);
+        } else pick = tint(judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, v.a), i);
         best = cg;
         float dc = abs(dot(dnx, s.xyz)) + abs(dot(dny, s.xyz));
         aa = clamp((cg - s.w) / max(dc, 1e-7), 0.0, 1.0);

@@ -1102,9 +1102,12 @@
   const LIGHT_TOP = Object.freeze({ counts: 4000, rayleighs: 1500, color: 60, regoTile: 60 }), CLOUDY_GAIN = 0.4;
   /** Light that UCalgary's classifier has no verdict on stays under this share of full brightness: with the veil that marks a camera's sky and the night
    *  map under it, under 100 of 255. All of a white-light camera's (gray pictures do not tell cloud from aurora for certain: moonlit cloud over SNKQ was the brightest light on the
-   *  globe on 2026-12-25 at 07:48 UT), and what of a color camera's has not aurora's color (`auroraSpots`). The shader holds it, for each pixel
+   *  globe on 2026-12-25 at 07:48 UT), all of a REGO camera's (one red line has no color to tell them by: the Moon in RESU's lens was drawn at full
+   *  brightness on 2026-12-24 at 07:30 UT), and what of a color camera's has not aurora's color (`auroraSpots`). The shader holds it, for each pixel
    *  before anything is blended (js/leo-sky-gl.js `judged`), so that nothing that comes before can break it. */
   const UNJUDGED_TOP = 0.3;
+  /** REGO's palette, gist_heat, draws a brightness x at a red of HEAT_RED · x. So the cap on the brightness that keeps that red under UNJUDGED_TOP. */
+  const HEAT_RED = 1.5, UNJUDGED_RED = UNJUDGED_TOP / HEAT_RED;
   /** A brightness of 0 to 1 pressed under `cap`: x / (1 + x (1/cap − 1)). Faint light stays as it is, and brighter light is still brighter: an arc
    *  keeps its form, where one cut off at the cap would be an even patch. */
   const underCap = (x, cap = UNJUDGED_TOP) => x / (1 + x * (1 / cap - 1));
@@ -2199,7 +2202,7 @@
   }
   /** How bright a camera's light is drawn, 0 to 1, { wide: where only one in 300 of its pixels is brighter, spot: one in 1000, most: none }: as the shader draws it (js/leo-sky-gl.js), from 6° of
    *  elevation up. `floors`: its curves in the image's units (null: none taken out), `full`, `softening`, `gain`, `cap`: as `camera` in js/leo-sky.js
-   *  has them, `unjudged`: only what the cap holds, `color`: all three channels (with curves, by how many there are). */
+   *  has them, `unjudged`: only what the cap holds, `color`: all three channels (with curves, by how many there are), `heat`: in REGO's palette. */
   function brightestDrawn(image, lookup, how = {}) {
     const w = image.width, h = image.height, step = w > 128 ? 2 : 1, at = drawnAt(image, lookup, how), v = new Float32Array(Math.ceil(w / step) * Math.ceil(h / step));
     let m = 0, most = 0;
@@ -2208,7 +2211,7 @@
     return { wide: over(300), spot: over(1000), most: m < 64 ? 0 : most };
   }
   /** How bright `image` is drawn at its pixel i, 0 to 1, as a function of i (NaN off the sky and under 6° of elevation): see `brightestDrawn`. `low`: fainter low in the sky (LOW_FADE). */
-  function drawnAt(image, lookup, { moon = null, glare = 0, around = [], floors = null, full = 255, softening = 0, gain = 1, cap = 0, unjudged = false, color = !!floors && floors.length > 1, low = true } = {}) {
+  function drawnAt(image, lookup, { moon = null, glare = 0, around = [], floors = null, full = 255, softening = 0, gain = 1, cap = 0, unjudged = false, color = !!floors && floors.length > 1, heat = false, low = true } = {}) {
     const px = image.rgba, d = geometry(lookup, image.width, image.height, "directions"), chs = color ? 3 : 1, ax = moon || [0, 0, 1], span = skyFloorSpan(moon), M = SKY_FLOOR_NODES - 1, q = softening > 0 ? full / softening : 0;
     return (i) => {
       const o = 4 * i, up = d[3 * i + 2];
@@ -2218,9 +2221,9 @@
       for (let c = 0; c < chs; c++) { const f = floors && (floors[c] || floors[0]); best = Math.max(best, clamp(display((px[o + c] - (f ? f[j] * (1 - t) + f[j + 1] * t : 0)) / full, q), 0, 1)); }
       best *= gain;
       if (cap > 0) { const free = image.free ? image.free[i] : 0; best = unjudged && free >= 0.5 ? 0 : free * best + (1 - free) * underCap(best, cap); }
-      if (!floors) return best;
-      const e = Math.asin(clamp(up, -1, 1)) / DEG;
-      return best * (low ? 1 : 1 / Math.max(1e-3, rise(...LOW_FADE, e))) * worth(e, moon ? a : 180, moon ? glare : 0) * (around.length ? spared([d[3 * i], d[3 * i + 1], up], around, glare) : 1);
+      if (!floors) return heat ? Math.min(1, HEAT_RED * best) : best;
+      const e = Math.asin(clamp(up, -1, 1)) / DEG, red = heat ? (x) => Math.min(1, HEAT_RED * x) : (x) => x;
+      return red(best * (low ? 1 : 1 / Math.max(1e-3, rise(...LOW_FADE, e))) * worth(e, moon ? a : 180, moon ? glare : 0) * (around.length ? spared([d[3 * i], d[3 * i + 1], up], around, glare) : 1));
     };
   }
   /** The dark-sky curve of `image` (channel `ch`) and its levels: { floor: the curve's nodes, median: of the sky as it was
@@ -3127,7 +3130,7 @@
     extinction, themisLensResponse, viewingFactor, viewingTable, tableValue, heat, prepare, sample, sampleBlended,
     smooth, color, bilinearRGBA,
     // which cameras to fetch (Helios's SkyCoverage)
-    coveragePlan, COVERAGE_MIN_SHARE, mayBeOnScreen, montageDark, steadied, modelDark, followed, darkAt, frameDark, capDark, moonlitGray, MOONLIT_GRAY, moonlitCloud, moonlitAurora, movedMean, auroraHue, auroraSpots, wholeSpots, BRIGHT, redLine, redHeld, HUE_KEEP, HUE_LIT, UNJUDGED_TOP, underCap, tileTop, TILE_BOTTOM, auroraSigns, starPoints, starsSeen, STARS, signsSum, overcastAt, hourSigns, signsAt, SIGNS, SIGNS_KEEP, SIGNS_CENTERS, LAMPS_MOST, lessMoonlit, trueHue, rise, frameAt, moonColumn, lessBloom, lessDark, lessDusk, lessGrain, brightestDrawn, drawnAt, lampShare, grayed, withRoom, DARK_CENTERS, skyLevels, skyHigh, skyFloorSpan, SKY_FLOOR_NODES,
+    coveragePlan, COVERAGE_MIN_SHARE, mayBeOnScreen, montageDark, steadied, modelDark, followed, darkAt, frameDark, capDark, moonlitGray, MOONLIT_GRAY, moonlitCloud, moonlitAurora, movedMean, auroraHue, auroraSpots, wholeSpots, BRIGHT, redLine, redHeld, HUE_KEEP, HUE_LIT, UNJUDGED_TOP, UNJUDGED_RED, underCap, tileTop, TILE_BOTTOM, auroraSigns, starPoints, starsSeen, STARS, signsSum, overcastAt, hourSigns, signsAt, SIGNS, SIGNS_KEEP, SIGNS_CENTERS, LAMPS_MOST, lessMoonlit, trueHue, rise, frameAt, moonColumn, lessBloom, lessDark, lessDusk, lessGrain, brightestDrawn, drawnAt, lampShare, grayed, withRoom, DARK_CENTERS, skyLevels, skyHigh, skyFloorSpan, SKY_FLOOR_NODES,
     SKY, looks, nodeLooks, skyModel, skyAdds, skyMost, duskShare, duskOf, duskShape, worth, ghosts, spared, glareOf, GHOST_FADE, MOON_GLARE, MOON_LOW, LOW_FADE, DUSK_GATE, LIGHT_TOP, CLOUDY_GAIN,
     // raw-frame parsing and file choice
     gzipPayloadStart, pgmHeader, pgmLength, parseFirstPGM, headerDate, cameraRank, pickRawFile, chooseCalibration,
