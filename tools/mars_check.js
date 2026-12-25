@@ -13,7 +13,10 @@
    - Earth from Mars: Helios's docs/MARS.md values from Horizons (399 from 500@499).
    - The boundaries: the standoffs and terminator radii the papers and Helios's MarsBoundariesTests give (docs/MARS.md §2.2).
    - MRO (read 2026-12-21): the bundled 6-hour table in assets/data/mro/, flown to Horizons' 5-minute states on five days.
-   - The rovers: their sols and LMST against the stamps on NASA's raw images, and the traverse lookup. */
+   - The rovers: their sols and LMST against the stamps on NASA's raw images, and the traverse lookup.
+   - The gravity field: the flights' acceleration less Mars's mass and the Sun, against the gradient of a potential written
+     here from JGMRO_120F's normalized coefficients, at several altitudes, latitudes and turns of Mars.
+   Each tolerance is the accuracy the page claims (app.html: Phobos 0.4 km, Deimos 0.2 km, MRO 3 km). */
 const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
 (0, eval)(fs.readFileSync(path.join(root, "js/mars.js"), "utf8"));
 const M = globalThis.Mars;
@@ -26,7 +29,7 @@ const wrap = (d) => ((d + 540) % 360) - 180;
 // Horizons: [UT ms, x, y, z km] about Mars's center, ecliptic J2000
 const PHOBOS = [[1425168000000,-8274.484,-2516.3,3808.069],[1445000820000,-4159.133,7979.646,2380.512],[1498089600000,7793.415,3698.236,-3472.938],[1498096800000,-3624.554,8450.322,2385.554],[1579069800000,8091.089,2459.486,-3707.03],[1647345600000,7816.83,-2987.037,-3916.863],[1715428800000,5229.607,-7017.665,-2996.637],[1715558400000,-7948.72,-3763.567,3534.247],[1764528300000,3162.532,-8459.259,-2288.185],[1795737600000,-8493.351,1050.561,4112.046],[1848907200000,5357.152,7514.396,-2015.186]];
 const DEIMOS = [[1425168000000,9473.907,21309.676,-2481.653],[1445000820000,21197.012,1487.175,-9923.687],[1498089600000,-3662.277,-23169.816,-447.247],[1498096800000,5087.171,-22460.846,-4474.954],[1579069800000,12498.506,19438.315,-4002.966],[1647345600000,16974.216,14846.763,-6440.763],[1715428800000,-5601.402,22387.189,4167.55],[1715558400000,-21274.178,2170.86,9638.706],[1764528300000,-19809.007,8363.097,9366.881],[1795737600000,-19704.245,-9831.021,8082.42],[1848907200000,21207.161,4133.908,-9138.895]];
-for (const [name, rows, tol] of [["phobos", PHOBOS, 15], ["deimos", DEIMOS, 5]]) for (const [t, x, y, z] of rows) {
+for (const [name, rows, tol] of [["phobos", PHOBOS, 0.4], ["deimos", DEIMOS, 0.2]]) for (const [t, x, y, z] of rows) {
   const s = M.moon(name, t), tag = `${name} ${new Date(t).toISOString().slice(0, 16)}`;
   if (!s) { bad++; n++; console.log("FAIL " + tag + ": no position"); continue; }
   ok(tag + " distance from Horizons", len(sub(s.r, [x, y, z])), 0, tol, " km");
@@ -93,7 +96,7 @@ for (const [m, w, bsSS, bsTD, mpSS, mpTD] of [[T, "Trotignon", 1.63, 2.63, 1.25,
     const s = M.mro(t), tag = `MRO ${new Date(t).toISOString().slice(0, 16)}`;
     if (!s) { bad++; n++; console.log("FAIL " + tag + ": no position"); continue; }
     const d = len(sub(s.r, [x, y, z])); worst = Math.max(worst, d);
-    ok(tag + " distance from Horizons", d, 0, 15, " km");
+    ok(tag + " distance from Horizons", d, 0, 3, " km");
   }
   console.log(`     MRO: worst ${worst.toFixed(2)} km of ${MRO.length} instants`);
   ok("MRO before its arrival", M.mro(Date.UTC(2006, 2, 1)) === null ? 0 : 1, 0, 0);
@@ -119,5 +122,52 @@ ok("traverse: sol 2 has no localization", M.waypoint("curiosity", 2) === null ? 
 ok("traverse: sol 19 is the sol-3 localization", M.waypoint("curiosity", 19).sol, 3, 0);
 ok("traverse: sol 25 is the sol-20 localization", M.waypoint("curiosity", 25).sol, 20, 0);
 ok("traverse: a latitude past 90° is dropped", M.waypoint("curiosity", 10).sol, 3, 0);
+// The gravity field: M.accel less Mars's mass (MU) and the Sun's pull as felt about Mars, against a central-difference
+// gradient of the degree-2-to-4 potential U = μ/r Σ (R/r)ⁿ P̄ₙₘ(sin φ)(C̄ₙₘ cos mλ + S̄ₙₘ sin mλ), written here: JGMRO_120F's
+// normalized coefficients (jgmro_120f_sha.tab, R 3396 km), Legendre functions from Rodrigues' formula, and the body frame
+// built from the IAU 2015 pole and prime meridian (M.iau). At 4 altitudes × 5 latitudes × 4 longitudes × 3 instants.
+{
+  const R = 3396.0, CS = [[2, 0, -8.750219819894e-4, 0], [2, 1, 3.754637e-10, 2.200086e-11], [2, 2, -8.463283575906e-5, 4.893975901192e-5],
+    [3, 0, -1.18968548726e-5, 0], [3, 1, 3.805070105539e-6, 2.517710405987e-5], [3, 2, -1.594738626409e-5, 8.36245154546e-6], [3, 3, 3.505644651229e-5, 2.55711275467e-5],
+    [4, 0, 5.1292150564e-6, 0], [4, 1, 4.216416368125e-6, 3.763251825902e-6], [4, 2, -9.531112908306e-7, -8.980789337637e-6], [4, 3, 6.456844720034e-6, -1.938065614944e-7], [4, 4, 3.081489655654e-7, -1.287306073431e-5]];
+  const fact = (k) => (k <= 1 ? 1 : k * fact(k - 1)), choose = (a, b) => fact(a) / (fact(b) * fact(a - b));
+  // P̄ₙₘ(x) = N (1 − x²)^(m/2) dᵐ/dxᵐ Pₙ(x), Pₙ from Rodrigues' formula as a polynomial (no Condon–Shortley phase)
+  const Pbar = (n, m, x) => {
+    let c = new Array(n + 1).fill(0);                    // Pₙ's coefficients, by power
+    for (let k = 0; 2 * k <= n; k++) c[n - 2 * k] += (k % 2 ? -1 : 1) * choose(n, k) * choose(2 * n - 2 * k, n) / 2 ** n;
+    for (let d = 0; d < m; d++) c = c.slice(1).map((v, i) => v * (i + 1));
+    const N = Math.sqrt((m ? 2 : 1) * (2 * n + 1) * fact(n - m) / fact(n + m));
+    return N * (1 - x * x) ** (m / 2) * c.reduce((q, v, i) => q + v * x ** i, 0);
+  };
+  const EPS = 23.4392911 * DEG, ecl = (v) => [v[0], Math.cos(EPS) * v[1] + Math.sin(EPS) * v[2], -Math.sin(EPS) * v[1] + Math.cos(EPS) * v[2]];
+  const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], nrm = (a) => a.map(x => x / len(a));
+  const frame = (ms) => {                                // the body axes in ecliptic J2000
+    const A = M.iau(ms), ra = A.ra * DEG, de = A.dec * DEG, w = A.w * DEG, p = [Math.cos(de) * Math.cos(ra), Math.cos(de) * Math.sin(ra), Math.sin(de)];
+    const node = nrm(crs([0, 0, 1], p)), q = crs(p, node), x = node.map((v, i) => v * Math.cos(w) + q[i] * Math.sin(w));
+    return { x: ecl(x), y: ecl(crs(p, x)), z: ecl(p) };
+  };
+  const U = (r, F) => {                                  // the potential less μ/r, km²/s²
+    const b = [dot(r, F.x), dot(r, F.y), dot(r, F.z)], rr = len(b), sinPhi = b[2] / rr, lam = Math.atan2(b[1], b[0]);
+    let u = 0;
+    for (const [n, m, C, S] of CS) u += (R / rr) ** n * Pbar(n, m, sinPhi) * (C * Math.cos(m * lam) + S * Math.sin(m * lam));
+    return M.MU / rr * u;
+  };
+  const GMS = 1.32712440018e11;
+  for (const alt of [200, 1000, 4000, 11000]) {
+    let worst = 0, mag = 0;
+    for (const t of [Date.UTC(2022, 0, 31, 4, 52), Date.UTC(2024, 4, 20, 9, 13), Date.UTC(2025, 5, 15, 16, 30)]) {
+      const F = frame(t), s = M.planet("mars", t).map(v => -v * M.AU_KM);
+      for (const lat of [-80, -35, 0, 40, 85]) for (const lon of [10, 100, 190, 280]) {
+        const la = lat * DEG, lo = lon * DEG, u = [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)], rr = M.RM + alt;
+        const r = [0, 1, 2].map(k => rr * (u[0] * F.x[k] + u[1] * F.y[k] + u[2] * F.z[k]));
+        const h = 0.01, grad = [0, 1, 2].map(k => { const a = r.slice(), b = r.slice(); a[k] += h; b[k] -= h; return (U(a, F) - U(b, F)) / (2 * h); });
+        const acc = M.accel([...r, 0, 0, 0], t), d = sub(s, r), d3 = len(d) ** 3, s3 = len(s) ** 3, r3 = len(r) ** 3;
+        const field = [0, 1, 2].map(k => acc[k] + M.MU * r[k] / r3 - GMS * (d[k] / d3 - s[k] / s3));
+        worst = Math.max(worst, len(sub(field, grad)) / len(grad)); mag = Math.max(mag, len(grad));
+      }
+    }
+    ok(`the field's acceleration at ${alt} km altitude against the potential's gradient (60 points, largest ${mag.toExponential(2)} km/s²), worst`, worst * 1e6, 0, 1, " ppm");
+  }
+}
 console.log(bad ? `${bad} of ${n} FAILED` : `all ${n} passed`);
 process.exit(bad ? 1 : 0);

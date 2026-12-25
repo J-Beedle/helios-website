@@ -3,7 +3,7 @@
    ecliptic of J2000, km and km/s, TIME_TYPE=UT, geometric, every 6 hours. One file a year (YYYY.json, its first state at
    00:00 UT on 1 January, or at the start of the table, and its last at 00:00 UT on the next 1 January, so a moment is
    always between two states of one file), and index.json with the years and the table's ends. js/mars.js flies MRO
-   between them (Mars's mass, J2, C22 and S22: within 11 km of Horizons' 5-minute states on the five days
+   between them (Mars's gravity to degree 4 and the Sun: within 3 km of Horizons' 5-minute states on the five days
    tools/mars_check.js holds). In Mars orbit, Horizons' MRO table starts with aerobraking (2006-03-10 22:06 TDB) and
    runs to about a month past the latest orbit fit. That last month is a planning prediction: run this again each month
    (node tools/mro_data.js; it asks Horizons once a year of the table, three seconds apart, as Horizons answers a burst

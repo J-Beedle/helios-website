@@ -16,22 +16,20 @@
 
    Positions. Phobos and Deimos: the app asks JPL Horizons for each moment; a page cannot (Horizons sends no cross-origin
    header). So assets/data/mars.json (written by tools/mars_data.js) holds Horizons states every 4 days, and the page flies
-   them between under Mars's degree-2 gravity (J2, C22, S22) and the Sun. tools/mars_check.js holds the comparison with
-   fresh Horizons values: Phobos within 12 km, Deimos within 2 km. JPL's published mean elements were not used: Helios's
-   docs/MARS.md found them too coarse to place Phobos (a four-digit period drifts by whole orbits). MAVEN: SPICE positions
-   in MSO from MAVEN's in-situ key parameters on CDAWeb (MVN_INSITU_KP-4SEC), fetched by the page for its own hours. MRO:
-   Horizons states every 6 hours in assets/data/mro/ (tools/mro_data.js), flown between as the moons are. The rovers: the
-   last end-of-drive localization at or before the sol, from NASA's MMGIS traverse files, fetched by the page. Tianwen-1
-   is not drawn: its positions come only in USTC's MOMAG files, which send no cross-origin header, and Horizons has none. */
+   them between under Mars's gravity to degree 4 and the Sun. tools/mars_check.js holds the comparison with fresh Horizons
+   values: Phobos within 0.4 km, Deimos within 0.2 km. JPL's published mean elements were not used: Helios's docs/MARS.md
+   found them too coarse to place Phobos (a four-digit period drifts by whole orbits). MAVEN: SPICE positions in MSO from
+   MAVEN's in-situ key parameters on CDAWeb (MVN_INSITU_KP-4SEC), fetched by the page for its own hours. MRO: Horizons
+   states every 6 hours in assets/data/mro/ (tools/mro_data.js), flown between as the moons are. The rovers: the last
+   end-of-drive localization at or before the sol, from NASA's MMGIS traverse files, fetched by the page. Tianwen-1 is not
+   drawn: its positions come only in USTC's MOMAG files, which send no cross-origin header, and Horizons has none. */
 (function () {
   "use strict";
   const DEG = Math.PI / 180, TAU = 2 * Math.PI;
   const RM = 3389.5, MU = 42828.375816;                   // km (IAU 2015 mean radius), km³/s² (Mars, as Helios: DE440/mar097)
   const AU_KM = 149597870.7, C_KM_S = 299792.458, GM_SUN = 1.32712440018e11;
-  // Mars's degree-2 gravity at the 3396-km reference radius of the MRO fits (Konopliv et al. 2016, MRO120D), unnormalized:
-  // J2, and C22 and S22 from the normalized −8.463 × 10⁻⁵ and 4.894 × 10⁻⁵ (× √(5/12)). Phobos needs C22 and S22: without
-  // them its position drifts 10–20 km a day along its orbit against Horizons.
-  const J2 = 1.9566e-3, C22 = -8.463e-5 * Math.sqrt(5 / 12), S22 = 4.894e-5 * Math.sqrt(5 / 12), R_J2 = 3396.0;
+  // Mars's gravity field is FIELD, below; its reference radius and, for tests, its J2 (unnormalized)
+  const R_J2 = 3396.0, J2 = 8.750219819894e-4 * Math.sqrt(5);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const len = (a) => Math.hypot(a[0], a[1], a[2]);
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -295,19 +293,42 @@
     const n = unit(cross([0, 0, 1], p));
     return { center, w0: A.w * DEG, P: eclFromEq(p), n: eclFromEq(n), q: eclFromEq(cross(p, n)) };
   }
-  /** d/dt of (r km, v km/s) about Mars's center, ecliptic J2000: Mars's mass, J2 about the pole, C22 and S22 in the
-   *  turning body frame, and the Sun's pull as felt about Mars. */
+  // Mars's gravity to degree 4: JPL's field JGMRO_120F (Konopliv, Park & Folkner 2016, Icarus 274, 253; PDS Geosciences
+  // Node, jgmro_120f_sha.tab), normalized coefficients [n, m, C, S] at R 3396 km, made unnormalized here.
+  const FIELD = [[2, 0, -8.750219819894e-4, 0], [2, 1, 3.754637e-10, 2.200086e-11], [2, 2, -8.463283575906e-5, 4.893975901192e-5],
+    [3, 0, -1.18968548726e-5, 0], [3, 1, 3.805070105539e-6, 2.517710405987e-5], [3, 2, -1.594738626409e-5, 8.36245154546e-6], [3, 3, 3.505644651229e-5, 2.55711275467e-5],
+    [4, 0, 5.1292150564e-6, 0], [4, 1, 4.216416368125e-6, 3.763251825902e-6], [4, 2, -9.531112908306e-7, -8.980789337637e-6], [4, 3, 6.456844720034e-6, -1.938065614944e-7], [4, 4, 3.081489655654e-7, -1.287306073431e-5]]
+    .map(([n, m, C, S]) => { const f = (k) => { let v = 1; for (let i = 2; i <= k; i++) v *= i; return v; }, N = Math.sqrt((m ? 2 : 1) * (2 * n + 1) * f(n - m) / f(n + m)); return [n, m, C * N, S * N]; });
+  const VN = 6, VV = new Float64Array(VN * VN), WW = new Float64Array(VN * VN);
+  /** d/dt of (r km, v km/s) about Mars's center, ecliptic J2000: Mars's mass, its gravity field to degree 4 in the turning
+   *  body frame (Cunningham's recursion, as in Montenbruck & Gill 2000, §3.2), and the Sun's pull as felt about Mars. */
   function rate(y, ms, G) {
-    const x = y[0], yy = y[1], z = y[2], r2 = x * x + yy * yy + z * z, r = Math.sqrt(r2), r3 = r2 * r, r5 = r3 * r2, P = G.P;
-    const zP = (x * P[0] + yy * P[1] + z * P[2]) / r, k = 1.5 * J2 * MU * R_J2 * R_J2 / r5, f = 1 - 5 * zP * zP;
-    let ax = -MU * x / r3 - k * (f * x + 2 * zP * r * P[0]), ay = -MU * yy / r3 - k * (f * yy + 2 * zP * r * P[1]), az = -MU * z / r3 - k * (f * z + 2 * zP * r * P[2]);
-    // V₂₂ = 3 μ R² [C22 (x_b² − y_b²) + 2 S22 x_b y_b] / r⁵ in the body frame; its gradient, back in ecliptic axes
+    const x = y[0], yy = y[1], z = y[2], r2 = x * x + yy * yy + z * z, r = Math.sqrt(r2), r3 = r2 * r, P = G.P;
     const w = G.w0 + 350.891982443297 * DEG * (ms - G.center) / 864e5, cw = Math.cos(w), sw = Math.sin(w);
-    const X = add(scl(G.n, cw), scl(G.q, sw)), Y = cross(P, X), xb = x * X[0] + yy * X[1] + z * X[2], yb = x * Y[0] + yy * Y[1] + z * Y[2];
-    const g = C22 * (xb * xb - yb * yb) + 2 * S22 * xb * yb, m = 3 * MU * R_J2 * R_J2, gx = m * (2 * C22 * xb + 2 * S22 * yb) / r5, gy = m * (-2 * C22 * yb + 2 * S22 * xb) / r5, gr = -5 * m * g / (r5 * r2);
-    ax += gx * X[0] + gy * Y[0] + gr * x; ay += gx * X[1] + gy * Y[1] + gr * yy; az += gx * X[2] + gy * Y[2] + gr * z;
+    const X0 = G.n[0] * cw + G.q[0] * sw, X1 = G.n[1] * cw + G.q[1] * sw, X2 = G.n[2] * cw + G.q[2] * sw;
+    const Y0 = P[1] * X2 - P[2] * X1, Y1 = P[2] * X0 - P[0] * X2, Y2 = P[0] * X1 - P[1] * X0;
+    const R = R_J2, u = (x * X0 + yy * X1 + z * X2) * R / r2, v = (x * Y0 + yy * Y1 + z * Y2) * R / r2, t = (x * P[0] + yy * P[1] + z * P[2]) * R / r2, q = R * R / r2;
+    VV[0] = R / r; WW[0] = 0;
+    for (let m = 0; m < VN; m++) {
+      const d = m * VN + m;
+      if (m) { const e = (m - 1) * VN + m - 1, k = 2 * m - 1; VV[d] = k * (u * VV[e] - v * WW[e]); WW[d] = k * (u * WW[e] + v * VV[e]); }
+      if (m + 1 < VN) { VV[d + VN] = (2 * m + 1) * t * VV[d]; WW[d + VN] = (2 * m + 1) * t * WW[d]; }
+      for (let n = m + 2; n < VN; n++) { const i = n * VN + m, a1 = (2 * n - 1) / (n - m) * t, a2 = (n + m - 1) / (n - m) * q; VV[i] = a1 * VV[i - VN] - a2 * VV[i - 2 * VN]; WW[i] = a1 * WW[i - VN] - a2 * WW[i - 2 * VN]; }
+    }
+    let gx = 0, gy = 0, gz = 0;                              // in the body frame, in units of μ/R²
+    for (const [n, m, C, S] of FIELD) {
+      const i = (n + 1) * VN + m;
+      if (!m) { gx -= C * VV[i + 1]; gy -= C * WW[i + 1]; }
+      else {
+        const k = (n - m + 2) * (n - m + 1);
+        gx += 0.5 * (-C * VV[i + 1] - S * WW[i + 1] + k * (C * VV[i - 1] + S * WW[i - 1]));
+        gy += 0.5 * (-C * WW[i + 1] + S * VV[i + 1] + k * (-C * WW[i - 1] + S * VV[i - 1]));
+      }
+      gz += (n - m + 1) * (-C * VV[i] - S * WW[i]);
+    }
+    const g = MU / (R * R), c = -MU / r3; gx *= g; gy *= g; gz *= g;
     const s = sunFromMars(ms), d = [s[0] - x, s[1] - yy, s[2] - z], d3 = len(d) ** 3, s3 = len(s) ** 3;
-    return [y[3], y[4], y[5], ax + GM_SUN * (d[0] / d3 - s[0] / s3), ay + GM_SUN * (d[1] / d3 - s[1] / s3), az + GM_SUN * (d[2] / d3 - s[2] / s3)];
+    return [y[3], y[4], y[5], c * x + gx * X0 + gy * Y0 + gz * P[0] + GM_SUN * (d[0] / d3 - s[0] / s3), c * yy + gx * X1 + gy * Y1 + gz * P[1] + GM_SUN * (d[1] / d3 - s[1] / s3), c * z + gx * X2 + gy * Y2 + gz * P[2] + GM_SUN * (d[2] / d3 - s[2] / s3)];
   }
   function rk4(y, ms, h, G) {                              // h in seconds, either sign
     const mix = (k, f) => y.map((v, i) => v + f * k[i]);
@@ -452,7 +473,7 @@
   // ───────────────────────── MRO: Horizons states every 6 hours, bundled, flown between ─────────────────────────
   // assets/data/mro/ (tools/mro_data.js): one file a year, read when the page's moment needs it. Between two states 6 h
   // apart, MRO is flown from each under Mars's degree-2 gravity and the two flights are blended (a smoothstep in time):
-  // within 11 km of Horizons' 5-minute states on the five days tools/mars_check.js holds, under a pixel at any zoom.
+  // within 3 km of Horizons' 5-minute states on the five days tools/mars_check.js holds, under a pixel at any zoom.
   // Helios asks Horizons for 10-minute states instead (MarsSystemClient.mro); a page cannot.
   const MRO_ARRIVED = Date.UTC(2006, 2, 10, 21, 24);     // Mars orbit insertion, 2006-03-10 21:24 UTC (NASA)
   const MRO_STEP = 6 * 3600e3, MRO_NODE = 120, MRO_SPAN = 6 * 3600, MRO_H = 20;
@@ -651,6 +672,8 @@
     /** For tests: the tables, handed in (MRO's index as index.json holds it, and its years by number). */
     use(d) { DATA = d; LOCAL = null; },
     useMro(index, years) { MR.index = indexOf(index); MR.state = "ready"; MR.base = null; MR.local = null; MR.years = {}; for (const [y, d] of Object.entries(years)) MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; },
+    /** For tests: the acceleration (km/s²) of a state y at ms, under every force the flights use. */
+    accel: (y, ms) => rate(y, ms, spin(ms)).slice(3),
     useTraverse(k, d) { TR[k].w = parseTraverse(d); TR[k].state = "ready"; },
   };
   (typeof window !== "undefined" ? window : globalThis).Mars = api;
