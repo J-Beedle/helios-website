@@ -96,8 +96,8 @@
   // a THEMIS camera's signs (`S.hourSigns`) under this are cloud's; from here to where they are aurora's the two are not told apart
   const SIGNS_CLOUD = -1;
   // a camera without a verdict is named in the legend from this brightness on (0 to 1, `S.brightestDrawn`), the least that shows on the map: `spot` for a small patch,
-  // `fringe` for what of a color camera's light has not aurora's color, where the rest has (the edge of a green arc is pale)
-  const NAMED_FROM = Object.freeze({ wide: 0.045, fringe: 0.1, spot: 0.12, most: 0.12 });
+  // `fringe` for what of a color camera's light has not aurora's color, where the rest has (the edge of a green arc is pale), `most` for the brightest pixel (with the faint veil over a camera's sky, about 30 of 255 on the map)
+  const NAMED_FROM = Object.freeze({ wide: 0.045, fringe: 0.1, spot: 0.12, most: 0.08 });
   /** The gate's turns in an hour of data that are left to the cloud verdicts, when the scales' full frames are asked for. */
   const CLOUD_TURNS = 4;
   const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -991,9 +991,9 @@
       // Without a verdict, all of a white-light camera's light stays under S.UNJUDGED_TOP, whatever its signs, and what of a color camera's has not
       // aurora's color (`free` in `lightOf`). The shader holds it
       const capOf = (k) => (inputs[k].c.net !== "rego" && !cloud[k].known ? S.UNJUDGED_TOP : 0);
-      // Whose light alone is worked out: every camera's with only the light drawn, and in the whole pictures a color camera's without a verdict. There it
-      // says where the picture may go past the cap (`wholeOf`)
-      const alone = inputs.map((i, k) => light || (colorNet(i.c.net) && !!i.montage && capOf(k) > 0));
+      // Whose light alone is worked out: every camera's with only the light drawn, and in the whole pictures every color camera's where one has no verdict.
+      // There it says where that one's picture may go past the cap (`wholeOf`); the others' tell how bright light must be for that
+      const unjudged = inputs.some((i, k) => colorNet(i.c.net) && !!i.montage && capOf(k) > 0), alone = inputs.map(i => light || (unjudged && colorNet(i.c.net) && !!i.montage));
       const conds = skies.map((s, k) => (!light ? s.condition : cloud[k].share >= 0.5 || (unsure[k] && unsure[k].by >= 0.5) ? C.cloudy : s.moonUp ? C.moonlit : C.clear));
       // the Moon in each camera's sky, how strong its glare is, and where the lens shows it again
       const moons = inputs.map((i, k) => {
@@ -1164,7 +1164,7 @@
         + `${alone[k] || !cloud[k].known ? "" : "k"}${i.pending ? "p" : ""}${i.cal ? "C" : ""}${conds[k]}${skies[k].condition}${i.scale ? `s${i.scale.id}` : ""}`).join(",");
       if (key === mosaicKey) { work.open = false; return; }
       const summary = { time: stamp, raw: 0, montage: 0, drawn: {}, themisTiles: 0, themisLow: null, themisHigh: null,
-                        regoScale: null, regoRayleighs: false, regoOffScale: 0, regoEarly: [], cloudy: [], moonlit: [], moonUp: [], saturated: [], brightSky: [], glow: [], dusk: [], town: [], fog: [], either: [], maybe: [], hazy: [], few: [], unjudged: 0, pressed: [], notes: {}, own: [], classified: 0, moonLit: moonNow.lit, eclipse: moonNow.eclipse, light };
+                        regoScale: null, regoRayleighs: false, regoOffScale: 0, regoEarly: [], cloudy: [], moonlit: [], moonUp: [], saturated: [], brightSky: [], glow: [], dusk: [], town: [], fog: [], either: [], maybe: [], hued: [], hazy: [], few: [], unjudged: 0, pressed: [], notes: {}, own: [], classified: 0, moonLit: moonNow.lit, eclipse: moonNow.eclipse, light };
       if (!inputs.length) { mosaicKey = key; mosaic = { cams: [], summary, line }; work.open = false; return; }
       const raws = new Map();
       inputs.forEach((i, k) => {
@@ -1259,23 +1259,23 @@
       if (regoCounts.size) out.scales.rego = S.commonScale(clearest(regoCounts).map(r => r.high), keptSkies && mayKeep ? kept.scales.rego : undefined, 300);
 
       // only the light: no top under LIGHT_TOP, and one top for every color camera, from the brightest clear one (while playing,
-      // kept as the frames' is); the same for REGO's tiles
-      const litTiles = new Map(), ownTop = new Map();
-      if (light) {
-        if (out.tops.themis != null) out.tops.themis = Math.max(out.tops.themis, S.LIGHT_TOP.counts);
-        if (out.tops.rego != null) out.tops.rego = Math.max(out.tops.rego, S.LIGHT_TOP.rayleighs);
+      // kept as the frames' is); the same for REGO's tiles. In the whole pictures the color cameras' is worked out too, for `wholeOf`
+      const litTiles = new Map(), lights = new Map(), ownTop = new Map();
+      if (light || unjudged) {
+        if (light && out.tops.themis != null) out.tops.themis = Math.max(out.tops.themis, S.LIGHT_TOP.counts);
+        if (light && out.tops.rego != null) out.tops.rego = Math.max(out.tops.rego, S.LIGHT_TOP.rayleighs);
         const topFor = (high) => TILE_TOPS.find(x => x >= high) || 255;
-        for (const unit of ["color", "regoTile"]) {
+        for (const unit of light ? ["color", "regoTile"] : ["color"]) {
           const clear = [], cloudy = [];
           inputs.forEach((i, k) => {
             if (i.c.net === "themis" || colorNet(i.c.net) !== (unit === "color") || !i.montage || raws.has(k)) return;
             const L = litTile(k);
-            if (L && L.few) few.add(k);
+            if (L && L.few && light) few.add(k);
             if (!L || L.few) return;
-            litTiles.set(k, L);
+            lights.set(k, L);
             const highs = L.levels.map(l => l.high), high = Math.max(...highs);
             // (gray: the brightest light in its sky has no color, as moonlit cloud has none)
-            (conds[k] === C.cloudy || L.lamp || L.white >= 0.5 ? cloudy : clear).push({ k, high, gray: unit === "color" && high > 0 && high - Math.min(...highs) < 0.06 * high });
+            ((light ? conds[k] === C.cloudy : cloud[k].share >= 0.5) || L.lamp || L.white >= 0.5 ? cloudy : clear).push({ k, high, gray: unit === "color" && high > 0 && high - Math.min(...highs) < 0.06 * high });
           });
           // A camera whose brightest light is gray does not set the color cameras' top while another's is not: thin cloud before the
           // Moon, called clear, darkened every aurora beside it
@@ -1283,10 +1283,10 @@
           const top = out.tops[unit] = was == null || high > was * 1.1 ? topFor(high) : playing ? S.easedTop(Math.min(topFor(high), was), was, on, 1) : high >= was / TOP_HOLD ? was : topFor(high);
           // one drawn dim for what its picture shows (cloud, haze, saturated) by its own top, if that is higher: at the shared one its brightest
           // light, cut off at the top, came out as an even disc
-          for (const x of cloudy) { const L = litTiles.get(x.k); if ((L.lamp || L.white >= 0.5) && topFor(x.high) > top) ownTop.set(x.k, topFor(x.high)); }
-          if (hued.length) for (const x of clear) if (x.gray && topFor(x.high) > top) { ownTop.set(x.k, topFor(x.high)); summary.own.push([inputs[x.k].c.site, topFor(x.high), "of 255"]); }
+          for (const x of cloudy) { const L = lights.get(x.k); if ((L.lamp || L.white >= 0.5) && topFor(x.high) > top) ownTop.set(x.k, topFor(x.high)); }
+          if (hued.length) for (const x of clear) if (x.gray && topFor(x.high) > top) { ownTop.set(x.k, topFor(x.high)); if (light) summary.own.push([inputs[x.k].c.site, topFor(x.high), "of 255"]); }
         }
-        summary.colorTop = out.tops.color; summary.regoTileTop = out.tops.regoTile;
+        if (light) { for (const [k, L] of lights) litTiles.set(k, L); summary.colorTop = out.tops.color; summary.regoTileTop = out.tops.regoTile; }
       }
 
       const noteSky = (k) => {
@@ -1297,8 +1297,8 @@
         if (skies[k].note) summary.notes[site] = skies[k].note;
         if (skies[k].classified) summary.classified++;
       };
-      /** Names camera k, drawn as `cam`, where it has no verdict and its light shows on the map: a white-light one whatever its signs say, and a color
-       *  one for what has not aurora's color. */
+      /** Names camera k, drawn as `cam`, where it has no verdict and its light shows on the map: a white-light one whatever its signs say, a color one
+       *  for what has not aurora's color, and one with aurora's color alone as that. */
       const nameUnjudged = (k, cam) => {
         const site = inputs[k].c.site, n = inputs[k].c.net, L = raws.get(k) || litTiles.get(k) || tiles.get(k) || {}, had = ["town", "saturated", "brightSky", "hazy"].some(x => summary[x].includes(site));
         if (!cam.cap || had) return;
@@ -1307,14 +1307,19 @@
         else if (!light) { if (shows(false)) { summary.maybe.push(site); summary.pressed.push(site); } }
         else if (L.lamp) { if (!L.asked || shows(false)) summary[L.lamp].push(site); }
         else if (shows(!L.maybe)) { summary.maybe.push(site); if (!L.maybe) summary.pressed.push(site); }
+        else if (shows(false)) { const [all, other] = [false, true].map(unjudged => S.brightestDrawn(cam.image, cam.lookup, Object.assign({ unjudged }, cam.drawn)).most); if (all > other) summary.hued.push(site); else { summary.maybe.push(site); summary.pressed.push(site); } }   // (by its brightest pixel)
       };
       const say = (site, more) => { const had = summary.notes[site]; summary.notes[site] = had ? `${had.replace(/\.$/, "")}. ${more}` : more; };
       const made = [];
       /** A color camera's whole picture without a verdict: with where it goes past the cap, by its light alone of the same minute (S.wholeSpots). Without that, nowhere. */
-      const wholeOf = (k, image) => !alone[k] || light ? image : memo(`${camKey(inputs[k].c)}|whole|${lightKey(k)}`, () => {
-        const i = inputs[k], L = litTile(k), seen = L && !L.few ? L : null, moon = moons[k];
-        return Object.assign(S.makeImage(image.width, image.height, image.rgba), { free: S.wholeSpots(image, seen && seen.image, i.lookup, { moon: moon && moon.m, glare: moon ? moon.w : 0, around: moon ? moon.around : [], floors: seen && seen.levels.map(l => l.floor), gain: seen ? seen.gain : 1 }) });
-      });
+      const wholeOf = (k, image) => {
+        if (light || !alone[k] || !(capOf(k) > 0)) return image;
+        const L = lights.get(k) || null, full = ownTop.get(k) || out.tops.color || 0;
+        return memo(`${camKey(inputs[k].c)}|whole|${lightKey(k)}|${L ? full : ""}`, () => {
+          const moon = moons[k];
+          return Object.assign(S.makeImage(image.width, image.height, image.rgba), { free: S.wholeSpots(image, L && L.image, inputs[k].lookup, { moon: moon && moon.m, glare: moon ? moon.w : 0, around: moon ? moon.around : [], floors: L && L.levels.map(l => l.floor), gain: L ? L.gain : 1, full }) });
+        });
+      };
       inputs.forEach((i, k) => {
         const n = i.c.net, palette = n === "rego" ? 1 : n === "themis" ? 0 : 2;
         const r = raws.get(k), tile = tiles.get(k);
@@ -1529,6 +1534,7 @@
           + (m.fog.length ? " · Cloud, haze or snow, drawn dim: " + m.fog.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.either.length ? " · Cloud or aurora, not told apart, drawn dim: " + m.either.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.maybe.length ? " · May be cloud, drawn less bright: " + m.maybe.map(s => s.toUpperCase()).sort().join(", ") : "")
+          + (m.hued.length ? " · Light of aurora's color, no cloud verdict: " + m.hued.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.hazy.length ? " · Mostly gray or blue light, as moonlit haze is, drawn dim: " + m.hazy.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.town.length ? " · Town light, drawn dim: " + m.town.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.few.length ? " · Too few or too dark pictures, light left out: " + m.few.map(s => s.toUpperCase()).sort().join(", ") : "")

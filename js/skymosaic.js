@@ -2038,14 +2038,15 @@
   /** Where the whole picture (`image`) of a color camera without a verdict goes past the cap, 0 to 1 for each pixel. The color of a whole picture does not tell: around
    *  the Moon, and low in a moonlit sky, the sky itself is green enough (PFRR, 2026-12-25 07:40 to 07:56 UT, was drawn at 183 to 246 of 255 where the light of that
    *  minute over its dark sky came to 38). So the light alone of the same minute decides, as "only the light" draws it: `light`, its picture with `free` (`auroraSpots`), or
-   *  null where there is none, and what `drawnAt` needs (`moon`, `glare`, `around`, `floors`, `gain`).
-   *  - It counts where it has aurora's color and is bright itself, away from the Moon: BRIGHT, on the scale of the lowest top (LIGHT_TOP.color). It starts where light passes the cap.
+   *  null where there is none, and what `drawnAt` needs (`moon`, `glare`, `around`, `floors`, `gain`). `full`: the top that picture is drawn at.
+   *  - It counts where it has aurora's color and is bright itself in that picture, away from the Moon: BRIGHT. It starts where light passes the cap. (On the scale of the
+   *    lowest top, moonlit haze of 55 counts beside an arc of 228 was bright: GILL, 2024-02-27 03:33 UT.)
    *  - There the light is drawn in full, and the sky under it stays under the cap: underCap(sky) + light. */
-  const BRIGHT = Object.freeze([UNJUDGED_TOP, 2 * UNJUDGED_TOP]);
-  function wholeSpots(image, light, lookup, { moon = null, glare = 0, around = [], floors = null, gain = 1 } = {}) {
+  const BRIGHT = Object.freeze([UNJUDGED_TOP, 1.5 * UNJUDGED_TOP]);
+  function wholeSpots(image, light, lookup, { moon = null, glare = 0, around = [], floors = null, gain = 1, full = 0 } = {}) {
     const w = image.width, h = image.height, n = w * h, out = new Float32Array(n);
     if (!light || !light.free || !floors) return out;
-    const px = image.rgba, at = drawnAt(light, lookup, { moon, glare, around, floors, gain, full: LIGHT_TOP.color, low: false }), over = drawnAt(light, lookup, { floors, moon });
+    const px = image.rgba, at = drawnAt(light, lookup, { moon, glare, around, floors, gain, full: Math.max(LIGHT_TOP.color, full), low: false }), over = drawnAt(light, lookup, { floors, moon });
     for (let i = 0; i < n; i++) {
       const o = 4 * i, by = px[o + 3] > 0 && light.free[i] > 0 ? light.free[i] * rise(...BRIGHT, at(i)) : 0;
       if (!(by > 0)) continue;
@@ -2201,10 +2202,10 @@
    *  has them, `unjudged`: only what the cap holds, `color`: all three channels (with curves, by how many there are). */
   function brightestDrawn(image, lookup, how = {}) {
     const w = image.width, h = image.height, step = w > 128 ? 2 : 1, at = drawnAt(image, lookup, how), v = new Float32Array(Math.ceil(w / step) * Math.ceil(h / step));
-    let m = 0;
-    for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) { const b = at(y * w + x); if (b === b) v[m++] = b; }
+    let m = 0, most = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const b = at(y * w + x); if (b > most) most = b; if (b === b && y % step === 0 && x % step === 0) v[m++] = b; }
     const over = (n) => (m < 64 ? 0 : nth(v, 0, m, Math.min(m - 1, Math.trunc(m * (1 - 1 / n)))));
-    return { wide: over(300), spot: over(1000), most: over(Infinity) };
+    return { wide: over(300), spot: over(1000), most: m < 64 ? 0 : most };
   }
   /** How bright `image` is drawn at its pixel i, 0 to 1, as a function of i (NaN off the sky and under 6° of elevation): see `brightestDrawn`. `low`: fainter low in the sky (LOW_FADE). */
   function drawnAt(image, lookup, { moon = null, glare = 0, around = [], floors = null, full = 255, softening = 0, gain = 1, cap = 0, unjudged = false, color = !!floors && floors.length > 1, low = true } = {}) {
