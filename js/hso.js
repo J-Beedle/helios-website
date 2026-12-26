@@ -3557,13 +3557,16 @@
       readme += "Numbers are written with up to 7 significant digits. They keep the digits the archive sent. "
         + (mms ? "MMS data come from CDAWeb's CDF files at full precision, or from its HAPI text service where a CDF subset was slow (FPI moments and spectra there: 3 significant digits; FGM: 6).\n"
                : "CDAWeb's HAPI text service can send fewer digits than its CDF files hold.\n");
+      let placed = false;
       for (const [sets, title, name, whose, what] of [[["esp"], /^PEACE/, "PEACE", "ESA's", "spin"], [["isp", "dis"], /^Ions$/, "Ion", "the archive's", "spin"],
                                                        [["esp", "des"], /^Electrons$/, "Electron", "the archive's", "spin"], [["swea"], /^SWEA/, "SWEA", "the archive's", "sweep"]]) {
         const S = sets.map(ds => W.view?.sv?.[ds]).find(S => S && S.mid);
         if (!S || !T.rows.some(r => title.test(r.title) && r.spec && r.spec.length)) continue;
+        placed = true;
         const long = Array.from(S.end, (t, i) => t - S.begin[i]).sort((p, q) => p - q);
         readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n`;
       }
+      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;
       const note = (D.craft[W.n] || {}).banner;

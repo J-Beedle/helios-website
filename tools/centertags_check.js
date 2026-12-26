@@ -142,6 +142,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     ok(!D.sv.fgm.begin && Math.abs(D.sv.fgm.t[7] - fgm[7]) <= 0.001, "THEMIS: B stands at its tags");
   }
 
+  const HELD = "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer.";
   // ── 2. full mode: every 32nd spin, then every 128th; a sample is still one spin long, begins half a spin before its tag
   //       and stands until the next; the last one in the window has its next one from after the window ──
   for (const [SPIN, withB] of [[2.741, true], [3.36, true], [3.0, false]]) {
@@ -159,6 +160,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       ok(Math.abs(t - 5 + x / 100 - t) <= 0.02, `${what}: sample ${i} is drawn from ${(x / 100 - 5).toFixed(2)} s from its start, ${(SPIN / 2).toFixed(2)} s before its tag`);
     }
     ok(files(P, D, "isp", "Ions", a, b)[0].text.includes(`Ion spectrogram: each time is the archive's and marks the middle of a spin of ${SPIN.toFixed(1)} s.`), `${what}: the README gives the length of a sample, not the time between two`);
+    ok(files(P, D, "isp", "Ions", a, b)[0].text.includes(`\n${HELD}\n`), `${what}: and how long one is drawn`);
     // close views: a sample held over a view counts there though its tag is minutes away, for the row and for the colors;
     // where the figure is white there is no row
     clock(D);
@@ -174,7 +176,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     ok(tagless > 100 && white > 5 && !off.row.length, `${what}: the ion row is there wherever a sample is painted, and only there (${views} views, ${tagless} of them painted and without a tag, ${white} white): wrong in ${off.row.length}, e.g. ${off.row.slice(0, 3)}`);
     ok(!off.range.length, `${what}: the color range is that of the samples painted in the view: wrong in ${off.range.length} of ${views}, e.g. ${off.range.slice(0, 3)}`);
     const said = files(P, D, "isp", "Ions", begins[k0 + 5] + 20, begins[k0 + 5] + 80);
-    ok(said.length === 1 && said[0].text.includes("\nNot saved, as the times of the samples lie outside the range: Ions.\n") && !/no data in the range|marks the middle/.test(said[0].text), `${what}: the README of a view without a tag`);
+    ok(said.length === 1 && said[0].text.includes("\nNot saved, as the times of the samples lie outside the range: Ions.\n") && !/no data in the range|marks the middle|is drawn until/.test(said[0].text), `${what}: the README of a view without a tag`);
     ok(!/lie outside the range/.test(files(P, D, "isp", "Ions", a, b)[0].text), `${what}: and not of one with tags`);
   }
 
@@ -368,6 +370,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     }
   }
 
+  ok(fs.readFileSync(path.join(TOP, "app.html"), "utf8").includes("The spectra of Cluster PEACE, THEMIS ESA and MAVEN SWEA are stamped at their middle. Each is drawn from half its length before that time."), "About the data names these spectra");
   // ── 9. whole days of tags and lengths from the archives' files, where they are at hand ──
   const dir = process.env.CENTERTAGS_FIXTURES;
   for (const f of dir ? fs.readdirSync(dir).filter(f => /\.json$/.test(f)).sort() : []) {
