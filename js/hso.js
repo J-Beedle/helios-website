@@ -1406,13 +1406,13 @@
       let rows = keys.map(k => Object.assign({ key: k }, kindOf(mission, k), D.relabel && D.relabel[k])).filter(r => r.title && r.avail !== false);
       // live, other missions: as Helios, which fetches only the window, a subplot with nothing in the window is left out
       if (LIVE && mission !== "mms") {
-        const inWin = (ds, acc) => runs(D, ds, a, b, true).some(([S, i0, i1]) => {
+        const inWin = (ds, acc, log) => runs(D, ds, a, b, true).some(([S, i0, i1]) => {
           const f = acc ? acc(S) : null;
           if (acc && !f) return false;
-          for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.t[i] >= a && S.t[i] <= b && (!f || isFinite(f(i)))) return true;
+          for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.t[i] >= a && S.t[i] <= b && (!f || (log ? f(i) > 0 : isFinite(f(i))))) return true;   // (0 has no place on a log axis)
           return false;
         });
-        const kept = rows.filter(r => (r.spec ? inWin(r.spec, null) : r.lines.some(line => inWin(line.ds, accessor(line, null)))));
+        const kept = rows.filter(r => (r.spec ? inWin(r.spec, null) : r.lines.some(line => inWin(line.ds, accessor(line, null), r.log))));
         if (kept.length) rows = kept;
       }
       // the subplot editor's changes (right-click a subplot): its own lines hidden, other quantities overplotted (another
@@ -1845,7 +1845,7 @@
               if (!g) groups.set(key, g = { energies: en, t: [], rows: [] });
               const row = new Array(nr);
               for (let j = 0; j < nr; j++) {
-                if (S.specLog) { const l = S.specLog[i * nc + j]; row[j] = isFinite(l) ? 10 ** l : NaN; }
+                if (S.specLog) { const l = S.specLog[i * nc + j]; row[j] = 10 ** l; }   // −∞ is a flux of 0, NaN a missing one
                 else { const v = S.spec[i * nc + j]; row[j] = v ? 10 ** (store[0] + (v - 1) / 254 * (store[1] - store[0])) : NaN; coded = true; }
               }
               g.t.push(S.t[i]); g.rows.push(row);
@@ -3506,7 +3506,7 @@
       if (C.outliers) fixes.push("outlier rejection");
       if (C.lmn) fixes.push(`LMN rotation${C.lmn.label ? ` (${C.lmn.label})` : ""}`);
       let readme = `${name} — the data of the window as drawn, ${isoMs(T.a)} – ${isoMs(T.b)} UTC.\n`;
-      readme += `Saved by Helios Live ${new Date().toISOString()} UTC. Times are UTC (ISO 8601, ms). Missing values are nan.\n`;
+      readme += `Saved by Helios Live ${new Date().toISOString()} UTC. Times are UTC (ISO 8601, ms). Missing values are nan. A value of 0 is a measurement.\n`;
       readme += `Window corrections: ${fixes.length ? fixes.join(", ") : "none"}.\n`;
       readme += "Numbers are written with up to 7 significant digits. They keep the digits the archive sent. "
         + (mms ? "MMS data come from CDAWeb's CDF files at full precision, or from its HAPI text service where a CDF subset was slow (FPI moments and spectra there: 3 significant digits; FGM: 6).\n"

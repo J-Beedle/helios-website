@@ -427,12 +427,13 @@
     return out;
   }
   /** A record set in the unpacked shape: arrays and their column counts. A spectrum also keeps its unrounded log10
-   *  flux (specLog), so the color range is taken at full precision, as Helios takes it. */
+   *  flux (specLog), so the color range is taken at full precision, as Helios takes it. A flux of 0 is a measurement:
+   *  its log is −∞, which the color range passes over and the CSV writes as 0. NaN is missing (fill, or below 0). */
   function set(fields) {
     const out = { cols: {} };
     for (const [k, [a, c]] of Object.entries(fields)) { out[k] = a; out.cols[k] = c; }
     const own = out.spec && out.spec.flux, flux = own || lastFlux, store = (out.spec && out.spec.store) || lastStore;
-    if (flux && out.spec && flux.length === out.spec.length) out.specLog = Float32Array.from(flux, f => (f > 0 && isFinite(f) ? Math.log10(f) : NaN));
+    if (flux && out.spec && flux.length === out.spec.length) out.specLog = Float32Array.from(flux, f => (f >= 0 && isFinite(f) ? Math.log10(f) : NaN));
     if (out.spec && store) out.store = store;                    // the 8-bit scale, for the figure to read it back
     if (own) delete out.spec.flux;                               // (the log copy is kept; the flux itself is let go)
     lastFlux = null; lastStore = null;
@@ -1433,6 +1434,9 @@
   const cols32 = (r, idx, ok, scale = 1) => idx.map(k => Float32Array.from(r.cols[k] || new Float64Array(r.n).fill(NaN), x => (ok(x) ? x * scale : NaN)));
   const interleave = (cs) => { const n = cs[0].length, k = cs.length, out = new Float32Array(n * k); for (let i = 0; i < n; i++) for (let c = 0; c < k; c++) out[i * k + c] = cs[c][i]; return out; };
   const pos = (x) => isFinite(x) && x > 0, fin = (x) => isFinite(x);
+  /** A flux, or the density of one species: 0 is a measurement, nothing was counted. It has no place on a log axis; the CSV
+   *  has it. (A plasma's density, temperature or speed of 0 is no moment: pos.) */
+  const seen = (x) => isFinite(x) && x >= 0;
   /** MAVEN at Mars, as Helios's fetchMAVEN: MAG at 1 s in MSO, SWIA's onboard moments (screened by the team's quality and
    *  decommutation flags, re-stamped at the middle of their 4-s accumulation), SWEA's electron energy spectrum, LPW's
    *  electron density and SPICE's altitude above the areoid, and the rest of the in-situ key parameters (Helios's opt-in
@@ -1494,7 +1498,7 @@
       const any = (k) => kc(k).some(x => isFinite(x));
       if ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].some(any)) {
         const [lte, pot, swn, swt, pd, ...rest] = [cols32(kp, [1], pos, 1 / K_PER_EV)[0], cols32(kp, [2], fin)[0], ...cols32(kp, [3, 4, 5], pos),
-                                                  ...cols32(kp, [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22], pos)];
+                                                  ...cols32(kp, [6, 7, 8], seen), ...cols32(kp, [9, 10, 11], pos), ...cols32(kp, [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22], seen)];
         sv.kp = set({ t: [f64(kp.t), 1], te: [interleave([lte, swt]), 2], pot: [pot, 1], swn: [swn, 1], pdyn: [pd, 1],
                       stn: [interleave(rest.slice(0, 3)), 3], stt: [interleave(rest.slice(3, 6)), 3], sep: [interleave(rest.slice(6, 10)), 4],
                       ngims: [interleave(rest.slice(10, 17)), 7] });
@@ -1581,8 +1585,8 @@
     const eE = binsOf("Electron_Flux"), pE = binsOf("Proton_Flux"), hetLines = [];
     if (het.n && eE.length + pE.length) {
       const k = eE.length + pE.length, f = new Float32Array(het.n * k);
-      for (let i = 0; i < het.n; i++) for (let j = 0; j < k; j++) { const x = het.cols[j] ? het.cols[j][i] : NaN; f[i * k + j] = pos(x) ? x : NaN; }
-      if (f.some(isFinite)) {
+      for (let i = 0; i < het.n; i++) for (let j = 0; j < k; j++) { const x = het.cols[j] ? het.cols[j][i] : NaN; f[i * k + j] = seen(x) ? x : NaN; }
+      if (f.some(x => x > 0)) {
         sv.het = set({ t: [f64(het.t), 1], f: [f, k] }); sv.het.moved = het.moved;
         const PCOL = ["#001af2", "#d90d0d", "#008000", "#ff9900", "#7f33b3", "#008c8c"];           // Helios's fluxPalette, in order
         eE.forEach((e, j) => hetLines.push(Sc_("het", "f", j, PCOL[hetLines.length % 6], `e^{−} ${(+e).toFixed(1)} MeV`)));
@@ -1962,8 +1966,8 @@
       const sp = columnSpec(epi, GE_EPIC_KEV, (j) => j, () => 1, "nflux");
       if (sp) sv.epi = sp;
       const t = [], v = [];
-      for (let i = 0; i < epi.n; i++) { const x = epi.cols[12] ? epi.cols[12][i] : NaN; if (pos(x)) { t.push(epi.t[i]); v.push(x); } }
-      if (t.length) sv.epiE = set({ t: [f64(t), 1], v: [f32(v), 1] });
+      for (let i = 0; i < epi.n; i++) { const x = epi.cols[12] ? epi.cols[12][i] : NaN; if (seen(x)) { t.push(epi.t[i]); v.push(x); } }
+      if (v.some(pos)) sv.epiE = set({ t: [f64(t), 1], v: [f32(v), 1] });
     }
     // the rows' names under Plot selection say which of CPI's analyzers and files a curve is from (`own`: the name is this window's), the source of most
     // of its records first. A saved file says it for the records it holds.
@@ -2530,8 +2534,8 @@
     const out = [];
     for (const o of list) {
       if (!o || typeof o.time_tag !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?$/.test(o.time_tag)) continue;
-      const ms = Date.parse(o.time_tag.endsWith("Z") ? o.time_tag : o.time_tag + "Z"), f = +o.flux, sat = +o.satellite;
-      if (!(ms >= a && ms <= b) || !(f > 0 && f < 1e12) || typeof o.energy !== "string" || !/^[\d.\- ]+(keV|nm)$/.test(o.energy)) continue;
+      const ms = Date.parse(o.time_tag.endsWith("Z") ? o.time_tag : o.time_tag + "Z"), f = o.flux == null || o.flux === "" ? NaN : +o.flux, sat = +o.satellite;
+      if (!(ms >= a && ms <= b) || !((/keV/.test(o.energy) ? f >= 0 : f > 0) && f < 1e12) || typeof o.energy !== "string" || !/^[\d.\- ]+(keV|nm)$/.test(o.energy)) continue;
       out.push({ t: sec(ms), e: o.energy, f, sat: Number.isInteger(sat) && sat > 0 && sat < 40 ? sat : null });
     }
     return out;
@@ -2577,7 +2581,7 @@
       const keep = cols.filter(c => part.some(r => r[c] > 0));
       if (!keep.length) return null;
       const n = part.length, f = new Float32Array(n * keep.length);
-      part.forEach((r, i) => keep.forEach((c, k) => { f[i * keep.length + k] = r[c] > 0 ? r[c] : NaN; }));
+      part.forEach((r, i) => keep.forEach((c, k) => { f[i * keep.length + k] = seen(r[c]) ? r[c] : NaN; }));
       return { set: set({ t: [Float32Array.from(part, r => r[0]), 1], f: [f, keep.length] }), keep };
     };
     const P = many([1, 2, 3, 4, 5, 10, 6, 11]), E = many([7, 8, 9]);
@@ -3585,8 +3589,8 @@
       const t = [], f = [];
       for (const g of got) if (g) { t.push(...g[k].t); f.push(...g[k].f); }
       const m = t.length, flux = new Float32Array(m * 63);
-      f.forEach((row, i) => row.forEach((v, e) => { flux[i * 63 + e] = v > 0 ? v : NaN; }));
-      sets[key] = set({ t: [Float32Array.from(t, sec), 1], spec: [spec8(flux, m, 63, "hpca"), 63], etab: [Float32Array.from(HPCA_E), 63], eidx: [new Uint8Array(m), 1] });
+      f.forEach((row, i) => row.forEach((v, e) => { flux[i * 63 + e] = v >= 0 ? v : NaN; }));   // no counts, 0, is drawn white as before
+      sets[key] = set({ t: [Float32Array.from(t, sec), 1], spec: [spec8(flux, m, 63, "hpca", true), 63], etab: [Float32Array.from(HPCA_E), 63], eidx: [new Uint8Array(m), 1] });
     });
     return { sets, empty: !got.some(Boolean) };
   }
@@ -3744,9 +3748,9 @@
   async function dsp(n, P) {
     const sc = `mms${n}`, [a, b] = window_;
     const [r, f] = await Promise.all([hapi(`MMS${n}_DSP_FAST_L2_EPSD`, [`${sc}_dsp_epsd_omni`], a, b, true, false, P), hapiBins(`MMS${n}_DSP_FAST_L2_EPSD`, `${sc}_dsp_epsd_omni`, true)]);
-    const nf = r.cols.length, flux = stack(r.cols, 0, nf).map(x => (x > 0 ? x : NaN));
+    const nf = r.cols.length, flux = stack(r.cols, 0, nf);
     const freq = (f || []).slice(0, nf).map(x => Math.max(x, 1));
-    return { sets: { epsd: set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nf, "epsd"), nf], etab: [Float32Array.from(freq), nf], eidx: [new Uint8Array(r.n), 1] }) }, empty: !r.n };
+    return { sets: { epsd: set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nf, "epsd", true), nf], etab: [Float32Array.from(freq), nf], eidx: [new Uint8Array(r.n), 1] }) }, empty: !r.n };
   }
   const LAZY = { hpH: ["HPCA H⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpH")], hpHepp: ["HPCA He⁺⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpHepp")],
                  hpHep: ["HPCA He⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpHep")], hpO: ["HPCA O⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpO")], hpcaMom: ["HPCA moments", hpcaMoments], edp: ["EDP electric field", edp], dsp: ["DSP E-field spectra", dsp] };

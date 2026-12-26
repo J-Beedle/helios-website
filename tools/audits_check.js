@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* What the data windows make of a missing record (the audits of December 2026). FPI writes zeros in the moments of a
+/* What the data windows make of a zero and of a missing record. A flux of 0 is a
+ * measurement: it is 0 in the CSV and looks as before in the figure. FPI writes zeros in the moments of a
  * record it computed none for: those are missing in N, V, T, the pressure, the spin tone and J, and the line stops there.
  * No current across a hole in the ions, in the figure and in the four-spacecraft panel. Reduced electrons are their own
  * ion record's. Synthetic data only, no requests; the functions are cut from the page's own code.
@@ -38,13 +39,102 @@ const T0 = Date.UTC(2015, 11, 8, 9), NAN = [NaN, NaN, NaN];
 const nan3 = (a, i) => [0, 1, 2].every(c => Number.isNaN(a[i * 3 + c]));
 const store = () => [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const iso ="), line(live, "const sec ="), span(live, "  const stack = (cols, j, k)", "  /** Box-car means over `avg` seconds")];
 
+const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
+/** The CSV rows the window would write for one spectrogram: table() on its own over the set. */
+function csv(S, spec = "s", craft = {}) {
+  const T = Array.from(S.t), ctx = { T0, LMN: ["L", "M", "N"], cfg: { mission: "c4" }, D0: { n: 1, craft: { 1: craft } }, plainText: (x) => String(x), legendOf: (l) => l.label };
+  const Dsp = { sv: { [spec]: S }, segs: {} };
+  ctx.L = { a: T[0] - 1, b: T[T.length - 1] + 1, R: null, D: {}, rows: [{ row: { key: "x", label: "x", unit: "(eV)", spec, range: "dis" }, specD: Dsp }] };
+  const { table, cadence, g7 } = cut([...draw(), fn(hso, "table")], ["table", "cadence", "g7"], ctx);
+  cadence(S);
+  const row = table().rows[0];
+  return { row, groups: row.spec.map(g => ({ energies: g.energies, rows: g.rows.map(r => r.map(g7)) })) };
+}
+
+// ───────────────────────── 1. a zero is a measurement ─────────────────────────
+group("a flux of 0 is 0 in the CSV, a missing one nan", () => {
+  const { set, spec8 } = cut(store(), ["set", "spec8"], { T0 });
+  const flux = Float32Array.from([5, 0, NaN, 1e7, -3, 0]), S = set({ t: [Float64Array.from([0, 4]), 1], spec: [spec8(flux, 2, 3, "dis"), 3], etab: [Float32Array.from([10, 20, 40]), 3], eidx: [new Uint8Array(2), 1] });
+  same(csv(S).groups[0].rows, [["5", "0", "nan"], ["1e+07", "nan", "0"]], "0 measured, nan for fill and for a flux below 0");
+  same([S.spec[1], S.spec[2], S.spec[5]], [1, 0, 1], "in the figure a 0 keeps the lowest color and a missing cell its white");
+});
+group("the color range does not see the zeros", () => {
+  const { set, spec8 } = cut(store(), ["set", "spec8"], { T0 });
+  const f = Float32Array.from({ length: 600 }, (_, i) => (i % 3 ? 10 ** (3 + (i % 40) / 10) : 0)), g = f.map(x => (x === 0 ? NaN : x));
+  const range = (flux) => {
+    const S = set({ t: [Float64Array.from({ length: 60 }, (_, i) => i), 1], spec: [spec8(flux, 60, 10, "dis"), 10], etab: [Float32Array.from({ length: 10 }, (_, i) => 10 * 2 ** i), 10], eidx: [new Uint8Array(60), 1] });
+    const { specRange, cadence } = cut([...draw(), fn(hso, "specRange")], ["specRange", "cadence"], { T0, LIVE: true });
+    cadence(S);
+    return Array.from(specRange({ sv: { s: S }, segs: {}, m: { spectra: {} } }, "s", "dis", 0, 60, true));
+  };
+  same(range(f), range(g), "the same with zeros as with none");
+});
+group("Cluster CIS: zeros stay, half sweeps and glitches do not", () => {
+  const { set, spec8, cleanCIS } = cut([...store(), line(live, "const CIS_FLUX_CEILING"), fn(live, "cleanCIS")], ["set", "spec8", "cleanCIS"], { T0 });
+  // eight channels: a whole sweep with a 0, a half sweep (its low half not swept: zeros), a whole sweep with a glitch
+  const flux = Float32Array.from([1, 2, 3, 0, 5, 6, 7, 8, 0, 0, 0, 0, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 3e10]);
+  cleanCIS(flux, 3, 8);
+  const S = set({ t: [Float64Array.from([0, 4, 8]), 1], spec: [spec8(flux, 3, 8, "dis", true), 8], etab: [Float32Array.from([1, 2, 4, 8, 16, 32, 64, 128]), 8], eidx: [new Uint8Array(3), 1] });
+  same(csv(S).groups[0].rows, [["1", "2", "3", "0", "5", "6", "7", "8"], ["nan", "nan", "nan", "nan", "5", "6", "7", "8"], ["1", "2", "3", "4", "5", "6", "7", "nan"]], "the CSV");
+  ok(S.spec[3] === 0, "the zero is still drawn white");
+});
+group("HPCA: no counts is 0 in the CSV and white in the figure", async () => {
+  const E = 63, ep = { n: 2, data: [T0 + 1000, T0 + 2000] }, az = { data: [0, 0] }, flux = { data: new Float64Array(2 * E * 16) };
+  for (let e = 0; e < E; e++) for (let a = 0; a < 16; a++) { flux.data[e * 16 + a] = e === 5 ? 0 : e === 6 ? -1e31 : 2; flux.data[(E + e) * 16 + a] = 1; }
+  const got = { Epoch: ep, mms1_hpca_start_azimuth: az, mms1_hpca_heplusplus_flux: flux }, { hpcaSpectra } = cut([...store(), span(live, "  const HPCA_E = [", "];") + "];", line(live, "const HPCA_SP ="), fn(live, "hpcaSpin"), fn(live, "hpcaSpectra")],
+    ["hpcaSpectra"], { T0, AT: T0 + 3600e3, HPCA_HALF: 3600, cdas: async (id, v, a) => (a > T0 ? null : { variable: async (k) => got[k], rowMajor: async () => false }) });
+  const S = (await hpcaSpectra(1, null, "hpHepp")).sets.hpHepp, rows = csv(S).groups[0].rows;
+  ok(rows[0][5] === "0" && rows[0][6] === "nan", `no counts ${rows[0][5]}, fill ${rows[0][6]}`);
+  ok(S.spec[5] === 0 && S.spec[6] === 0 && S.spec[4] > 0, "both white in the figure, a count colored");
+});
+group("DSP: a power of 0 is 0 in the CSV and white in the figure", async () => {
+  const { dsp } = cut([...store(), fn(live, "dsp")], ["dsp"], { T0, window_: [T0, T0 + 1e4], hapi: async () => ({ t: [1, 2], n: 2, cols: [[1e-9, 0], [NaN, 2e-10]] }), hapiBins: async () => [10, 20] });
+  const S = (await dsp(1)).sets.epsd, rows = csv(S).groups[0].rows;
+  ok(rows[1][0] === "0" && rows[0][1] === "nan", `0 ${rows[1][0]}, fill ${rows[0][1]}`);
+  ok(S.spec[2] === 0, "drawn white");
+});
+group("STEREO HET: a flux of 0 is 0 in the CSV and has no place on the log axis", () => {
+  const code = `function read(het, eE, pE) { const sv = {}, hetLines = [];\n${span(live, "      const k = eE.length + pE.length", "        const PCOL =")} }\n return sv.het; }`;
+  const { read } = cut([...store(), line(live, "const pos ="), line(live, "const seen = (x)"), code], ["read"], { T0 });
+  same(Array.from(read({ n: 2, t: [0, 60], cols: [[1.5, 0], [NaN, 3], [-1, 0]] }, [1, 2], [3]).f, x => (Number.isNaN(x) ? "nan" : x)), [1.5, "nan", "nan", 0, 3, 0], "zeros kept, fill and a flux below 0 missing");
+  ok(read({ n: 1, t: [0], cols: [[0], [0]] }, [1], [2]) === undefined, "a window of zeros alone has no row, as before");
+  ok(/log \? f\(i\) > 0 : isFinite\(f\(i\)\)/.test(hso), "and a trimmed range of zeros alone neither");
+});
+const words = (a) => Array.from(a, x => (Number.isNaN(x) ? "nan" : +x.toPrecision(6)));
+group("MAVEN's key parameters: a species or a flux of 0 is 0, a temperature of 0 is none", async () => {
+  const names = vm.runInNewContext(`(${span(live, "[\"LPW_Electron_density\"", ";").replace(/;\s*$/, "")})`), kp = names.map(() => [NaN, NaN, NaN]), put = (n, v) => { kp[names.indexOf(n)] = v; };
+  put("STATIC_Hplus_density", [2, 3, 4]); put("STATIC_Oplus_density", [0, NaN, 5]); put("STATIC_O2plus_density", [-1, 0, 6]);
+  put("STATIC_Oplus_temperature", [0, NaN, 0.1]); put("SEP_Electron_Energy_Flux_30_300_FOV_2F", [0, 7, NaN]); put("NGIMS_CO2_density", [1e5, 0, NaN]); put("LPW_Electron_density", [0, 20, NaN]);
+  const none = { t: [], cols: [], n: 0 }, { mavenWindow } = cut([...store(), line(live, "const SWIA_QLEVEL ="), span(live, "  const MAVEN_KP = [", "  /** Columns of a HAPI answer"), span(live, "  const cols32 =", "  /** MAVEN at Mars, as Helios"), fn(live, "mavenWindow"), line(live, "const Sc_ =")], ["mavenWindow"],
+    { T0, window_: [T0, T0 + 1e4], MAVEN_END: Infinity, MAVEN_ENDED: "", SWEA_E: [], track: (_, p) => p, hapiBins: async () => null, hapi: async (id) => (/KP/.test(id) ? { n: 3, t: [0, 4, 8], cols: kp } : none) });
+  const { sv } = await mavenWindow();
+  same(words(sv.kp.stn), [2, 0, "nan", 3, "nan", 0, 4, 5, 6], "STATIC's densities: 0 stays, a fill and a value below 0 are missing");
+  same([words(sv.kp.sep.filter((_, i) => i % 4 === 3)), words(sv.kp.ngims.filter((_, i) => i % 7 === 6))], [[0, 7, "nan"], [100000, 0, "nan"]], "SEP's fluxes and NGIMS's densities");
+  same([words(sv.kp.stt.filter((_, i) => i % 3 === 1)), words(sv.lpw.n)], [["nan", "nan", 0.1], [20]], "no temperature and no plasma density of 0");
+});
+group("GOES and Geotail: a particle flux of 0 is 0", async () => {
+  const latis = async (id) => (/part/.test(id) ? [[0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0], [300, NaN, 6, 0, 0, 0, 0, 2, 0, 0, 0, 0], [600, 3, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0]] : []);
+  const code = [...store(), line(live, "const pos ="), line(live, "const seen = (x)"), fn(live, "swpcBands"), fn(live, "goesWindow")];
+  const { goesWindow } = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, latis, swpcGoes: async () => [] });
+  const { sv } = await goesWindow("g16");
+  same([words(sv.gpro.f), words(sv.gele.f)], [[0, 5, "nan", 6, 3, 7], [0, 2, 0]], "the integral fluxes (a channel of zeros alone has no line, as before)");
+  const feed = [["2026-12-20T00:00:00Z", 0, "80 keV"], ["2026-12-20T00:05:00Z", null, "80 keV"], ["2026-12-20T00:10:00Z", 4, "80 keV"], ["2026-12-20T00:00:00Z", 0, "0.1-0.8nm"]].map(([time_tag, flux, energy]) => ({ time_tag, flux, energy, satellite: 19 }));
+  const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([line(live, "const sec ="), line(live, "const SWPC_GOES ="), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
+  same((await swpcGoes("primary", "differential-electrons", a, a + 36e5)).map(r => [r.t, r.e, r.f]), [[0, "80 keV", 0], [600, "80 keV", 4]], "SWPC's differential fluxes: 0 stays, null is missing, and X-rays of 0 are none");
+  const epic = `function read(epi) { const sv = {}, columnSpec = () => null, GE_EPIC_KEV = null;\n${span(live, "    if (epi.n) {", "    // the rows' names under Plot selection say")}\n return sv.epiE; }`;
+  const { read } = cut([...store(), line(live, "const pos ="), line(live, "const seen = (x)"), epic], ["read"], { T0 }), cols = (v) => Object.assign([], { 12: v });
+  const E = read({ n: 4, t: [0, 96, 192, 288], cols: cols([0, 8, NaN, -1]) });
+  same([Array.from(E.t), words(E.v)], [[0, 96], [0, 8]], "EPIC's electrons");
+  ok(read({ n: 2, t: [0, 96], cols: cols([0, 0]) }) === undefined, "and none where there is nothing but zeros, as before");
+});
+
 // ───────────────────────── a column that is not there ─────────────────────────
 group("a column the archive did not serve is missing, not 0", () => {
   const { stack } = cut(store(), ["stack"], { T0 });
   same(Array.from(stack([[1, 2], undefined, [5, 6]], 0, 3), x => (Number.isNaN(x) ? "nan" : x)), [1, "nan", 5, 2, "nan", 6], "the middle column");
 });
 
-// ───────────────────────── 1. an FPI record without a moment ─────────────────────────
+// ───────────────────────── 2. an FPI record without a moment ─────────────────────────
 const FPI = () => [...store(), span(live, "  // ───────────────────────── MMS ─────────────────────────", "  /** Where a probe was in BURST")];
 /** FPI columns for records [n, V, spin tone, T∥, T⊥]: burst has the parity first. */
 function fpiCols(recs, burst, st) {
@@ -129,7 +219,7 @@ group("a missing sample is not one of a run of outliers", () => {
   ok(f[30] === 1 && !f[31] && !f[32] && !f[33], "the spike beside three missing samples is still dropped");
 });
 
-// ───────────────────────── 2. no current across a hole in the ions ─────────────────────────
+// ───────────────────────── 3. no current across a hole in the ions ─────────────────────────
 const QJ = 1.602176634e-4, vec = (xs) => xs.flatMap(x => [x, 0, 0]);
 group("J: the 90 s hole", () => {
   const { current } = cut(store(), ["current"], { T0 }), ti = [-9, -4.5, 0, 90, 94.5, 99], vi = vec([0, 0, 0, 100, 100, 100]);
@@ -205,7 +295,7 @@ group("the four-spacecraft panel has the same rule", () => {
   ok(!!lone && Math.abs(lone[0] - 1.602e-4 * 1000) < 1e-9, "the ion record beside the hole stands by itself at its own time");
 });
 
-// ───────────────────────── 3. a reduced record's electrons ─────────────────────────
+// ───────────────────────── 4. a reduced record's electrons ─────────────────────────
 group("reduced: beside a hole the electrons are the ion record's own", () => {
   const { onIonGrid } = cut([fn(hso, "lower"), fn(hso, "cadence"), line(hso, "const NOT_AVG ="), fn(hso, "boxSet"), fn(hso, "onIonGrid")], ["onIonGrid"]);
   const te = Float64Array.from({ length: 40 }, (_, i) => i * 0.03), n = Float32Array.from(te, t => (t < 0.449 ? 1 : 100));
@@ -217,7 +307,7 @@ group("reduced: beside a hole the electrons are the ion record's own", () => {
   for (let i = 5; i < 10; i++) n[i] = NaN; ok(Number.isNaN(onIonGrid(E, I).n[1]), "and with none at all there is no mean");
 });
 
-// ───────────────────────── 4. what is said of it ─────────────────────────
+// ───────────────────────── 5. what is said of it ─────────────────────────
 /** README.txt and the files dataFiles() makes of a table. */
 function files(T, panel = {}, mission = "mms", craft = {}) {
   const { dataFiles } = cut([line(hso, "const pad2 ="), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="), fn(hso, "gapLine"), line(hso, "const J_NOTE ="), fn(hso, "dataFiles")], ["dataFiles"],
@@ -231,6 +321,10 @@ group("the README says which records hold no moment, and how J is made", () => {
   ok(r.includes("Vᵢ is interpolated from the 150 ms ion records to the 30 ms electron records. At the ends of a burst, and in longer holes of its ion records, the fast-survey ion records are used. There is no J across any other hole in the ion records."), "how J is made");
   const q = files({ a: 0, b: 60, tier: "native", rows: [B] }, { momentless: () => ({ des: [0, 8], dis: [0, 8] }) })[0].text;
   ok(!/interpolated|no moment/.test(q), "none of it where it does not apply");
+});
+group("the README says what 0 and nan are", () => {
+  const f = files({ a: 0, b: 60, tier: "native", rows: [{ title: "e⁻", unit: "f", axisUnit: "eV", spec: [{ energies: [1, 2], t: [1], rows: [[0, NaN]] }] }] });
+  ok(f[0].text.includes("Missing values are nan. A value of 0 is a measurement.") && f[1].text.endsWith(",0,nan\n"), "in words and in the file");
 });
 group("the count is of the records on show", () => {
   const { momentless } = cut([fn(hso, "momentless")], ["momentless"], { L: { a: 10, b: 20, D: { tier: "native" } }, D0: { none: 1 }, runs: (D, ds) => (ds === "des" ? [[{ t: [5, 12, 14, 25], none: [1, 1, 0, 1] }, 0, 4]] : []) });
