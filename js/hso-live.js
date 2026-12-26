@@ -899,23 +899,26 @@
     const f = flag.n ? flag.cols[0] : [], flags = Float64Array.from(f, (x, i) => (i > 0 && i + 1 < f.length && f[i - 1] === f[i + 1] ? f[i - 1] : x));
     const inView = (t) => t >= 0 && t <= SPAN;
     const seenOf = { all: 0, blank: 0, noQuality: 0 };           // of the electron samples in the window
-    /** The sweep of each electron sample: "solar-wind", "low-energy", "magnetosphere", or null where the archive does not say. low: MOM's word, for all. */
-    const sweepsOf = (times) => {
-      const solar = ofSamples({ n: flag.n, t: flag.t, cols: [flags] }, times, x => (x === 0 || x === 1 ? x : NaN)), low = ofSamples(me, times, q => (isFinite(q) ? +(q >= 0 && q < 1e6 && (Math.round(q) & 4) > 0) : NaN));
+    const ionsOf = { all: 0, blank: 0, solar: 0, low: 0 };       // of the ion samples: not drawn, those of them known to be of the solar wind's sweep, of the low-energy one
+    /** The sweep of each sample: "solar-wind", "low-energy", "magnetosphere", or null where the archive does not say. low: MOM's word, for all, from its
+     *  quality of the electrons (bit 4) or of the ions (bit 8). */
+    const sweepsOf = (times, m, bit) => {
+      const solar = ofSamples({ n: flag.n, t: flag.t, cols: [flags] }, times, x => (x === 0 || x === 1 ? x : NaN)), low = ofSamples(m, times, q => (isFinite(q) ? +(q >= 0 && q < 1e6 && (Math.round(q) & bit) > 0) : NaN));
       return { of: solar.map((s, i) => (s === 1 ? "solar-wind" : low[i] === 1 ? "low-energy" : s === 0 ? "magnetosphere" : null)), low };
     };
     const spectra = (r, off, tables, sp, o = {}) => {
-      const n = r.n, nc = (o.nc || 32), flux = new Float32Array(n * 32).fill(NaN), eidx = new Uint8Array(n), tabs = [], keys = [], top = [], sweeps = [], tabled = new Uint8Array(n), unsure = new Uint8Array(n), seen = { all: 0, blank: 0, noQuality: 0 };
+      const n = r.n, nc = (o.nc || 32), flux = new Float32Array(n * 32).fill(NaN), eidx = new Uint8Array(n), tabs = [], keys = [], top = [], sweeps = [], tabled = new Uint8Array(n), unsure = new Uint8Array(n), seen = { all: 0, blank: 0, noQuality: 0, solar: 0, low: 0 };
       const cal = CAL[sp === "dis" ? "ion" : "elec"][L] || 1;
       let used = 0;
       const lastOf = (i) => { for (let c = nc - 1; c >= 0; c--) if (r.cols[off + c] && isFinite(r.cols[off + c][i])) return c; return -1; };   // the sweep: its last live column (Helios)
-      const said = o.sweeps && sweepsOf(Array.from(r.t, (t, i) => (lastOf(i) >= 0 ? t + (o.shift || 0) : NaN)));
+      const said = sweepsOf(Array.from(r.t, (t, i) => (lastOf(i) >= 0 ? t + (o.shift || 0) : NaN)), o.sweeps ? me : mi, o.sweeps ? 4 : 8);
       for (let i = 0; i < n; i++) {
         const row = []; for (let c = 0; c < nc; c++) row.push(r.cols[off + c] ? r.cols[off + c][i] : NaN);
-        const last = lastOf(i), sweep = said && last >= 0 ? said.of[i] : "", of = sweep === "" ? tables : tables[sweep];
+        const last = lastOf(i), sweep = o.sweeps && last >= 0 ? said.of[i] : "", of = sweep === "" ? tables : tables[sweep];
         unsure[i] = +(L === "A" && sweep === "magnetosphere" && !isFinite(said.low[i]));   // the low-energy sweep, for all that is known
         if (sweep !== "" && inView(r.t[i])) { seen.all++; if (!of) seen.blank++; else seen.noQuality += unsure[i]; }
         let tab = of && of[last + 1];
+        if (!o.sweeps && last >= 0 && inView(r.t[i])) { seen.all++; if (said.of[i] === "low-energy") seen.low++; else if (!tab && said.of[i] !== "magnetosphere") { seen.blank++; if (said.of[i]) seen.solar++; } }   // the ions' tables are the magnetosphere's
         if (!tab) continue;
         let vals = row.slice(0, last + 1);
         if (o.desc) vals.reverse();                                      // each value in its own channel, gaps kept
@@ -927,7 +930,8 @@
         eidx[i] = k; tabled[i] = 1; used++;
         for (let c = 0; c < Math.min(tab.length, vals.length, 32); c++) { flux[i * 32 + c] = vals[c]; if (vals[c] > 0) top[k] = Math.max(top[k], c); }
       }
-      if (o.sweeps && (used || !seenOf.all)) Object.assign(seenOf, seen);
+      const sum = o.sweeps ? seenOf : ionsOf;
+      if (used || !sum.all) Object.assign(sum, seen);
       if (!used) return null;
       const etab = new Float32Array(tabs.length * 32);
       tabs.forEach((tb, k) => { for (let c = 0; c < 32; c++) etab[k * 32 + c] = (c < tb.length ? tb[c] : tb[tb.length - 1] * (1 + 1e-3 * (c - tb.length + 1))) * cal; });
@@ -1022,11 +1026,14 @@
     if (te) relabel.te = te;
     const label = { B: "ARTEMIS-P1", C: "ARTEMIS-P2" }[L] || `THEMIS-${L}`;
     const noPlasma = !sv.isp && !sv.esp && !sv.dis.t.length && !sv.des.t.length && !seenOf.blank;
-    const banner = noPlasma && unheard ? `No ${label} plasma data came for this window. CDAWeb did not answer every request.`
+    const ofIons = (k) => (k === ionsOf.all ? "The" : `${k} of ${ionsOf.all}`);
+    const ions = ionsOf.low ? `${ofIons(ionsOf.low)} ion samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep, up to 25 times too high.`
+      : ionsOf.solar ? `${ionsOf.blank === ionsOf.all ? "The ion spectrogram is left out." : `${ofIons(ionsOf.blank)} ion samples are not drawn.`} These samples were measured with ESA's solar-wind sweep. The page has no ion energies for that sweep.` : null;
+    const banner = [noPlasma && unheard ? `No ${label} plasma data came for this window. CDAWeb did not answer every request.`
       : noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.`
       : seenOf.blank ? `${flag.lost ? "CDAWeb did not answer the request for the flag of ESA's energy sweep. " : ""}${seenOf.blank === seenOf.all ? "The electron spectrogram is left out" : `${seenOf.blank} of ${seenOf.all} electron samples are not drawn`}. The energies of these samples are not known.`
       : seenOf.noQuality && me.lost ? "CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The electron samples are drawn as if that sweep was not used."
-      : seenOf.noQuality ? `The archive does not say whether ${seenOf.noQuality === seenOf.all ? "the" : `${seenOf.noQuality} of ${seenOf.all}`} electron samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.` : null;
+      : seenOf.noQuality ? `The archive does not say whether ${seenOf.noQuality === seenOf.all ? "the" : `${seenOf.noQuality} of ${seenOf.all}`} electron samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.` : null, ions].filter(Boolean).join(" ") || null;
     const again = noPlasma ? unheard : !!(seenOf.blank ? flag.lost : seenOf.noQuality && me.lost);   // the banner's button asks again (hso.js)
     return { sv, bu: null, kind: "tha", label, relabel, banner, again, empty: !fg.n && !ir.n && !sv.isp,
              notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode. The electrons' energies are those of the sweep that ESA used: the magnetosphere's, the solar wind's or the low-energy one." + (notes.length ? " " + notes.join(" ") : "") };
