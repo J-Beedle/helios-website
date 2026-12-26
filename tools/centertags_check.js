@@ -221,7 +221,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   // where the tags do not give a record's length, it is 64 s: one record alone, and two with one missing between them
   for (const tags of [[7000], [7000, 7128], [7000, 8728]]) {
     const P = page(T0, lepCSV(T0, tags.map(t => ({ t, e: 40, i: 40 })))), D = await open(P, "geotail");
-    for (const ds of ["lepE", "lepI"]) same([Array.from(D.sv[ds].begin), Array.from(D.sv[ds].end)], [tags.map(t => t - 32), tags.map(t => t + 32)], `LEP ${ds}, ${tags.length} record${tags.length > 1 ? `s ${tags[1] - tags[0]} s apart` : ""}: each lasts from 32 s before its tag to 32 s after it`);
+    for (const ds of ["lepE", "lepI"]) same(D.sv[ds].begin && [Array.from(D.sv[ds].begin), Array.from(D.sv[ds].end)], [tags.map(t => t - 32), tags.map(t => t + 32)], `LEP ${ds}, ${tags.length} record${tags.length > 1 ? `s ${tags[1] - tags[0]} s apart` : ""}: each lasts from 32 s before its tag to 32 s after it`);
   }
   {
     // real records at the shock of 2005-01-21 (all electron counts of a record, /128): the 3-s field turns between 18:47:52 and 18:47:55, which lies in the
