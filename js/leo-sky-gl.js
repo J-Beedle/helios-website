@@ -19,6 +19,9 @@
 (function (root) {
   "use strict";
   const MAX_CAMS = 32, CAM_VEC4 = 19;
+  // How far a pixel's light has aurora's color goes with its alpha, and the alpha weighs its color between two pixels: until 2026-12-26 it went to 2, and halfway
+  // between a pixel at 1 and one at 2 the second had two thirds of the color. At a sixteenth it has 52 %, and the steps of a half float are 1/64 of the whole.
+  const FREE = 16;
 
   const VS = `#version 300 es
   in vec2 aPos;
@@ -36,7 +39,7 @@
   const float GHOST_FADE = 0.104720;                       // 6 deg about a reflection of the Moon (SkyMosaic.GHOST_FADE)
   uniform int uLight;            // 1: only the light (each camera's dark-sky level out, the rest added to the globe)
   layout(std140) uniform Cams { vec4 cam[${MAX_CAMS * CAM_VEC4}]; };
-  uniform sampler2DArray uImg;   // RGBA16F, one image per slice (premultiplied by alpha: 1 where drawn, to 2 where the light has aurora's color, 0 where not)
+  uniform sampler2DArray uImg;   // RGBA16F, one image per slice (premultiplied by alpha: 1 where drawn, up to 1/${FREE} more where the light has aurora's color, 0 where not)
   uniform usampler2DArray uLut;  // RG16UI, the lookups (0xFFFF = none)
   uniform sampler2D uTables;     // R32F 92 × 4: the viewing-correction factor per degree of elevation, per network
   out vec4 frag;
@@ -131,12 +134,12 @@
 
   // A camera's light as it is drawn there, before anything is blended. Without UCalgary's verdict it stays under the cap (SkyMosaic.UNJUDGED_TOP), pressed
   // and not cut off, by its strongest channel, so that form and hue stay (SkyMosaic.underCap): all of a white-light camera's, and of a color camera's
-  // what has not aurora's color. Where it has (SkyMosaic.auroraSpots), the picture's alpha is 2 instead of 1. A REGO camera's is one brightness, before its palette:
+  // what has not aurora's color. Where it has (SkyMosaic.auroraSpots), the picture's alpha is up to 1/${FREE} over 1. A REGO camera's is one brightness, before its palette:
   // its cap is lower, so that the red it is drawn in stays under the same share (SkyMosaic.UNJUDGED_RED).
   vec3 judged(vec3 c, int i, float alpha) {
     float cap = K(i, 16).w;
     if (cap <= 0.0) return c;
-    return mix(c / (1.0 + max(c.r, max(c.g, c.b)) * (1.0 / cap - 1.0)), c, clamp(alpha - 1.0, 0.0, 1.0));
+    return mix(c / (1.0 + max(c.r, max(c.g, c.b)) * (1.0 / cap - 1.0)), c, clamp((alpha - 1.0) * ${FREE}.0, 0.0, 1.0));
   }
   // REGO's brightness in its palette, for the whole pictures, where each camera is colored by itself. (Only the light: the palette comes last, once the cameras are
   // blended, so that a fainter red is a darker one)
@@ -349,11 +352,11 @@
       let big = 0;
       for (let i = 0; i < src.length; i++) { const v = Math.abs(src[i]); if (isFinite(v) && v > big) big = v; }
       let scale = 1;
-      while (big * scale * (free ? 2 : 1) > 65504) scale *= 0.5;
+      while (big * scale * (free ? 1 + 1 / FREE : 1) > 65504) scale *= 0.5;
       for (let y = 0; y < h && y < uh; y++) for (let x = 0; x < w && x < uw; x++) {
         const o = 4 * (y * w + x), d = 4 * (y * uw + x), a = src[o + 3];
-        if (a > 0) for (let k = 0; k < 3; k++) { const v = src[o + k]; buf[d + k] = isFinite(v) ? v * scale * (free ? 1 + free[o / 4] : 1) : 0; }
-        buf[d + 3] = a > 0 ? (free ? 1 + free[o / 4] : 1) : 0;
+        if (a > 0) for (let k = 0; k < 3; k++) { const v = src[o + k]; buf[d + k] = isFinite(v) ? v * scale * (free ? 1 + free[o / 4] / FREE : 1) : 0; }
+        buf[d + 3] = a > 0 ? (free ? 1 + free[o / 4] / FREE : 1) : 0;
       }
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, imgSlots.tex);
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, uw, uh, 1, gl.RGBA, gl.FLOAT, buf);

@@ -119,6 +119,18 @@ function frame(net, site, ms, { per = 40, serial = null } = {}) {
   };
   // (GILL has the verdicts. RANK has none: that is when the whole pictures work out the light of every color camera alone)
   const all = [{ code: "gill", nets: ["trexRGB", "themis"], lat: 56.38, lon: -94.64 }, { code: "rank", nets: ["smile"], lat: 62.8, lon: -92.1 }, { code: "tpas", nets: ["themis"], lat: 53.99, lon: -101.1 }];
+  console.log("Only the light keeps an arc that stands in its place all hour, and takes out the lamp beside it");
+  {
+    // a dark sky, an arc across it in the north and a small lamp in the south, the same in every minute
+    const sky = (x, y, color) => { const arc = Math.exp(-(((y + 0.42) / 0.11) ** 2)), bulb = Math.hypot(x + 0.45, y - 0.35) < 0.06 ? 1 : 0; return color ? [2 + 22 * arc + 150 * bulb, 2 + 60 * arc + 95 * bulb, 3 + 26 * arc + 30 * bulb] : [20 + 110 * arc + 200 * bulb]; }, w = 640, H = 384;
+    const hour = (color) => { const rgba = new Uint8ClampedArray(4 * w * H).fill(255); for (let m = 0; m < 60; m++) for (let r = 0; r < 64; r++) for (let c = 0; c < 64; c++) { const i = 4 * ((Math.trunc(m / 10) * 64 + r) * w + (m % 10) * 64 + c), x = (c - 31.5) / 32, y = (r - 31.5) / 32, g = 1.5 * Math.sin(91.7 * x + 47.3 * y + 13.1 * m), v = x * x + y * y > 1 ? [0, 0, 0] : sky(x, y, color); for (let q = 0; q < 3; q++) rgba[i + q] = v[color ? q : 0] + g; } return { w, h: H, rgba, tileW: 64, tileH: 64 }; };
+    const full = (net, site, ms) => { const f = frame(net, site, ms), N = f.width; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const x = (c + 0.5) * 2 / N - 1, y = (r + 0.5) * 2 / N - 1; if (x * x + y * y <= 1) f.counts[r * N + c] = 3000 + Math.round(20 * sky(x, y, false)[0]); } return f; };
+    const at = (cam, x, y, q = 0) => { const n = cam.image.width, k = 4 * (Math.trunc((y + 1) / 2 * n) * n + Math.trunc((x + 1) / 2 * n)) + q; return cam.image.rgba[k]; };
+    for (const [what, line, net, of, q, arc, lamp, frames] of [["a TREx RGB tile", "color", "trexRGB", true, 1, 60, 95, null], ["a THEMIS full frame", "white", "themis", false, 0, 2200, 4000, full]]) for (const sure of of ? [true, false] : [true]) {                // (a gray sky without a verdict and without stars counts as cloud)
+      const r = await page({ montage: () => Object.assign({}, hour(of)), frame: frames, verdicts: sure ? VERDICTS.clear : null }).look({ ms: DARK, light: true, line, nets: [net] }), cam = r && r.mosaic && r.mosaic.cams[0]; if (!cam) { ok(false, `${what}: drawn`); continue; }
+      const got = at(cam, 0.05, -0.42, q), bulb = at(cam, -0.45, 0.35, q); ok(got > 0.7 * arc, `${what}, ${sure ? "a clear verdict" : "no verdict"}: the arc is there (${got.toFixed(0)} of ${arc})`); ok(bulb < (of ? 0.1 : 0.45) * lamp, `${what}, ${sure ? "a clear verdict" : "no verdict"}: the lamp is not (${bulb.toFixed(0)} of ${lamp})`);
+    }
+  }
   console.log("The whole pictures, then only the light, in the same minute, beside a page that never drew the other");
   {
     for (const [kind, o] of Object.entries(KINDS)) for (const [sky, verdicts] of Object.entries(VERDICTS)) for (const playing of o.frame ? [false] : [true, false]) for (const ms of [DARK, MOONLIT]) {

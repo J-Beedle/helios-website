@@ -1421,7 +1421,7 @@
       for (const site of summary.maybe) say(site, summary.pressed.includes(site) ? `Some of its light at ${hhmm(stamp)} UT does not have aurora's color and may be cloud. That part is drawn less bright.` : `Its light at ${hhmm(stamp)} UT may be cloud. It is drawn less bright.`);
       for (const site of summary.red) say(site, `The page has no cloud verdict near ${hhmm(stamp)} UT. The red line alone does not tell aurora from cloud, moonlight or twilight. Its light is drawn dim.`);
       for (const site of summary.few) say(site, `No light is drawn from it at ${hhmm(stamp)} UT: it has too few pictures yet to know its dark sky by, or they are too dark to measure.`);
-      for (const site of summary.glow) say(site, `A steady glow over the whole sky at ${hhmm(stamp)} UT, as from town light, haze or snow on the dome, is taken out. Only what changes is drawn.`);
+      for (const site of summary.glow) say(site, `A steady glow over the whole sky at ${hhmm(stamp)} UT, as from town light, haze or snow on the dome, is taken out. Only what changes is drawn. Still aurora can look the same, and the whole pictures show it.`);
       for (const [k, i] of inputs.entries()) if (light && summary.dusk.includes(i.c.site)) say(i.c.site, `Twilight at ${hhmm(stamp)} UT: the Sun is ${Math.round(-lamps[k].sun)}° below the horizon. Light that twilight could be is left out.`);
       made.sort((a, b) => a.layer - b.layer || a.order - b.order);
       keeps[mode] = { camScales: out.camScales, tops: out.tops, softs: out.softs, scales: out.scales, skies: skiesKey, ranks, line, at: stamp };
@@ -1550,7 +1550,7 @@
         else moon = `Moon up, ${pct}: ` + m.moonUp.map(s => s.toUpperCase()).sort().join(", ");
         cond = `${cloud} · ${moon}` + (m.saturated.length ? " · Saturated, drawn dim in gray: " + m.saturated.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.brightSky.length ? " · Bright sky, drawn dim: " + m.brightSky.map(s => s.toUpperCase()).sort().join(", ") : "")
-          + (m.glow.length ? " · Steady glow taken out: " + m.glow.map(s => s.toUpperCase()).sort().join(", ") : "")
+          + (m.glow.length ? " · Steady glow taken out (haze, or still aurora): " + m.glow.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.fog.length ? " · Cloud, haze or snow, drawn dim: " + m.fog.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.either.length ? " · Cloud or aurora, not told apart, drawn dim: " + m.either.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.maybe.length ? " · May be cloud, drawn less bright: " + m.maybe.map(s => s.toUpperCase()).sort().join(", ") : "")
