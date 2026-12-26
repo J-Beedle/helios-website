@@ -1101,9 +1101,16 @@
          *  a first pass found, { town, glow }, each 0 to 1. `fog`: how surely it is cloud. `full`: how surely it is a saturated picture. */
         let other = 0, hue = {};                             // how far what is not green goes gray under the Moon, however little it is; and which colors count as aurora's
         const unjudged = colorNet(n) && !cloud[k].known, moonless = 1 - S.rise(...MOON_RED, L.shine), red = unjudged && moonless > 0 ? moonless * S.redHeld(i.montage, minute, S.cameraSpec(n), i.lookup) : 0;
+        // What stands still and is light all the same (S.capDark's `held`), by its color, or by its shape in a gray picture without a Moon or twilight, whose own
+        // light has any shape. (A THEMIS tile only where a frame has measured its grays: by an assumed scale a dark sky has bright sides.)
+        const night = (1 - S.rise(0.01, 0.04, L.shine)) * (1 - S.rise(-15, -14, L.sun));
+        let still = null;
+        const heldOf = (most) => still || (still = { at: colorNet(n) ? S.colorHeld(dark, unit, most, looks, { added: L.shine > 0.002 || L.sun > DUSK_ENDS ? S.skyModel(unit, looks, L) : null, deep: red, black: cloud[k].known && !(cloud[k].share > 0) && S.blackSky(n, i.c.site) ? night : 0 })
+          : (n === "rego" || scale && scale.age < 100) && night > 0 ? S.arcHeld(dark, most) : null });
+        const nightly = colorNet(n) ? 1 : night * (1 - L.cloudy);
         const left = (open, share, lamp, fog = 0, full = 0, kind = null) => {
           const limit = unit && open < 1, most = limit && dark ? mostOf() : null;
-          const d = most ? S.capDark(dark, most, { white, haze: n !== "rego", unit, at: looks, open }) : dark, over = d ? S.lessDark(image, d) : image, less = d && colorNet(n) ? S.withRoom(over, dark, cloud[k].known && !(cloud[k].share > 0) ? image : null) : over;
+          const d = most ? S.capDark(dark, most, { white, haze: n !== "rego", unit, at: looks, open, held: heldOf(most).at, share: nightly * (kind === "either" ? 1 : 1 - open) }) : dark, over = d ? S.lessDark(image, d) : image, less = d && colorNet(n) ? S.withRoom(over, d, cloud[k].known && !(cloud[k].share > 0) ? image : null) : over;
           const nodes = limit ? S.skyMost(unit, S.nodeLooks(moon), L).map(x => x / (1 - open)) : null;
           const levels = (unit ? S.SKY[unit].dark : [0]).map((_, ch) => S.skyLevels(less, i.lookup, moon, ch, nodes, { dark: d, slack: L.slack, take: open < 1 ? L.take / (1 - open) : Infinity, glare, around }));
           if (levels.some(l => !l)) return null;

@@ -1684,6 +1684,89 @@
    *  tenths was.) By degrees, for a camera that crossed one limit lit up whole within a minute (FSMI, 2022-12-23 07:02 UT). Not where a
    *  fifth of the sky is at the tiles' white, where nothing seems to move (REGO at LUCK, 2024-05-11). */
   const GLOW = Object.freeze({ past: 1.25, lit: [0.4, 0.6], still: [0.5, 0.7], most: [3, 4.5], white: 0.2 });
+  /** Light that stands still for the hour is in its own dark level, and past the limit it was a lamp's until 2026-12-26: an arc that kept its place for half
+   *  an hour was gone from the picture (PINA, 2026-01-21 05:57 UT). Two signs tell it from a lamp, each a share from 0 to 1 per pixel, and the least that a
+   *  sky holds there (as `capDark`'s `held`: { by, least }):
+   *  - its color (`colorHeld`): green over red and over blue, or deep red. A town's light is amber or white; frost and moonlit cloud are gray or blue.
+   *    Of 152 clear hours without a Moon the middle of the sky held no green at all in TREx RGB's montages, and in SMILE's no green or blue and up to 14
+   *    codes of red: past HELD_DARK, where a dark sky's limit is 14, it is all light.
+   *    Where nothing else than aurora lights the sky (BLACK_SKY), under a clear verdict and without a Moon, light of any color is aurora: red over green in one
+   *    picture is orange, and that is a town's color too.
+   *  - its shape (`arcHeld`, for the gray pictures of THEMIS and REGO): an arc has dark sky on both sides. A lamp is a spot, and the glow of a town stands on
+   *    the horizon. Such a glow is as wide as an arc and as steady, so an arc that lies on the horizon is still taken for one. */
+  const HELD_DARK = Object.freeze({ color: Object.freeze([4, 4, 4]), smile: Object.freeze([14, 4, 4]) });
+  const HELD_HUE = Object.freeze({ from: [2, 6], red: [1.1, 1.4], blue: [1.05, 1.3], deep: [1.8, 2.4], base: 5 });
+  /** The color cameras that are black on a clear night without a Moon: 0 codes of red, green and blue in the middle of their sky. (The others stand in or near
+   *  a town.) `FILLED`: the share of the sky above 20° that has to be over half a dark sky's limit; a lamp and its glow on the horizon are less. */
+  const BLACK_SKY = Object.freeze({ trexRGB: Object.freeze(["atha", "luck", "pina", "rabb"]), smile: Object.freeze(["luck", "pina"]) }), FILLED = Object.freeze([0.1, 0.25]);
+  const blackSky = (net, site) => !!BLACK_SKY[net] && BLACK_SKY[net].includes(site);
+  const ARC = Object.freeze({ from: 8, along: 6, across: [8, 11, 14], on: [0.4, 0.65], off: [0.5, 0.75], sky: 0.35, over: 1.12 });
+  /** 1 4 6 4 1 both ways over the pixels of `a` (n × chs) that `sees` tells: their weighted mean. */
+  function smoothed(a, chs, w, h, sees) {
+    const n = w * h, K = [1, 4, 6, 4, 1], m = chs + 1, b = new Float32Array(m * n), out = new Float32Array(chs * n), sum = new Float32Array(m);
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) for (let k = Math.max(-2, -x); k <= 2 && x + k < w; k++) {
+      const j = i + k, u = K[k + 2]; if (!sees(j)) continue;
+      for (let q = 0; q < chs; q++) b[m * i + q] += u * a[chs * j + q];
+      b[m * i + chs] += u;
+    }
+    for (let i = 0; i < n; i++) {
+      sum.fill(0);
+      for (let k = -2; k <= 2; k++) { const j = i + k * w; if (j >= 0 && j < n) for (let q = 0; q < m; q++) sum[q] += K[k + 2] * b[m * j + q]; }
+      if (sum[chs] > 0) for (let q = 0; q < chs; q++) out[chs * i + q] = sum[q] / sum[chs];
+    }
+    return out;
+  }
+  /** `held` of a color level (`unit`: "color" or "smile"; `most`: its `skyMost` at `at`, its `looks`). `added`: what moonlight and twilight add (`skyModel`),
+   *  or null. `deep`: how far deep red counts too (no Moon, and red light that is not a town's: `redHeld`). `black`: how far any color counts (`blackSky`, a clear
+   *  verdict, no Moon and no twilight). */
+  function colorHeld(dark, unit, most, at, { added = null, deep = 0, black = 0 } = {}) {
+    const w = dark.width, h = dark.height, n = w * h, d = dark.rgba, own = SKY[unit].dark, low = HELD_DARK[unit], v = new Float32Array(3 * n), least = new Float32Array(3 * n);
+    const sees = (j) => d[4 * j + 3] > 0, twice = (a, chs) => smoothed(smoothed(a, chs, w, h, sees), chs, w, h, sees), over = (a, b) => (b > 1e-6 ? a / b : a > 0 ? 9 : 0);
+    for (let i = 0; i < 3 * n; i++) {
+      const q = i % 3, p = (i - q) / 3; if (!sees(p)) continue;
+      v[i] = Math.max(0, d[4 * p + q] - (added ? added[i] : 0) - (low[q] > 4 ? HELD_HUE.base : 0)); least[i] = most[i] - (own[q] - low[q]) * at.low[p];
+    }
+    const s = twice(v, 3), by = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = s[3 * i], g = s[3 * i + 1], b = s[3 * i + 2];
+      by[i] = rise(...HELD_HUE.from, Math.max(r, g)) * Math.max(rise(...HELD_HUE.red, over(g, r)) * rise(...HELD_HUE.blue, over(g, b)), deep * rise(...HELD_HUE.deep, over(r, g)));
+    }
+    const held = twice(by, 1);                               // (no hard edge where the color turns)
+    if (black > 0) {
+      let sky = 0, lit = 0;
+      for (let i = 0; i < n; i++) if (dark.elevation[i] >= 20 && sees(i)) { sky++; if (Math.max(d[4 * i] / most[3 * i], d[4 * i + 1] / most[3 * i + 1], d[4 * i + 2] / most[3 * i + 2]) > 0.5) lit++; }
+      const all = sky > 0 ? black * rise(...FILLED, lit / sky) : 0;
+      if (all > 0) for (let i = 0; i < n; i++) { held[i] = Math.max(held[i], all); for (let q = 0; q < 3; q++) least[3 * i + q] -= all * (low[q] - HELD_DARK.color[q]) * at.low[i]; }
+    }
+    return { by: held, least };
+  }
+  /** `held` of a gray level: how far each pixel belongs to an arc. What the sky itself holds is what a third of it lies under, as a share of `most`.
+   *  Over that, an arc is as bright ARC.along tile pixels away on two opposite sides (some 13°), and darker within ARC.across (17° to 30°) on both of the sides
+   *  between. What is not seen, or lies under ARC.from degrees, is not dark. */
+  function arcHeld(dark, most) {
+    const w = dark.width, h = dark.height, n = w * h, d = dark.rgba, el = dark.elevation, v = new Float32Array(n), by = new Float32Array(n), sees = (j) => d[4 * j + 3] > 0, seen = (j) => sees(j) && el[j] >= ARC.from;
+    let k = 0;
+    for (let i = 0; i < n; i++) if (el[i] >= 20 && sees(i)) v[k++] = d[4 * i] / most[i];
+    if (k < 64) return null;
+    const sky = ARC.over * nth(v, 0, k, Math.trunc(ARC.sky * k)), least = Float32Array.from(most, (x) => sky * x);
+    for (let i = 0; i < n; i++) v[i] = sees(i) ? Math.max(0, d[4 * i] - least[i]) : 0;
+    const s = smoothed(v, 1, w, h, sees), at = (x, y) => { const j = y * w + x; return x < 0 || y < 0 || x >= w || y >= h || !seen(j) ? -1 : s[j]; };
+    const spokes = Array.from({ length: 24 }, (_, a) => [ARC.along, ...ARC.across].map(R => [Math.round(R * Math.cos(a * Math.PI / 12)), Math.round(R * Math.sin(a * Math.PI / 12))])), near = new Float32Array(24), far = new Float32Array(24);
+    for (let i = 0; i < n; i++) {
+      if (!(v[i] > 0) || !seen(i)) continue;
+      const x = i % w, y = (i - x) / w; let best = 0;
+      for (let a = 0; a < 24; a++) {
+        const q = spokes[a]; near[a] = at(x + q[0][0], y + q[0][1]); far[a] = Infinity;
+        for (let r = 1; r < q.length; r++) { const u = at(x + q[r][0], y + q[r][1]); if (u < 0) break; far[a] = Math.min(far[a], u); }
+      }
+      for (let a = 0; a < 12; a++) {
+        const both = Math.min(Math.max(near[(a + 23) % 24], near[a], near[a + 1]), Math.max(near[a + 11], near[a + 12], near[(a + 13) % 24])), ends = Math.max(far[a + 6], far[(a + 18) % 24]);
+        best = Math.max(best, rise(...ARC.on, both / s[i]) * (1 - rise(...ARC.off, ends / s[i])));
+      }
+      by[i] = best;
+    }
+    return { by: smoothed(smoothed(by, 1, w, h, seen), 1, w, h, seen), least };
+  }
   /** `dark` (`darkAt` or `frameDark`) held to what the sky without aurora can be (`most`, per pixel and channel: `skyMost`). What a
    *  pixel holds over it is in two parts, and each is let go as far as the pixel's light moved. As much as half of the sky at
    *  its elevation holds as well is no lamp: it is let go too in proportion to how far that is over the limit, all of it at
@@ -1695,9 +1778,11 @@
    *    together, to 0.4 of a dark sky's: each channel losing as much as it may turned a storm's green to a deeper one (GILL,
    *    2024-05-11 06:10 UT: 1.4 of red to green became 1.9).
    *  - `open`, 0 to 1: how surely the sky is cloudy, when there is no limit (town light on cloud can be anything).
+   *  - `held` (`colorHeld`, `arcHeld`): what stands still and is light all the same. It is let go down to the least that a sky holds, and never is less let go
+   *    for it. `share`: how far it counts.
    *  A frame's level keeps its ratio, and what was let go goes to the third channel: scaled down instead, a lamp's edge came back
    *  wherever the sky stood over the limit. */
-  function capDark(dark, most, { white = 0, haze = true, unit = null, at = null, open = 0 } = {}) {
+  function capDark(dark, most, { white = 0, haze = true, unit = null, at = null, open = 0, held = null, share = 1 } = {}) {
     const n = dark.width * dark.height, d = dark.rgba, el = dark.elevation, chs = most.length / n, RINGS = 9;
     const counts = new Uint32Array(RINGS + 1), ringOf = (e) => Math.min(RINGS - 1, Math.trunc(e / 10));
     for (let i = 0; i < n; i++) if (el[i] > 0 && d[4 * i + 3] > 0) counts[ringOf(el[i]) + 1]++;
@@ -1713,8 +1798,10 @@
     for (let i = 0; i < n; i++) if (el[i] >= 20 && d[4 * i + 3] > 0) { v[sky++] = past[i]; if (past[i] > GLOW.past) { lit++; still += 2 - d[4 * i + 3]; } }
     const glow = haze && lit > 0 && white < GLOW.white ? rise(...GLOW.lit, lit / sky) * rise(...GLOW.still, still / lit) * (1 - rise(...GLOW.most, nth(v, 0, sky, sky >> 1))) : 0;
     const out = Float32Array.from(d), ring = [0, 0, 0];
+    let spared = 0;
     for (let i = 0; i < n; i++) {
       if (!(d[4 * i + 3] > 0)) continue;
+      const lamp = 1 - (held ? share * held.by[i] : 0); if (el[i] >= 20) spared += 1 - lamp;
       const f = Math.max(0, Math.min(RINGS - 1, (el[i] - 5) / 10)), j = Math.min(RINGS - 2, Math.trunc(f)), g = f - j, moving = d[4 * i + 3] - 1;
       const lower = own ? (down[j] * (1 - g) + down[j + 1] * g) * at.low[i] : 0;
       let top = 0;
@@ -1722,17 +1809,17 @@
       // (one share for the three colors: channel by channel, the green of a town's white light went and its red and blue stayed)
       const all = Math.max(moving, Math.min(1, top - 1)), rest = Math.max(moving, Math.min(1, Math.max(0, top / 2 - 1)));
       for (let q = 0; q < chs; q++) {
-        const x = d[4 * i + q], m0 = most[chs * i + q], m = own ? m0 - lower * own[q] : m0;
-        if (!(x > m)) continue;
+        const x = d[4 * i + q], m0 = most[chs * i + q], m = own ? m0 - lower * own[q] : m0, light = lamp < 1 ? Math.max(0, x - held.least[chs * i + q]) : 0;
+        if (!(x > m)) { out[4 * i + q] = x - (1 - lamp) * light; continue; }
         const shared = Math.min(x, m0 * ring[q]);
         let keep = x - all * (shared - m) - rest * (x - shared);
         if (glow > 0) keep += glow * (x - Math.max(0, 2 * moving - 1) * (x - m) - keep);
-        out[4 * i + q] = keep + open * (x - keep);
+        out[4 * i + q] = Math.min(keep + open * (x - keep), x - (1 - lamp) * light);
       }
       if (dark.ratio) out[4 * i + 2] = d[4 * i] - out[4 * i];
       out[4 * i + 3] = 1;
     }
-    return { width: dark.width, height: dark.height, rgba: out, elevation: el, ratio: dark.ratio, glow };
+    return { width: dark.width, height: dark.height, rgba: out, elevation: el, ratio: dark.ratio, glow: glow * (1 - (sky > 0 ? spared / sky : 0)) };
   }
   /** Where a w × h image's pixel lies among a dw × dh one's: [y0, y1, ty] of its row, or of its column. */
   const between = (k, size, dsize) => { const f = (k + 0.5) / size * dsize - 0.5, a = Math.max(0, Math.min(dsize - 1, Math.floor(f))); return [a, Math.min(dsize - 1, a + 1), Math.max(0, Math.min(1, f - a))]; };
@@ -3130,7 +3217,7 @@
     extinction, themisLensResponse, viewingFactor, viewingTable, tableValue, heat, prepare, sample, sampleBlended,
     smooth, color, bilinearRGBA,
     // which cameras to fetch (Helios's SkyCoverage)
-    coveragePlan, COVERAGE_MIN_SHARE, mayBeOnScreen, montageDark, steadied, modelDark, followed, darkAt, frameDark, capDark, moonlitGray, MOONLIT_GRAY, moonlitCloud, moonlitAurora, movedMean, auroraHue, auroraSpots, wholeSpots, BRIGHT, redLine, redHeld, HUE_KEEP, HUE_LIT, UNJUDGED_TOP, UNJUDGED_RED, underCap, tileTop, TILE_BOTTOM, auroraSigns, starPoints, starsSeen, STARS, signsSum, overcastAt, hourSigns, signsAt, SIGNS, SIGNS_KEEP, SIGNS_CENTERS, LAMPS_MOST, lessMoonlit, trueHue, rise, frameAt, moonColumn, lessBloom, lessDark, lessDusk, lessGrain, brightestDrawn, drawnAt, lampShare, grayed, withRoom, DARK_CENTERS, skyLevels, skyHigh, skyFloorSpan, SKY_FLOOR_NODES,
+    coveragePlan, COVERAGE_MIN_SHARE, mayBeOnScreen, montageDark, steadied, modelDark, followed, darkAt, frameDark, capDark, colorHeld, arcHeld, blackSky, moonlitGray, MOONLIT_GRAY, moonlitCloud, moonlitAurora, movedMean, auroraHue, auroraSpots, wholeSpots, BRIGHT, redLine, redHeld, HUE_KEEP, HUE_LIT, UNJUDGED_TOP, UNJUDGED_RED, underCap, tileTop, TILE_BOTTOM, auroraSigns, starPoints, starsSeen, STARS, signsSum, overcastAt, hourSigns, signsAt, SIGNS, SIGNS_KEEP, SIGNS_CENTERS, LAMPS_MOST, lessMoonlit, trueHue, rise, frameAt, moonColumn, lessBloom, lessDark, lessDusk, lessGrain, brightestDrawn, drawnAt, lampShare, grayed, withRoom, DARK_CENTERS, skyLevels, skyHigh, skyFloorSpan, SKY_FLOOR_NODES,
     SKY, looks, nodeLooks, skyModel, skyAdds, skyMost, duskShare, duskOf, duskShape, worth, ghosts, spared, glareOf, GHOST_FADE, MOON_GLARE, MOON_LOW, LOW_FADE, DUSK_GATE, LIGHT_TOP, CLOUDY_GAIN,
     // raw-frame parsing and file choice
     gzipPayloadStart, pgmHeader, pgmLength, parseFirstPGM, headerDate, cameraRank, pickRawFile, chooseCalibration,
