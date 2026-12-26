@@ -1022,7 +1022,7 @@
       /** What a camera's light depends on besides its image and the minute: whether it is drawn alone or for the whole picture (`hazeOf` measures nothing there
        *  under a clear verdict), its cloud verdicts, and the tiles of its hour and of those beside it: which version of them (a running hour's file grows), and what
        *  THEMIS's grays beside it stand for (`scaleOf`: measured while the timeline plays). (Without the first until 2026-12-25: "only the light", switched on
-       *  over the whole pictures, kept the light of a color camera as worked out for those, up to 56 of 255 off, until the minute changed.) */
+       *  over the whole pictures, kept the light of a color camera as worked out for those, up to 83 of 255 off on 2025-12-20 at 05:10 UT, until the minute changed.) */
       const tilesKey = (i) => [["montage", 0], ["before", -HOUR], ["after", HOUR]].map(([k, d]) => { const m = i[k], by = m && d && i.c.net === "themis" ? scaleOf(i.c, hourMs + d, i.lookup) : null; return m ? `${k[0]}${m.n || ""}${by ? `s${by.id}` : ""}` : ""; }).join("");
       const lightKey = (k) => `${light ? "L" : "W"}${cloud[k].share}/${cloud[k].sure}${cloud[k].known ? "k" : ""}${skies[k].classified ? "c" : ""}${playing ? "p" : ""}${tilesKey(inputs[k])}`;
       /** What the Moon and twilight add in the windows of the dark level of the hour `h` (its montage: `m`), by the model: once per camera-hour. */

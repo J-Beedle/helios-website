@@ -3,12 +3,12 @@
  * worked out for. A picture is the same whatever was looked at before it, in the same minute:
  *   - the whole pictures, then only the light, and back, beside a page that never drew the other, for every kind of camera and every kind of cloud verdict. (Until
  *     2026-12-25 a color camera whose sky was called clear at the minute, and cloudy within six minutes of it, kept the light worked out for the whole picture, where
- *     no haze is measured under a clear verdict: up to 56 of 255 off, until the minute changed.)
+ *     no haze is measured under a clear verdict: up to 83 of 255 off on 2025-12-20 at 05:10 UT, until the minute changed.)
  *   - an hour's file that comes in after the light of a frame was drawn without it;
  *   - the scale of THEMIS's grays in the hour beside, measured while the timeline plays;
  *   - an hour's file that was let go, and has grown when it is fetched again;
  *   - the last picture of a day, held past 00 UT in the kind it was drawn in;
- * and a camera's own list of files, where UCalgary has none for the whole hour, is asked for again as that hour goes on.
+ * and a camera's own list of files, where UCalgary has none for the whole hour, is asked for again as that hour goes on. Where that fails, the last list still counts.
  * The data layer is stood in for with made-up pictures: nothing leaves this machine. The skymaps are the site's own (assets/data/live/skymaps2).
  * Run: node tools/leosky_keys_check.js      (exit status 1 on any failure; ~25 s)
  */
@@ -179,6 +179,21 @@ function frame(net, site, ms, { per = 40, serial = null } = {}) {
     const now = Date.now(); await ask(now - 10 * MIN, 60); eq(lists, 1, "the running hour: the camera's own list asked for"); await ask(now - 10 * MIN, 60); eq(lists, 1, "and kept for five minutes");
     for (let k = 0; k < 31; k++) await step(10e3); await ask(now - 10 * MIN, 60); eq(lists, 2, "then asked for again: the hour goes on");
     lists = 0; const settled = now - 100 * DAY; await ask(settled, 60); for (let k = 0; k < 200; k++) await step(10e3); await ask(settled, 60); eq(lists, 1, "an hour long over: asked for once");
+  }
+
+  console.log("…and that list, once in hand, when a newer one does not come");
+  {
+    const D = fresh("../js/leo-sky-data.js"), now = Date.now(), minute = (k) => Math.floor(now / MIN) * MIN - k * MIN, two = (n) => String(n).padStart(2, "0");
+    const name = (ms) => { const d = new Date(ms), y = `${d.getUTCFullYear()}`, m = two(d.getUTCMonth() + 1), a = two(d.getUTCDate()), h = two(d.getUTCHours()), n = two(d.getUTCMinutes()); return `https://data.phys.ucalgary.ca/sort_by_project/THEMIS/asi/stream0/${y}/${m}/${a}/gill_themis19/ut${h}/${y}${m}${a}_${h}${n}_gill_themis19_full.pgm.gz`; };
+    const at = minute(new Date(now).getUTCMinutes() > 12 ? 10 : new Date(now).getUTCMinutes()), ask = async (ms, passes) => { let r; const p = D.frame("themis", "gill", ms).then((f) => { r = f; }); for (let k = 0; k < passes && r === undefined; k++) await step(200); await p; };
+    let up = true, lists = 0; const files = []; globalThis.fetch = (url) => {
+      if (!/ucalgary\.ca\/sort_by_project/.test(url)) { if (!/site_uid=/.test(url)) return Promise.resolve(new Response("no", { status: 500 })); lists++; return Promise.resolve(up ? new Response(JSON.stringify({ urls: [name(at)] }), { status: 200 }) : new Response("no", { status: 500 })); }
+      files.push(url); return Promise.resolve(new Response("gone", { status: 404 }));
+    };
+    await ask(at + MIN, 60); eq(lists, 1, "the camera's own list came"); eq(files.length, 0, "it does not name this minute: no file asked for"); up = false;
+    for (let k = 0; k < 31; k++) await step(10e3);
+    await ask(at, 60); eq(lists, 3, "asked for again, twice, and refused"); eq(files.join(), name(at), "a file that the last list names is asked for");
+    await ask(at + 2 * MIN, 60); eq(files.length, 1, "a minute it does not name is not asked for"); eq(D.frameMiss("themis", "gill", at + 2 * MIN), "transient", "and is not said to be missing");
   }
 
   console.log(`\n${passes} passed, ${fails} failed`);
