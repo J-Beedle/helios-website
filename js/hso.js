@@ -1798,7 +1798,8 @@
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }. */
     function table() {
       if (!L) return null;
-      const a = L.a, b = L.b, R = L.R, out = [];
+      // of the records in the span: the sets that were moved from the archive's tag to their middle (id → seconds), and what is to be said of a source
+      const a = L.a, b = L.b, R = L.R, out = [], moved = new Map(), says = new Set();
       for (const Rw of L.rows) {
         const r = Rw.row, label = R && r.comp != null ? r.label.replace(/\{[xyz]\}/, `{${LMN[r.comp]}}`) : r.label;
         const title = plainText(label), unit = plainText(String(r.unit || "").replace(/^\((.*)\)$/, "$1"));
@@ -1828,22 +1829,27 @@
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
         const lines = r.lines.map((line, k) => {
-          const f0 = Rw.accs[k], t = [], v = [];
+          const f0 = Rw.accs[k], t = [], v = [], src = new Set();   // src: where its records are from, for the sets that say so (`from`)
           for (const [S, i0, i1] of Rw.rrs[k]) {
             const f = f0(S);
             if (!f) continue;
-            const sh = line.shift ? line.shift(S) : 0;
+            const sh = line.shift ? line.shift(S) : 0, told = S.from || S.moved;
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
               const ti = S.t[i] + sh;
               if (ti < a || ti > b) continue;
               t.push(ti); v.push(f(i));
+              if (!told) continue;
+              const s = Array.isArray(S.from) ? S.from[i] : S.from;
+              if (s) src.add(s);
+              if (S.says && S.says[s]) says.add(S.says[s]);
+              if (S.moved && (!Array.isArray(S.from) || s.endsWith(S.moved[0]))) moved.set(...S.moved);
             }
           }
-          return { name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
+          return { name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v, from: [...src] };
         });
         out.push({ title, unit, lines });
       }
-      return { a, b, tier: L.D.tier || "native", rows: out };
+      return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says] };
     }
     return { draw, overlay, cfg, rowAt, table, get info() { return info; }, get rows() { return L ? L.rows.length : 0; } };
   }
@@ -2980,9 +2986,11 @@
         const cur = M.presets.findIndex(([, keys]) => sameKeys(keys.filter(avail), C.stack));
         h += `<section class="tk-sec">${tk.h("Plot selection", `${C.stack.length} selected`)}`
           + tk.opt("Preset", tk.sel('data-fig="preset"', [...M.presets.map(([name, keys], i) => [i, usable(keys) ? name : `${name} · in the app`, !usable(keys)]), ...(cur < 0 ? [["custom", "Custom"]] : [])], cur < 0 ? "custom" : cur), "auto");
+        // a row whose source changes from window to window has its name from the window (Geotail's CPI: `own`)
+        const nameOf = (k) => { const r = W.view.relabel && W.view.relabel[k]; return (r && r.own ? r : kindOf(mission, k)).title; };
         for (const [title, keys] of M.sections) {
           const body = keys.map(k => (typeof k === "string" && avail(k)
-            ? tk.ck(`data-kind="${k}"`, kindOf(mission, k).title, C.stack.includes(k))
+            ? tk.ck(`data-kind="${k}"`, nameOf(k), C.stack.includes(k))
             : tk.ck("", typeof k === "string" ? kindOf(mission, k).title : k.title, false, "In the app — this demo does not carry its data", true))).join("");
           h += tk.dis(`g:${title}`, title, W.open.has(`g:${title}`), body);
         }
@@ -3469,6 +3477,8 @@
       readme += "Numbers are written with up to 7 significant digits. They keep the digits the archive sent. "
         + (mms ? "MMS data come from CDAWeb's CDF files at full precision, or from its HAPI text service where a CDF subset was slow (FPI moments and spectra there: 3 significant digits; FGM: 6).\n"
                : "CDAWeb's HAPI text service can send fewer digits than its CDF files hold.\n");
+      if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
+      for (const s of T.says) readme += `${s}\n`;
       if (T.tier === "reduced") readme += "At this time range the window draws B box-averaged to 0.15 s and the burst electron moments averaged onto the ion records, as Helios does; the files hold those averages.\n";
       if (T.tier === "survey") readme += "At this time range the window draws survey data only, with B box-averaged to 4.5 s, as Helios does; the files hold those averages.\n";
       readme += "\n";
@@ -3503,7 +3513,8 @@
           const t = g[0].t;
           for (let i = 0; i < t.length; i++) { let line = isoMs(t[i]); for (const l of g) line += "," + g7(l.v[i]); out.push(line); }
           files.push({ name: fname, text: out.join("\n") + "\n" });
-          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.\n`;
+          const from = [...new Set(g.flatMap(l => l.from))];
+          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${from.length ? ` From ${from.join("; ")}.` : ""}\n`;
         });
       });
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
