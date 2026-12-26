@@ -242,17 +242,18 @@
     listings.set(key, p);
     return p;
   }
-  const siteListings = new Map();      // "<dataset>|<hour ms>|<site>" → urls | null | Promise, for a `perSite` hour
-  const siteFailed = new Map();        // the same key → { n: failures in a row, until: not asked for before [ms] }
+  const siteListings = new Map();      // "<dataset>|<hour ms>|<site>|<asOf>" → urls | null | Promise, for a `perSite` hour
+  const siteFailed = new Map();        // the same key without asOf → { n: failures in a row, until: not asked for before [ms] }
   /** One site's files for the hour holding `ms` (only after the hour's listing failed with HTTP 500), or null. A site that answers with a
-   *  server error too is asked for again after 5 minutes, then 10, 20 and 30; after any other failure, in a minute. */
-  function siteListing(net, site, ms) {
-    const ds = RAW_DATASET[net], h = hourStart(ms), key = `${ds}|${h}|${site}`, bad = siteFailed.get(key);
+   *  server error too is asked for again after 5 minutes, then 10, 20 and 30; after any other failure, in a minute. `asOf`: when the hour itself was asked
+   *  for last, while it may still get files: the site's are then asked for anew with it. (Until 2026-12-25 the first answer stood for the visit.) */
+  function siteListing(net, site, ms, asOf = "") {
+    const ds = RAW_DATASET[net], h = hourStart(ms), of = `${ds}|${h}|${site}`, key = `${of}|${asOf}`, bad = siteFailed.get(of);
     if (siteListings.has(key)) return Promise.resolve(siteListings.get(key));
     if (bad && Date.now() < bad.until) return Promise.resolve(null);
-    const p = urlList(ds, h, h + HOUR - 1000, site).then((urls) => { siteFailed.delete(key); return urls; }, (e) => {
+    const p = urlList(ds, h, h + HOUR - 1000, site).then((urls) => { siteFailed.delete(of); return urls; }, (e) => {
       const n = ((bad && bad.n) || 0) + 1, server = /^HTTP 5/.test((e && e.message) || "");
-      siteFailed.set(key, { n, until: Date.now() + (server ? Math.min(30, 5 * 2 ** (n - 1)) : 1) * MIN });
+      siteFailed.set(of, { n, until: Date.now() + (server ? Math.min(30, 5 * 2 ** (n - 1)) : 1) * MIN });
       while (siteFailed.size > 200) siteFailed.delete(siteFailed.keys().next().value);
       siteListings.delete(key); return null;
     });
@@ -346,7 +347,7 @@
     const p = (async () => {
       const hour = await rawListing(net, m0);
       if (!hour) { misses.set(key, "transient"); return null; }
-      const urls = hour.perSite ? await siteListing(net, site, m0) : hour.urls;
+      const urls = hour.perSite ? await siteListing(net, site, m0, hour.final ? "" : hour.fetched) : hour.urls;
       if (!urls) { misses.set(key, "transient"); return null; }
       const url = pick(urls, net, site, minuteStamp(m0));
       if (!url) {                                           // a final hour's "no file" is held 30 min; a recent one until it is listed again

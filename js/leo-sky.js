@@ -205,15 +205,21 @@
 
     const camKey = (c) => `${c.net}:${c.site}`;
     let grown = 0;
+    const versions = new Map();                            // "<camera>|<hour ms>" → { tag, n } of the file stored last, also once it was let go
     /** Keeps a camera-hour's montage (`at`: when the file came; the keogram window may have fetched it an hour ago). One that takes an older version's place is told apart from it (`n`), and what was worked out from
-     *  the older one goes: which minutes are blank, and THEMIS's scale (UCalgary ranks the grays of the hour as a whole). */
+     *  the older one goes: which minutes are blank, and THEMIS's scale (UCalgary ranks the grays of the hour as a whole). Also when the older one was let go
+     *  meanwhile (MAX_MONTAGES): until 2026-12-25 a minute that it did not hold stayed blank, and the grays kept its scale. */
     function storeMontage(key, m) {
-      if (montages.has(key)) {
+      const had = versions.get(key);
+      if (had && had.tag === m.tag && !montages.has(key)) m.n = had.n;
+      else if (had) {
         m.n = ++grown;
         montages.delete(key); montageScales.delete(key); scaleTried.delete(key); tileMemo = new Map();
         for (const k of blanks.keys()) if (k.startsWith(`${key}|`)) blanks.delete(k);
         for (const k of scaleFailed) if (k.startsWith(key)) scaleFailed.delete(k);
       }
+      versions.delete(key); versions.set(key, { tag: m.tag, n: m.n });
+      while (versions.size > 1000) versions.delete(versions.keys().next().value);
       m.since = m.at ?? Date.now();                         // when this version came (`at`: when it was read last)
       montages.set(key, m);
       while (montages.size > MAX_MONTAGES) montages.delete(montages.keys().next().value);
@@ -1013,10 +1019,12 @@
         return Object.assign(at, { open: cloud[k].sure, cloudy: cloud[k].share, gain: 1 - (1 - S.CLOUDY_GAIN) * cloud[k].share, good: Math.max(1 / 3, 1 / (1 + share * share)), slack: Math.max(1.5 * edge, 0.35 + 1.5 * dusk),
           take: moons[k] && colorNet(i.c.net) ? (MOON_TAKE + 100 * dusk) / (1 - edge) : Infinity });
       });
-      /** What a camera's light depends on besides its image and the minute: its cloud verdicts, and the neighboring hours' tiles (and which version
-       *  of them: a running hour's file grows). */
-      const besideKey = (i) => ["before", "after"].map(k => (i[k] ? k[0] + (i[k].n || "") : "")).join("");
-      const lightKey = (k) => `${cloud[k].share.toFixed(2)}/${cloud[k].sure.toFixed(2)}${cloud[k].known ? "k" : ""}${skies[k].classified ? "c" : ""}${playing ? "p" : ""}${besideKey(inputs[k])}`;
+      /** What a camera's light depends on besides its image and the minute: whether it is drawn alone or for the whole picture (`hazeOf` measures nothing there
+       *  under a clear verdict), its cloud verdicts, and the tiles of its hour and of those beside it: which version of them (a running hour's file grows), and what
+       *  THEMIS's grays beside it stand for (`scaleOf`: measured while the timeline plays). (Without the first until 2026-12-25: "only the light", switched on
+       *  over the whole pictures, kept the light of a color camera as worked out for those, up to 56 of 255 off, until the minute changed.) */
+      const tilesKey = (i) => [["montage", 0], ["before", -HOUR], ["after", HOUR]].map(([k, d]) => { const m = i[k], by = m && d && i.c.net === "themis" ? scaleOf(i.c, hourMs + d, i.lookup) : null; return m ? `${k[0]}${m.n || ""}${by ? `s${by.id}` : ""}` : ""; }).join("");
+      const lightKey = (k) => `${light ? "L" : "W"}${cloud[k].share}/${cloud[k].sure}${cloud[k].known ? "k" : ""}${skies[k].classified ? "c" : ""}${playing ? "p" : ""}${tilesKey(inputs[k])}`;
       /** What the Moon and twilight add in the windows of the dark level of the hour `h` (its montage: `m`), by the model: once per camera-hour. */
       const modelOf = (k, m, h) => {
         const i = inputs[k], dark = darkOf(m, i.c.net, i.lookup);
@@ -1152,7 +1160,7 @@
       /** A THEMIS tile in counts, and with only the light what is left of it, or null without a scale. */
       const themisTile = (k) => {
         const i = inputs[k], known = i.scale || scaleOf(i.c, hourMs, i.lookup), spec = S.cameraSpec("themis");
-        return known && memo(`${camKey(i.c)}|${known.id}|${light ? `L${lightKey(k)}` : "W"}`, () => {
+        return known && memo(`${camKey(i.c)}|${known.id}|${light ? lightKey(k) : "W"}`, () => {
           const img = S.montageImage(i.montage, minute, spec, i.lookup, false), c = img && S.montageCounts(img, known, i.lookup), L = c && light ? lightOf(k, c.image, "counts", { scale: known }) : null;
           return !L ? c : L.few || S.tileTop(img, i.lookup) < S.TILE_BOTTOM ? { few: true } : Object.assign(c, { image: L.image, glow: L.glow, dusk: L.dusk, lamp: L.lamp, asked: L.asked, maybe: L.maybe, told: L.told, gain: L.gain }, L.levels[0]);
         });
@@ -1186,7 +1194,7 @@
         // out), or its hour's montage: the tiles' own dark level, taken into the frame by how this minute's tile stands to it.
         // THEMIS tiles are put in counts for that; REGO's are linear.
         if (light) {
-          const dark = i.montage && (r.scale || n !== "themis"), key = `${lightKey(k)}${dark ? `D${i.montage.n || ""}` : ""}`;
+          const dark = i.montage && (r.scale || n !== "themis"), key = `${lightKey(k)}${dark ? "D" : ""}`;
           if (r.lightKey !== key) {
             const tile = dark ? S.montageImage(i.montage, minute, spec, i.lookup, false) : null, now = !tile ? null : n === "themis" ? (S.montageCounts(tile, r.scale, i.lookup) || {}).image || null : noBloom(k, tile);
             const L = lightOf(k, r.image, n === "themis" ? "counts" : r.rayleighs ? "rayleighs" : null, { scale: now ? r.scale : null, now });
@@ -1703,7 +1711,7 @@
       let yesterday = false;
       if (carry) shown = carry.mosaic;
       else if (shown && shown.cams.length) lastDrawn = { mosaic: shown, line, t, light: !!u.light };
-      else if (u.playing && lastDrawn && lastDrawn.line === line && t - dayMs < MIDNIGHT_HOLD
+      else if (u.playing && lastDrawn && lastDrawn.line === line && lastDrawn.light === !!u.light && t - dayMs < MIDNIGHT_HOLD
                && Math.floor(lastDrawn.mosaic.summary.time / DAY) * DAY === dayMs - DAY
                && (cams.length > 0 || LINES[line].some(n => !lists.has(`${n}|${dayMs}`)))) {
         shown = lastDrawn.mosaic;                         // the day just changed: the last picture until the new day's draws
