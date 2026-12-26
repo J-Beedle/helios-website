@@ -4,12 +4,12 @@
  *     -1.0E31 for the position (MMS1 from 2026-11-08 00:13:30, as read on 2026-12-26), and one such row left the Magnetosphere view black;
  *   - MMS's positions are MEC's where MMS1's rows hold the whole time bar, else SSCWeb's. SSCWeb without any: what there is of MEC;
  *   - the Earth turns on where MEC has no row: its frames are worked out for that minute;
- *     SSCWeb is not waited for longer than 8 s where MEC has the moment itself;
+ *   - SSCWeb is not waited for longer than 8 s where MEC has the moment itself. An answer of SSCWeb that is cut short is not kept;
  *   - no formation where one of the four has no position, and no MMS where MMS has none;
  *   - the data list: refused or short is "error", nothing for the moment is "none".
  * The page's own scripts run here on made-up answers from the archives: nothing leaves this machine. The canvas refuses a gradient at a coordinate that
  * is not a number, as a browser's does.
- * Run: node tools/mms_positions_check.js [another site folder]      (exit status 1 on any failure; a few seconds)
+ * Run: node tools/mms_positions_check.js [another site folder]      (exit status 1 on any failure; about ten seconds)
  */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
@@ -55,7 +55,7 @@ function sscAnswer(ids, a, b, sats) {
   }
   return JSON.stringify(["r", { Result: ["r", { StatusCode: "SUCCESS", Data: ["l", data] }] }, " ".repeat(400)]);
 }
-const MMS = (id, ms) => (/^mms/.test(id) ? place(+id[3], ms, FAR) : null);
+const MMS = (id, ms) => (/^mms/.test(id) ? place(+id[3], ms, FAR) : null), FLEET = (id, ms) => MMS(id, ms) || (id === "themisd" ? [60000, 10000, 0] : id === "goes16" ? [42164, 0, 0] : null);
 
 // ───────────────────────── the page ─────────────────────────
 /** A page element. Its canvas keeps the words written, and refuses a gradient that a browser refuses. */
@@ -66,10 +66,12 @@ function element() {
   return { style: {}, dataset: {}, clientWidth: 900, clientHeight: 700, offsetWidth: 200, offsetHeight: 100, texts, classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, addEventListener() {}, getContext: () => ctx,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 700 }), querySelector: () => null, querySelectorAll: () => [], appendChild() {}, append() {}, after() {}, setAttribute() {}, setPointerCapture() {}, contains: () => false };
 }
-/** The page opened on AT. mec: what mecRows takes, for each craft (1–4) or `all`; or an HTTP status. ssc: SSCWeb's positions (sscAnswer), a status, or "silent" (for MMS's). piece(k): the options of the k-th piece of MMS1's. */
-async function open({ mec = {}, ssc = MMS, piece = null, at = Date.UTC(2026, 10, 9, 12) } = {}) {
+/** The page opened on AT. mec: what mecRows takes, for each craft (1–4) or `all`; or an HTTP status. ssc: SSCWeb's positions (sscAnswer), a status, or, for MMS's alone, "silent", "busy" (503) or "late" (after 30 s);
+ *  "dead" is silent for every craft, "slow" answers each after 15 s, "cut" sends half of each answer. piece(k): the options of the k-th piece of MMS1's. store: what the browser keeps (a Map).
+ *  Where SSCWeb takes its time, a second of the page is 50 ms here, for its clock too; elsewhere its waits are over at once. */
+async function open({ mec = {}, ssc = MMS, piece = null, at = Date.UTC(2026, 10, 9, 12), store = null } = {}) {
   AT = at; T0 = AT - 2 * HOUR;
-  const asks = [], frames = [], errors = [];
+  const asks = [], frames = [], errors = [], timed = /^(silent|busy|late|dead|slow)$/.test(ssc), began = performance.now(), now = () => Date.UTC(2026, 11, 26, 12) + (timed ? 20 * (performance.now() - began) : 0);
   let pieces = 0;
   const answer = (url) => {
     if (/asi-sites\.json$/.test(url)) return "[]";
@@ -81,22 +83,28 @@ async function open({ mec = {}, ssc = MMS, piece = null, at = Date.UTC(2026, 10,
       asks.push(`mec${m[1]}`);
       return typeof o === "number" ? o : mecRows(+m[1], Date.parse(q.get("time.min")), Date.parse(q.get("time.max")), o);
     }
-    if (s) { asks.push(`ssc:${s[1].split(",")[0]}`); if (ssc === "silent") return /^mms/.test(s[1]) ? null : sscAnswer([], 0, 0); return typeof ssc === "number" ? ssc : ssc === "empty" ? sscAnswer([], 0, 0) : sscAnswer(s[1].split(","), when(s[2]), when(s[3]), ssc); }
+    if (s) { asks.push(`ssc:${s[1].split(",")[0]}`); const mms = /^mms/.test(s[1]), good = (f) => sscAnswer(s[1].split(","), when(s[2]), when(s[3]), f);
+      if (ssc === "dead" || (ssc === "silent" && mms)) return null;
+      if (ssc === "busy" && mms) return 503;
+      if (ssc === "slow" || (ssc === "late" && mms)) return new Promise(r => setTimeout(r, (mms && ssc === "late" ? 30e3 : 15e3) / 20, good(FLEET)));
+      if (ssc === "cut") { const x = good(FLEET); return x.slice(0, x.length / 2); }
+      return typeof ssc === "number" ? ssc : ssc === "empty" ? sscAnswer([], 0, 0) : good(typeof ssc === "string" ? FLEET : ssc); }
     if (/id=OMNI_HRO_1MIN&parameters=F,/.test(url)) return Array.from({ length: 360 }, (_, i) => `${iso(AT + (i - 180) * MIN)},5,2,3,-3,400,5,1.6\n`).join("");
     return 404;
   };
   const win = {
     location: { search: `?t=${iso(AT)}`, hash: "", href: "" }, document: { body: { dataset: {}, classList: { contains: () => false } }, createElement: element, addEventListener() {}, visibilityState: "visible" },
     addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, requestAnimationFrame: (f) => { frames.push(f); }, performance: { now: () => 0 }, screen: { width: 1440, height: 900 }, navigator: { deviceMemory: 8 }, devicePixelRatio: 1,
-    fetch: async (url, init) => { const a = answer(String(url)); if (a === null) return new Promise((res, rej) => init.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")))); return typeof a === "number" ? new Response("", { status: a }) : new Response(a); },
-    setTimeout: (f, ms) => setTimeout(f, ssc === "silent" ? (ms || 0) / 200 : Math.min(ms || 0, 1)), clearTimeout, setInterval: () => 0, clearInterval() {},
-    localStorage: { getItem: () => null, setItem() {} }, Image: class {}, ResizeObserver: class { observe() {} }, console: { log() {}, info() {}, warn() {} }, Date: class extends Date { constructor(...a) { if (a.length) super(...a); else super(Date.UTC(2026, 11, 26, 12)); } static now() { return Date.UTC(2026, 11, 26, 12); } },
+    fetch: async (url, init) => { const a = await answer(String(url)); if (a === null) return new Promise((res, rej) => init.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")))); return typeof a === "number" ? new Response("", { status: a }) : new Response(a); },
+    setTimeout: (f, ms) => setTimeout(f, timed ? (+ms || 0) / 20 : Math.min(+ms || 0, 1)), clearTimeout, setInterval: () => 0, clearInterval() {},
+    localStorage: { getItem: () => null, setItem() {} }, Image: class {}, ResizeObserver: class { observe() {} }, console: { log() {}, info() {}, warn() {} }, Date: class extends Date { constructor(...a) { if (a.length) super(...a); else super(now()); } static now() { return now(); } },
     ...Object.fromEntries(["Event", "CustomEvent", "URL", "URLSearchParams", "Response", "Blob", "AbortController", "AbortSignal", "DOMException", "TextDecoder", "TextEncoder"].map(k => [k, globalThis[k]])),
   };
+  if (store) win.caches = { open: async () => ({ match: async (k) => { const x = store.get(k); return x && new Response(x.b, { headers: x.h }); }, put: async (k, r) => { const h = Object.fromEntries(r.headers); store.set(k, { b: await r.arrayBuffer(), h }); }, delete: async (k) => store.delete(k), keys: async () => [] }) };
   win.window = win.globalThis = win;
   vm.createContext(win);
   for (const s of SCRIPTS) s.runInContext(win);
-  const D = await win.HSO_SOURCE.load(), [S, stars] = await win.HSO_SOURCE.scene();
+  const [D, [S, stars]] = await Promise.all([win.HSO_SOURCE.load(), win.HSO_SOURCE.scene()]), took = timed ? (now() - Date.UTC(2026, 11, 26, 12)) / 1000 : 0;   // (s, as the page has them)
   win.LeoSky.create = () => ({ note: () => null, conditionOf: () => null, stats: () => ({}), update: (u) => ({ mosaic: { cams: [], summary: {} }, cams: [], line: u.line, captions: { sky: "" }, tables: null }) });
   win.LeoSkyGL = { create: () => ({ draw: () => null }) };
   let v = null; const cv = element(), root = Object.assign(element(), { querySelector: (s) => (s === "canvas" ? cv : /hso-card|hso-toast/.test(s) ? element() : null) });
@@ -111,7 +119,7 @@ async function open({ mec = {}, ssc = MMS, piece = null, at = Date.UTC(2026, 10,
     } catch (e) { errors.push(String(e.message)); return [`error: ${e.message}`]; }
   };
   const list = Object.fromEntries(win.HSO_SOURCE.tasks().map(x => [x[0], x[1]]));
-  return { S, D, words, errors, list, asks, mec1: list["MMS ephemeris (MEC)"], rest: list["MMS2–4 positions (MEC)"], ssc: list["MMS positions (SSCWeb) and computed frames"] };
+  return { S, D, words, errors, list, asks, took, fleet: [...S.themis.map(x => `THEMIS-${x.id}`), ...S.fleet.map(x => x.id)], mec1: list["MMS ephemeris (MEC)"], rest: list["MMS2–4 positions (MEC)"], ssc: list["MMS positions (SSCWeb) and computed frames"] };
 }
 /** The frames there are (121: every five minutes), and how far (deg) the nearest one's Earth is from the Earth's own turn, at its worst. */
 function earth(S) {
@@ -131,6 +139,8 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const p = await open();
     eq([drawn(p.words()), sourceAt(p.S, 7200), earth(p.S), p.S.mms.formation.t.length], [ALL, "MEC", [121, "right"], 150], "drawn, MEC's, with the formation");
     eq([p.mec1, p.rest, p.ssc, p.asks.includes("ssc:mms1")], ["ok", "ok", undefined, false], "the data list, and SSCWeb not asked for MMS");
+    const at = Date.UTC(2026, 10, 9, 12, 0, 20), off = await open({ at }), own = (await open({ at, mec: { all: 503 }, ssc: "empty" })).S.frames, k = own.t.indexOf(7200);
+    eq([sourceAt(off.S, 7200), off.S.frames.t[k], off.S.frames.geo[k]], ["MEC", 7200, own.geo[k]], "at 12:00:20 the Earth's turn is that of the second, not of MEC's row 20 s before");
   });
   await part("MEC's positions end after the time bar (the orientation goes on)", async () => {
     const p = await open({ mec: { all: { fill: (t) => t >= AT + 20 * HOUR } } });
@@ -171,6 +181,10 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     eq([drawn(p.words()), drawn(p.words(14000))], [ALL, ALONE], "MMS3 ends within the time bar: the formation ends there");
     const q = await open({ mec: { 3: { rows: (t) => t < AT + 31.5 * MIN } } }), F = q.S.mms.formation;
     ok(F.t.length > 50 && F.rel[3].every(r => Math.hypot(r[0], r[1] - 10, r[2]) < 0.1), `every formation is of one time, the last before MMS3's end too: ${JSON.stringify(F.rel[3][F.t.length - 1])} km`);
+    for (const [what, rows, w] of [["begins a minute after the moment", (t) => t >= AT + MIN, "12 km sep"], ["has no row from 37 minutes before the moment to 41 after it", (t) => t <= AT - 37 * MIN || t >= AT + 41 * MIN, null], ["has a row every other minute", (t) => t % (2 * MIN) === 0, "12 km sep"]]) {
+      const x = await open({ mec: { 3: { rows } } }), G = x.S.mms.formation, off = G.t.map((t, i) => [t, Math.hypot(G.rel[3][i][0], G.rel[3][i][1] - 10, G.rel[3][i][2])]).filter(y => y[1] > 0.1);
+      eq([x.words().find(k => /km sep/.test(k)) || null, off.map(y => `${y[0]} s: ${y[1].toFixed(1)} km off`), G.t.length > 40], [w, [], true], `MMS3 ${what}: every formation is of one time`);
+    }
   });
   await part("MEC refused, short, or one old row", async () => {
     const no = await open({ mec: { 1: 503 } }), short = await open({ mec: { 1: { cols: 16 } } }), old = await open({ mec: { 1: { rows: (t) => t === AT - 40 * HOUR } } });
@@ -180,17 +194,30 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const alone = await open({ mec: { 1: { rows: (t) => t === AT } }, ssc: 503 });
     eq([drawn(alone.words()), earth(alone.S)], [NONE, [121, "right"]], "one row, at the moment, and SSCWeb refused");
   });
+  const HAS = { all: { rows: (t) => t < AT + 10 * MIN } }, HASNOT = { all: { rows: () => false } }, asked = (p, id) => p.asks.filter(x => x === `ssc:${id}`).length;
+  const by = (p, from, to, what) => ok(p.took >= from && p.took <= to, `${what}: the view opened after ${p.took.toFixed(1)} s, expected ${from} to ${to}`);
   await part("SSCWeb does not answer for MMS", async () => {
-    const p = await open({ mec: { all: { rows: (t) => t < AT + 10 * MIN } }, ssc: "silent" });
-    eq([drawn(p.words()), sourceAt(p.S, 7200), p.ssc, p.asks.filter(x => x === "ssc:mms1").length], [ALL, "MEC", "error", 1], "MEC has the moment: its positions are drawn after 8 s, without another try");
-    const q = await open({ mec: { all: { rows: () => false } }, ssc: "silent" });
-    eq([drawn(q.words()), q.ssc, q.asks.filter(x => x === "ssc:mms1").length], [NONE, "error", 4], "MEC has not: SSCWeb is given its time");
+    const p = await open({ mec: HAS, ssc: "silent" });
+    eq([drawn(p.words()), sourceAt(p.S, 7200), p.ssc, asked(p, "mms1"), p.fleet], [ALL, "MEC", "error", 1, ["THEMIS-D", "GOES-16"]], "MEC has the moment: its positions are drawn, without another try"); by(p, 8, 14, "MEC has the moment");
+    const q = await open({ mec: HASNOT, ssc: "silent" });
+    eq([drawn(q.words()), q.ssc, asked(q, "mms1"), q.fleet], [NONE, "error", 4, ["THEMIS-D", "GOES-16"]], "MEC has not: SSCWeb is given its time");
+  });
+  await part("an answer of SSCWeb that is cut short", async () => {   // (a moment of long ago: its answers are kept in the browser for a week)
+    const at = Date.UTC(2023, 3, 24, 5), store = new Map(), kept = () => [...store.keys()].filter(k => /locations/.test(k)).length;
+    const p = await open({ at, mec: HAS, ssc: "cut", store });
+    eq([sourceAt(p.S, 7200), p.ssc, p.fleet, kept()], ["MEC", "error", [], 0], "it is not kept");
+    const q = await open({ at, mec: HAS, ssc: FLEET, store });
+    eq([sourceAt(q.S, 7200), q.ssc, asked(q, "mms1"), q.fleet], ["SSCWeb", "ok", 1, ["THEMIS-D", "GOES-16"]], "the next visit asks again, and has it");
+    const again = await open({ at, mec: HAS, ssc: "dead", store });
+    eq([sourceAt(again.S, 7200), again.ssc, asked(again, "mms1"), again.fleet, kept() > 4], ["SSCWeb", "ok", 0, ["THEMIS-D", "GOES-16"], true], "and the one after it has the whole one from the browser, with SSCWeb silent");
   });
   await part("the launch day of MMS", async () => {        // (MEC's rows of 2015-03-13 begin at 00:00, and have no position until 04:30:30)
     const day = Date.UTC(2015, 2, 13), up = day + 4.51 * HOUR, all = { rows: (t) => t >= day, fill: (t) => t < up }, ssc = (id, t) => (t < up ? null : MMS(id, t));
     const rest = (p) => { for (const r of ["leo", "l1", "moon"]) eq(p.words(7200, r).filter(x => /^error/.test(x)), [], `the ${r} view draws`); };
     const p = await open({ at: day + 6 * HOUR, mec: { all }, ssc });
     eq([drawn(p.words()), drawn(p.words(600)), earth(p.S)], [ALL, NONE, [121, "right"]], "at 06:00 MMS is drawn, at 04:10 it is not"); rest(p);
+    const m = await open({ at: day + 6 * HOUR, mec: { all }, ssc: "empty" }), own = (await open({ at: day + 6 * HOUR, mec: { all: 503 }, ssc: "empty" })).S.frames, F = m.S.frames, i = F.t.indexOf(1800);
+    eq([sourceAt(m.S, 7200), F.t[i], F.geo[i], F.sm[i]], ["MEC", 1800, own.geo[own.t.indexOf(1800)], own.sm[own.t.indexOf(1800)]], "at 04:30 the Earth's turn is that of the minute, not of MEC's first row a minute later");
     const q = await open({ at: day + 3 * HOUR, mec: { all }, ssc });
     eq([drawn(q.words()), earth(q.S)], [NONE, [121, "right"]], "at 03:00 the view draws without MMS"); rest(q);
   });

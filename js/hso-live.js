@@ -3011,7 +3011,7 @@
       if (!r.ok) throw new Error(`SSCWeb: HTTP ${r.status}`);
       const body = await bodyOf(r); bytes += body.length; emit();
       return body;
-    }, (u8) => u8.length > 400 && u8[0] === 91));           // a JSON array with data in it
+    }, (u8) => { try { return u8.length > 400 && u8[0] === 91 && !!JSON.parse(textOf(u8)); } catch (e) { return false; } }));   // a JSON array with data in it, and all of it: a browser takes an answer that breaks off for a whole one
     const res = JSON.parse(text)[1].Result[1], out = {};
     for (const it of (res.Data && res.Data[1]) || []) {
       const s = it[1], c = s.Coordinates[1][0][1], X = c.X[1], Y = c.Y[1], Z = c.Z[1], T = s.Time[1], o = out[s.Id] = { t: [], p: [] };
@@ -3366,21 +3366,23 @@
     const formT = [], rel = { 2: [], 3: [], 4: [] };
     const o1 = { t: Array.from(m1.t), p: Array.from({ length: m1.n }, (_, i) => [m1.cols[0][i], m1.cols[1][i], m1.cols[2][i]]) };
     const op = others.map(o => (o && o.n ? { t: Array.from(o.t), p: Array.from({ length: o.n }, (_, i) => [o.cols[0][i], o.cols[1][i], o.cols[2][i]]) } : null));
+    const about = (o, t) => o && o.t.some(x => x <= t && x >= t - 90) && o.t.some(x => x >= t && x <= t + 90);   // a row within 90 s on either side
     for (const t of T) {
-      if (t < KEEP[0] || t > KEEP[1] || [o1, ...op].some(o => !o || rowAt(o.t, t, 90) < 0 || t > o.t[o.t.length - 1])) continue;   // (all four at t itself, or no formation)
+      if (t < KEEP[0] || t > KEEP[1] || ![o1, ...op].every(o => about(o, t))) continue;   // (all four at t itself, or no formation)
       const p1 = posAt(o1, t);
       formT.push(t);
       op.forEach((o, k) => { const p = posAt(o, t); rel[k + 2].push(r3([0, 1, 2].map(c => p[c] - p1[c]), 2)); });
     }
     // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X and the ecliptic
-    // pole on +Z (transposed()), and worked out here where MEC has no row within a minute: the Earth turns on without MMS
+    // pole on +Z (transposed()), and worked out here where MEC has no row at that second: the Earth turns on without MMS (it
+    // turns 0.25° in a minute, and MEC's rows are 30 s apart; the ones worked out are within 0.01° of its turn)
     const framesOf = (m1) => {
     const own = !m1.computed, i0 = nearest(m1.t, HALF), q = (c, i) => rot(m1.cols[c][i], m1.cols[c + 1][i], m1.cols[c + 2][i], m1.cols[c + 3][i]);
     const M0 = q(5, i0), flip = transposed(M0, AT);
     const eciTo = (c, i) => (flip ? T_(q(c, i)) : q(c, i));
     const J2G = !own || rowAt(m1.t, HALF, 60) < 0 ? framesAt(AT).gse : eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
     for (let t = KEEP[0]; t <= KEEP[1]; t += 300) {
-      const i = own ? rowAt(m1.t, t, 60) : -1, F = i < 0 ? framesAt(T0 + t * 1000) : null, G = F ? F.gse : eciTo(5, i);   // (computed ones for this very minute, not for the row beside it)
+      const i = own ? rowAt(m1.t, t, 1) : -1, F = i < 0 ? framesAt(T0 + t * 1000) : null, G = F ? F.gse : eciTo(5, i);   // (computed ones for this very second, not for the row beside it)
       frames.t.push(t);
       frames.geo.push(mul(G, T_(F ? F.geo : eciTo(9, i))).map(x => +x.toFixed(6)));
       frames.sm.push(mul(G, T_(F ? F.sm : eciTo(13, i))).map(x => +x.toFixed(6)));
