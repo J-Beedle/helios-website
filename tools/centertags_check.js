@@ -13,8 +13,8 @@
  * the archive's times. A sample that is held over a view counts there, for the row and for its colors, wherever its tag is
  * (full mode: up to 430 s away); samples from beyond the window alone make no spectrogram and no note. The page's own code,
  * cut from js/hso-live.js and js/hso.js; no requests.
- * ESA measures electrons with three energy sweeps and the archive sends them in the same channels. The page finds the sweep from the L2 file's
- * flag and from MOM's data quality, never from the date: each sample must come out at the energies that the team's files give for its sweep.
+ * ESA measures with three energy sweeps and the archive sends them in the same channels. The page finds the sweep from the L2 file's
+ * flag, from MOM's data quality and, for the ions, from the number of channels, never from the date: each sample must come out at the energies that the team's files give for its sweep.
  * With whole days of tags and lengths in the folder CENTERTAGS_FIXTURES ({ t, d } or { t, n } in JSON), those too.
  * A request for the flag that is not answered is said over the figure, with a button that asks again; that part looks at the page of this folder.
  * Run: node tools/centertags_check.js [a site folder]
@@ -97,7 +97,7 @@ function themisCSV(T0, src, ions, elec, fgm) {
     if (/solarwind_flag/.test(p)) return /ESA/.test(id) ? flags(T0) : null;
     if (/_L2_FGM/.test(id)) return fgm ? text(T0, fgm.map(t => [t, 30, 20, 10, 20])) : null;
     if (/_L2_ESA/.test(id) && (n === "2" || n === "3")) return src === "reduced" ? text(T0, (n === "2" ? ions : elec).map(r => [r.t, 1, 1000, ...(r.v || row(32, r.f)), 900, 900, 1100, -100, 5, 6])) : null;
-    if (/_L2_GMOM/.test(id)) return src === "gmom" ? text(T0, (n === "2" ? ions : elec).map(r => [r.t, ...row(n === "2" ? 40 : 46, r.f, 0)])) : null;
+    if (/_L2_GMOM/.test(id)) return src === "gmom" ? text(T0, (n === "2" ? ions : elec).map(r => [r.t, ...(r.v || row(n === "2" ? 40 : 46, r.f, 0))])) : null;
     if (/_L2_ESA/.test(id) && /en_eflux/.test(p)) return src === "full" ? text(T0, (n === "0" ? ions : elec).map(r => [r.t, ...(r.v || row(n === "0" ? 32 : 15, r.f, 0))])) : null;
     return null;
   };
@@ -268,7 +268,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     same([named(D), D.sv.isp && D.sv.isp.t.length], ["GMOM (its ESA range)", 2], "reduced mode 30 s before the window, GMOM in it: GMOM is drawn, and named");
   }
 
-  // ── 8. the electrons' sweeps. The energies below are those of the team's L2 files, as sent (high → low) ──
+  // ── 8. ESA's sweeps, first the electrons'. The energies below are those of the team's L2 files, as sent (high → low) ──
   {
     const FILE = {
       solar: ["thb", [7800.98, 6722.74, 5279.71, 4147.18, 3257.07, 2558.42, 2009.3, 1578.29, 1239.68, 973.93, 764.86, 600.08, 472.44, 370.05, 290.99, 228.12, 179.55, 141.45, 110.97, 87.15, 68.58, 53.82, 41.91, 33.34, 25.72, 20.48, 16.19, 12.38, 10.0, 7.62, 5.72, 4.76]],   // ARTEMIS-P1, 2009-12-09
@@ -283,7 +283,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       const base = themisCSV(t0, src, i, e, upTo(4800, i => 3 * i)), P = page(t0, (id, p) => (/solarwind_flag/.test(p[0]) ? (/ESA@6/.test(id) ? flag : /MOM@3/.test(id) ? copy : null) : /MOM@1/.test(id) ? quality : /MOM@0/.test(id) ? ionq : base(id, p)));
       return { P, D: await open(P, key) };
     };
-    const saved = (P, D) => { const f = files(P, D, "esp", "Electrons", 900, 1700); return f.slice(1).map(x => { const L = x.text.trim().split("\n").map(l => l.split(",")); return { E: L[0].slice(1).map(Number), at: L.slice(1).map(l => l[0]), rows: L.slice(1).map(l => l.slice(1).map(Number)), said: f[0].text.split("\n").find(l => l.startsWith(x.name)) }; }); };
+    const saved = (P, D, ds = "esp") => { const f = files(P, D, ds, ds === "esp" ? "Electrons" : "Ions", 900, 1700); return f.slice(1).map(x => { const L = x.text.trim().split("\n").map(l => l.split(",")); return { E: L[0].slice(1).map(Number), at: L.slice(1).map(l => l[0]), rows: L.slice(1).map(l => l.slice(1).map(Number)), said: f[0].text.split("\n").find(l => l.startsWith(x.name)) }; }); };
     /** Every flux stands at its own channel's energy, to a thousandth, but for the empty highest and for one without an energy in the file. */
     const right = (g, E, k = 1) => { const due = vals(k).map((v, c) => [E[c], v]).filter(([e, v]) => e > 0 && v > 0).sort((p, q) => p[0] - q[0]); return g.E.length === due.length && due.every(([e, v], j) => Math.abs(g.E[j] / e - 1) < 1.3e-3 && g.rows.every(r => Math.abs(r[j] / v - 1) < 1e-4)); };
     for (const [name, opt, sweep] of [["solar", { flag: flags(T0, () => 1) }, "solar-wind"], ["magnetosphere", {}, "magnetosphere"], ["low", { quality: mom(20) }, "low-energy"]]) {
@@ -347,21 +347,76 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       const q = await make("tha", { quality: LOST }); same([!!q.D.sv.esp, q.D.banner, q.D.again], [true, "CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The electron samples are drawn as if that sweep was not used.", true], "THEMIS-A without an answer for MOM");
       const d = await make("thd", { quality: LOST }); same([d.D.banner, d.D.again], [null, false], "THEMIS-D without an answer for MOM: nothing is said");
     }
-    // the ions' tables are the magnetosphere's. In the solar wind's sweep ions have 16 channels and are not drawn, in the low-energy one they stand too high: said over the figure
+    // the ions: the solar wind's sweep has 16 channels, the two others have 24 or 32. The energies are those of the team's L2 files, as sent
     {
-      const HIGH_ = "ion samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep, up to 25 times too high.", OF = "These samples were measured with ESA's solar-wind sweep. The page has no ion energies for that sweep.";
-      const wide = tags.map(t => ({ t, f: 1e6 })), short = tags.map(t => ({ t, v: [...new Array(16).fill(1e6), ...new Array(16).fill(NaN)] })), at = 1300, n = tags.filter(t => t < at).length;
-      const quality = text(T0, upTo(4900, k => [-60 + 3 * k, -60 + 3 * k < at - 2 ? 24 : 0, 5, 1, 2, 3, 10, 10, 10])), odd = wide.map((x, k) => (k === 60 ? short[k] : x));
-      for (const [what, key, opt, there, banner] of [["the low-energy sweep", "tha", { quality: mom(20), ionq: mom(8), i: wide }, true, `The ${HIGH_}`], ["the low-energy sweep at first", "tha", { ionq: quality, i: wide }, true, `${n} of 200 ${HIGH_}`],
-        ["the solar wind's sweep", "thb", { flag: flags(T0, () => 1), i: short }, false, `The ion spectrogram is left out. ${OF}`], ["the solar wind's sweep at first", "thb", { flag: flags(T0, t => +(t < at)), i: short.slice(0, n).concat(wide.slice(n)) }, true, `${n} of 200 ion samples are not drawn. ${OF}`],
-        ["no flags at the change", "thb", { flag: flags(T0, t => +(t < at)).split("\n").filter((_, k) => Math.abs(-59 + 3 * k - at) > 40).join("\n"), i: short.slice(0, n).concat(wide.slice(n)) }, true, `27 of 200 electron samples are not drawn. The energies of these samples are not known. ${n} of 200 ion samples are not drawn. ${OF}`],
-        ["the magnetosphere's sweep", "tha", { ionq: mom(20), i: wide }, true, null], ["one sample of 16 channels in it", "thb", { i: odd }, true, null], ["the solar wind's sweep, no ions", "thb", { flag: flags(T0, () => 1) }, false, null]]) {
-        const { D } = await make(key, opt); same([!!D.sv.isp, D.banner, D.again], [there, banner, false], `ions, ${what}`);
+      const hot = [25213.44, 21296.3, 16178.35, 12290.45, 9336.73, 7092.87, 5388.42, 4093.36, 3109.55, 2362.75, 1794.47, 1363.17, 1035.36, 787.2, 597.52, 453.62], cold = [23757.54, 14305.0, 7542.64, 3986.01, 2114.59, 1129.63, 611.75, 338.58, 193.53, 116.96, 76.18, 53.48, 41.17, 33.86, 29.24, 26.16];
+      const ION = {
+        solarB: ["thb", [6223.15, 5255.38, 3992.66, 3033.52, 2304.41, 1750.54, 1329.89, 1010.17, 767.76, 582.76, 442.42, 336.6, 255.55, 194.38, 147.47, 112.2]],   // ARTEMIS-P1, 2008-08-02
+        solarC: ["thc", [6297.77, 5318.4, 4040.54, 3069.9, 2332.04, 1771.53, 1345.83, 1022.29, 776.97, 589.75, 447.73, 340.64, 258.61, 196.71, 149.24, 113.55]],     // ARTEMIS-P2, 2009-10-15
+        low32: ["tha", [...cold, 23.85, 21.93, 20.01, 18.47, 16.93, 15.39, 13.85, 12.31, 10.77, 9.23, 7.7, 6.16, 4.62, 3.08, 1.54, 0]], low24: ["tha", [...cold, 22.89, 19.24, 16.16, 13.08, 10.0, 6.93, 3.85, 0.77]],   // THEMIS-A, 2016-11-20
+        wide32: ["tha", [...hot, 345.12, 262.01, 199.3, 151.21, 115.04, 87.72, 66.56, 50.4, 38.48, 29.24, 22.32, 16.54, 12.7, 10.0, 7.31, 5.77]], wide24: ["tha", [...hot, 303.57, 175.25, 101.38, 58.48, 33.86, 19.43, 11.35, 6.54]],   // THEMIS-A, 2007-06-20
+        wideB: ["thb", [24590.88, 20770.46, 15778.89, 11986.99, 9106.19, 6917.73, 5255.38, 3992.28, 3032.77, 2304.41, 1750.17, 1329.51, 1009.8, 767.76, 582.76, 442.42, 336.6, 255.55, 194.38, 147.47, 112.2, 85.56, 64.92, 49.16, 37.53, 28.52, 21.76, 16.14, 12.38, 9.76, 7.13, 5.63]],   // ARTEMIS-P1, 2007-08-15
+      };
+      const say = (sweep) => `These samples were measured with ESA's ${sweep} sweep. Its energies are from a table in the page.`, NONE = "The energies of these samples are not known.", QUIET = { quality: mom(0), ionq: mom(0) };
+      /** n live channels as sent: a value of its own in each, the highest empty; the rest of the 32 is fill. */
+      const sent = (n, len = 32) => upTo(len, c => (c > 0 && c < n ? 10 ** (4 + c / 10) : NaN)), ions = (n) => tags.map(t => ({ t, v: sent(n) }));
+      const near = (x, e) => Math.abs(x / e - 1) < (e < 2 ? 4e-3 : 1.3e-3);                              // (the energies above have two decimals)
+      const fits = (g, E) => { const due = E.map((e, c) => [e, 10 ** (4 + c / 10)]).filter(([e], c) => c > 0 && e > 0).reverse(); return g.E.length === due.length && due.every(([e, v], j) => near(g.E[j], e) && g.rows.every(x => Math.abs(x[j] / v - 1) < 1e-4)); };
+      for (const [name, opt, sweep] of [["solarB", { flag: flags(T0, () => 1) }, "solar-wind"], ["solarC", { flag: flags(T0, () => 1) }, "solar-wind"], ["low32", { quality: mom(20), ionq: mom(8) }, "low-energy"], ["low24", { quality: mom(20), ionq: mom(24) }, "low-energy"],
+        ["wide32", QUIET, "magnetosphere"], ["wide24", { quality: mom(0), ionq: mom(20) }, "magnetosphere"], ["wideB", {}, "magnetosphere"]]) for (const src of ["reduced", "full"]) {
+        const [key, E] = ION[name]; if (src === "full" && E.length === 24) continue;                       // (full mode has 32 or 16)
+        const { P, D } = await make(key, { ...opt, src, i: ions(E.length), e: src === "full" ? tags.map(t => ({ t, f: 1e6 })) : elec }), g = saved(P, D, "isp"), what = `ions, ${name}, ${src} mode`;
+        ok(g.length === 1 && g[0].at.length === 200 && fits(g[0], E), `${what}: every flux at its energy in the team's file: ${g.map(x => x.E).join(" | ")}`);
+        ok(g.length === 1 && g[0].said.endsWith(say(sweep)), `${what}: the README names the sweep: ${g[0] && g[0].said}`);
+        same([D.banner, D.again], [null, false], `${what}: nothing to say over the figure`);
       }
-      const red = themisCSV(T0, "reduced", short, elec), gm = themisCSV(T0, "gmom", tags.map(t => ({ t: t - 1.5, f: 1e6 })), []), P = page(T0, (id, p) => (/solarwind_flag/.test(p[0]) ? flags(T0, () => 1) : red(id, p) || gm(id, p))), D = await open(P, "thb");
-      same([!!D.sv.isp, D.banner], [true, null], "ions of the solar wind's sweep, drawn from GMOM: nothing is said");
-      const l = await make("thb", { flag: LOST, copy: LOST, i: short }); same(l.D.banner, "CDAWeb did not answer the request for the flag of ESA's energy sweep. The electron spectrogram is left out. The energies of these samples are not known.", "ions without an answer for the flag: their sweep is not named");
-      const b = await make("tha", { quality: mom(20), ionq: mom(8), i: wide, src: "gmom", e: tags.map(t => ({ t: t - 1.5, f: 1e6 })) }); same(b.D.banner, `The electron spectrogram is left out. The energies of these samples are not known. The ${HIGH_}`, "one sentence on the electrons and one on the ions");
+      // GMOM's ESA part, low → high, then the SST's energies; the ESA energies are those of reduced mode less the highest
+      for (const [name, opt, n] of [["solarC", { flag: flags(T0, () => 1) }, 32], ["low32", { quality: mom(0), ionq: mom(8) }, 48], ["low24", { quality: mom(0), ionq: mom(8) }, 40], ["wide32", QUIET, 48], ["wide24", QUIET, 40]]) {
+        const [key, E] = ION[name], { P, D } = await make(key, { ...opt, src: "gmom", i: tags.map(t => ({ t: t - 1.5, v: upTo(48, c => (c < n ? 10 ** (4 + c / 10) : NaN)) })), e: tags.map(t => ({ t: t - 1.5, f: 1e6 })) }), g = saved(P, D, "isp");
+        const due = E.slice(1).reverse().map((x, c) => [x, 10 ** (4 + c / 10)]).filter(([x]) => x > 0 && x < 24000);
+        ok(g.length === 1 && g[0].E.length === due.length && due.every(([x, v], j) => near(g[0].E[j], x) && g[0].rows.every(y => Math.abs(y[j] / v - 1) < 1e-4)), `ions, ${name}, GMOM: every flux at its energy: ${g.map(x => x.E).join(" | ")}`);
+        same(D.banner, null, `ions, ${name}, GMOM: nothing to say over the figure`);
+      }
+      // a change of sweep within the window, and a flag that stands alone for one spin
+      {
+        const at = 1300, lone = 1120, n = tags.filter(t => t < at).length, mixed = ions(16).slice(0, n).concat(ions(32).slice(n));
+        const a = await make("thb", { flag: flags(T0, t => +(t < at && t !== lone)), i: mixed }), g = saved(a.P, a.D, "isp");
+        same([g.map(x => x.at.length), g.length === 2 && fits(g[0], ION.solarB[1]) && fits(g[1], ION.wideB[1]), a.D.banner], [[n, 200 - n], true, null], "ions, from the solar wind's sweep to the magnetosphere's: each part at its own energies");
+        const b = await make("tha", { quality: mom(0), ionq: text(T0, upTo(4900, k => [-60 + 3 * k, -60 + 3 * k < at - 1 ? 8 : 0, 5, 1, 2, 3, 10, 10, 10])), i: ions(32) }), k = saved(b.P, b.D, "isp");
+        same([k.map(x => x.at.length), k.length === 2 && fits(k[0], ION.low32[1]) && fits(k[1], ION.wide32[1]), b.D.banner], [[n, 200 - n], true, null], "ions, from the low-energy sweep to the magnetosphere's: each part at its own energies");
+        // no flag for 40 s about the change: samples of 16 channels take what the others of 16 have, those of 32 need none (ARTEMIS-P2, 2020-03-13 16:16:07)
+        const gap = flags(T0, t => +(t < at)).split("\n").filter((_, k) => Math.abs(-59 + 3 * k - at) > 40).join("\n"), c = await make("thb", { flag: gap, i: mixed }), h = saved(c.P, c.D, "isp");
+        same([h.map(x => x.at.length), h.length === 2 && fits(h[0], ION.solarB[1]) && fits(h[1], ION.wideB[1]), c.D.banner, c.D.again], [[n, 200 - n], true, `27 of 200 electron samples are not drawn. ${NONE}`, false], "ions, no flag about the change");
+        // two samples of 16 among those of 32 without flags of their own: the flags on both sides name the magnetosphere's sweep (ARTEMIS-P1, 2007-08-15
+        // 11:15:13); with no flags at all nothing says whose they are, and that is said
+        const few = ions(32).map((x, k) => (k === n || k === n + 1 ? { t: x.t, v: sent(16) } : x));
+        for (const [what, flag, banner] of [["the flags on both sides", flags(T0).split("\n").filter((_, k) => Math.abs(-59 + 3 * k - at) > 40).join("\n"), null], ["no flags", null, `The electron spectrogram is left out. 2 of 200 ion samples are not drawn. ${NONE}`]]) {
+          const c = await make("thb", { flag, i: few }), v = saved(c.P, c.D, "isp"); same([v.map(x => x.at.length), v.length === 1 && fits(v[0], ION.wideB[1]), c.D.banner], [[198], true, banner], `ions, two samples of 16 channels among those of 32, ${what}`);
+        }
+      }
+      // a lone sample of 16 channels in the magnetosphere's sweep has other energies (THEMIS-A, 2007-06-20 10:38:26): not drawn, not in the files
+      { const { P, D } = await make("thb", { i: ions(32).map((x, k) => (k === 60 ? ions(16)[0] : x)).map((x, k) => ({ ...x, t: tags[k] })) }), g = saved(P, D, "isp"); same([g.map(x => x.at.length), D.banner], [[199], null], "one ion sample of 16 channels in the magnetosphere's sweep"); }
+      // without the flag: the ions of 16 channels are left out with the electrons, and the button asks again; those of 32 are drawn as ever
+      {
+        const NOT = "CDAWeb did not answer the request for the flag of ESA's energy sweep. ", BOTH = `The ion and electron spectrograms are left out. ${NONE}`;
+        for (const [what, flag, copy, banner, again] of [["no answer", LOST, LOST, NOT + BOTH, true], ["neither file has one", null, null, BOTH, false]]) {
+          const c = await make("thb", { flag, copy, i: ions(16) }); same([!!c.D.sv.isp, !!c.D.sv.esp, c.D.banner, c.D.again], [false, false, banner, again], `ions of 16 channels without the flag, ${what}`);
+          same(c.P.asked.some(([id, [p]]) => /GMOM@2|ESA@0/.test(id) && /en_eflux/.test(p)), !again, `ions of 16 channels without the flag, ${what}: other ion spectra are asked for`);
+          const w = await make("thb", { flag, copy, i: ions(32) }), g = saved(w.P, w.D, "isp"); same([g.length === 1 && fits(g[0], ION.wideB[1]), w.D.banner], [true, (again ? NOT : "") + `The electron spectrogram is left out. ${NONE}`], `ions of 32 channels without the flag, ${what}`);
+          const o = await make("thb", { flag, copy, i: ions(16), e: [] }); same([!!o.D.sv.isp, o.D.banner, o.D.again], [false, (again ? NOT : "") + `The ion spectrogram is left out. ${NONE}`, again], `ions of 16 channels without the flag and without electrons, ${what}`);
+        }
+      }
+      // THEMIS-A: without MOM's quality of the ions the low-energy sweep is not known to be off; said over the figure and in the README
+      {
+        const NO = "CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. ", AS = (w) => `${NO}The ${w} samples are drawn as if that sweep was not used.`, TELL = (w) => `The archive does not say whether ${w} samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.`;
+        const part = text(T0, upTo(100, i => [900 + 3 * i, 0, 5, 1, 2, 3, 10, 10, 10])), n = tags.filter(t => t > 1197 + 300).length;
+        for (const [what, key, opt, banner, again] of [["no answer for the ions' quality", "tha", { ionq: LOST }, AS("ion"), true], ["no answer for either quality", "tha", { ionq: LOST, quality: LOST }, AS("ion and electron"), true], ["no quality of the ions", "tha", {}, TELL("the ion"), false],
+          ["no quality at all", "tha", { quality: null }, TELL("the ion and the electron"), false], ["the ions' quality ends early", "tha", { ionq: part }, TELL(`${n} of 200 ion`), false], ["THEMIS-D", "thd", { ionq: LOST, quality: LOST }, null, false]]) {
+          const c = await make(key, { ...opt, i: ions(32) }), g = saved(c.P, c.D, "isp"); same([g.length, c.D.banner, c.D.again], [1, banner, again], `ions, ${what}`);
+          ok(g[0].said.endsWith(banner ? `It is not known whether ${/ends early/.test(what) ? `${n} of these` : "these"} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.` : say("magnetosphere")), `the README, ions, ${what}: ${g[0].said}`);
+        }
+      }
+      { const { D } = await make("thb", { flag: flags(T0, () => 1) }); same([!!D.sv.isp, D.banner], [false, null], "the solar wind's sweep, no ions"); }
     }
     // no plasma data at all: the archive's word that it has none, or requests without an answer, and then the button asks again
     {
@@ -417,7 +472,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     console.log(`${f}: ${n} samples begin half their length before their tag, to ${(off * 1000).toFixed(0)} ms`);
   }
   // ── 10. the window in the page, with a flag that is not answered at first (headless Chrome; without it, this part says so and passes) ──
-  const e = upTo(4800, i => ({ t: 1.5 + 3 * i, v: [NaN, ...upTo(31, c => 10 ** (4 + c / 10))] })), base = themisCSV(T0, "reduced", e.map(x => ({ t: x.t, f: 1e6 })), e, upTo(4800, i => 3 * i)), NONE = '{"status":{"code":1201,"message":"OK - no data for time range"}}';
+  const e = upTo(4800, i => ({ t: 1.5 + 3 * i, v: [NaN, ...upTo(31, c => 10 ** (4 + c / 10))] })), base = themisCSV(T0, "reduced", e.map(x => ({ t: x.t, v: upTo(32, c => (c > 0 && c < 16 ? 1e6 : NaN)) })), e, upTo(4800, i => 3 * i)), NONE = '{"status":{"code":1201,"message":"OK - no data for time range"}}';
   await require("./page.js").run({ "the button that asks again": async (open) => {
     let there = false; const asked = [];
     const P = await open("app.html?t=2013-11-05T06:00:00Z&solo=thb&a=6000&b=8400", { h: 1000, hook: "window.__saved = []; const make = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved.push(b); return make.call(URL, b); };",
@@ -427,14 +482,14 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
         asked.push(id); return /solarwind_flag/.test(par[0]) ? (there ? { body: flags(T0, () => 1) } : { status: 403, body: "" }) : { body: base(id, par) || NONE };
       } });
     const bar = 'const b = document.querySelector("#solo-win .fw-banner"), k = b.querySelector(".fw-ask");';
-    /** Whether the README of the window's files names the sweep. (A figure that is not drawn yet saves nothing: the button is clicked again.) */
-    const named = () => P.until('window.__saved.length = 0; document.querySelector("#solo-win .fw-csv").click(); await new Promise(r => setTimeout(r, 100)); const b = window.__saved[0]; return b && [(await b.text()).includes("measured with ESA\'s solar-wind sweep")]');
+    /** How many spectrograms the README of the window's files names the sweep of. (A figure that is not drawn yet saves nothing: the button is clicked again.) */
+    const named = () => P.until('window.__saved.length = 0; document.querySelector("#solo-win .fw-csv").click(); await new Promise(r => setTimeout(r, 100)); const b = window.__saved[0]; return b && [(await b.text()).split("measured with ESA\'s solar-wind sweep").length - 1]');
     const said = await P.until(`${bar} return b.hidden ? null : [b.querySelector(".fw-bt").textContent.split(". ")[0], k.hidden, k.textContent]`);
     same(said, ["CDAWeb did not answer the request for the flag of ESA's energy sweep", false, "Ask again"], "the note and its button");
-    same(await named(), [false], "no electron spectrogram is in the window's files");
+    same(await named(), [0], "no spectrogram is in the window's files");
     await P.click("#solo-win .fw-ask"); same(await P.until(`${bar} return k.disabled || k.hidden ? null : [b.hidden, k.textContent]`), [false, "Ask again"], "asked in vain: the note and the button stay");
     there = true; await P.click("#solo-win .fw-ask"); await P.until(`${bar} return b.hidden`);
-    same(await P.js(`${bar} return [b.hidden, k.hidden]`), [true, true], "with the flag: no note"); same(await named(), [true], "and the electron spectrogram is in the figure and its files");
+    same(await P.js(`${bar} return [b.hidden, k.hidden]`), [true, true], "with the flag: no note"); same(await named(), [2], "and the ions' and the electrons' are in the figure and its files");
     same([asked.filter(id => id === "THB_L2_ESA@3").length, P.errors], [1, []], "nothing that had come is asked for again, and no errors");
     if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "asked_again.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     await P.close();
