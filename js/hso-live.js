@@ -883,15 +883,18 @@
       // channels empty at every record (the dead top one) stay off the axis, as Helios drops them
       return { spec: [spec8(flux, n, 32, sp), 32], etab: [etab, 32], eidx: [eidx, 1], etabN: top.map((t, k) => Math.max(2, t + 1)), t: r.t };
     };
-    // Helios's ionSpec / elecSpec: ESA reduced mode → GMOM cropped to its ESA range → ESA full mode
+    // Helios's ionSpec / elecSpec: ESA reduced mode → GMOM cropped to its ESA range → ESA full mode. An answer counts only if
+    // one of its samples lies in the window itself (themisSpectrogram): those from beyond its ends only complete the edges
+    const inside = (r) => r.n > 0 && r.t.some(t => t >= 0 && t <= SPAN);
     const fallbackSpec = async (sp) => {
-      const ion = sp === "dis", red = spectra(ion ? ir : er, 2, ion ? { 32: ION32, 31: ION32, 24: ION24, 23: ION24 } : { 32: ELEC32, 31: ELEC32 }, sp, { desc: true });
+      const ion = sp === "dis", red = inside(ion ? ir : er) && spectra(ion ? ir : er, 2, ion ? { 32: ION32, 31: ION32, 24: ION24, 23: ION24 } : { 32: ELEC32, 31: ELEC32 }, sp, { desc: true });
       if (red) return [red, "ESA reduced mode"];
       const gm = await hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).catch(() => none);
-      const g = gm.n ? spectra(gm, 0, ion ? { 40: GMOM_I40, 48: GMOM_I48 } : { 46: GMOM_E46 }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900 }) : null;
+      const g = inside(gm) ? spectra(gm, 0, ion ? { 40: GMOM_I40, 48: GMOM_I48 } : { 46: GMOM_E46 }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900 }) : null;
       if (g) return [g, "GMOM (its ESA range)"];
-      const fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a, b, true).catch(() => none);
-      const f = fu.n ? spectra(fu, 0, ion ? { 32: ION32 } : { 15: ESAF_E15 }, sp, { nc: fu.cols.length, desc: true }) : null;
+      // full mode: a sample every 32nd or 128th spin (up to 430 s apart), each drawn until the next, so the next one after the window too
+      const FAR = 480e3, fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).catch(() => none);
+      const f = inside(fu) ? spectra(fu, 0, ion ? { 32: ION32 } : { 15: ESAF_E15 }, sp, { nc: fu.cols.length, desc: true }) : null;
       return f ? [f, "ESA full mode"] : [null, null];
     };
     // the moments: MOM, screened; where CDAWeb's MOM is degenerate (< 5 % of a 3-s cadence — Helios then reads the
@@ -939,9 +942,16 @@
     // moments and spectra keep their own clocks: the moments as dis/des, the spectra as isp/esp
     const [[is, isrc], [es, esrc]] = await Promise.all([fallbackSpec("dis"), fallbackSpec("des")]);
     sv.dis = await moments(mi, ir, true); sv.des = await moments(me, er, false);
-    const withN = (o) => { const { etabN, t, ...rest } = o; const S = set({ t: [f64(t), 1], ...rest }); S.etabN = etabN; S.fillGaps = true; return S; };
-    if (is) sv.isp = withN(is);
-    if (es) sv.esp = withN(es);
+    // ESA's tag is the center of the sample, and a sample is one spin, also where full mode sends one of 32 or 128 (the L2
+    // files, ions and electrons: "marks center time of data sample", *_delta_time 2.74 to 3.36 s). GMOM's file says the same,
+    // but its tag is the start of the spin: it stands half a spin before ESA's for the same spin (THEMIS-D 2026-08-30, 1.681 of
+    // 3.362 s; ARTEMIS-P1 2011-07-31, 1.840 of 3.680 s). CDAWeb does not serve the length: the spin is the step of FGM's fits,
+    // one a spin. hso.js's cadence() places each sample by it
+    const step = (t) => { const d = t.slice(1).map((x, i) => x - t[i]).sort((p, q) => p - q); return d[d.length >> 1]; };
+    const spin = [fg, ir, er, mi, me].map(r => step(r.t)).find(s => s > 2 && s < 6) || 3;
+    const withN = ({ etabN, t, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, fillGaps: true, mid: spin, starts: /^GMOM/.test(src) });
+    if (is) sv.isp = withN(is, isrc);
+    if (es) sv.esp = withN(es, esrc);
     if (isrc && isrc !== "ESA reduced mode") notes.push(`Ion spectrogram from ${isrc}: ESA reduced mode has none here.`);
     if (esrc && esrc !== "ESA reduced mode") notes.push(`Electron spectrogram from ${esrc}: ESA reduced mode has none here.`);
     sv.des.j = current(sv.dis.t, sv.dis.v, sv.des.t, sv.des.n, sv.des.v); sv.des.cols.j = 3;
@@ -1509,6 +1519,9 @@
       const served = Array.isArray(eBins) && eBins.length === 64 ? eBins : SWEA_E, nc = 64, flux = new Float32Array(swe.n * nc);
       for (let i = 0; i < swe.n; i++) for (let c = 0; c < nc; c++) { const v = swe.cols[nc - 1 - c] ? swe.cols[nc - 1 - c][i] : NaN; flux[i * nc + c] = isFinite(v) ? v : NaN; }
       sv.swea = set({ t: [f64(swe.t), 1], spec: [spec8(flux, swe.n, nc, "swea"), nc], etab: [Float32Array.from(served.slice().reverse()), nc], eidx: [new Uint8Array(swe.n), 1] });
+      // the tag is the center of one 2-s sweep, also where the spectra come 4 s apart (SPEDAS mvn_swe_makecdf_spec: "Time,
+      // center of sample"; the file of 2017-06-22: num_accum, "two-second accumulations per energy spectrum", 1 in every record)
+      sv.swea.mid = 2;
     }
     const relabel = { mvAlt: { lines: [Sc_("alt", "km", 0, "#000000", areoid ? "areoid" : "|r| − R_{M}")] } };
     const empty = !Object.keys(sv).length;
@@ -2806,9 +2819,10 @@
   async function peaceSpectra(C, a, b) {
     const files = await csaFiles(`${C}_CP_PEA_PITCH_SPIN_DEFlux`, a, b);
     if (!files.length) return null;
-    const T = [], rows = [], tabs = [], keys = new Map(), eidx = [];
+    const T = [], rows = [], tabs = [], keys = new Map(), eidx = [], half = [[], []];
     for (const f of files) {
       const { consts, layout, records } = parseCEF(f), pitch = consts.Sweep_PitchAngle;
+      const toEnds = ["time_tags_DeltaLower", "time_tags_DeltaUpper"].map(name => (layout[name] || [])[0]);
       const [oE, nE] = layout.Sweep_Energy || [], [oD, nD] = layout.Data || [];
       if (!pitch || oE === undefined || oD === undefined) continue;
       const np = pitch.length, ne = nE, w = pitch.map(p => Math.sin(p * DEG));
@@ -2830,6 +2844,7 @@
         const tab = order.map(k => +E[k].toFixed(1)), key = tab.join();
         if (!keys.has(key)) { if (tabs.length >= 250) continue; keys.set(key, tabs.length); tabs.push(tab); }
         T.push(sec(ms)); rows.push(order.map(k => omni[k])); eidx.push(keys.get(key));
+        toEnds.forEach((o, k) => half[k].push(+tok[o]));
       }
     }
     if (!T.length) return null;
@@ -2839,6 +2854,10 @@
     tabs.forEach((tb, j) => { for (let c = 0; c < nc; c++) etab[j * nc + c] = c < tb.length ? tb[c] : tb[tb.length - 1] * (1 + 1e-3 * (c - tb.length + 1)); });
     const S = set({ t: [Float32Array.from(T), 1], spec: [spec8(flux, n, nc, "des"), nc], etab: [etab, nc], eidx: [Uint8Array.from(eidx), 1] });
     if (tabs.some(tb => tb.length < nc)) S.etabN = tabs.map(tb => tb.length);
+    // ESA's tag is the middle of the spin, and the file gives the seconds from it to either end, about 2 (the header:
+    // "Actual Lower Epoch Edge = time_tags - time_tags_DeltaLower"); hso.js's cadence() places each spin by them, and
+    // where there are none by the length of a spin, about 4.1 s
+    S.mid = 4.1; S.half = half;
     return S;
   }
 

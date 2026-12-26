@@ -199,13 +199,36 @@
     const ctx = await fetchBuf(m.context.file);
     return { m, ctx: unpack(ctx, m.context.arrays), craft: {}, bytes: ctx.byteLength };
   }
-  /** Each record set's cadence; a gap is a bit over three steps. */
+  /** Each record set's cadence; a gap is a bit over three steps. A set whose time tags mark the MIDDLE of its records
+   *  (S.mid: about how long one lasts, s; PEACE's and THEMIS's spins, SWEA's sweeps) also gets the time each record begins and ends (S.begin,
+   *  S.end): the tag less and plus the half widths of the source's file (S.half, s). Where the file gives none it is half
+   *  the spacing, or half of its nth part in a set that holds one spin of n (Helios's stampedAtSpinMiddle). Tags that mark
+   *  the start (S.starts, with S.mid: THEMIS's GMOM) are where each record begins, and it lasts one spin. The widths
+   *  are rounded, so two spins that meet to within a tenth of a spin share one edge. Every other set begins at its tags.
+   *  A set with spectra also gets the time to which each record is painted (S.until): to where the next one begins, but into
+   *  a gap no further than three of the spacings before it, 8 s at least; the last one of a set that knows its ends stops at
+   *  its own. The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
+   *  (Helios's capOfAll). The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns). */
   function cadence(S) {
     const t = S.t, st = [];
     for (let i = 1; i < t.length; i += Math.max(1, Math.floor(t.length / 500))) st.push(t[i] - t[i - 1]);
     st.sort((p, q) => p - q);
     S.dt = st[st.length >> 1] || 1;          // 1 s for a record set with nothing in the window
     S.gap = 3.2 * S.dt;
+    if (S.mid) {
+      const one = t.length > 1 ? S.dt / Math.max(1, Math.round(S.dt / S.mid)) : S.mid;
+      const w = (k, i) => { const h = S.half && S.half[k][i]; return h > 0 ? h : one / 2; };
+      S.begin = Float64Array.from(S.t, (t, i) => (S.starts ? t : t - w(0, i))); S.end = Float64Array.from(S.t, (t, i) => t + (S.starts ? one : w(1, i)));
+      for (let i = 1; i < t.length; i++) if (S.begin[i] - S.end[i - 1] < 0.1 * one) S.begin[i] = S.end[i - 1] = (S.begin[i] + S.end[i - 1]) / 2;
+    }
+    if (!S.spec) return;
+    const tt = S.begin || t, last = t.length - 1;
+    const usual = S.begin && last > 0 ? tt.slice(1).map((x, i) => x - tt[i]).sort()[Math.min(Math.floor(last * 0.9), last - 1)] : S.dt;
+    S.until = Float64Array.from(tt, (from, i) => {
+      if (S.end && i === last) return S.end[i];
+      const held = from + Math.max(3 * (i > 0 ? from - tt[i - 1] : usual), 8);
+      return i < last ? Math.min(held, tt[i + 1]) : held;
+    });
   }
   /** Energy-bin edges (log10 eV) for each energy table of the given record sets, and the axis they span. */
   function edges(list) {
@@ -309,6 +332,7 @@
     const e = missionsIndex[key], buf = await fetchBuf(e.survey.file);
     const C = { sv: unpack(buf, e.survey.arrays), bu: null, segs: {}, erange: {}, kind: key, label: e.label, notes: e.notes };
     D.bytes += buf.byteLength;
+    if (key === "tha") C.sv.dis.mid = C.sv.des.mid = 3;        // ESA's tags: the center of a spin, as in the live window (hso-live.js themis)
     for (const ds of Object.keys(C.sv)) { cadence(C.sv[ds]); C.segs[ds] = []; if (C.sv[ds].etab) C.erange[ds] = edges([C.sv[ds]]); }
     D.craft[key] = C;
     return C;
@@ -338,18 +362,20 @@
     return vdfCache[n];
   }
 
-  /** The records of one instrument in [a, b]: survey between the burst segments, burst inside them. */
+  /** The records of one instrument in [a, b]: survey between the burst segments, burst inside them. A set that knows when
+   *  its records begin starts with the one that began before a: it can be held far into the span (THEMIS's full mode). */
   function runs(D, ds, a, b, burst) {
     const S = D.sv[ds], B = D.bu && D.bu[ds], out = [];
     if (!S) return out;
     let cur = a;
+    const first = () => { const i = lower(S.t, a - S.dt); return S.begin ? Math.min(i, Math.max(0, lower(S.begin, a) - 1)) : i; };
     if (burst && B) for (const [s, e] of D.segs[ds] || []) {
       if (e <= a || s >= b) continue;
-      if (s > cur) out.push([S, lower(S.t, cur === a ? a - S.dt : cur), lower(S.t, s)]);
+      if (s > cur) out.push([S, cur === a ? first() : lower(S.t, cur), lower(S.t, s)]);
       out.push([B, lower(B.t, Math.max(s, a) - B.dt), lower(B.t, Math.min(e, b) + B.dt)]);
       cur = e;
     }
-    if (cur < b) out.push([S, lower(S.t, cur === a ? a - S.dt : cur), lower(S.t, b + S.dt)]);
+    if (cur < b) out.push([S, cur === a ? first() : lower(S.t, cur), lower(S.t, b + S.dt)]);
     return out;
   }
   /** The record of one instrument at t (burst where there is some), or null in a gap. */
@@ -510,9 +536,10 @@
   function specRange(D, ds, rangeKey, a, b, burst) {
     const store = (D.sv[ds] && D.sv[ds].store) || (D.m.spectra[rangeKey] || D.m.spectra.dis).log10;
     if (!LIVE) return store;
-    // the records in the window, survey and burst merged in time order, then ONE stride over them all (≤ 600 columns)
+    // the records in the window, survey and burst merged in time order, then ONE stride over them all (≤ 600 columns);
+    // of a set that knows when its records begin, those painted in the window, wherever their tags are
     const recs = [];
-    for (const [S, i0, i1] of runs(D, ds, a, b, burst)) for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.t[i] >= a && S.t[i] <= b) recs.push([S, i]);
+    for (const [S, i0, i1] of runs(D, ds, a, b, burst)) for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.begin ? S.begin[i] < b && S.until[i] > a : S.t[i] >= a && S.t[i] <= b) recs.push([S, i]);
     const q = [], step = Math.max(1, Math.floor(recs.length / 600));
     for (let k = 0; k < recs.length; k += step) {
       const [S, i] = recs[k], nc = S.cols.spec;
@@ -559,9 +586,9 @@
     for (let x = 0; x < W; x++) {
       const t = a + (x + 0.5) / W * (b - a);
       while (si < segs.length && segs[si][1] < t) si++;
-      const L = si < segs.length && segs[si][0] <= t ? D.bu : D.sv, S = L[ds], tt = S.t, nc = S.cols.spec;
+      const L = si < segs.length && segs[si][0] <= t ? D.bu : D.sv, S = L[ds], tt = S.begin || S.t, nc = S.cols.spec;   // tt: when each record begins
       const i = lower(tt, t + 1e-6) - 1;                     // the record whose accumulation covers t
-      const cap = Math.max(3 * (i > 0 ? tt[i] - tt[i - 1] : S.dt), 8), ok = i >= 0 && t - tt[i] <= cap;
+      const ok = i >= 0 && t <= S.until[i];                  // it is carried into a gap no further than this (cadence)
       const rm = ok ? rows(L, S.eidx[i]) : null, base = i * nc;
       // live, as Helios (MMSStackPlot.drawSpectrogram): where more records than pixels, each channel's MAX over the
       // records in the pixel column, so a narrow high-flux structure survives being zoomed out
@@ -1408,6 +1435,7 @@
       if (LIVE && mission !== "mms") {
         const inWin = (ds, acc, log) => runs(D, ds, a, b, true).some(([S, i0, i1]) => {
           const f = acc ? acc(S) : null;
+          if (!acc && S.begin) for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.begin[i] < b && S.until[i] > a) return true;   // a record painted in the window, wherever its tag is
           if (acc && !f) return false;
           for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.t[i] >= a && S.t[i] <= b && (!f || (log ? f(i) > 0 : isFinite(f(i))))) return true;   // (0 has no place on a log axis)
           return false;
@@ -1823,7 +1851,8 @@
     }
     /** The numbers behind the last draw, row by row (Helios's PlottedSnapshot, for Save Data as CSV): each line's records
      *  in the span, after the window's corrections and LMN frame and at the tier drawn; each spectrogram's records with
-     *  their own energy table. Rows still loading or with no data come back as { title, missing: true }. */
+     *  their own energy table. Rows still loading or with no data come back as { title, missing: true }, a spectrogram
+     *  drawn from a record whose own time lies outside the span as { title, held: true }. */
     function table() {
       if (!L) return null;
       // of the records in the span: the sets that were moved from the archive's tag to their middle (id → seconds), and what is to be said of a source
@@ -1835,11 +1864,11 @@
           const Dsp = Rw.specD;
           if (!Dsp) { out.push({ title, missing: true }); continue; }
           const groups = new Map();
-          let coded = false;
+          let coded = false, held = false;                    // held: drawn here from a record whose tag lies outside the span
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
-              if (S.t[i] < a || S.t[i] > b) continue;
+              if (S.t[i] < a || S.t[i] > b) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
               const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = en.join();
               let g = groups.get(key);
               if (!g) groups.set(key, g = { energies: en, t: [], rows: [] });
@@ -1851,6 +1880,7 @@
               g.t.push(S.t[i]); g.rows.push(row);
             }
           }
+          if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
           out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), coded });
           continue;
@@ -3511,6 +3541,13 @@
       readme += "Numbers are written with up to 7 significant digits. They keep the digits the archive sent. "
         + (mms ? "MMS data come from CDAWeb's CDF files at full precision, or from its HAPI text service where a CDF subset was slow (FPI moments and spectra there: 3 significant digits; FGM: 6).\n"
                : "CDAWeb's HAPI text service can send fewer digits than its CDF files hold.\n");
+      for (const [sets, title, name, whose, what] of [[["esp"], /^PEACE/, "PEACE", "ESA's", "spin"], [["isp", "dis"], /^Ions$/, "Ion", "the archive's", "spin"],
+                                                       [["esp", "des"], /^Electrons$/, "Electron", "the archive's", "spin"], [["swea"], /^SWEA/, "SWEA", "the archive's", "sweep"]]) {
+        const S = sets.map(ds => W.view?.sv?.[ds]).find(S => S && S.mid);
+        if (!S || !T.rows.some(r => title.test(r.title) && r.spec && r.spec.length)) continue;
+        const long = Array.from(S.end, (t, i) => t - S.begin[i]).sort((p, q) => p - q);
+        readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n`;
+      }
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;
       if (T.tier === "reduced") readme += "At this time range the window draws B box-averaged to 0.15 s and the burst electron moments averaged onto the ion records, as Helios does; the files hold those averages.\n";
@@ -3519,11 +3556,12 @@
       const gaps = gapLine(W.panel.momentless());
       if (gaps) readme += gaps + "\n";
       readme += "\n";
-      const files = [], left = [];
+      const files = [], left = [], held = [];
       const safe = (x) => x.replace(/[\/:\\?%*|"<>\n]/g, "-").split(/\s+/).filter(Boolean).join(" ");
       T.rows.forEach((row, k) => {
         const base = `${pad2(k + 1)} ${safe(row.title)}`;
         if (row.missing) { left.push(row.title); return; }
+        if (row.held) { held.push(row.title); return; }
         if (row.spec) {
           if (!row.spec.length) { left.push(row.title); return; }
           const axis = /Hz$/.test(row.axisUnit || "") ? `frequency bin centers (${row.axisUnit})` : `energy bin centers${row.axisUnit ? ` (${row.axisUnit})` : ""}`;
@@ -3555,6 +3593,7 @@
         });
       });
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
+      if (held.length) readme += `\nNot saved, as the times of the samples lie outside the range: ${held.join(", ")}.\n`;
       readme += "\nNot saved: painted regions, VDF cuts and pins.\n";
       readme += "\nPython: pandas.read_csv(path, parse_dates=[\"time_utc\"]) reads each file.\n";
       files.unshift({ name: "README.txt", text: readme });
