@@ -1701,40 +1701,47 @@
   const BLACK_SKY = Object.freeze({ trexRGB: Object.freeze(["atha", "luck", "pina", "rabb"]), smile: Object.freeze(["luck", "pina"]) }), FILLED = Object.freeze([0.1, 0.25]);
   const blackSky = (net, site) => !!BLACK_SKY[net] && BLACK_SKY[net].includes(site);
   const ARC = Object.freeze({ from: 8, along: 6, across: [8, 11, 14], on: [0.4, 0.65], off: [0.5, 0.75], sky: 0.35, over: 1.12 });
-  /** 1 4 6 4 1 both ways over the pixels of `a` (n × chs) that `sees` tells: their weighted mean. */
-  function smoothed(a, chs, w, h, sees) {
-    const n = w * h, K = [1, 4, 6, 4, 1], m = chs + 1, b = new Float32Array(m * n), out = new Float32Array(chs * n), sum = new Float32Array(m);
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) for (let k = Math.max(-2, -x); k <= 2 && x + k < w; k++) {
-      const j = i + k, u = K[k + 2]; if (!sees(j)) continue;
-      for (let q = 0; q < chs; q++) b[m * i + q] += u * a[chs * j + q];
-      b[m * i + chs] += u;
-    }
-    for (let i = 0; i < n; i++) {
-      sum.fill(0);
-      for (let k = -2; k <= 2; k++) { const j = i + k * w; if (j >= 0 && j < n) for (let q = 0; q < m; q++) sum[q] += K[k + 2] * b[m * j + q]; }
-      if (sum[chs] > 0) for (let q = 0; q < chs; q++) out[chs * i + q] = sum[q] / sum[chs];
-    }
-    return out;
+  /** (a, chs, times) → `a` (n × chs) smoothed `times` times by 1 4 6 4 1 both ways, over the pixels that `sees` (0 or 1 for each) tells. */
+  function smoother(w, h, sees) {
+    const n = w * h, b = new Float32Array(n), all = new Float32Array(n), inner = (x) => x >= 2 && x + 2 < w;
+    const down = (v, i) => 6 * v[i] + (i >= w ? 4 * v[i - w] : 0) + (i + w < n ? 4 * v[i + w] : 0) + (i >= 2 * w ? v[i - 2 * w] : 0) + (i + 2 * w < n ? v[i + 2 * w] : 0);
+    const across = (v) => {
+      for (let i = 0, x = 0; i < n; i++, x = x + 1 < w ? x + 1 : 0) b[i] = inner(x) ? 6 * v[i] + 4 * (v[i - 1] + v[i + 1]) + v[i - 2] + v[i + 2]
+        : 6 * v[i] + (x > 0 ? 4 * v[i - 1] : 0) + (x + 1 < w ? 4 * v[i + 1] : 0) + (x > 1 ? v[i - 2] : 0) + (x + 2 < w ? v[i + 2] : 0);
+    };
+    across(sees); for (let i = 0; i < n; i++) all[i] = down(b, i);
+    return (a, chs, times = 2) => {
+      const out = new Float32Array(chs * n), v = new Float32Array(n);
+      for (let q = 0; q < chs; q++) {
+        for (let i = 0; i < n; i++) v[i] = sees[i] ? a[chs * i + q] : 0;
+        for (let pass = 0; pass < times; pass++) { across(v); for (let i = 0; i < n; i++) v[i] = all[i] > 0 && (sees[i] || pass === times - 1) ? down(b, i) / all[i] : 0; }
+        for (let i = 0; i < n; i++) out[chs * i + q] = v[i];
+      }
+      return out;
+    };
   }
   /** `held` of a color level (`unit`: "color" or "smile"; `most`: its `skyMost` at `at`, its `looks`). `added`: what moonlight and twilight add (`skyModel`),
    *  or null. `deep`: how far deep red counts too (no Moon, and red light that is not a town's: `redHeld`). `black`: how far any color counts (`blackSky`, a clear
    *  verdict, no Moon and no twilight). */
   function colorHeld(dark, unit, most, at, { added = null, deep = 0, black = 0 } = {}) {
     const w = dark.width, h = dark.height, n = w * h, d = dark.rgba, own = SKY[unit].dark, low = HELD_DARK[unit], v = new Float32Array(3 * n), least = new Float32Array(3 * n);
-    const sees = (j) => d[4 * j + 3] > 0, twice = (a, chs) => smoothed(smoothed(a, chs, w, h, sees), chs, w, h, sees), over = (a, b) => (b > 1e-6 ? a / b : a > 0 ? 9 : 0);
-    for (let i = 0; i < 3 * n; i++) {
-      const q = i % 3, p = (i - q) / 3; if (!sees(p)) continue;
+    const sees = Uint8Array.from({ length: n }, (_, j) => (d[4 * j + 3] > 0 ? 1 : 0)), twice = smoother(w, h, sees), over = (a, b) => (b > 1e-6 ? a / b : a > 0 ? 9 : 0);
+    let any = false;
+    for (let p = 0; p < n; p++) if (sees[p]) for (let q = 0; q < 3; q++) {
+      const i = 3 * p + q;
       v[i] = Math.max(0, d[4 * p + q] - (added ? added[i] : 0) - (low[q] > 4 ? HELD_HUE.base : 0)); least[i] = most[i] - (own[q] - low[q]) * at.low[p];
+      if (d[4 * p + q] > least[i]) any = true;
     }
+    if (!any && !(black > 0)) return null;                   // (nothing to let go)
     const s = twice(v, 3), by = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const r = s[3 * i], g = s[3 * i + 1], b = s[3 * i + 2];
+      const r = s[3 * i], g = s[3 * i + 1], b = s[3 * i + 2]; if (Math.max(r, g) <= HELD_HUE.from[0]) continue;
       by[i] = rise(...HELD_HUE.from, Math.max(r, g)) * Math.max(rise(...HELD_HUE.red, over(g, r)) * rise(...HELD_HUE.blue, over(g, b)), deep * rise(...HELD_HUE.deep, over(r, g)));
     }
     const held = twice(by, 1);                               // (no hard edge where the color turns)
     if (black > 0) {
       let sky = 0, lit = 0;
-      for (let i = 0; i < n; i++) if (dark.elevation[i] >= 20 && sees(i)) { sky++; if (Math.max(d[4 * i] / most[3 * i], d[4 * i + 1] / most[3 * i + 1], d[4 * i + 2] / most[3 * i + 2]) > 0.5) lit++; }
+      for (let i = 0; i < n; i++) if (dark.elevation[i] >= 20 && sees[i]) { sky++; if (Math.max(d[4 * i] / most[3 * i], d[4 * i + 1] / most[3 * i + 1], d[4 * i + 2] / most[3 * i + 2]) > 0.5) lit++; }
       const all = sky > 0 ? black * rise(...FILLED, lit / sky) : 0;
       if (all > 0) for (let i = 0; i < n; i++) { held[i] = Math.max(held[i], all); for (let q = 0; q < 3; q++) least[3 * i + q] -= all * (low[q] - HELD_DARK.color[q]) * at.low[i]; }
     }
@@ -1744,16 +1751,16 @@
    *  Over that, an arc is as bright ARC.along tile pixels away on two opposite sides (some 13°), and darker within ARC.across (17° to 30°) on both of the sides
    *  between. What is not seen, or lies under ARC.from degrees, is not dark. */
   function arcHeld(dark, most) {
-    const w = dark.width, h = dark.height, n = w * h, d = dark.rgba, el = dark.elevation, v = new Float32Array(n), by = new Float32Array(n), sees = (j) => d[4 * j + 3] > 0, seen = (j) => sees(j) && el[j] >= ARC.from;
+    const w = dark.width, h = dark.height, n = w * h, d = dark.rgba, el = dark.elevation, v = new Float32Array(n), by = new Float32Array(n), sees = Uint8Array.from({ length: n }, (_, j) => (d[4 * j + 3] > 0 ? 1 : 0)), seen = sees.map((x, j) => (x && el[j] >= ARC.from ? 1 : 0));
     let k = 0;
-    for (let i = 0; i < n; i++) if (el[i] >= 20 && sees(i)) v[k++] = d[4 * i] / most[i];
+    for (let i = 0; i < n; i++) if (el[i] >= 20 && sees[i]) v[k++] = d[4 * i] / most[i];
     if (k < 64) return null;
     const sky = ARC.over * nth(v, 0, k, Math.trunc(ARC.sky * k)), least = Float32Array.from(most, (x) => sky * x);
-    for (let i = 0; i < n; i++) v[i] = sees(i) ? Math.max(0, d[4 * i] - least[i]) : 0;
-    const s = smoothed(v, 1, w, h, sees), at = (x, y) => { const j = y * w + x; return x < 0 || y < 0 || x >= w || y >= h || !seen(j) ? -1 : s[j]; };
+    for (let i = 0; i < n; i++) v[i] = sees[i] ? Math.max(0, d[4 * i] - least[i]) : 0;
+    const s = smoother(w, h, sees)(v, 1, 1), at = (x, y) => { const j = y * w + x; return x < 0 || y < 0 || x >= w || y >= h || !seen[j] ? -1 : s[j]; };
     const spokes = Array.from({ length: 24 }, (_, a) => [ARC.along, ...ARC.across].map(R => [Math.round(R * Math.cos(a * Math.PI / 12)), Math.round(R * Math.sin(a * Math.PI / 12))])), near = new Float32Array(24), far = new Float32Array(24);
     for (let i = 0; i < n; i++) {
-      if (!(v[i] > 0) || !seen(i)) continue;
+      if (!(v[i] > 0) || !seen[i]) continue;
       const x = i % w, y = (i - x) / w; let best = 0;
       for (let a = 0; a < 24; a++) {
         const q = spokes[a]; near[a] = at(x + q[0][0], y + q[0][1]); far[a] = Infinity;
@@ -1765,7 +1772,7 @@
       }
       by[i] = best;
     }
-    return { by: smoothed(smoothed(by, 1, w, h, seen), 1, w, h, seen), least };
+    return { by: smoother(w, h, seen)(by, 1), least };
   }
   /** `dark` (`darkAt` or `frameDark`) held to what the sky without aurora can be (`most`, per pixel and channel: `skyMost`). What a
    *  pixel holds over it is in two parts, and each is let go as far as the pixel's light moved. As much as half of the sky at
