@@ -16,10 +16,12 @@
      Horizons' 5-minute states on seven days. The last two are in MRO Navigation's prediction, so they move when Horizons
      renews it: after tools/mro_data.js has run again, read them again as well.
    - The rovers: their sols and LMST against the stamps on NASA's raw images, and the traverse lookup.
-   - Tianwen-1 (read 2026-12-21): the bundled daily orbits in assets/data/tianwen1/ against the MOMAG team's positions.
+   - Tianwen-1 (read 2026-12-21): the bundled daily orbits in assets/data/tianwen1/ against the MOMAG team's positions; and
+     (read 2026-12-25) the worst position of 101 days and the last position of each day before a gap.
    - The gravity field: the flights' acceleration less Mars's mass and the Sun, against the gradient of a potential written
      here from JGMRO_120F's normalized coefficients, at several altitudes, latitudes and turns of Mars.
-   Each tolerance is the accuracy the page claims (app.html: Phobos 0.4 km, Deimos 0.2 km, MRO 3 km, Tianwen-1 10 km). */
+   Each tolerance is the accuracy the page claims (app.html: Phobos 0.4 km, Deimos 0.2 km, MRO 3 km, Tianwen-1 10 km but
+     for the days that assets/data/tianwen1/index.json names under off). */
 const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
 (0, eval)(fs.readFileSync(path.join(root, "js/mars.js"), "utf8"));
 const M = globalThis.Mars;
@@ -27,6 +29,7 @@ M.use(JSON.parse(fs.readFileSync(path.join(root, "assets/data/mars.json"), "utf8
 const DEG = Math.PI / 180, len = (a) => Math.hypot(...a), sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 let bad = 0, n = 0;
 const ok = (what, got, want, tol, unit = "") => { const pass = Math.abs(got - want) <= tol; n++; if (!pass) bad++; console.log(`${pass ? "ok  " : "FAIL"} ${what}: ${(+got).toFixed(4)}${unit} (reference ${want}, within ${tol})`); };
+const same = (what, got, want) => { n++; const pass = got === want; if (!pass) bad++; console.log(`${pass ? "ok  " : "FAIL"} ${what}${pass ? "" : `: ${got} (expected ${want})`}`); };
 const wrap = (d) => ((d + 540) % 360) - 180;
 
 // Horizons: [UT ms, x, y, z km] about Mars's center, ecliptic J2000
@@ -147,6 +150,37 @@ const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,107
   [1654829279453,10792.6],[1654841963453,228.9],[1654854751298,10790.4],[1654867447298,229.0],[1654880187140,10792.4],[1654892935140,228.5],
   [1716169765745,10799.3],[1716182515585,223.7],[1716195262437,10799.9],[1716208013360,224.3],[1716220758283,10798.1],[1716233506205,223.5],[1716246254283,10800.5],
   [1749956878170,277.8],[1749970938095,11951.7],[1749985003020,277.5],[1749999058444,11947.6],[1750013119365,278.1],[1750027174287,11946.5]];
+// Read from whole MOMAG day files for an audit of the tables, 2026-12-25 (the same team and papers; tools/tianwen_files.json).
+// TW_WORST: the position in the file where the page's orbit was farthest off, on each of 101 days, [UT ms, x, y, z km], MSO,
+// among the rows the team flags 00, after the day's first 256 kB and first 10 minutes (the orbits rest on those).
+const TW_WORST = [
+  [1637031002687,921.944,-806.701,3453.9],[1639222061908,501.646,532.152,3603.038],[1639426462671,810.091,-1721.866,3338.657],[1641438740490,711.795,1589.675,3250.53],[1641667902184,779.585,2281.134,2891.244],
+  [1641847819148,23.727,-3725.061,3003.097],[1642049234087,806.701,4647.005,288.108],[1642245728341,-2294.692,254.212,-12791.973],[1643782334487,1623.571,3718.282,810.091],[1645997761123,1433.758,3494.574,-4897.828],
+  [1647573069419,-5613.012,-2003.194,-10107.489],[1647914342450,-4738.521,-4877.49,4341.949],[1648176586886,-11256.53,-7084.055,-4104.685],[1648498063046,867.712,-562.657,4375.845],[1648548491734,2182.838,613.5,3131.898],
+  [1648686992955,-11856.471,-6365.481,-4114.853],[1648930425379,2860.738,1155.82,2003.194],[1650765948996,1850.667,-444.025,4057.232],[1652963803838,-10256.627,-1260.894,6751.884],[1655097455095,3470.848,-1562.56,1247.336],
+  [1656610601403,-9697.36,3172.572,9385.525],[1656727953614,3233.583,-1996.415,-301.666],[1657392016461,1969.299,-3152.235,4758.858],[1659555156985,742.301,738.911,-3769.124],[1659909649784,-3321.71,6260.407,-1460.874],
+  [1659989310322,2104.88,-2606.526,-1769.319],[1660050244012,-5426.59,2511.619,12486.918],[1661696178861,1369.358,-1616.792,-2959.034],[1663885397543,145.748,5677.413,-457.583],[1665975536019,1555.781,3538.638,-1759.15],
+  [1666460689107,1010.071,-332.171,-3494.574],[1666665790916,-999.902,-4541.93,-2257.407],[1667504434956,2060.816,2772.611,-1867.615],[1680804460782,2472.234,17.312,2860.308],[1681529891512,-10964.51,2494.413,-8431.852],
+  [1683735643631,3021.688,-2115.009,1189.755],[1685850280392,1933.744,-777.638,3018.081],[1688067387052,1390.992,-30.423,3389.28],[1690172282309,-4938.06,-197.877,-12876.006],[1692392272391,-4492.618,303.378,-11702.522],
+  [1694541338175,1548.163,459.158,3449.093],[1696681978934,2170.542,1792.523,2363.155],[1698802402199,-5481.365,-7619.934,3990.819],[1701423504556,3029.716,270.375,2832.301],[1703538688144,3682.192,584.856,414.585],
+  [1705697374328,-12348.98,398.891,1413.737],[1707300970026,-11965.579,913.804,6489.866],[1707436799199,-2193.333,2365.495,-4004.031],[1707795275228,3009.481,-266.829,-2041.115],[1709987001032,1040.769,914.496,-3453.678],
+  [1712179293053,522.915,1577.655,-3368.252],[1712266369381,-3962.674,-3124.635,12819.125],[1712409539532,2128.212,-1275.937,-2836.448],[1714422960169,734.977,1853.106,-3109.122],[1716579744224,-5021.272,-2706.3,12699.914],
+  [1718706940379,1508.909,343.621,-3400.928],[1720848254239,2329.583,1744.412,-2164.535],[1723026778344,-11710.626,-6891.472,3580.314],[1725182279157,3235.854,1594.444,1083.52],[1727324738405,3657.561,-89.39,-957.332],
+  [1729517242122,3484.009,-289.383,1108.262],[1731659447654,3447.81,-1297.655,949.81],[1733827117157,3074.747,-1921.69,1463.845],[1734591308796,1095.836,645.34,3559.997],[1735298876265,2443.705,-1560.463,2454.216],
+  [1736241892006,1388.176,27.48,3404.006],[1737528104284,1860.321,-1436.934,3013.94],[1737836961647,1187.095,204.107,3470.698],[1740001559144,233.408,3033.029,2609.95],[1740957664023,424.839,3169.069,2372.256],
+  [1740976126740,-4481.377,-213.913,-13794.803],[1742167544372,1109.88,822.006,3424.905],[1744289417993,-5649.228,-8651.564,-11242.634],[1745374534924,235.549,-3141.82,4103.625],[1745513830234,1549.433,1507.481,3004.899],
+  [1745668686193,-6861.795,-8536.553,-10723.98],[1745795148541,1562.865,1301.598,3125.909],[1746414306203,1177.798,-355.117,3977.547],[1746919569520,2001.915,2644.226,1630.62],[1746975668061,2016.979,2995.76,1052.949],
+  [1748606751043,2434.37,2711.394,746.187],[1750799912360,2548.769,2616.806,-1573.759],[1752550372184,-7677.683,-6135.296,6376.921],[1752685387732,3038.845,777.06,2490.378],[1752810012141,-13433.93,-7096.813,1283.09],
+  [1752903254003,-9795.719,-2745.422,-6461.544],[1754049197131,-14292.847,-5358.471,1579.194],[1754110267802,-13004.112,-3446.499,-3134.61],[1755113450156,-11692.682,-4526.671,7114.423],[1757249545049,-8748.366,-2498.214,10193.949],
+  [1758225615861,3572.938,-212.375,-1000.398],[1758315589814,-3682.426,-2239.321,10532.225],[1758337964978,3349.331,-94.748,-1494.069],[1759407184314,3810.762,-961.832,-314.171],[1761599787743,56.76,1057.52,-3889.4],
+  [1761621667229,-10396.93,4741.983,4749.294],[1763697397137,-7160.651,2785.365,13180.194],[1764891377130,931.705,91.299,-3517.191],[1764919835658,1659.633,-1065.138,-3109.868],[1765876429216,1516.653,-1269.093,-3160.688],
+  [1765975778656,-4429.453,1347.087,14580.108]];
+// TW_ENDS: the last position in the file of every day that a gap follows (2025-01-07's file goes on to repeat one position)
+const TW_ENDS = ["2021-12-11T14:18:09.908Z", "2022-01-08T19:59:10.184Z", "2022-01-13T04:55:51.087Z",
+  "2022-03-18T23:55:45.419Z", "2022-03-25T23:59:42.842Z", "2022-03-31T00:39:22.955Z", "2022-06-30T23:59:45.246Z",
+  "2022-10-22T20:32:54.107Z", "2022-11-03T23:59:59.810Z", "2023-11-01T01:33:23.198Z", "2024-02-07T10:16:10.026Z",
+  "2024-04-04T23:59:59.330Z", "2024-12-19T07:39:40.782Z", "2025-01-07T15:15:27.928Z", "2025-04-23T06:59:42.834Z",
+  "2025-07-15T07:07:11.113Z", "2025-12-17T23:59:59.433Z"];
 {
   const dir = path.join(root, "assets/data/tianwen1"), idx = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8"));
   M.useTianwen(idx, Object.fromEntries(idx.years.map(y => [y, JSON.parse(fs.readFileSync(path.join(dir, `${y}.json`), "utf8"))])));
@@ -155,7 +189,7 @@ const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,107
   const says = (t, re) => M.tianwen(t) === null && re.test(M.tianwenAbsence(t)) ? 0 : 1;
   ok("Tianwen-1: nothing before the first file", says(Date.UTC(2021, 10, 1), /begin on 2021-11-16\./), 0, 0);
   ok("Tianwen-1: no file while MOMAG was off (2023-01-10)", says(Date.UTC(2023, 0, 10), /^The MOMAG team has no file for this day\.$/), 0, 0);
-  ok("Tianwen-1: a file that starts without positions (2022-01-09)", says(Date.UTC(2022, 0, 9, 12), /^Tianwen-1 is left out on this day: its MOMAG file starts without positions\.$/), 0, 0);
+  ok("Tianwen-1: a file that starts without positions (2022-01-09)", says(Date.UTC(2022, 0, 9, 12), /^Tianwen-1 is left out on this day: the start of its MOMAG file has too few positions for an orbit\.$/), 0, 0);
   ok("Tianwen-1: after the last orbit (2026-06-01)", says(Date.UTC(2026, 5, 1), new RegExp(`^The page's Tianwen-1 orbits end on 2025-12-17\\. MOMAG's files for 2026-04-24 to 2026-06-30 arrive empty \\(checked ${idx.read}\\)\\.$`)), 0, 0);
   ok("Tianwen-1: just after the last orbit (2025-12-18 00:00:30)", says(Date.UTC(2025, 11, 18, 0, 0, 30), /end on 2025-12-17\./), 0, 0);
   ok("Tianwen-1: 2023-12-15 (a 0.937-s time tag in its first minutes) has an orbit", M.tianwen(Date.UTC(2023, 11, 15, 12)) ? 0 : 1, 0, 0);
@@ -167,6 +201,47 @@ const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,107
   }
   ok("Tianwen-1: drawn from the first positions after a gap (2023-12-16 00:01)", M.tianwen(Date.UTC(2023, 11, 16, 0, 1)) ? 0 : 1, 0, 0);
   ok("Tianwen-1: a day whose file begins late (2024-02-08 12:00)", says(Date.UTC(2024, 1, 8, 12), /^Tianwen-1's positions in MOMAG's file for this day begin at \d\d:\d\d UTC\.$/), 0, 0);
+  { // no orbit is drawn past its file's last position, and the card says when they stop
+    const D = 864e5, at = (t) => new Date(t).toISOString(), ends = TW_ENDS.map(e => Date.parse(e)), files = JSON.parse(fs.readFileSync(path.join(__dirname, "tianwen_files.json"), "utf8"));
+    for (const e of ends) {
+      const mid = (Math.floor(e / D) + 1) * D, word = new RegExp(`^MOMAG's positions stop at ${at(e).slice(11, 16)} UTC on this day\\.$`), after = [e + 1, (e + mid) / 2, mid - 1];
+      ok(`Tianwen-1 ${at(e).slice(0, 16)}: drawn to its last position, not after it, and the card says so`, M.tianwen(e - 1) && M.tianwen(e) && !after.some(t => says(t, word)) && !M.tianwen(mid) && !M.scene(e + 1).tianwenOrbit.length ? 0 : 1, 0, 0);
+      ok(`Tianwen-1 ${at(e).slice(0, 10)}: the midnight after its end has no sentence of that day`, /stop at/.test(M.tianwenAbsence(mid)) ? 1 : 0, 0, 0);
+    }
+    // every row's orbit runs into the next row's state, or ends at one of those
+    const rows = idx.years.flatMap(y => { const d = JSON.parse(fs.readFileSync(path.join(dir, `${y}.json`), "utf8")); return d.t.map((t, i) => [Math.round(d.t0 + t * 1000), Math.round(d.t0 + d.end[i] * 1000), d.v[i]]); });
+    const open = rows.filter((r, i) => !(rows[i + 1] && r[1] === rows[i + 1][0]));
+    same("Tianwen-1: the orbits that no next day's state ends, their ends", open.map(r => at(r[1])).join(), TW_ENDS.join());
+    same("Tianwen-1: tianwen_files.json holds the same ends, read from the versions in the tables", files.ends.map(e => `${e.last} ${e.version}`).join(), open.map(r => `${at(r[1])} ${r[2]}`).join());
+    // 2024-12-19: its file stops at 07:39, and the orbit was raised that afternoon: decoded telemetry has it at 3843.749 km
+    // from Mars's center at 21:15:03.998 (D. Estévez, destevez.net/2024/12/tianwen-1-apoapsis-raise), where the orbit
+    // before the maneuver, flown on, was drawn 117.6 km lower and, his axes read as Mars's equator of date, 2,873 km away
+    ok("Tianwen-1: nothing drawn on 2024-12-19 after the orbit was raised (21:15)", says(Date.UTC(2024, 11, 19, 21, 15, 4), /^MOMAG's positions stop at 07:39 UTC on this day\.$/), 0, 0);
+    ok("Tianwen-1: the day after it (2024-12-20)", says(Date.UTC(2024, 11, 20, 12), /^The MOMAG team has no file for this day\.$/), 0, 0);
+    ok("Tianwen-1: the midnight the last orbit's day ends with (2025-12-18 00:00)", says(Date.UTC(2025, 11, 18), /end on 2025-12-17\./), 0, 0);
+    ok("Tianwen-1: the eleven files with too few positions where they start", idx.noPositions.length === 11 && idx.noPositions.every(d => !says(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6), 12), /: the start of its MOMAG file has too few positions for an orbit\.$/)) ? 0 : 1, 0, 0);
+  }
+  { // how far off: the worst position of each checked day against what the index says of the day
+    const day = (t) => new Date(t).toISOString().slice(0, 10), off = idx.off || {}, seen = {};
+    for (const [t, ...p] of TW_WORST) {
+      const s = M.tianwen(t), km = s ? len(sub(M.components(M.mso(t), s.r), p)) : NaN, known = off[day(t).replaceAll("-", "")];
+      seen[day(t)] = km;
+      if (known) ok(`Tianwen-1 ${new Date(t).toISOString().slice(0, 16)}: as far from the file's position as the index says`, km, known, 0.6, " km");
+      else ok(`Tianwen-1 ${new Date(t).toISOString().slice(0, 16)}: the day's farthest from the file's positions`, km, 0, 10, " km");
+      same(`Tianwen-1 ${day(t)}: the card's words`, `${M.scene(t).tianwen && M.scene(t).tianwen.off}`, known ? `up to ${known} km off on this day` : "null");
+    }
+    const days = Object.keys(seen), near = days.filter(d => seen[d] <= 10), far = days.reduce((a, b) => (seen[b] > seen[a] ? b : a));
+    same("Tianwen-1: every day the index names is one of the checked ones", Object.keys(off).every(d => days.some(x => x.replaceAll("-", "") === d)), true);
+    // the page's sentences say these numbers
+    const html = fs.readFileSync(path.join(root, "app.html"), "utf8");
+    same("Tianwen-1: the help text's count and largest difference are the check's", html.includes(`Checked against the team's own positions on ${days.length} days, Tianwen-1 stays within 10 km on ${near.length} of them. The largest difference is ${Math.round(seen[far])} km, on ${far}. Rows that the team flags in its files are left out of this check.`), true);
+    // the card and the marker write scene().tianwen.off
+    const view = fs.readFileSync(path.join(root, "js/hsoview.js"), "utf8"), card = /if \(sc\.tianwen\) mv \+= (`.+`);\n/.exec(view), mark = /if \(sc\.tianwen\) \{\n\s*const behind = hidden\(sc\.tianwen\.pos\), alt = (`.+`);\n/.exec(view);
+    const text = (src, sc) => new Function("sc", "MC", "rgba", `return ${src}`)(sc, { tw: 0 }, () => "").replace(/<[^>]*>/g, ""), scene = (t) => M.scene(t);
+    same("Tianwen-1: the card's line on 2022-08-08", card && /^Tianwen-1 [\d,]+ km altitude \(\|r\| − 3389\.5 km\), from MOMAG data \(USTC\)\. Up to 89 km off on this day\.$/.test(text(card[1], scene(Date.UTC(2022, 7, 8, 12)))), true);
+    same("Tianwen-1: the card's line on a day not known to be off", card && /from MOMAG data \(USTC\)$/.test(text(card[1], scene(Date.UTC(2024, 4, 20, 12)))), true);
+    same("Tianwen-1: the marker's words on 2022-08-08", mark && / km altitude .+\(USTC\), up to 89 km off on this day$/.test(text(mark[1], scene(Date.UTC(2022, 7, 8, 12)))), true);
+  }
   { // New Year with the year before's table still loading, then failed: not "no file"
     const y25 = JSON.parse(fs.readFileSync(path.join(dir, "2025.json"), "utf8"));
     M.useTianwen(idx, { 2025: y25 });
@@ -249,7 +324,6 @@ const TW_EXT = [[1643591955519,10750.0],[1643604730519,266.4],[1643617472373,107
   ok("the windows' address rules are found in js/hso.js", F ? 0 : 1, 0, 0);
   const rules = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(fs.readFileSync(path.join(root, "app.html"), "utf8"))[1].split(";").map(s => s.trim().split(/\s+/));
   const allows = (kind, u) => { const r = rules.find(x => x[0] === kind); return !!r && typeof u === "string" && r.includes(new URL(u).origin); };
-  const same = (what, got, want) => { n++; const pass = got === want; if (!pass) bad++; console.log(`${pass ? "ok  " : "FAIL"} ${what}${pass ? "" : `: ${got} (expected ${want})`}`); };
   const yes = (what, v) => same(what, !!v, true);
   const J = "https://mars.jpl.nasa.gov/msl-raw-images/", N = "https://mars.nasa.gov/msl-raw-images/";
   for (const [sol, day, file, host] of [[0, "2012-08-06T05:21:48.000Z", "msss/00000/mrdi/0000MD0000000000101504C00_DXXX.jpg", J], [1002, "2015-06-01T23:58:20.000Z", "msss/01002/mcam/1002ML0044400030305377C00_DXXX.jpg", J],

@@ -176,6 +176,7 @@
 
   // ───────────────────────── OMNI, a minute at a time (OmniClient.minuteSamples) ─────────────────────────
   function Winds(om) {
+    if (om.arrives) return Arrived(om);
     const n = om.t.length, t = Array.from(om.t);
     // each quantity from the nearest minute that has it, up to 30 minutes away
     const fill = (src) => {
@@ -203,6 +204,25 @@
         while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ts[m] <= tt) lo = m; else hi = m; }
         const k = Math.abs(ts[hi] - tt) < Math.abs(ts[lo] - tt) ? hi : lo, i = idx[k];
         return { v: q.v[i], n: q.n[i], bz: q.bz[i], by: q.by[i], bt: q.bt[i], t: ts[k], gap: Math.abs(ts[k] - tt) };
+      },
+    };
+  }
+
+  /** The present's wind (app.html?t=now, js/hso-now.js), its times the arrivals at the bow shock's nose, in order: at tt, of the
+   *  minutes that have reached the nose (their own minute allowed) the one whose middle is nearest, each quantity from the newest
+   *  minute up to 30 minutes before it that has it. What is still on its way is not drawn. With nothing arrived there is no
+   *  value, and boundary()'s defaults are drawn. */
+  function Arrived(om) {
+    const t = Array.from(om.t), n = t.length, mid = (i) => t[i] + 30;
+    return {
+      at(tt) {
+        let lo = 0, hi = n;                                   // the minutes arrived: those before lo
+        while (lo < hi) { const m = (lo + hi) >> 1; if (mid(m) <= tt + 60) lo = m + 1; else hi = m; }
+        if (!lo) return { v: NaN, n: NaN, bz: NaN, by: NaN, bt: NaN, t: tt };
+        let k = lo - 1;
+        while (k > 0 && Math.abs(mid(k - 1) - tt) <= Math.abs(mid(k) - tt)) k--;
+        const last = (a) => { for (let j = k; j >= 0 && t[k] - t[j] <= 1800; j--) if (isFinite(a[j])) return a[j]; return NaN; };
+        return { v: last(om.v), n: last(om.n), bz: last(om.bz), by: last(om.by), bt: last(om.b), t: mid(k), gap: Math.abs(mid(k) - tt) };
       },
     };
   }
@@ -327,6 +347,10 @@
     // alone) or "t89" (with Tsyganenko 1989 at the moment's Kp). Every cache is keyed by it.
     let fieldModel = "off";                                  // off until the View options pick a model (2026-11-12)
     const kpField = () => (fieldModel === "igrf" ? -1 : S.kp ?? 2);
+    /** The moment's Kp in words. At the present, where none of NOAA's counts (hso-now.js), it says that it is assumed. */
+    const kpText = (kp = S.kp ?? 2) => `${S.kpSrcNow === null ? "assumed " : ""}Kp ${kp.toFixed(1)}`;
+    /** The model a line was traced through, as js/fieldlines.js names it ("IGRF-14 + T89, Kp level 2"), an assumed Kp said too. */
+    const modelText = (m) => (S.kpSrcNow === null ? m.replace(", Kp", ", assumed Kp") : m);
     const view = { az: 0, tilt: 0 };
     let time = S.epoch, hover = null, rings = [], formDots = [], P = null, anim = null;
 
@@ -2533,7 +2557,7 @@
                      act: behind ? null : open("MRO", "the HiRISE images MRO took this UTC day") });
       }
       if (sc.tianwen) {
-        const behind = hidden(sc.tianwen.pos), alt = `${Math.round(sc.tianwen.alt).toLocaleString("en-US")} km altitude (|r| − 3389.5 km) · orbit derived from the MOMAG team's data files (USTC)`;
+        const behind = hidden(sc.tianwen.pos), alt = `${Math.round(sc.tianwen.alt).toLocaleString("en-US")} km altitude (|r| − 3389.5 km) · orbit derived from the MOMAG team's data files (USTC)${sc.tianwen.off ? `, ${sc.tianwen.off}` : ""}`;
         marks.push({ p: sc.tianwen.pos, name: "Tianwen-1", color: MC.tw, behind, title: behind ? `Tianwen-1 (behind Mars) · ${alt}` : `Tianwen-1 · ${alt}`, act: behind ? null : open("Tianwen-1", "Tianwen-1's MOMAG magnetic field") });
       }
       if (sc.maven) {
@@ -2602,7 +2626,7 @@
       else mv = `<p class="jc-d">${sc.mavenNote || ""}</p>`;
       if (sc.mro && sc.mro.predicted) mv += `<p class="jc-d" title="Horizons carries MRO Navigation's planning prediction past its latest orbit fit.">MRO's orbit at this moment is JPL's prediction.</p>`;
       else if (!sc.mro && sc.mroNote) mv += `<p class="jc-d">${sc.mroNote}</p>`;
-      if (sc.tianwen) mv += `<p style="color:${rgba(MC.tw)}" title="The distance from Mars's center less the 3389.5-km mean radius. The orbit is derived for this page from the positions in the Tianwen-1/MOMAG team's data files (University of Science and Technology of China). It is not the team's product.">Tianwen-1 ${Math.round(sc.tianwen.alt).toLocaleString("en-US")} km altitude (|r| − 3389.5 km), from MOMAG data (USTC)</p>`;
+      if (sc.tianwen) mv += `<p style="color:${rgba(MC.tw)}" title="The distance from Mars's center less the 3389.5-km mean radius. The orbit is derived for this page from the positions in the Tianwen-1/MOMAG team's data files (University of Science and Technology of China). It is not the team's product.">Tianwen-1 ${Math.round(sc.tianwen.alt).toLocaleString("en-US")} km altitude (|r| − 3389.5 km), from MOMAG data (USTC)${sc.tianwen.off ? `. ${sc.tianwen.off[0].toUpperCase()}${sc.tianwen.off.slice(1)}.` : ""}</p>`;
       else if (sc.tianwenNote) mv += `<p class="jc-d">${sc.tianwenNote}</p>`;
       // a rover whose route (NASA's MMGIS traverse) is not in yet, or did not come
       for (const [route, one, two] of [["loading", (n) => `Loading ${n}'s route. Until then it is drawn at its landing site.`, "Loading the rovers' routes. Until then they are drawn at their landing sites."],
@@ -3257,9 +3281,9 @@
       if (show.auroraCard) auroraTell(nets, status, hint, cap);
       else if (P.W >= 420) {
         const rows = [status, hint].filter(Boolean), marks = markWords();
-        const feetBy = fieldModel === "t89" ? `T89 Kp ${(S.kp ?? 2).toFixed(1)}` : fieldModel === "igrf" ? "feet IGRF alone" : "no feet traced";
+        const feetBy = fieldModel === "t89" ? `T89 ${kpText()}` : fieldModel === "igrf" ? "feet IGRF alone" : "no feet traced";
         const foot = ov.al != null ? `oval AL ${nT(ov.al)}, mean over the hour${ov.used != null ? ` (${ov.used} nT used)` : ""} · ${o.feet ? feetBy : "drag to turn"}`
-          : o.feet ? `Kp ${ov.kp.toFixed(1)}: oval Starkov · ${feetBy}` : `Kp ${ov.kp.toFixed(1)} oval (Starkov 1994) · drag to turn`;
+          : o.feet ? `${kpText(ov.kp)}: oval Starkov · ${feetBy}` : `${kpText(ov.kp)} oval (Starkov 1994) · drag to turn`;
         const dy = 16 * rows.length;
         // each caption wrapped to the box
         ctx.font = `8.5px ${MONO}`;
@@ -3341,8 +3365,15 @@
     const FEET_LIFT = 1 + 110 / 6371.2, FOV_DEG = 4.5079, TRACK_STEP = 300, TRACK_HALF = 3600;
     const FAMILY = { cluster: ["C", CAT.cluster], rbsp: ["RBSP-", CAT.rbsp], geotail: ["", CAT.geotail], goes: ["G", CAT.goes], arase: ["", CAT.arase] };
     const FAMILY_ORDER = ["MMS", "TH", "G", "", "C", "RBSP-"];
+    // What is kept is the traced lines alone, each under all it was traced for: the field, the craft, its minute and where it
+    // was then. A line does not depend on the solar wind, so none is dropped when the wind changes, and none is wrong when an
+    // answer of the worker's comes late: one for the Kp before lands under that Kp's key. Whether a craft is inside the
+    // magnetopause is asked at every draw, of the one drawn then. (Until 2026-12-25 that was kept with the lines, and the
+    // tracks and the reference lines had no Kp in their keys: at the present they stayed those of the Kp and the wind that
+    // the page had opened with.)
     let feetNow = null, feetWorker = null, feetJob = 0;
-    const trackCache = new Map();                          // `${craft}|${grid t}` → line, or "pending"
+    const trackCache = new Map();                          // `${field}|${craft}|${grid t}|${place}` → line, or "pending"
+    const gridSeeds = new Map();                           // grid t → its craft, until the missions shown change
     function mpTails(B) {
       if (B.tails) return B.tails;
       const tails = [];
@@ -3353,6 +3384,9 @@
       }
       return (B.tails = tails);
     }
+    function newSeeds() { gridSeeds.clear(); if (feetNow) feetNow.seeds = null; }
+    /** The field that lines are traced through, for the keys: the model, and T89's interval of Kp. */
+    const fieldKey = () => `${fieldModel}${fieldModel === "t89" ? window.FieldLines.kpLevel(kpField()) : ""}`;
     /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t, all) {
@@ -3366,47 +3400,56 @@
       }
       return out;
     }
-    // inside the magnetopause drawn now (track samples too: the boundary is the minute on screen's, not recomputed per sample)
-    /** Helios's magnetopauseMargin_RE > 0: inside Shue (1998) at the drawn solar wind, in its aberrated frame. */
+    /** Helios's magnetopauseMargin_RE > 0: inside Shue (1998) at the drawn solar wind, in its aberrated frame. (Track samples
+     *  too: the boundary is that of the minute on screen, not of each sample's own.) */
     const insideShue = (p, B) => { const m = deaberrate(p, B.ab), r = len3(m); if (r < 1e-6) return true; return shueR(Math.acos(clamp(m[0] / r, -1, 1)), B.mpR0, B.mpAlpha) - r > 0; };
     const inside = (p) => insideShue(p, geometry(time).B);
-    /** The feet at the minute on screen, traced here (~1 ms a line). */
+    const seedsAt = (t) => feetSeeds(t).filter(c => c.p && len3(c.p) > 1.05);
+    /** The craft inside the magnetopause drawn now (G), with their lines at the minute on screen, traced here (~1 ms a line)
+     *  when first asked for. */
     function feetAt(t) {
-      const key = Math.round(t / 60);
-      if (feetNow && feetNow.key === key && feetNow.fm === fieldModel) return feetNow;
-      const ms = o.feet.epoch(key * 60), F = FieldLines.makeField(ms, frameAt("geo", key * 60), kpField()), craft = [];
-      for (const c of feetSeeds(key * 60)) {
-        if (!c.p || !(len3(c.p) > 1.05) || !inside(c.p)) continue;
-        craft.push(Object.assign({}, c, { line: FieldLines.trace(F, c.p, true) }));
+      const key = Math.round(t / 60), field = fieldKey();
+      if (!feetNow || feetNow.key !== key || feetNow.field !== field) {
+        const F = FieldLines.makeField(o.feet.epoch(key * 60), frameAt("geo", key * 60), kpField());
+        feetNow = { key, field, F, model: F.model, lines: new Map(), seeds: null, craft: [] };
       }
-      return (feetNow = { key, fm: fieldModel, craft, model: F.model });
+      const now = feetNow;
+      if (!now.seeds) now.seeds = seedsAt(key * 60);
+      now.craft = now.seeds.filter(c => insideShue(c.p, G.B));
+      for (const c of now.craft) if (!c.line) {
+        const k = `${c.id}|${c.p}`;
+        if (!now.lines.has(k)) now.lines.set(k, FieldLines.trace(now.F, c.p, true));
+        c.line = now.lines.get(k);
+      }
+      return now;
     }
-    /** The ±1 h tracks: grid samples not yet traced go to the worker in one batch; the layer redraws when they land. */
-    function requestTracks(t) {
-      const a = Math.ceil((t - TRACK_HALF) / TRACK_STEP), b = Math.floor((t + TRACK_HALF) / TRACK_STEP), jobs = [];
+    /** The ±1 h tracks about t: a craft's id → its lines at the grid's minutes from the k-th on, null where it is outside the
+     *  magnetopause drawn now (G) or its line has not come. Those not traced yet go to the worker in one batch; the layer
+     *  redraws when they land. */
+    function tracksAt(t) {
+      const a = Math.ceil((t - TRACK_HALF) / TRACK_STEP), b = Math.floor((t + TRACK_HALF) / TRACK_STEP), field = fieldKey(), T = S.frames.t, of = new Map(), jobs = [];
       for (let k = a; k <= b; k++) {
         const tk = k * TRACK_STEP, seeds = [];
-        if (S.frames.t.length && (tk < S.frames.t[0] - 300 || tk > S.frames.t[S.frames.t.length - 1] + 300)) continue;
-        for (const c of feetSeeds(tk)) {
-          const ck = `${fieldModel}|${c.id}|${tk}`;
-          if (trackCache.has(ck)) continue;
-          trackCache.set(ck, "pending");
-          if (!c.p || !(len3(c.p) > 1.05) || !inside(c.p)) { trackCache.set(ck, null); continue; }
-          seeds.push({ id: c.id, gse: c.p });
+        if (T.length && (tk < T[0] - 300 || tk > T[T.length - 1] + 300)) continue;
+        if (!gridSeeds.has(tk)) gridSeeds.set(tk, seedsAt(tk).map(c => ({ id: c.id, p: c.p, key: `${c.id}|${tk}|${c.p}` })));
+        for (const c of gridSeeds.get(tk)) {
+          if (!insideShue(c.p, G.B)) continue;
+          const ck = `${field}|${c.key}`, l = trackCache.get(ck);
+          if (!l) { trackCache.set(ck, "pending"); seeds.push({ id: ck, gse: c.p }); }
+          else if (l !== "pending") { if (!of.has(c.id)) of.set(c.id, new Array(b - a + 1).fill(null)); of.get(c.id)[k - a] = l; }
         }
-        if (seeds.length) jobs.push({ key: `${fieldModel}:${tk}`, ms: o.feet.epoch(tk), geo: frameAt("geo", tk), kp: kpField(), seeds });
+        if (seeds.length) jobs.push({ key: `${field}|${tk}`, ms: o.feet.epoch(tk), geo: frameAt("geo", tk), kp: kpField(), seeds });
       }
       if (jobs.length) post(jobs);
+      return { k: a, of };
     }
     function post(jobs) {
       if (feetWorker === null) {
         try {
           feetWorker = new Worker(o.feet.worker);
           feetWorker.onmessage = (ev) => {
-            for (const [key, r] of Object.entries(ev.data.results)) {      // a key names its model: "t89:3600", "igrf:r12"
-              if (r.ref) { refCache.set(key, r); continue; }
-              const [fm, tk] = key.split(":");
-              for (const [id, line] of Object.entries(r.lines)) trackCache.set(`${fm}|${id}|${tk}`, line);
+            for (const [key, r] of Object.entries(ev.data.results)) {      // (a line comes back under the key it was asked for by)
+              if (r.ref) refCache.set(key, r); else for (const [ck, line] of Object.entries(r.lines)) trackCache.set(ck, line);
             }
             request();
           };
@@ -3425,13 +3468,11 @@
     }
     function drawFeet(ctx, taken) {
       feetHits = [];
-      const now = feetAt(time), Mg = frameAt("geo", time);
-      requestTracks(time);
+      const now = feetAt(time), Mg = frameAt("geo", time), tracks = tracksAt(time);
       // the tracks: runs joined only ≤ 1.5 grid steps and ≤ 5° apart, each leg along the great circle
       for (const c of now.craft) {
         for (const hemi of ["north", "south"]) {
-          const a = Math.ceil((time - TRACK_HALF) / TRACK_STEP), b = Math.floor((time + TRACK_HALF) / TRACK_STEP), smp = [];
-          for (let k = a; k <= b; k++) { const l = trackCache.get(`${fieldModel}|${c.id}|${k * TRACK_STEP}`); smp.push([k * TRACK_STEP, l && l !== "pending" ? l[hemi] : null]); }
+          const smp = (tracks.of.get(c.id) || []).map((l, i) => [(tracks.k + i) * TRACK_STEP, l && l[hemi]]);
           smp.push([time, c.line[hemi]]);
           smp.sort((x, y) => x[0] - y[0]);
           const runs = [];
@@ -3627,6 +3668,7 @@
      *  and where that came from. */
     function ovalCaption(x = ovalNow()) {
       if (x.al != null) return `Starkov 1994 · AL ${nT(x.al)} (OMNI, mean over the hour${o.epochMs ? ` around ${hhmmOf(o.epochMs(time))} UT` : ""})` + (x.used != null ? ` · ${x.used} nT used, the model's limit` : "");
+      if (S.kpSrcNow === null) return `Starkov 1994 · ${kpText(x.kp)}`;   // the present, with no Kp of NOAA's that counts
       const from = x.kpFrom === "NOAA" ? S.kpSrcNow || "NOAA SWPC" : KP_FROM[x.kpFrom] || "assumed";
       return `Starkov 1994 · Kp ${x.kp.toFixed(1)} (${from})`;
     }
@@ -3655,11 +3697,11 @@
           .sort((a, b) => (a.code < b.code ? -1 : 1)),
         // the source of the index that sizes the oval, for the credits
         ovalFrom: ov.al != null ? `AL: OMNI${ov.from ? ` ${ov.from}` : ""}, through NASA CDAWeb.` : ov.kpFrom === "NOAA" ? "Kp: NOAA SWPC." : ov.kpFrom === "OMNI2" ? "Kp: OMNI2, through NASA CDAWeb."
-          : ov.kpFrom === "MEC" ? "Kp: MMS MEC, through NASA CDAWeb." : "Kp: assumed. No index loaded.",
+          : ov.kpFrom === "MEC" ? "Kp: MMS MEC, through NASA CDAWeb." : S.kpSrcNow === null ? "Kp: assumed. NOAA has no current one." : "Kp: assumed. No index loaded.",
         // the scale's ramp: gray for white light, gist_heat for the red line, none for true color
         ramp: (sky && sky.scale && sky.ramp) || null,
         feet: !o.feet ? null : !window.FieldLines || fieldModel === "off" ? "No spacecraft feet are traced. Field lines are off in View."
-          : `Spacecraft feet: ${fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, Kp ${(S.kp ?? 2).toFixed(1)}`}.`,
+          : `Spacecraft feet: ${fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpText()}`}.`,
       };
       markKey(info.marks);
       const key = JSON.stringify(info);
@@ -3672,16 +3714,16 @@
     //    dots past the drawn magnetopause, where the model describes nothing), and the optional noon–midnight reference
     //    family in faint white (traced in the worker per two-minute bucket). The part behind the Earth's disc is not drawn. ──
     const REF_BUCKET = 120, WIND_DASH = [7, 3, 1.5, 3];
-    const refCache = new Map();                            // `r${bucket}` → { ref, model }, or "pending"
+    const refCache = new Map();                            // `${field}:r${bucket}` → { ref, model }, or "pending"
     function refFamily() {
-      const b = Math.floor(time / REF_BUCKET), k = `${fieldModel}:r${b}`;
+      const field = fieldKey(), b = Math.floor(time / REF_BUCKET), k = `${field}:r${b}`;
       if (!refCache.has(k)) {
         refCache.set(k, "pending");
         if (refCache.size > 48) refCache.delete(refCache.keys().next().value);
         const tb = (b + 0.5) * REF_BUCKET;
         post([{ key: k, ms: o.feet.epoch(tb), geo: frameAt("geo", tb), kp: kpField(), ref: true }]);
       }
-      for (const d of [0, -1, 1, -2, 2]) { const c = refCache.get(`${fieldModel}:r${b + d}`); if (c && c !== "pending") return c; }
+      for (const d of [0, -1, 1, -2, 2]) { const c = refCache.get(`${field}:r${b + d}`); if (c && c !== "pending") return c; }
       return null;                                         // the nearest bucket traced stands in until this one lands
     }
     /** Whether each point is inside the magnetopause drawn now, kept on the line until the boundary changes. */
@@ -3736,7 +3778,7 @@
       const on = rung === "mag" && (show.lines || show.ref) && fieldModel !== "off" && !!window.FieldLines;
       el.hidden = !on;
       if (!on) return;
-      const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, Kp ${(S.kp ?? 2).toFixed(1)}`;
+      const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpText()}`;
       if (el.dataset.kp !== t) {
         el.dataset.kp = t;
         el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's magnetopause · ${t}`;
@@ -4231,7 +4273,7 @@
       const h = hit(x, y);
       cv.style.cursor = h ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
-      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? feetNow.model : ""}`
+      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? modelText(feetNow.model) : ""}`
         : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images") : `Open ${h.ring.name} data window`) : "";
@@ -4293,7 +4335,7 @@
         const l = hit.line, apex = l.topology === "closed" && l.line ? Math.max(...l.line.map(len3)) : null;
         const foot = (f, hemi) => { if (!f) return `${hemi}  —`; const mg = magOf(geoToGSE(f.geo)); return `${hemi}  ${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? "N" : "S"} ${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? "E" : "W"} · MLAT ${mg.mlat >= 0 ? "+" : ""}${mg.mlat.toFixed(1)}° · MLT ${mg.mlt.toFixed(1)} h`; };
         const topo = { closed: "closed", openNorth: "open — north foot only", openSouth: "open — south foot only", unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
-        traced = `<p class="cc-t">FIELD LINE · ${esc(now.model)}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
+        traced = `<p class="cc-t">FIELD LINE · ${esc(modelText(now.model))}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
       } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced (T89 means nothing there)." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
       craftCard.innerHTML = `<div class="cc-h"><b>${esc(c.label)}</b><span>${o.clock(time)} UTC</span><button class="cc-copy" title="Copy as text">Copy</button><button class="cc-x" aria-label="Close">×</button></div>
         <p class="cc-r" style="--c:${rgba(regCol)}"><i></i>${reg}</p>
@@ -4561,7 +4603,7 @@
                                                     enlil: CME.enlilLines(f).filter(l => f.aim !== "away" || !/^(Kp:|Smallest|Duration:)/.test(l)) })) };
       },
       /** The missions switched off in View's Missions list (Helios's HSOMission raw values). */
-      setHiddenMissions(list) { hiddenM = new Set(list); feetNow = null; request(); },
+      setHiddenMissions(list) { hiddenM = new Set(list); newSeeds(); request(); },
       get hiddenMissions() { return [...hiddenM]; },
       /** The missions the view on screen draws at its moment (null before the first frame). */
       get missionsInView() { return seenKey == null ? null : seenKey ? seenKey.split(",") : []; },
@@ -4569,9 +4611,11 @@
       get beltNote() { return show.belts === "off" ? "" : beltNote; },
       get views() { return Object.assign({}, show); },
       /** "off", "igrf" or "t89": what the spacecraft lines, the reference family and the footpoints are traced through. */
-      setFieldModel(m) { if (!["off", "igrf", "t89"].includes(m) || m === fieldModel) return; fieldModel = m; feetNow = null; request(); },
+      setFieldModel(m) { if (!["off", "igrf", "t89"].includes(m) || m === fieldModel) return; fieldModel = m; request(); },
       get fieldModel() { return fieldModel; },
       get kp() { return S.kp ?? 2; },
+      /** Whether that Kp is an assumed one at the present (hso-now.js). */
+      get kpAssumed() { return S.kpSrcNow === null; },
       setTopology(d) { topo = d; clipTopology(); request(); },
       setRung, get rung() { return rung; },
       say,

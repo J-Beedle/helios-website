@@ -572,18 +572,21 @@
   // ───────────────────────── Tianwen-1 (Helios's TianwenMOMAG, from the MOMAG day files themselves) ─────────────────────────
   // assets/data/tianwen1/ (tools/tianwen_data.js) is derived from the positions in the Tianwen-1/MOMAG team's data files
   // (University of Science and Technology of China): for each day they released, the orbit under the forces above that
-  // passes through the positions at the start of that day and of the next. It is not the team's product, and the page says
-  // where it comes from wherever it draws it.
+  // passes through the positions at the start of that day and of the next. The last day before a gap ends at its file's
+  // last position: an orbit is not drawn on past the positions it rests on. It is not the team's product, and the page
+  // says where it comes from wherever it draws it.
   const TW_ARRIVED = Date.UTC(2021, 1, 10, 11, 52);         // Mars orbit insertion, 2021-02-10 11:52 UTC (CNSA)
   const TW_NODE = 300, TW_H = 60;                           // each day's track: a state every 5 min, flown in 60 s steps as fitted
   const TW = { base: null, index: null, state: "idle", years: {}, tracks: [] };
   // index.json also lists the days the team's archive lists but no orbit came from (noPositions, unfit, and the spans
-  // empty and notServed), so the card can say why; a day in a gap and in none of them is not listed
+  // empty and notServed), so the card can say why; a day in a gap and in none of them is not listed. off: the days whose
+  // orbit is known to be more than 10 km from the positions in the day's file, and the largest distance, km
   const dayOf = (s) => Date.parse(`${s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s}T00:00:00Z`);
   const twIndex = (d) => ({ first: Date.parse(d.first.replace(" ", "T") + "Z"), last: Date.parse(d.last.replace(" ", "T") + "Z"), years: d.years,
                             lastDay: d.lastDay || null, version: d.version || null, read: d.read || null,
                             noPositions: new Set((d.noPositions || []).map(dayOf)), unfit: new Set((d.unfit || []).map(dayOf)),
-                            empty: (d.empty || []).map(([a, b]) => [dayOf(a), dayOf(b)]), notServed: (d.notServed || []).map(([a, b]) => [dayOf(a), dayOf(b)]) });
+                            empty: (d.empty || []).map(([a, b]) => [dayOf(a), dayOf(b)]), notServed: (d.notServed || []).map(([a, b]) => [dayOf(a), dayOf(b)]),
+                            off: new Map(Object.entries(d.off || {}).map(([k, km]) => [dayOf(k), km])) });
   // from: the rows that begin before their state (the first after each gap, flown back to the day's first positions)
   const twTable = (d) => ({ t0: d.t0, t: d.t, end: d.end, s: d.s, ok: d.ok, from: new Map(d.from || []) });
   /** Reads assets/data/tianwen1/index.json once, from `base` (the folder's URL, ending in "/"), as loadMro. */
@@ -638,6 +641,8 @@
     const f = (ms - T.a0) / T.dt, i = Math.min(Math.floor(f), T.n - 1), p = T.s[i], q = T.s[i + 1];
     return hermite(p.slice(0, 3), p.slice(3), q.slice(0, 3), q.slice(3), T.dt / 1000, f - i);
   }
+  /** How far off Tianwen-1's orbit is known to be on ms's UTC day, in words; null where it is not known to be over 10 km. */
+  const tianwenOff = (ms) => { const km = TW.index ? TW.index.off.get(Math.floor(ms / 864e5) * 864e5) : null; return km ? `up to ${km} km off on this day` : null; };
   /** Why Tianwen-1 is not drawn at ms, in a sentence; null while it is. */
   function tianwenAbsence(ms) {
     if (ms < TW_ARRIVED) return "Tianwen-1 reached Mars on 2021-02-10.";
@@ -646,7 +651,7 @@
     const I = TW.index, day = (t) => new Date(t).toISOString().slice(0, 10), d0 = Math.floor(ms / 864e5) * 864e5;
     const inSpans = (list) => list.some(([a, b]) => d0 >= a && d0 <= b);
     if (ms < I.first) return `Tianwen-1's public positions begin on ${day(I.first)}.`;
-    if (ms > I.last) {
+    if (ms > I.last || (ms === I.last && !tianwen(ms))) {
       // the empty spans by their dates: what is known of the days after them (or between) is not
       const later = I.empty.filter(([, b]) => b > I.last).map(([a, b]) => (a === b ? day(a) : `${day(a)} to ${day(b)}`));
       return `The page's Tianwen-1 orbits end on ${I.lastDay || day(I.last - 1)}.${later.length && I.read ? ` MOMAG's files for ${later.join(" and ")} arrive empty (checked ${I.read}).` : ""}`;
@@ -660,13 +665,16 @@
       if (TW.years[yy] && TW.years[yy].failed) return "Tianwen-1's orbit table could not be loaded.";
       if (TW.years[yy] && TW.years[yy].loading) return "Loading Tianwen-1's orbit…";
     }
-    if (I.noPositions.has(d0)) return "Tianwen-1 is left out on this day: its MOMAG file starts without positions.";
+    if (I.noPositions.has(d0)) return "Tianwen-1 is left out on this day: the start of its MOMAG file has too few positions for an orbit.";
     if (I.unfit.has(d0)) return "Tianwen-1 is left out on this day: its positions do not fit one orbit.";
     if (inSpans(I.empty)) return "The MOMAG archive lists this day, but its file arrives empty.";
     if (inSpans(I.notServed)) return "The MOMAG archive lists this day, but does not send its file.";
-    // a day whose file begins later in the day: its orbit starts there
+    // a day before a gap: its orbit ends at its file's last position. A day whose file begins later in the day: its orbit
+    // starts there
     if (Y && Y.s) {
-      const q = (ms - Y.t0) / 1000, k = Y.t.findIndex(t => t > q), b = k < 0 ? null : Y.t0 + (Y.from.has(k) ? Y.from.get(k) : Y.t[k]) * 1000;
+      const q = (ms - Y.t0) / 1000, k = Y.t.findIndex(t => t > q), p = (k < 0 ? Y.t.length : k) - 1, e = p < 0 ? null : Y.t0 + Y.end[p] * 1000;
+      if (e != null && e < ms && e > d0) return `MOMAG's positions stop at ${new Date(e).toISOString().slice(11, 16)} UTC on this day.`;
+      const b = k < 0 ? null : Y.t0 + (Y.from.has(k) ? Y.from.get(k) : Y.t[k]) * 1000;
       if (b != null && b - d0 < 864e5) return `Tianwen-1's positions in MOMAG's file for this day begin at ${new Date(b).toISOString().slice(11, 16)} UTC.`;
     }
     return "The MOMAG team has no file for this day.";
@@ -763,7 +771,7 @@
       maven: mv ? { pos: scl(mv.pos, 1 / RM), alt: mv.alt, r: len(mv.pos) } : null, mavenOrbit: mavenOrbit(ms), mavenNote: mavenAbsence(ms),
       mro: mo ? { pos: toMso(mo.r), r: len(mo.r), alt: len(mo.r) - RM, predicted: !!(MR.index && MR.index.predicted && ms >= MR.index.predicted) } : null,
       mroOrbit: mo ? ellipse(mo.r, mo.v).map(toMso) : [], mroNote: mo ? null : mroAbsence(ms), rovers,
-      tianwen: tw ? { pos: toMso(tw.r), r: len(tw.r), alt: len(tw.r) - RM } : null, tianwenOrbit: tw ? ellipse(tw.r, tw.v).map(toMso) : [], tianwenNote: tw ? null : tianwenAbsence(ms),
+      tianwen: tw ? { pos: toMso(tw.r), r: len(tw.r), alt: len(tw.r) - RM, off: tianwenOff(ms) } : null, tianwenOrbit: tw ? ellipse(tw.r, tw.v).map(toMso) : [], tianwenNote: tw ? null : tianwenAbsence(ms),
       subsolar: ss, ls: solarLongitude(ms), sunDistance: sunDistance(ms), earthDistance: au, earthDir: scl(components(F, earth), 1 / au),
     };
   }
@@ -789,7 +797,7 @@
     fly: (y, t, times, h = 60) => flyThrough(y, t, times, spin(t), h),
     loadMaven, maven, mavenOrbit, mavenAbsence, get mavenState() { return MV.state; }, get mavenPeriod() { return MV.period; },
     loadMro, mro, mroAbsence, mroOrbitInfo, get mroState() { return MR.state; }, get mroIndex() { return MR.index; },
-    loadTianwen, tianwen, tianwenAbsence, get tianwenIndex() { return TW.index; }, get tianwenYears() { return TW.years; },
+    loadTianwen, tianwen, tianwenAbsence, tianwenOff, get tianwenIndex() { return TW.index; }, get tianwenYears() { return TW.years; },
     msd, sol, lmst, loadTraverses, waypoint, parseTraverse, surface, traverseState: (k) => TR[k].state,
     /** fn is called whenever MRO's or Tianwen-1's table or a rover's traverse arrives; offChange(fn) stops it. */
     onChange: (fn) => LISTEN.add(fn), offChange: (fn) => LISTEN.delete(fn),

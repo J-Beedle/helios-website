@@ -4591,6 +4591,14 @@
     window.addEventListener("hso-aurora", renderAurora);
     // a click on the Sun, on the Sun view: the coronagraph discs on and the view turned to them (the button below)
     window.addEventListener("hso-sun-click", () => { if (scene.rung !== "sun") return; st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); });
+    // the field model's line; again when the present's Kp changes (hso-now.js)
+    const modelCap = () => {
+      box.querySelector(".hv-cap").textContent = st.model === "off" ? "Nothing is traced."
+        : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes."
+        : scene.kpAssumed ? `IGRF-14 with T89 (Tsyganenko 1989) at an assumed Kp ${scene.kp.toFixed(1)}. NOAA has no current one.`
+        : `IGRF-14 with T89 (Tsyganenko 1989) at the moment's Kp, ${scene.kp.toFixed(1)}.`;
+    };
+    window.addEventListener("hso-kp", modelCap);
     let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
@@ -4634,9 +4642,7 @@
       each("[data-model]", b => b.setAttribute("aria-pressed", String(b.dataset.model === st.model)));
       each("[data-view]", c => { c.checked = st[c.dataset.view]; if (c.dataset.view === "lines" || c.dataset.view === "ref") c.disabled = st.model === "off"; });
       box.querySelector(".hv-badge").textContent = group !== "earth" ? "" : st.model === "off" ? "no field lines" : `${st.model === "t89" ? "T89" : "IGRF"} lines`;
-      box.querySelector(".hv-cap").textContent = st.model === "off" ? "Nothing is traced."
-        : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes."
-        : `IGRF-14 with T89 (Tsyganenko 1989) at the moment's Kp, ${scene.kp.toFixed(1)}.`;
+      modelCap();
       box.querySelector(".hv-key").hidden = st.model === "off";
       try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* this visit only */ }
     };

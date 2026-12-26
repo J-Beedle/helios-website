@@ -5,9 +5,9 @@
    sends each 12.6 MB file whole. This tool reads only the first 64 kB of each day, about seven minutes of rows (256 kB
    where the positions begin only near the end of those 64 kB), turns
    the orbiter's MSO positions there into ecliptic J2000 about Mars's center (js/mars.js's MSO), and solves for the one
-   orbit, flown under js/mars.js's forces (Mars's mass, J2, C22 and S22, and the Sun), that passes through the positions
-   of two days in a row. js/mars.js flies Tianwen-1 along it. The team asks every use of the data to acknowledge them
-   and to cite Wang et al. 2023 (Earth Planet. Phys. 7, 1–13), Zou et al. 2023 (Sci. China Tech. Sci. 66, 2396–2405) and
+   orbit, flown under js/mars.js's forces (Mars's gravity field to degree and order 4, and the Sun), that passes through
+   the positions of two days in a row. js/mars.js flies Tianwen-1 along it. The team asks every use of the data to
+   acknowledge them and to cite Wang et al. 2023 (Earth Planet. Phys. 7, 1–13), Zou et al. 2023 (Sci. China Tech. Sci. 66, 2396–2405) and
    Wang et al. 2024 (JGR Space Phys. 129, e2023JA031757); every table carries that.
 
    node tools/tianwen_data.js [--cache DIR] [--minutes N] [--offline]
@@ -17,7 +17,12 @@
    release. What the year pages list, and which listed days' files arrive empty or are not MOMAG files, is kept in
    DIR/listing.json, and the longer reads in DIR/more/, so --offline knows them too. Files before 2023 give positions in
    Mars radii to three decimals (a 3.4 km grid): their own orbits fit 3389.2 km, so they are read with the 3389.5 km
-   mean radius (the files from 2023 on, in km, fit 1.0000). */
+   mean radius (the files from 2023 on, in km, fit 1.0000).
+
+   What only whole files show stands in tools/tianwen_files.json, by hand: where the file of each day before a gap has its
+   last position (the day's orbit ends there; its head cannot say it), and the days whose orbit is known to be more than
+   10 km off the file's positions. When a release adds a last day, its end belongs there too; until then its orbit ends at
+   the last position of its head. */
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), root = path.join(__dirname, "..");
 (0, eval)(fs.readFileSync(path.join(root, "js/mars.js"), "utf8"));
@@ -31,6 +36,14 @@ const STEP_KMS2 = 0.02;
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const cache = arg("--cache", path.join(os.tmpdir(), "tianwen1-heads")), minutes = +arg("--minutes", 9), offline = process.argv.includes("--offline");
 const out = path.join(root, "assets/data/tianwen1");
+const WHOLE = JSON.parse(fs.readFileSync(path.join(__dirname, "tianwen_files.json"), "utf8"));
+/** The entry of a day in one of tianwen_files.json's lists, or null; a line in the log where it was read from another
+ *  version of the day's file than the one released now. */
+function whole(list, day, version) {
+  const x = WHOLE[list].find(e => e.day === day);
+  if (x && x.version !== version) console.log(`${day}: tianwen_files.json's "${list}" was read from v${x.version}, the archive now has v${version}: read the whole file again`);
+  return x || null;
+}
 const wait = (ms) => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** A year page's 1-Hz day files by yyyyMMdd. Where a day is listed twice, the later version wins (v03 < v03r01 <
@@ -259,17 +272,23 @@ function spans(list) {
     return [...x.s.slice(0, 3), ...y.slice(3)]; });
   better.forEach((v, i) => { if (v) st[i].s = v; });
   // each day: the orbit through its state and the next day's. The last day before a gap goes on along the orbit before
-  // it, to the end of its UTC day. A maneuver within a day leaves that day's orbit off at both ends: its velocity jumps
-  // against the day before's and the day after's orbit. Such a day (both jumps over JUMP_MS), or one whose orbit misses
+  // it, to the last position in its file (tianwen_files.json) and no farther: what came after it is not known (on
+  // 2024-12-19 the orbit was raised six hours after the file's last position). A maneuver within a day leaves that
+  // day's orbit off at both ends: its velocity jumps against the day before's and the day after's orbit. Such a day (both jumps over JUMP_MS), or one whose orbit misses
   // a position by more than MISS_KM, is marked and not flown, unless the day before's orbit, flown on through it, meets
   // its state and the next day's within MISS_KM: then no maneuver took place. Of that orbit and the day's own, the one
   // that meets both days' positions better is flown, if within MISS_KM (2022-08-08: jumps of 3.02 and 3.52 m/s;
   // 2022-08-07's orbit meets the states within 3.7 km but 08-09's positions only within 5.7 km, its own within 2.8 km).
   const MISS_KM = 5, JUMP_MS = 3, rowsOut = [];
   for (let i = 0; i < st.length; i++) {
-    const a = st[i], b = st[i + 1], endOfDay = Date.UTC(+a.day.slice(0, 4), +a.day.slice(4, 6) - 1, +a.day.slice(6)) + DAY;
+    const a = st[i], b = st[i + 1];
     if (b && b.ms - a.ms <= NEXT_MS) { const o = orbitThrough(a, b); rowsOut.push({ day: a.day, ms: a.ms, end: b.ms, s: o.s, e: o.end, miss: o.dr, version: a.version, rm: a.rm }); }
-    else { const p = rowsOut[rowsOut.length - 1], on = p && p.e && p.end === a.ms; rowsOut.push({ day: a.day, ms: a.ms, end: endOfDay, s: on ? p.e : a.s, e: null, miss: null, version: a.version, rm: a.rm }); }
+    else {
+      const p = rowsOut[rowsOut.length - 1], on = p && p.e && p.end === a.ms, w = whole("ends", a.day, a.version), end = w ? Date.parse(w.last) : a.pts.t[a.pts.t.length - 1];
+      if (!w) console.log(`${a.day}: a gap follows, and tianwen_files.json has no end for its file: its orbit ends with its head, at ${new Date(end).toISOString().slice(11, 19)}`);
+      if (!(end > a.ms)) throw new Error(`${a.day}: its end in tianwen_files.json is before its first positions`);
+      rowsOut.push({ day: a.day, ms: a.ms, end, s: on ? p.e : a.s, e: null, miss: null, version: a.version, rm: a.rm });
+    }
   }
   const jump = rowsOut.map((x, i) => { const p = rowsOut[i - 1]; return p && p.e && p.end === x.ms && x.e ? 1000 * Math.hypot(x.s[3] - p.e[3], x.s[4] - p.e[4], x.s[5] - p.e[5]) : null; });
   rowsOut.forEach((x, i) => { const j = [jump[i], jump[i + 1]].filter(v => v != null); x.jumps = [jump[i] ?? null, jump[i + 1] ?? null];
@@ -329,12 +348,13 @@ function spans(list) {
   // version: the tables' contents, in the page's addresses for them, so a refreshed table is not taken from a browser's
   // cache. Listed days with no orbit: noPositions (no stretch of MIN_ROWS positioned rows where the file starts), unfit
   // (positions that scatter about any orbit), empty (the file arrives empty), notServed (the answer is no MOMAG file).
-  // Days in a gap and in none of these are not listed. lastDay: the last day with an orbit.
+  // Days in a gap and in none of these are not listed. last: the minute the last orbit ends in; lastDay: its day. off:
+  // the days whose orbit is known to be more than 10 km from the file's positions, and by how many km at the most.
   const version = require("crypto").createHash("sha1").update(years.map(y => fs.readFileSync(path.join(out, `${y}.json`))).join("")).digest("hex").slice(0, 10);
-  const L = rowsOut[rowsOut.length - 1].day;
-  fs.writeFileSync(path.join(out, "index.json"), JSON.stringify({ first: iso(begin(rowsOut[0])), last: iso(rowsOut[rowsOut.length - 1].end), lastDay: `${L.slice(0, 4)}-${L.slice(4, 6)}-${L.slice(6)}`,
+  const L = rowsOut[rowsOut.length - 1].day, off10 = Object.fromEntries(rowsOut.map(x => [x.day, whole("off", x.day, x.version)]).filter(x => x[1]).map(([d, x]) => [d, Math.round(x.km)]));
+  fs.writeFileSync(path.join(out, "index.json"), JSON.stringify({ first: iso(begin(rowsOut[0])), last: iso(Math.ceil(rowsOut[rowsOut.length - 1].end / 60e3) * 60e3), lastDay: `${L.slice(0, 4)}-${L.slice(4, 6)}-${L.slice(6)}`,
     years, days: rowsOut.length, version, orbitChanges: rowsOut.filter(s => !s.ok).map(s => s.day), noPositions: noStart, unfit, empty: spans(empty), notServed: spans(bad),
-    gaps, read, source: BASE }, null, 1) + "\n");
+    off: off10, gaps, read, source: BASE }, null, 1) + "\n");
   const m = rowsOut.filter(s => s.miss != null && s.ok).map(s => s.miss).sort((x, y) => x - y);
   console.log(`wrote ${rowsOut.length} daily orbits (${off.length} days not flown, ${gaps.length} gaps, ${back} flown back to their first positions), ${years[0]}–${years[years.length - 1]}; the orbits miss their two days' positions by ${m[m.length >> 1].toFixed(2)} km at the median, ${m[Math.floor(m.length * 0.95)].toFixed(2)} km at 95 %`);
 })().catch((e) => { console.error(e.message); process.exit(1); });

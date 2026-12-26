@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* Writes assets/data/mars.json: JPL Horizons states of Phobos (401) and Deimos (402) about Mars's center (500@499),
    ecliptic of J2000, km and km/s, TIME_TYPE=UT, geometric, every 4 days from 2015-01-01 to 2030-01-01. js/mars.js flies
-   the moons between them (Mars's mass, J2, C22 and S22, and the Sun). Run: node tools/mars_data.js (asks Horizons twice,
-   a few seconds apart; Horizons answers a burst of requests with empty replies). */
+   the moons between them (Mars's gravity field to degree and order 4, and the Sun). Run: node tools/mars_data.js
+   (asks Horizons twice, a few seconds apart; Horizons answers a burst of requests with empty replies). */
 "use strict";
 const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
 const START = "2015-01-01", STOP = "2030-01-01", STEP = 4;

@@ -82,6 +82,7 @@ const file = (day, code, net) => `https://data.phys.ucalgary.ca/x/${day.replace(
  * { status, headers }, in `slow(net)` ms, or "silent" (no answer, until the page gives up); `hapi(id)` answers CDAWeb:
  * [[ms, value], …] or null; `cdaweb(id, k)`, if given, takes its place the k-th time a dataset is asked for: a Response, null for the
  * usual answer, or "silent". Everything else answers "no data".
+ * live: the present: { now: NOAA's Kp that counts, { kp, src } or null; wait: a promise in place of its files' answers }.
  * → { win, clock, S (the scene, once it is ready), T0, asks: every keogram listing asked for, most: the most in flight,
  *     cda: the CDAWeb datasets asked for, told: how often the page said the stations changed }.
  */
@@ -121,7 +122,7 @@ async function open(t, { listing = () => [], slow = () => 200, hapi = () => null
     requestAnimationFrame: (f) => { frames.push(f); }, performance: { now: () => clock.now() }, screen: { width: 1440, height: 900 }, navigator: { deviceMemory: 8 }, devicePixelRatio: 1,
     localStorage: { getItem: () => null, setItem() {} }, Image: class {}, ResizeObserver: class { observe() {} }, console: { log() {}, info() {}, warn() {} },
     ...Object.fromEntries(["Event", "CustomEvent", "URL", "URLSearchParams", "Response", "Blob", "AbortController", "AbortSignal", "DOMException", "TextDecoder", "TextEncoder"].map(k => [k, globalThis[k]])),
-    ...(live ? { HSO_NOW: { at, kp: async () => live, wind: async () => ({ t: [], cols: {} }) } } : {}),
+    ...(live ? { HSO_NOW: { at, kp: () => live.wait || Promise.resolve({}), kpNow: () => live.now, wind: async () => ({ t: [], cols: {} }) } } : {}),
   };
   win.window = win.globalThis = win;
   vm.createContext(win);
@@ -540,7 +541,7 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     // the cameras a footpoint falls near are the day's too
     const p = await opened(NIGHT, { listing: listed });
     p.S.themis.push({ id: "A", pos: [-8, 2, 1], track: [], timeline: { t: [], p: [] } });
-    p.win.FieldLines = { makeField: () => ({ model: "T89" }), trace: () => ({ topology: "closed", north: { lat: 56.54, lon: -79.23, geo: [0, 0, 1] }, south: null, line: [] }) };   // a foot at SNKQ
+    p.win.FieldLines = { kpLevel: Math.round, makeField: () => ({ model: "T89" }), trace: () => ({ topology: "closed", north: { lat: 56.54, lon: -79.23, geo: [0, 0, 1] }, south: null, line: [] }) };   // a foot at SNKQ
     const view = leoView(p, { feet: true });
     view.v.setFieldModel("t89");
     view.at(D18 + 10 * MIN); await p.clock.pass(2000); view.draw();
@@ -628,12 +629,26 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     ok(/Kp 8\.3 \(OMNI2/.test(byKp.info().oval) && /Kp: OMNI2/.test(byKp.info().ovalFrom), `without AL, the Kp of the minute's block: ${byKp.info().oval}`);
   });
   await part("", async () => {
-    // the present: NOAA's Kp for every minute, no AL
-    const now = await opened("2026-12-21T12:00:00Z", { live: { kp: 3.33, src: "NOAA estimated Kp, 11:58 UTC" }, listing: () => [] }), t = Date.UTC(2026, 11, 21, 12);
-    ok([t - 2 * HOUR, t, t + HOUR].every(x => { const o = ovalAt(now, x); return o.al === null && o.kp === 3.33 && o.kpFrom === "NOAA"; }), "real time: NOAA's Kp, no AL");
-    const view = leoView(now); view.at(t);
-    ok(/Kp 3\.3 \(NOAA estimated Kp, 11:58 UTC\)/.test(view.info().oval), `and the caption names it: ${view.info().oval}`);
+    // the present: NOAA's Kp for every minute, no AL; and what js/hso-now.js hands on afterward (handOn: S.kp, S.kpSrc, S.kpSrcNow)
+    const src = "NOAA's estimated Kp since 12:00 UTC", T = Date.UTC(2026, 11, 21, 13, 30), bar = [T - 2 * HOUR, T, T + HOUR], OVAL = "rgba(150,245,190,0.55)";
+    const all = (p, kp, from) => bar.every(x => { const o = ovalAt(p, x); return o.al === null && o.kp === kp && o.kpFrom === from; });
+    const now = await opened("2026-12-21T13:30:00Z", { live: { now: { kp: 3.33, src } }, listing: () => [] }), view = leoView(now), curve = () => { view.cv.strokes.length = 0; view.draw(); return view.cv.strokes.filter(x => x.style === OVAL).flatMap(x => x.line.map(q => q.map(v => v.toFixed(1)).join())).join(" "); };
+    ok(all(now, 3.33, "NOAA"), "real time: NOAA's Kp, no AL"); view.at(T);
+    eq(view.info().oval, `Starkov 1994 · Kp 3.3 (${src})`, "and the caption names it");
     ok(now.S.kpSrcNow && !now.cda.some(x => /^OMNI/.test(x)), "OMNI is not asked");
+    const small = curve(); Object.assign(now.S, { kp: 7, kpSrc: "NOAA", kpSrcNow: src }); const wide = curve();
+    ok(all(now, 7, "NOAA") && small && wide !== small, "Kp 7 comes while the page stands open: the oval is drawn for it, at every minute of the time bar");
+    eq([view.info().oval, view.info().ovalFrom].join(" | "), `Starkov 1994 · Kp 7.0 (${src}) | Kp: NOAA SWPC.`, "with its caption and its source");
+    view.at(T - HOUR); eq(view.info().oval, `Starkov 1994 · Kp 7.0 (${src})`, "also at a time the reader went to"); view.at(T);
+    Object.assign(now.S, { kp: 2, kpSrc: "assumed", kpSrcNow: null }); curve();
+    ok(all(now, 2, "assumed"), "NOAA's last one too old: 2"); eq([view.info().oval, view.info().ovalFrom].join(" | "), "Starkov 1994 · assumed Kp 2.0 | Kp: assumed. NOAA has no current one.", "and it says that it is assumed");
+    view.v.setView("auroraCard", false); view.cv.texts.length = 0; view.draw(); ok(view.cv.texts.includes("assumed Kp 2.0 oval (Starkov 1994) · drag to turn"), "so does the legend drawn where there is no Aurora card"); view.v.setView("auroraCard", true);
+    // a measured 2 is told apart from it
+    Object.assign(now.S, { kp: 2, kpSrc: "NOAA", kpSrcNow: src }); curve(); eq(view.info().oval, `Starkov 1994 · Kp 2.0 (${src})`, "a Kp 2 of NOAA's is not called assumed");
+    // neither of NOAA's files in after ten seconds; one of the two
+    const late = await opened("2026-12-21T13:30:00Z", { live: { now: null, wait: new Promise(() => {}) }, listing: () => [] }), lv = leoView(late); lv.at(T);
+    eq([late.S.kp, late.S.kpSrc, late.S.kpSrcNow, lv.info().oval].join(" | "), "2 | assumed |  | Starkov 1994 · assumed Kp 2.0", "no file in after ten seconds: assumed");
+    const one = await opened("2026-12-21T13:30:00Z", { live: { now: { kp: 4, src }, wait: new Promise(() => {}) }, listing: () => [] }); eq([one.S.kp, one.S.kpSrc, one.S.kpSrcNow].join(" | "), `4 | NOAA | ${src}`, "with one of the two in, that one");
   });
   await part("an address that opens the LEO view asks for its sky pictures' lists first", async () => {
     const leo = await opened("2024-05-11T06:00:00Z", { listing: () => ["atha"], hash: "#rung=leo" }), mag = await opened("2024-05-11T06:00:00Z", { listing: () => ["atha"] });

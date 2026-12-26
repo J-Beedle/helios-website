@@ -1,0 +1,38 @@
+{
+ "note": "What only whole MOMAG day files show. tools/tianwen_data.js reads the first 64 kB of each day and takes the rest from here. Whole files of 112 days were read for an audit of these tables on 2026-12-25. ends: the last position in the file of each day that a gap follows, where the day's orbit ends. off: the days whose orbit was found more than 10 km from the file's own positions, and the largest distance (km, in the rows the team flags 00, after the first 256 kB and the first 10 minutes); checked: the days compared so. Read a new last day's file to its end when the archive grows, and add it here.",
+ "source": "https://space.ustc.edu.cn/dreams/tw1_momag/",
+ "credit": "Tianwen-1/MOMAG team, University of Science and Technology of China: Wang et al. 2023 (Earth Planet. Phys. 7, 1-13), Zou et al. 2023 (Sci. China Tech. Sci. 66, 2396-2405) and Wang et al. 2024 (JGR Space Phys. 129, e2023JA031757).",
+ "read": "2026-12-25",
+ "ends": [
+  {"day": "20211211", "last": "2021-12-11T14:18:09.908Z", "file": "TW1_MOMAG_MSO_01Hz_20211211_2C_v03r02.dat", "version": "03r02", "sha256": "25aee94e32c3564973084b3a582ae21ec838790cc439a37e76d8736c8d27c663"},
+  {"day": "20220108", "last": "2022-01-08T19:59:10.184Z", "file": "TW1_MOMAG_MSO_01Hz_20220108_2C_v03.dat", "version": "03", "sha256": "434c62239c4ff2b46344e9ef16f2d63bfbd216387f11346f9c63d4b8474b4d04"},
+  {"day": "20220113", "last": "2022-01-13T04:55:51.087Z", "file": "TW1_MOMAG_MSO_01Hz_20220113_2C_v03r02.dat", "version": "03r02", "sha256": "81d5f4b5aa6c3715dfac961eb9bade1c685a6620148369d673354800d3287c28"},
+  {"day": "20220318", "last": "2022-03-18T23:55:45.419Z", "file": "TW1_MOMAG_MSO_01Hz_20220318_2C_v03.dat", "version": "03", "sha256": "abd9320cf832537e56c15a821e52abbba0abf853ad17739b1f8f56380c88c7e3"},
+  {"day": "20220325", "last": "2022-03-25T23:59:42.842Z", "file": "TW1_MOMAG_MSO_01Hz_20220325_2C_v03r02.dat", "version": "03r02", "sha256": "6eb1cb014e1092c954e259d25d0e63fd7bcdbef76916d458ee15a77dfce08fd8"},
+  {"day": "20220331", "last": "2022-03-31T00:39:22.955Z", "file": "TW1_MOMAG_MSO_01Hz_20220331_2C_v03r02.dat", "version": "03r02", "sha256": "9268aa930fc88f24c9e7939ba612dc2e684ba608f706e688f450958813b8d428"},
+  {"day": "20220630", "last": "2022-06-30T23:59:45.246Z", "file": "TW1_MOMAG_MSO_01Hz_20220630_2C_v03r02.dat", "version": "03r02", "sha256": "f5579f4bdf7f65d9079e6f4580554c1d954aa2d75d99034e51614567dc02f7c9"},
+  {"day": "20221022", "last": "2022-10-22T20:32:54.107Z", "file": "TW1_MOMAG_MSO_01Hz_20221022_2C_v03r02.dat", "version": "03r02", "sha256": "847f49a8c09492d7623001b6b0d59c9f030a8966b39664c555b9e99927b99715"},
+  {"day": "20221103", "last": "2022-11-03T23:59:59.810Z", "file": "TW1_MOMAG_MSO_01Hz_20221103_2C_v03r02.dat", "version": "03r02", "sha256": "45cb1b86e131dcd6a9c4848401cb1315f13e12cfdc983cb43e5d72b8e8176f45"},
+  {"day": "20231101", "last": "2023-11-01T01:33:23.198Z", "file": "TW1_MOMAG_MSO_01Hz_20231101_2C_v03r01.dat", "version": "03r01", "sha256": "e8e8a2a22060763c0116ab2cdc20475e49950f37e6d140e4b89975755e9ecc20"},
+  {"day": "20240207", "last": "2024-02-07T10:16:10.026Z", "file": "TW1_MOMAG_MSO_01Hz_20240207_2C_v03r02.dat", "version": "03r02", "sha256": "3be6611a2285a53da293550a6bd897d960472d33800e22a9b9097a7487f337b9"},
+  {"day": "20240404", "last": "2024-04-04T23:59:59.330Z", "file": "TW1_MOMAG_MSO_01Hz_20240404_2C_v03.dat", "version": "03", "sha256": "202d8a2f596a64fb4e1285b0e5cc60f1f54f95cb7f96e34e598a69a312e9db7b"},
+  {"day": "20241219", "last": "2024-12-19T07:39:40.782Z", "file": "TW1_MOMAG_MSO_01Hz_20241219_2C_v03.dat", "version": "03", "sha256": "5856987208126845056be7d6036f84c0022184aed710458786ef796920715530"},
+  {"day": "20250107", "last": "2025-01-07T15:15:27.928Z", "file": "TW1_MOMAG_MSO_01Hz_20250107_2C_v03.dat", "version": "03", "sha256": "1a766c7e05b960ecae286ba6d042989a38eb19b2eb196f191635fdeb31486bcd", "note": "From 15:15:29 the file repeats one position to its last row at 20:46:40."},
+  {"day": "20250423", "last": "2025-04-23T06:59:42.834Z", "file": "TW1_MOMAG_MSO_01Hz_20250423_2C_v03r02.dat", "version": "03r02", "sha256": "a48e9473afa7f6c41b5a33d6c1d6916f4c62d10909b4cc35bc19f66a0d3f0968"},
+  {"day": "20250715", "last": "2025-07-15T07:07:11.113Z", "file": "TW1_MOMAG_MSO_01Hz_20250715_2C_v03r02.dat", "version": "03r02", "sha256": "15a9494cb9fa09474691c738750fc1a1d64b89fb6964cac3b5502f79758e4c0b"},
+  {"day": "20251217", "last": "2025-12-17T23:59:59.433Z", "file": "TW1_MOMAG_MSO_01Hz_20251217_2C_v03.dat", "version": "03", "sha256": "8eeee5ac19655092ed87d4a05e910a6ff9c505ab759e93cce964013761d1ef28"}
+ ],
+ "checked": 101,
+ "off": [
+  {"day": "20220402", "km": 29.76, "at": "2022-04-02T20:13:45.379Z", "file": "TW1_MOMAG_MSO_01Hz_20220402_2C_v03.dat", "version": "03", "sha256": "a2140efc45413f510d195cb78024c31d00db78995f657b31aaab55e915c5477f"},
+  {"day": "20220807", "km": 12.76, "at": "2022-08-07T22:00:49.784Z", "file": "TW1_MOMAG_MSO_01Hz_20220807_2C_v03r02.dat", "version": "03r02", "sha256": "21bf376fec7dcb2891430a306099bc9e8b909d204d5451179bb3a6447d46a2ab"},
+  {"day": "20220808", "km": 89.07, "at": "2022-08-08T20:08:30.322Z", "file": "TW1_MOMAG_MSO_01Hz_20220808_2C_v03r02.dat", "version": "03r02", "sha256": "53429fef810c0f570ab9ba64f1781f4a2b0c6a096bb6d464f63413dabc7bb10d"},
+  {"day": "20221022", "km": 46.97, "at": "2022-10-22T17:44:49.107Z", "file": "TW1_MOMAG_MSO_01Hz_20221022_2C_v03r02.dat", "version": "03r02", "sha256": "847f49a8c09492d7623001b6b0d59c9f030a8966b39664c555b9e99927b99715"},
+  {"day": "20221103", "km": 16.88, "at": "2022-11-03T19:40:34.956Z", "file": "TW1_MOMAG_MSO_01Hz_20221103_2C_v03r02.dat", "version": "03r02", "sha256": "45cb1b86e131dcd6a9c4848401cb1315f13e12cfdc983cb43e5d72b8e8176f45"},
+  {"day": "20250125", "km": 17.24, "at": "2025-01-25T20:29:21.647Z", "file": "TW1_MOMAG_MSO_01Hz_20250125_2C_v03.dat", "version": "03", "sha256": "b0ebdb8d6f40baffa97a950c1d20c996e1971c3f494795b8ce57d8c8f372fbb6"},
+  {"day": "20250624", "km": 14.07, "at": "2025-06-24T21:18:32.360Z", "file": "TW1_MOMAG_MSO_01Hz_20250624_2C_v03r02.dat", "version": "03r02", "sha256": "d459ddfcda28e5d89b33b6d1b9da7d25dee520bceecff88d8644fb4c2aa1b38e"},
+  {"day": "20250919", "km": 33.28, "at": "2025-09-19T20:59:49.814Z", "file": "TW1_MOMAG_MSO_01Hz_20250919_2C_v03r02.dat", "version": "03r02", "sha256": "5a11b22eaa968f641f5254879e3a4d22e26b849769de96df735c630aa780892f"},
+  {"day": "20251027", "km": 15.23, "at": "2025-10-27T21:16:27.743Z", "file": "TW1_MOMAG_MSO_01Hz_20251027_2C_v03.dat", "version": "03", "sha256": "b25b43cc944af4320889fb9db31f8b41bb45cf29badf0571fb0fa941acf421df"},
+  {"day": "20251028", "km": 11.5, "at": "2025-10-28T03:21:07.229Z", "file": "TW1_MOMAG_MSO_01Hz_20251028_2C_v03.dat", "version": "03", "sha256": "df00082f282d6016528fa3433a162f18755c405a9504f9095054af3732a5c64c"}
+ ]
+}

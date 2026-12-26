@@ -369,7 +369,7 @@
     stageLoad.innerHTML = `<span class="ld-card" role="status"><b class="ld-h">Fetching</b>`
       + `<span class="ld-sub">Requesting data from the following sources: ${done} out of ${tasks.length} fetched</span>`
       + `<span class="ld-bar"><u style="width:${(100 * done / tasks.length).toFixed(0)}%"></u></span>`
-      + `<ul>${tasks.map(([k, v]) => `<li class="${esc(v)}">${mark[v] || ""}<span>${esc(k)}</span><em>${said[v] || ""}</em></li>`).join("")}</ul>`
+      + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}">${mark[v] || ""}<span>${esc(k)}</span><em>${esc(note || said[v] || "")}</em></li>`).join("")}</ul>`
       + `<span class="ld-foot">The screen will open once the necessary data is loaded.</span></span>`;
   }
   window.addEventListener("hso-live", (e) => {
@@ -379,7 +379,7 @@
     pillText.textContent = failed ? "Could not load" : busy ? `Loading ${busy}…` : bad ? `${bad} failed · ${mb} MB` : `${mb} MB`;
     pill.title = busy ? "Fetching from the archives: click for the list" : "What was fetched for this moment";
     tasksEl.innerHTML = `<p class="ls-h">${(bytes / 1e6).toFixed(1)} MB from the archives${kept > 0 ? ` · ${(kept / 1e6).toFixed(1)} MB from this browser's copy` : ""}</p>`
-      + `<ul>${tasks.map(([k, v]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${word[v] || ""}</b></li>`).join("")}</ul>`;
+      + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${esc(note || word[v] || "")}</b></li>`).join("")}</ul>`;
     loadingCard(tasks, bytes, kept);
   });
   window.addEventListener("hso-failed", (e) => { failed = e.detail || " "; pill.classList.remove("busy"); pill.classList.add("bad"); pillText.textContent = "Could not load"; });

@@ -79,15 +79,15 @@
   let bytes = 0;
 
   // ───────────────────────── what is loading, for the page ─────────────────────────
-  const tasks = new Map(), taskSeq = new Map();
+  const tasks = new Map(), taskSeq = new Map(), taskNote = new Map();
   let taskN = 0;                                            // each fetch's start, in order: a window shows the ones it began
   function track(label, p) {
     tasks.set(label, "loading"); taskSeq.set(label, ++taskN); emit();
-    return p.then((v) => { tasks.set(label, v && v.empty ? "none" : "ok"); emit(); return v; },
+    return p.then((v) => { tasks.set(label, v && v.empty ? "none" : "ok"); taskNote.set(label, v && v.empty && v.note || ""); emit(); return v; },
                   (e) => { tasks.set(label, "error"); emit(); console.warn(label, e); throw e; });
   }
-  /** [label, status, the order it (last) began in]. */
-  const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k)]);
+  /** [label, status, the order it (last) began in, what is missing in place of "no data"]. */
+  const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k), taskNote.get(k) || ""]);
   let emitQueued = false;
   function emit() {                                         // at most once a frame: a download reports every chunk
     if (emitQueued) return;
@@ -2884,7 +2884,7 @@
   function nearest(t, x) { let b = 0; for (let i = 1; i < t.length; i++) if (Math.abs(t[i] - x) < Math.abs(t[b] - x)) b = i; return b; }
 
   /** What the present needs from NOAA to open: `p`, or `none` once NOAA has refused it or has been silent for PRESENT. hso-now.js goes on asking and
-   *  draws the boundaries again when the wind is in. (2026-12-22: with every request to NOAA refused, the present did not open at all.) */
+   *  draws the boundaries, the oval and the lines again when the wind or Kp is in. (2026-12-22: with every request to NOAA refused, the present did not open at all.) */
   const PRESENT = 10e3, NOW_WIND = "Real-time solar wind (NOAA SWPC RTSW)";
   const within = (p, none) => Promise.race([p, sleep(PRESENT).then(() => none)]).catch(() => none);
 
@@ -2989,7 +2989,10 @@
    *  is stamped HH:30 and sent only when its whole hour is asked for), and OMNI's one-minute AL_INDEX, HRO2's and HRO's,
    *  with half an hour more at each end. The present has NOAA's Kp (hso-now.js) and no AL. */
   async function auroralDriver() {
-    if (NOW) return { now: await within(track("Kp (NOAA SWPC)", window.HSO_NOW.kp().then((v) => { if (!v) throw new Error("NOAA SWPC's Kp did not load"); return v; })), null) };
+    if (NOW) {
+      await within(track("Kp (NOAA SWPC)", window.HSO_NOW.kp()), null);
+      return { now: window.HSO_NOW.kpNow() };                // from what has come by now, also if one of its two files has not
+    }
     const end = T0 + SPAN * 1000, block = (ms, d) => (Math.floor(ms / KP_BLOCK) + d) * KP_BLOCK;
     const index = (id) => opening((P) => hapi(id, ["AL_INDEX"], (minuteOf(T0) - 30) * MINUTE, (minuteOf(end) + 30) * MINUTE, true, undefined, P)).then(alMinutes).catch(() => null);
     const [k, hro2, hro] = await Promise.all([opening((P) => hapi("OMNI2_H0_MRG1HR", ["KP1800"], block(T0, 0) - 7200e3, block(end, 1) + 7200e3, true, undefined, P)).catch(() => null),
@@ -3173,15 +3176,17 @@
       for (let c = 6; c < 10; c++) out.setUint8(o + c, sv.getUint8(o + c));
     }
     const driver = await driverP, mecKp = (ms) => { const v = m1.cols[3][nearest(m1.t, (ms - T0) / 1000)]; return isFinite(v) && v >= 0 && v <= 9 ? +v.toFixed(2) : null; };   // Kp 0 is a value, not a gap
-    const present = NOW && { al: null, kp: driver.now ? +driver.now.kp.toFixed(2) : 2, from: null, kpFrom: driver.now ? "NOAA" : "assumed" };
-    const ovalAt = present ? () => present : ovalInput(driver, mecKp), loaded = ovalAt(AT);
+    // The present has one Kp for every minute of the time bar: the one S holds, which hso-now.js (handOn) changes as NOAA's files come and grow old.
+    // (`present`: what it is as the scene opens. Until this one the oval kept that for as long as the page stood open.)
+    const present = NOW && { al: null, kp: driver.now ? +driver.now.kp.toFixed(2) : 2, kpFrom: driver.now ? "NOAA" : "assumed" };
+    const ovalAt = NOW ? () => ({ al: null, kp: S.kp, from: null, kpFrom: S.kpSrc }) : ovalInput(driver, mecKp), loaded = present || ovalAt(AT);
     const S = {
       epoch: HALF, mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, frames, planets, solar,
       /** The LEO view's stations of a UTC day (stationDays, stationsOfDay); "hso-stations" is dispatched when they change. */
       stationsOn: stations.on,
       // the day loaded's, for the keogram window (js/hso.js): its listings as they are when it opens
       asiDay: dayStart(AT), get asi() { return stations.held(AT).list; }, get keoLists() { return stations.held(AT).keoLists; },
-      /** What sizes the oval at a minute (ovalInput). kp, al and kpSrc are the moment loaded's; T89 is traced with that Kp. */
+      /** What sizes the oval at a minute (ovalInput). kp, al and kpSrc are the moment loaded's, at the present those of now; T89 is traced with that Kp. */
       ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: driver.now ? driver.now.src : null, nowMissing: missing } : {}),
       sources: NOW ? "Now: SSCWeb (predicted orbits), NOAA SWPC, JPL approximate planetary elements, Yale BSC" : "Live: MMS MEC and the positions of STEREO-A and Parker Solar Probe via CDAWeb HAPI, SSCWeb, JPL approximate planetary elements, Yale BSC",
     };
@@ -3589,8 +3594,11 @@
     get bytes() { return bytes; },
     /** How many fetches have begun, and the list of them: a data window's loading card shows those begun after it opened. */
     get taskSeq() { return taskN; }, tasks: taskList,
-    /** hso-now.js, when a feed the data list has as failed came at a later try. */
-    report: (label, status) => { if (tasks.has(label)) { tasks.set(label, status); emit(); } },
+    /** hso-now.js: what the data list says of NOAA's wind and Kp as later answers come or old values are let go. */
+    report: (label, status, note = "") => {
+      if (!tasks.has(label) || (tasks.get(label) === status && (taskNote.get(label) || "") === note)) return;
+      tasks.set(label, status); taskNote.set(label, note); emit();
+    },
     load: () => context(),
     craft: (n) => (craftCache[n] = craftCache[n] || mms(n)),
     /** Whether an MMS probe's data began before its window opened (an address that opens it: see below). */
