@@ -37,6 +37,11 @@ const hh = (t) => String(new Date(t).getUTCHours()).padStart(2, "0"), storm = (k
   { const k = at("13:30", 0, { blocks: list(3, "12:00") }); ok(k && k.kp === 3 && k.so && k.by === "list" && k.from === D("12:00"), "a listed block that has begun stands for the running hours where there is no estimate"); }
   ok(kp("13:30", 0, { blocks: list(3, "12:00"), minutes: est(5, "13:29") }) === 5, "and its estimate, a minute old, goes before it");
   ok(kp("13:30", 0, { blocks: list(3, "15:00") }) === null, "one that has not begun does not count");
+  // a hole in the estimate: a file goes on after minutes that it lacks
+  { const hole = (a, b, t) => { const k = at(t, 0, { minutes: [...est(a[1], a[0]), ...est(b[1], b[0])] }); return k && `${k.kp} ${k.so}`; };
+    ok(hole(["13:20", 7], ["15:01", 0.33], "14:58") === null, "a minute of the next three hours does not make an old one of these new");
+    ok(hole(["13:10", 7], ["15:03", 1], "15:04") === "1 true", "nor one long before the end of the last three hours");
+    ok(hole(["14:50", 7], ["15:03", 1], "15:04") === "7 false", "ten minutes before their end it counts"); }
   ok(at("13:30", 0, {}) === null, "no Kp without NOAA's"); }
 // ── Kp 0 is a value ──
 { const D0 = { now: D("13:30") }; ok(N.kpNow({ ...D0, minutes: [{ t: D("13:29"), k: 0 }] }).kp === 0 && N.kpNow({ ...D0, blocks: [{ t: D("09:00"), k: 0 }] }).kp === 0, "Kp 0 is a value");
