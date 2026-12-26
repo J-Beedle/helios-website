@@ -394,6 +394,11 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
           const c = await make("thb", { flag, i: few }), v = saved(c.P, c.D, "isp"); same([v.map(x => x.at.length), v.length === 1 && fits(v[0], ION.wideB[1]), c.D.banner], [[198], true, banner], `ions, two samples of 16 channels among those of 32, ${what}`);
         }
       }
+      // full mode sends one spin of 128: a sample without a flag of its own takes that of the one 384 s before it (ARTEMIS-P2, 2020-03-13 17:20)
+      {
+        const far = upTo(30, k => 1000 + 384 * k), n = 12, near = (t) => Math.abs(t - far[n - 1]) < 100, { P, D } = await make("thb", { src: "full", flag: flags(T0, t => +(t < far[n] - 9)).split("\n").filter((_, k) => !near(-59 + 3 * k)).join("\n"), i: far.map((t, k) => ({ t, v: sent(k < n ? 16 : 32) })), e: far.map(t => ({ t, f: 1e6 })) });
+        P.W.view = { sv: D.sv }; const S = D.sv.isp; same([[...S.tabled].filter(Boolean).length, [...S.eidx].map(k => S.sweeps[k]), D.banner], [30, far.map((_, k) => (k < n ? "solar-wind" : "magnetosphere")), null], "ions, full mode, no flag at the last sample before the change");
+      }
       // a lone sample of 16 channels in the magnetosphere's sweep has other energies (THEMIS-A, 2007-06-20 10:38:26): not drawn, not in the files
       { const { P, D } = await make("thb", { i: ions(32).map((x, k) => (k === 60 ? ions(16)[0] : x)).map((x, k) => ({ ...x, t: tags[k] })) }), g = saved(P, D, "isp"); same([g.map(x => x.at.length), D.banner], [[199], null], "one ion sample of 16 channels in the magnetosphere's sweep"); }
       // without the flag: the ions of 16 channels are left out with the electrons, and the button asks again; those of 32 are drawn as ever
@@ -415,6 +420,13 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
           const c = await make(key, { ...opt, i: ions(32) }), g = saved(c.P, c.D, "isp"); same([g.length, c.D.banner, c.D.again], [1, banner, again], `ions, ${what}`);
           ok(g[0].said.endsWith(banner ? `It is not known whether ${/ends early/.test(what) ? `${n} of these` : "these"} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.` : say("magnetosphere")), `the README, ions, ${what}: ${g[0].said}`);
         }
+        // one sample of 16 channels that is not drawn: the note still speaks of the others, which are, and the button asks again for the quality alone too (THEMIS-A, 2016-11-20)
+        const lone = ions(32).map((x, k) => (k === 60 ? { t: x.t, v: sent(16) } : x)), ONE = "1 of 200 ion samples is not drawn. The energies of this sample are not known. ", LOSTFLAG = "CDAWeb did not answer the request for the flag of ESA's energy sweep. ";
+        for (const [what, opt, banner, again] of [["the quality refused, no flag in the archive", { flag: null, ionq: LOST }, ONE + AS("other ion"), true], ["the quality and the flag refused", { flag: LOST, copy: LOST, ionq: LOST }, LOSTFLAG + ONE + AS("other ion"), true], ["neither in the archive", { flag: null }, ONE + TELL("199 of 200 ion"), false]]) {
+          const c = await make("tha", { ...opt, i: lone, e: [] }), g = saved(c.P, c.D, "isp"); same([g.map(x => x.at.length), c.D.banner, c.D.again], [[199], banner, again], `one ion sample that is not drawn, ${what}`);
+        }
+        // samples that are not in the figure are not spoken of: electrons of 16 channels, for which the page has no energies (THEMIS-A, 2007-03-07 21:00)
+        { const { D } = await make("tha", { quality: LOST, ionq: mom(0), i: ions(32), e: ions(16) }); same([!!D.sv.isp, !!D.sv.esp, D.banner, D.again], [true, false, null, false], "electrons that are not drawn, without an answer for their quality"); }
       }
       { const { D } = await make("thb", { flag: flags(T0, () => 1) }); same([!!D.sv.isp, D.banner], [false, null], "the solar wind's sweep, no ions"); }
     }

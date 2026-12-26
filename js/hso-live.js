@@ -1032,18 +1032,18 @@
     if (ti) relabel.ti = ti;
     if (te) relabel.te = te;
     const label = { B: "ARTEMIS-P1", C: "ARTEMIS-P2" }[L] || `THEMIS-${L}`;
-    const both = [["ion", seenOf.dis, mi, sv.isp], ["electron", seenOf.des, me, sv.esp]], left = both.filter(([, s]) => s.blank), taken = both.filter(([, s, , drawn]) => drawn && !s.blank && s.noQuality);
+    const both = [["ion", seenOf.dis, mi, sv.isp], ["electron", seenOf.des, me, sv.esp]], left = both.filter(([, s]) => s.blank), taken = both.filter(([, s, , drawn]) => drawn && s.noQuality);
     const noPlasma = !sv.isp && !sv.esp && !sv.dis.t.length && !sv.des.t.length && !left.length;
     const names = (q) => q.map(([w]) => w).join(" and "), out = left.filter(([, s]) => s.blank === s.all), asIf = taken.filter(([, , m]) => m.lost), untold = taken.filter(([, , m]) => !m.lost);
     const banner = noPlasma && unheard ? `No ${label} plasma data came for this window. CDAWeb did not answer every request.`
       : noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.`
       : [left.length && flag.lost && "CDAWeb did not answer the request for the flag of ESA's energy sweep.",
         out.length && `The ${names(out)} ${out.length > 1 ? "spectrograms are" : "spectrogram is"} left out.`,
-        ...left.filter(q => !out.includes(q)).map(([w, s]) => `${s.blank} of ${s.all} ${w} samples are not drawn.`),
-        left.length && "The energies of these samples are not known.",
-        asIf.length && `CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The ${names(asIf)} samples are drawn as if that sweep was not used.`,
+        ...left.filter(q => !out.includes(q)).map(([w, s]) => `${s.blank} of ${s.all} ${w} samples ${s.blank > 1 ? "are" : "is"} not drawn.`),
+        left.length && `The energies of ${left.reduce((n, [, s]) => n + s.blank, 0) > 1 ? "these samples" : "this sample"} are not known.`,
+        asIf.length && `CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The ${asIf.some(q => left.includes(q)) ? "other " : ""}${names(asIf)} samples are drawn as if that sweep was not used.`,
         untold.length && `The archive does not say whether ${untold.map(([w, s]) => `${s.noQuality === s.all ? "the" : `${s.noQuality} of ${s.all}`} ${w}`).join(" and ")} samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.`].filter(Boolean).join(" ") || null;
-    const again = noPlasma ? unheard : both.some(([, s, m]) => (s.blank ? flag.lost : s.noQuality && m.lost));   // the banner's button asks again (hso.js)
+    const again = noPlasma ? unheard : !!(left.length && flag.lost || asIf.length);   // the banner's button asks again (hso.js)
     return { sv, bu: null, kind: "tha", label, relabel, banner, again, empty: !fg.n && !ir.n && !sv.isp,
              notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode. Their energies are those of the sweep that ESA used: the magnetosphere's, the solar wind's or the low-energy one." + (notes.length ? " " + notes.join(" ") : "") };
   }
