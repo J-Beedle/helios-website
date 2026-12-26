@@ -3991,8 +3991,9 @@
     const near = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.src = e.target.dataset.src; near.unobserve(e.target); } }, { root: strip, rootMargin: "0px 300px" });
     const cur = () => T0 + (pinned ?? host.time()) * 1000;   // the instant on screen, ms
     const view = () => (host.scene ? host.scene() : null);
-    idEl.title = rover ? "Mission sol and local mean solar time at the landing site (Mars24). Position: the last localization on NASA's MMGIS traverse, or the landing site before the first."
+    const idTip = rover ? "Mission sol and local mean solar time at the landing site (Mars24). Position: the last localization on NASA's MMGIS traverse, or the landing site before the first."
       : "Orbit: JPL Horizons −74 (MRO Navigation's reconstruction, a planning prediction past the latest fit), bundled with this page. Images: HiRISE products of the UTC day from the PDS Orbital Data Explorer.";
+    const reEl = $(".mw-re", el), reTip = reEl.title, tip = (e, t) => { if (e.title !== t) e.title = t; };
     if (rover) { l1b.textContent = R.site; } else { l1b.textContent = "MRO"; l1s.textContent = "Mars Reconnaissance Orbiter · HiRISE"; l1s.classList.add("ui"); }
     const shown = () => (st.family ? st.items.filter(x => camFamily(x.inst) === st.family) : st.items);
     const timeOf = (x) => x.t;
@@ -4007,6 +4008,8 @@
     const note = (title, detail, busy, retry) => `<div class="mw-note">${busy ? '<i class="sun-spin"></i>' : ""}<b>${esc(title)}</b>${detail ? `<span>${esc(detail)}</span>` : ""}${retry ? '<button class="mw-again">Ask again</button>' : ""}</div>`;
     /** What the window asks for at the moment on screen: the sol (a rover) or the UTC day (MRO). */
     const want = () => (rover ? (M.sol(kind, cur()) ?? "before") : utcDay(cur()));
+    /** The rover's route, when it is due (js/mars.js loadTraverses) or, on ↻, at once. */
+    const askRoute = (again = false) => { if (rover && M.sol(kind, cur()) != null) M.loadTraverses(SRC.json, { keys: [kind], again }); };
     async function load(again = false) {
       const key = want(), gen = ++st.gen;
       st.key = key; st.state = "loading"; st.items = []; st.shownSol = null; st.picked = null; st.follow = true; followEl.checked = true; st.partial = false; st.later = null;
@@ -4014,7 +4017,7 @@
       draw();
       if (rover) {
         if (key === "before") { st.state = "before"; draw(); return; }
-        M.loadTraverses(SRC.json, { keys: [kind], again });
+        askRoute(again);
         if (kind === "curiosity" && (st.wxState === "idle" || again)) { st.wxState = "loading"; remsFeed(again).then((w) => { st.wx = w; st.wxState = "ready"; }, () => { st.wxState = "failed"; }).then(() => { if (!dead) draw(); }); }
         // the sol on screen, else the nearest earlier one with images (downlink lag, or a sol without imaging)
         for (let s = key; s >= Math.max(0, key - 6); s--) {
@@ -4056,15 +4059,15 @@
         let place;
         if (s == null) place = "Before landing";
         else {
-          const w = M.waypoint(kind, s), ts = M.traverseState(kind);
-          if (w) place = [`${Math.abs(w.lat).toFixed(4)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(4)}°E`, w.dist != null ? `${(w.dist / 1000).toFixed(2)} km driven` : null, w.landing ? "landing site" : `localized sol ${w.sol}`];
-          else place = ts === "failed" ? "Its route could not be loaded from mars.nasa.gov" : ts === "none" ? "Its route file has no positions" : ts === "ready" ? "No position on its route yet" : "Loading its route…";
+          const w = M.waypoint(kind, s), t = M.route(kind, "Its"), said = M.placeWords(kind, s);
+          if (w) place = [`${Math.abs(w.lat).toFixed(4)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(4)}°E`, w.dist != null ? `${(w.dist / 1000).toFixed(2)} km driven` : null, w.landing ? "landing site" : said.where || `localized sol ${w.sol}`, said.edge, ...t.short];
+          else place = t.short[0] || "Loading its route…";
         }
         setFacts(l2, Array.isArray(place) ? place : [place]);
       } else {
         const v = view(), m = v && v.mroInfo ? v.mroInfo(c) : null, day = utcDay(c);
         if (c < M.MRO_ARRIVED) setFacts(l2, ["MRO reached Mars on 2006-03-10"]);
-        else if (m && m.info) setFacts(l2, [`${day} UT`, `${m.info.alt.toFixed(0)} km altitude`, m.info.period ? `period ${m.info.period.toFixed(0)} min` : null, `${m.info.incl.toFixed(1)}° to the equator`, m.info.predicted ? "predicted" : null]);
+        else if (m && m.info) setFacts(l2, [`${day} UT`, `${m.info.alt.toFixed(0)} km altitude`, m.info.period ? `period ${m.info.period.toFixed(0)} min` : null, `${m.info.incl.toFixed(1)}° to the equator`, m.info.said ? m.info.said.tag : null]);
         else setFacts(l2, [`${day} UT`, m && m.note && !/^Loading/.test(m.note) ? m.note : "loading the orbit…"]);
       }
     }
@@ -4109,6 +4112,9 @@
     }
     function paint() {
       header(); chips();
+      // the tooltips: what is held of the route and what is wrong with it; where MRO's orbit rests on a prediction
+      if (rover) { const t = M.route(kind, "Its"); tip(idEl, idTip); tip(reEl, [t.trouble || t.about ? `${reTip}.` : reTip, t.trouble, t.about].filter(Boolean).join(" ")); }
+      else { const v = view(), m = v && v.mroInfo ? v.mroInfo(cur()) : null; tip(idEl, [idTip, m && m.info && m.info.said && m.info.said.tip].filter(Boolean).join(" ")); }
       const fb = frameBody();
       if (fb !== lastFrame) {
         lastFrame = fb; frame.innerHTML = fb;
@@ -4205,12 +4211,13 @@
       }
     });
     followEl.addEventListener("change", () => { st.follow = followEl.checked; if (st.follow) st.picked = null; draw(); });
-    const onTable = () => { if (!dead) draw(); };
+    // a table or a route came in, or a route is due again: this window may be the only thing on screen that shows it
+    const onTable = () => { if (!dead) { if (!el.hidden && !document.hidden) askRoute(); draw(); } };
     M.onChange(onTable);
     const sized = new ResizeObserver(() => { if (!dead) draw(); });
     sized.observe(strip);
     /** The view's time moved (or the window came back from the dock): a new sol or day loads; within it, the frame follows. */
-    W.onTime = () => { if (pinned == null && want() !== st.key) load(); else draw(); };
+    W.onTime = () => { if (pinned == null && want() !== st.key) load(); else { askRoute(); draw(); } };
     W.redraw = W.onTime;
     W.reload = () => load(true);
     W.destroy = () => { dead = true; clearTimeout(resting); near.disconnect(); sized.disconnect(); M.offChange(onTable); const sc = view(); if (sc && sc.marsHirise) sc.marsHirise(owner, null); };

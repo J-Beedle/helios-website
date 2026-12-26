@@ -122,8 +122,6 @@
       if (active < MAXQ) run(); else if (first) queue.unshift(run); else queue.push(run);
     });
   }
-  /** fetch, retried three times (1.5, 3, 6 s apart) on a network error, a 5xx/429 answer, or no answer within `wait` ms
-   *  (CDAWeb sometimes sits on a request under load, then answers a retry in seconds). */
   /** What a past moment needs from CDAWeb to open, and its sky with it. `ask` is given { signal, add } to pass on to hapi(). The request is
    *  dropped, and the view opens without it, once CDAWeb has been silent for SILENT from the start, or for STALLED after its last answer or
    *  bytes: long enough for a request it sits on to be asked again. (On 2026-12-21, and again on the 25th, CDAWeb took every request and
@@ -144,7 +142,9 @@
       ask({ signal: ac.signal, add: () => { heard = Date.now(); } }).then(res, rej).finally(() => clearTimeout(timer));
     });
   }
-  async function get(url, init, wait = 45000, onBytes = null) {
+  /** fetch, retried three times (1.5, 3, 6 s apart; `tries` in all) on a network error, a 5xx/429 answer, or no answer
+   *  within `wait` ms (CDAWeb sometimes sits on a request under load, then answers a retry in seconds). */
+  async function get(url, init, wait = 45000, onBytes = null, tries = 4) {
     const outer = init && init.signal;                       // the caller's own cancel: at once, and no retry after it
     for (let k = 0; ; k++) {
       if (outer && outer.aborted) throw new DOMException("cancelled", "AbortError");
@@ -163,9 +163,9 @@
         }
         if (r.ok) { const body = await r.arrayBuffer(); clearTimeout(timer); return new Response(body, { status: r.status, headers: r.headers }); }
         clearTimeout(timer);
-        if ((r.status >= 500 || r.status === 429) && k < 3) { await sleep(1500 * 2 ** k); continue; }
+        if ((r.status >= 500 || r.status === 429) && k < tries - 1) { await sleep(1500 * 2 ** k); continue; }
         return r;
-      } catch (e) { clearTimeout(timer); if (k >= 3 || (outer && outer.aborted)) throw e; await sleep(1500 * 2 ** k); }
+      } catch (e) { clearTimeout(timer); if (k >= tries - 1 || (outer && outer.aborted)) throw e; await sleep(1500 * 2 ** k); }
     }
   }
 
@@ -179,12 +179,13 @@
     try { return AT < Date.now() - 45 * 864e5 && window.caches ? await caches.open("helios-live-v1") : null; } catch (e) { return null; }
   })();
   /** The bytes behind `key` (a request URL): this browser's copy when it has a fresh one, else make()'s — kept when
-   *  keep(bytes) says they are an answer and not a server's apology. `again`: asked for whatever this browser has. */
-  async function kept(key, make, keep = (b) => b.length > 0, again = false) {
+   *  keep(bytes) says they are an answer and not a server's apology. `again`: asked for whatever this browser has.
+   *  onCopy(ms) hears when a copy that is used was fetched. */
+  async function kept(key, make, keep = (b) => b.length > 0, again = false, onCopy = null) {
     const c = await store;
     if (c && !again) try {
       const hit = await c.match(key);
-      if (hit && Date.now() - +hit.headers.get("x-kept") < KEEP_MS) { const b = new Uint8Array(await hit.arrayBuffer()); keptBytes += b.length; emit(); return b; }
+      if (hit && Date.now() - +hit.headers.get("x-kept") < KEEP_MS) { const b = new Uint8Array(await hit.arrayBuffer()); keptBytes += b.length; emit(); if (onCopy) onCopy(+hit.headers.get("x-kept")); return b; }
     } catch (e) { /* fetched instead */ }
     const b = await make();
     if (c && b && b.length <= KEEP_ITEM && keep(b)) c.put(key, new Response(b, { headers: { "x-kept": String(Date.now()), "x-len": String(b.length) } })).catch(() => {});
@@ -3627,15 +3628,21 @@
     /** The Mars rung's rovers and HiRISE (js/mars.js and hso.js's Mars windows): one JSON answer from mars.nasa.gov or
      *  the PDS Orbital Data Explorer through this page's queue, kept between visits for a settled moment as the archives'
      *  answers are, where `worth(answer)` says it holds something (a list that is still empty is asked for next time).
-     *  `again`: past the kept copy (a window's ↻). Those two hosts only. */
-    json: (url, label, { again = false, worth = () => true } = {}) => {
+     *  `again`: past the kept copy (a window's ↻). Those two hosts only.
+     *  For a rover's route also: `cache`, fetch's own word for the browser's HTTP cache; `tries`, how often one call asks a
+     *  busy server; heard({ from: "net" | "copy", at (ms), status }), told where the answer came from and when it was
+     *  fetched before worth(answer) is asked. */
+    json: (url, label, { again = false, worth = () => true, cache = "default", tries = 4, heard = null } = {}) => {
       if (!/^https:\/\/(mars\.nasa\.gov|oderest\.rsl\.wustl\.edu)\//.test(url)) return Promise.reject(new Error("not a Mars feed"));
+      let data, read = false;
+      const parsed = (b) => { if (!read) { data = JSON.parse(textOf(b)); read = true; } return data; };
       return track(label || url, kept(url, () => slot(async () => {
-        const r = await get(url, { credentials: "omit" }, 60000);
+        const r = await get(url, { credentials: "omit", cache }, 60000, null, tries);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const body = await bodyOf(r); bytes += body.length; emit();
+        if (heard) heard({ from: "net", at: Date.now(), status: r.status });
         return body;
-      }, false), (b) => { try { return worth(JSON.parse(textOf(b))); } catch (e) { return false; } }, again).then((u8) => JSON.parse(textOf(u8))));
+      }, false), (b) => { try { return worth(parsed(b)); } catch (e) { return false; } }, again, (at) => { if (heard) heard({ from: "copy", at, status: 200 }); }).then(parsed));
     },
     positions: () => mec().then((got) => Object.fromEntries(got.map((g, k) => [k + 1, g && g.n ? { t: g.t, r: Array.from({ length: g.n }, (_, i) => [g.cols[0][i], g.cols[1][i], g.cols[2][i]]), computed: !!got[0].computed } : null]))),
   };

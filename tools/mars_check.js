@@ -13,8 +13,10 @@
    - Earth from Mars: Helios's docs/MARS.md values from Horizons (399 from 500@499).
    - The boundaries: the standoffs and terminator radii the papers and Helios's MarsBoundariesTests give (docs/MARS.md §2.2).
    - MRO (read 2026-12-21; the last three days 2026-12-25): the bundled 6-hour table in assets/data/mro/, flown to
-     Horizons' 5-minute states on seven days. The last two are in MRO Navigation's prediction, so they move when Horizons
-     renews it: after tools/mro_data.js has run again, read them again as well.
+     Horizons' 5-minute states on seven days: how well the page flies between the states it was given, not how well MRO's
+     orbit is known. The last two days are in MRO Navigation's prediction, so they move when Horizons renews it: after
+     tools/mro_data.js has run again, read them again as well. And what the page says of a position that rests on that
+     prediction, wholly or in part.
    - The rovers: their sols and LMST against the stamps on NASA's raw images, and the traverse lookup.
    - Tianwen-1 (read 2026-12-21): the bundled daily orbits in assets/data/tianwen1/ against the MOMAG team's positions; and
      (read 2026-12-25) the worst position of 101 days and the last position of each day before a gap.
@@ -107,13 +109,64 @@ for (const [m, w, bsSS, bsTD, mpSS, mpTD] of [[T, "Trotignon", 1.63, 2.63, 1.25,
   }
   console.log(`     MRO: worst ${worst.toFixed(2)} km of ${MRO.length} instants`);
   ok("MRO before its arrival", M.mro(Date.UTC(2006, 2, 1)) === null ? 0 : 1, 0, 0);
-  { // the words "predicted" and the card's sentence go by predictedAfter: false before it, true from it on
-    const p = Date.parse(index.predictedAfter + "T00:00Z"), said = (t) => M.mroOrbitInfo(t).predicted === (t >= p) && M.scene(t).mro.predicted === (t >= p);
-    ok("MRO: predicted from predictedAfter on, and not before it", [p - 864e5, p - 60e3, p, p + 60e3, p + 30 * 864e5].every(said) ? 0 : 1, 0, 0);
-    ok("MRO: the prediction starts inside the table", p > Date.UTC(2026, 11, 1) && p < Date.parse(index.last.replace(" ", "T") + "Z") ? 0 : 1, 0, 0);
+  const H = 3600e3, cut = Date.parse(index.predictedAfter + "T00:00Z"), end = Date.parse(index.last.replace(" ", "T") + "Z"), at = (t) => new Date(t).toISOString().slice(0, 19);
+  ok("MRO: the prediction starts inside the table", cut > Date.UTC(2026, 11, 1) && cut < end ? 0 : 1, 0, 0);
+  // what the position rests on, by the 6-hour states it is computed from: at a state's own second, that one
+  for (const [t, want] of [[Date.UTC(2010, 5, 1, 9), "fit"], [cut - 6 * H - 1000, "fit"], [cut - 6 * H, "fit"], [cut - 6 * H + 1000, "mixed"], [cut - 3 * H, "mixed"], [cut - 1000, "mixed"], [cut, "prediction"], [cut + H, "prediction"], [end, "prediction"], [end + 1000, null]])
+    same(`MRO ${at(t)}: what its position rests on`, M.mroStatus(t), want);
+  { // … and it is true: moving the first predicted state by 1 km moves every moment called mixed or predicted next to it, and none called a fit
+    const y = String(new Date(cut).getUTCFullYear()), t0 = Math.round((years[y].jd0 - 2440587.5) * 864e5), times = Array.from({ length: 49 }, (_, k) => cut - 12 * H + k * H / 4), was = times.map(t => M.mro(t).r), k = 6 * Math.round((cut - t0) / (6 * H));
+    years[y].s[k] += 1; M.useMro(index, years);
+    const moved = times.map((t, i) => len(sub(M.mro(t).r, was[i])) > 0);
+    years[y].s[k] -= 1; M.useMro(index, years);
+    same("MRO: a changed first predicted state moves the mixed and predicted moments, and no fit", times.every((t, i) => moved[i] === (M.mroStatus(t) !== "fit")), true);
+  }
+  // the words of the card, the marker and the window, as the page's own lines write them
+  const view = fs.readFileSync(path.join(root, "js/hsoview.js"), "utf8"), win = fs.readFileSync(path.join(root, "js/hso.js"), "utf8"), plain = (h) => h.replace(/<[^>]*>/g, "");
+  const card = /if \(sc\.mro && sc\.mro\.said\) mv \+= (`.+`);\n/.exec(view), mark = /if \(sc\.mro\) \{\n\s*const behind = hidden\(sc\.mro\.pos\), alt = (`.+`);\n/.exec(view), line = /else if \(m && m\.info\) setFacts\(l2, (\[.+\])\);\n/.exec(win);
+  same("MRO: the card's, the marker's and the window's lines are found", !!(card && mark && line), true);
+  const says = (t) => { const sc = M.scene(t); return [sc.mro.said ? plain(new Function("sc", `return ${card[1]}`)(sc)) : "", new Function("sc", `return ${mark[1]}`)(sc).split("km)")[1], new Function("m", "day", `return ${line[1]}`)({ info: M.mroOrbitInfo(t) }, "").filter(Boolean).slice(4).join()]; };
+  same("MRO's words where its orbit is a fit: none", says(cut - 6 * H).join("|"), "||");
+  same("MRO's words three hours before the prediction starts", says(cut - 3 * H).join("|"), "MRO's orbit in these six hours is partly JPL's prediction.|, partly predicted|partly predicted");
+  same("MRO's words where the prediction starts", says(cut).join("|"), "MRO's orbit at this moment is JPL's prediction.|, predicted|predicted");
+  same("MRO's tooltip", M.scene(cut).mro.said.tip, `JPL's prediction starts on ${index.predictedAfter}. The page's table was read from JPL Horizons on ${index.read}. How far off a prediction is, is not known.`);
+  { // … and where it is seen: on the card's line, and in the window after what its name says in any case
+    const tips = /^ *(if \(rover\) \{ const t = M\.route\(kind, "Its"\);.*\n *else .*)\n/m.exec(win), idTip = "Orbit: JPL Horizons.";
+    const window = (t) => { const idEl = { title: "" }; new Function("rover", "view", "cur", "tip", "idEl", "idTip", tips[1])(false, () => ({ mroInfo: (c) => ({ info: M.mroOrbitInfo(c) }) }), () => t, (e, x) => { e.title = x; }, idEl, idTip); return idEl.title; };
+    const title = (t) => (/ title="([^"]*)"/.exec(new Function("sc", `return ${card[1]}`)(M.scene(t))) || [])[1];
+    const [mixed, all] = [cut - 3 * H, cut].map(t => M.scene(t).mro.said.tip);
+    same("MRO's tooltip on the card's line", title(cut - 3 * H) === mixed && title(cut) === all, true);
+    same("MRO's tooltip in the window: nothing more where the orbit is a fit", [cut - 6 * H, cut - 3 * H, cut].map(window).join("|"), [idTip, `${idTip} ${mixed}`, `${idTip} ${all}`].join("|"));
+  }
+  for (const p of [null, undefined, "", "soon", "2031-01-01", "2001-01-01"]) {
+    M.useMro({ ...index, predictedAfter: p }, years);
+    same(`MRO: an index whose prediction starts on ${p}: not taken for a fit`, [Date.UTC(2010, 5, 1), cut - 3 * H, end].map(t => `${M.mroStatus(t)} ${says(t).join("|")}`).every(x => x === "unknown The page's MRO table does not say where JPL's prediction starts.|, prediction status unknown|prediction status unknown"), true);
+  }
+  M.useMro(index, years);
+  { // the help text's numbers are this check's
+    const html = fs.readFileSync(path.join(root, "app.html"), "utf8"), days = MRO.filter((m, i) => !i || m[0] - MRO[i - 1][0] > 2 * 864e5).length, yrs = MRO.map(m => new Date(m[0]).getUTCFullYear());
+    same("MRO: the help text's days and distance are the check's", days === 7 && worst < 3 && html.includes(`Checked on seven days from ${Math.min(...yrs)} to ${Math.max(...yrs)}, the computed positions were within 3 km of Horizons's own. MRO's line is its orbit at the moment shown.`), true);
   }
   ok("MRO past the table's end", M.mro(Date.parse(index.last.replace(" ", "T") + "Z") + 864e5) === null ? 0 : 1, 0, 0);
 }
+// MRO's files as the page asks for them: the index past the browser's copy, each year's file under its digest, so that a table
+// read again is noticed also where it ends on the same day. An index without digests still works.
+const mroFiles = (async () => {
+  const dir = path.join(root, "assets/data/mro"), src = fs.readFileSync(path.join(root, "js/mars.js"), "utf8"), page = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8")), net = globalThis.fetch;
+  const asks = async (index) => {
+    const g = {}, asked = [];
+    new Function("window", src)(g);
+    globalThis.fetch = async (u, o) => { asked.push(`${u}${o && o.cache ? ` ${o.cache}` : ""}`); return new Response(/index/.test(u) ? JSON.stringify(index) : fs.readFileSync(path.join(dir, path.basename(u.split("?")[0])))); };
+    g.Mars.loadMro("mro/"); for (let k = 0; k < 40 && !g.Mars.mro(Date.UTC(2010, 5, 1)); k++) await new Promise(r => setTimeout(r, 5));
+    globalThis.fetch = net;
+    return [asked.join(), !!g.Mars.mro(Date.UTC(2010, 5, 1))];
+  };
+  const bare = { ...page }; delete bare.digests; delete bare.read;
+  same("MRO: the index is asked for afresh, a year's file by its digest", (await asks(page)).join(), `mro/index.json no-cache,mro/2010.json?v=${page.digests[2010]},true`);
+  same("MRO: a table read again that ends on the same day has another address", (await asks({ ...page, digests: { ...page.digests, 2010: "0123456789abcdef" } }))[0], "mro/index.json no-cache,mro/2010.json?v=0123456789abcdef");
+  same("MRO: an index without digests and day of reading works as before", (await asks(bare)).join(), `mro/index.json no-cache,mro/2010.json?v=${Date.parse(page.last.replace(" ", "T") + "Z") / 3600e3},true`);
+  same("MRO: the digests in the index are the files'", page.years.every(y => page.digests[y] === require("./mro_data.js").digest(fs.readFileSync(path.join(dir, `${y}.json`)))), true);
+})();
 // The rovers' sols and local mean solar time at the landing meridian (Mars24), against the sol and the LMST NASA's
 // raw-image feeds stamp on images (read 2026-12-21): [rover, UTC ms, sol, LMST "HH:MM" or null]. Perseverance's sol-1
 // images all carry one UTC stamp under different LMST stamps, so that row checks the sol only.
@@ -361,11 +414,8 @@ const TW_ENDS = ["2021-12-11T14:18:09.908Z", "2022-01-08T19:59:10.184Z", "2022-0
   }
   yes("the policy allows the rovers' feeds and their traverses", ["perseverance", "curiosity"].every(k => allows("connect-src", F.ROVER_FEED[k](1, 0)) && allows("connect-src", M.ROVERS[k].traverse)));
 }
-// A route that did not come, and a route file with no localization in it, are told apart.
-(async () => {
-  const ask = async (answer) => { M.loadTraverses(answer, { keys: ["perseverance"], again: true }); await new Promise(r => setTimeout(r, 5)); return M.scene(Date.UTC(2022, 2, 10, 12)).rovers.find(r => r.key === "perseverance").route; };
-  const file = (list) => () => Promise.resolve({ features: list });
-  ok("rovers: a route that does not come is \"failed\", an empty file \"empty\", then a full one \"ready\"", [await ask(() => Promise.reject(new Error("503"))), await ask(file([])), await ask(file([{ properties: { sol: 13, lat: 18.44, lon: 77.45, dist_total_m: 0 } }]))].join() === "failed,empty,ready" ? 0 : 1, 0, 0);
+// (How a rover's route is asked for, kept and told about: tools/rover_route_check.js.)
+mroFiles.then(() => {
   console.log(bad ? `${bad} of ${n} FAILED` : `all ${n} passed`);
   process.exit(bad ? 1 : 0);
-})();
+});

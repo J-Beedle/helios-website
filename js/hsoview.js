@@ -2352,7 +2352,8 @@
     }
     function marsLoad(ms) {
       if (!MV) return;
-      // MRO's table (assets/data/mro/) and the rovers' traverses (mars.nasa.gov, through the page's queue), once a visit
+      // MRO's table (assets/data/mro/), once a visit, and the rovers' traverses (mars.nasa.gov, through the page's queue),
+      // whenever one is due (js/mars.js loadTraverses)
       if (!marsListening) { MV.onChange(marsBump); marsListening = true; }
       if (o.mro) MV.loadMro(o.mro);
       if (o.tianwen) MV.loadTianwen(o.tianwen);
@@ -2547,12 +2548,12 @@
       for (const r of sc.rovers) {
         if (hidden(r.pos)) continue;
         const w = r.wp, where = `${Math.abs(w.lat).toFixed(2)}°${w.lat >= 0 ? "N" : "S"} ${w.lon.toFixed(2)}°E`;
-        const at = r.route === "ready" ? where : `${where}, its landing site (${{ failed: "its route could not be loaded", empty: "its route file has no positions" }[r.route] || "its route is loading"})`;
+        const at = `${where}${r.where ? `, ${r.where}` : ""}${r.edge ? ` · ${r.edge}` : ""}`;
         marks.push({ p: r.pos, name: r.name, color: r.color, behind: false,
                      title: `${r.name} · sol ${r.sol} · ${at} · open the raw images of sol ${r.sol}`, act: open(r.name, `${r.name}'s raw images of sol ${r.sol}`) });
       }
       if (sc.mro) {
-        const behind = hidden(sc.mro.pos), alt = `${sc.mro.alt.toFixed(0)} km altitude (|r| − 3389.5 km)${sc.mro.predicted ? ", predicted" : ""}`;
+        const behind = hidden(sc.mro.pos), alt = `${sc.mro.alt.toFixed(0)} km altitude (|r| − 3389.5 km)${sc.mro.said ? `, ${sc.mro.said.tag}` : ""}`;
         marks.push({ p: sc.mro.pos, name: "MRO", color: MC.mro, behind, title: behind ? `MRO (behind Mars) · ${alt}` : `MRO · ${alt} · open the HiRISE images it took this UTC day`,
                      act: behind ? null : open("MRO", "the HiRISE images MRO took this UTC day") });
       }
@@ -2624,17 +2625,14 @@
       let mv;
       if (sc.maven) mv = `<p style="color:${rgba(MC.maven)}" title="${sc.maven.alt != null ? "SPICE's altitude above the areoid, from MAVEN's key parameters." : "The distance from Mars's center less the 3389.5-km mean radius."} Click MAVEN for its data.">MAVEN ${sc.maven.alt != null ? `${sc.maven.alt.toFixed(0)} km above the areoid` : `${(sc.maven.r - MV.RM).toFixed(0)} km altitude (|r| − 3389.5 km)`}</p>`;
       else mv = `<p class="jc-d">${sc.mavenNote || ""}</p>`;
-      if (sc.mro && sc.mro.predicted) mv += `<p class="jc-d" title="Horizons carries MRO Navigation's planning prediction past its latest orbit fit.">MRO's orbit at this moment is JPL's prediction.</p>`;
+      if (sc.mro && sc.mro.said) mv += `<p class="jc-d" title="${sc.mro.said.tip}">${sc.mro.said.card}</p>`;
       else if (!sc.mro && sc.mroNote) mv += `<p class="jc-d">${sc.mroNote}</p>`;
       if (sc.tianwen) mv += `<p style="color:${rgba(MC.tw)}" title="The distance from Mars's center less the 3389.5-km mean radius. The orbit is derived for this page from the positions in the Tianwen-1/MOMAG team's data files (University of Science and Technology of China). It is not the team's product.">Tianwen-1 ${Math.round(sc.tianwen.alt).toLocaleString("en-US")} km altitude (|r| − 3389.5 km), from MOMAG data (USTC)${sc.tianwen.off ? `. ${sc.tianwen.off[0].toUpperCase()}${sc.tianwen.off.slice(1)}.` : ""}</p>`;
       else if (sc.tianwenNote) mv += `<p class="jc-d">${sc.tianwenNote}</p>`;
-      // a rover whose route (NASA's MMGIS traverse) is not in yet, or did not come
-      for (const [route, one, two] of [["loading", (n) => `Loading ${n}'s route. Until then it is drawn at its landing site.`, "Loading the rovers' routes. Until then they are drawn at their landing sites."],
-                                       ["failed", (n) => `${n}'s route could not be loaded. It is drawn at its landing site.`, "The rovers' routes could not be loaded. They are drawn at their landing sites."],
-                                       ["empty", (n) => `${n}'s route file has no positions. It is drawn at its landing site.`, "The rovers' route files have no positions. They are drawn at their landing sites."]]) {
-        const list = sc.rovers.filter(r => r.route === route);
-        if (list.length) mv += `<p class="jc-d">${list.length > 1 ? two : one(list[0].name)}</p>`;
-      }
+      // a rover whose route (NASA's MMGIS traverse) is not in yet, and what is wrong with one, each in its own line
+      const coming = sc.rovers.filter(r => r.route === "loading");
+      if (coming.length) mv += `<p class="jc-d">${coming.length > 1 ? "Loading the rovers' routes. Until then they are drawn at their landing sites." : `Loading ${coming[0].name}'s route. Until then it is drawn at its landing site.`}</p>`;
+      for (const r of sc.rovers) if (r.trouble) mv += `<p class="jc-d">${r.trouble}</p>`;
       if (marsFailed) mv += `<p class="jc-d">Phobos and Deimos could not be loaded.</p>`;
       else if (cov && !sc.moonsCovered) mv += `<p class="jc-d">The page's Phobos and Deimos table runs from ${new Date(cov[0]).toISOString().slice(0, 10)} to ${new Date(cov[1]).toISOString().slice(0, 10)}.</p>`;
       set(".jc-m", mv);

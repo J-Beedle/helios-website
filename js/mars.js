@@ -20,10 +20,12 @@
    values: Phobos within 0.4 km, Deimos within 0.2 km. JPL's published mean elements were not used: Helios's docs/MARS.md
    found them too coarse to place Phobos (a four-digit period drifts by whole orbits). MAVEN: SPICE positions in MSO from
    MAVEN's in-situ key parameters on CDAWeb (MVN_INSITU_KP-4SEC), fetched by the page for its own hours. MRO: Horizons
-   states every 6 hours in assets/data/mro/ (tools/mro_data.js), flown between as the moons are. Tianwen-1: Horizons has
+   states every 6 hours in assets/data/mro/ (tools/mro_data.js), flown between as the moons are; what is drawn says where
+   it rests on a prediction (mroStatus). Tianwen-1: Horizons has
    none, and its public positions come in the Tianwen-1/MOMAG team's data files (USTC), which send no cross-origin header;
    assets/data/tianwen1/ (tools/tianwen_data.js) holds one orbit per day derived from them. The rovers: the last
-   localization at or before the sol, from NASA's MMGIS traverse files, fetched by the page. */
+   localization at or before the sol, from NASA's MMGIS traverse files, fetched by the page: a route that is held is not
+   given up for a worse one until that has come for a day, and what is wrong with it is said (TR). */
 (function () {
   "use strict";
   const DEG = Math.PI / 180, TAU = 2 * Math.PI;
@@ -474,8 +476,10 @@
   // ───────────────────────── MRO: Horizons states every 6 hours, bundled, flown between ─────────────────────────
   // assets/data/mro/ (tools/mro_data.js): one file a year, read when the page's moment needs it. Between two states 6 h
   // apart, MRO is flown from each under Mars's gravity to degree 4 and the Sun, and the two flights are blended (a
-  // smoothstep in time): within 3 km of Horizons' 5-minute states on the seven days tools/mars_check.js holds, under a
-  // pixel at any zoom. Past MRO Navigation's latest fit (index.json's predictedAfter) the states are its prediction.
+  // smoothstep in time). That is within 3 km of Horizons' own 5-minute states on the seven days tools/mars_check.js holds,
+  // under a pixel at any zoom. The 3 km say how well the page flies between the states it was given, not how well MRO's
+  // orbit is known. Past MRO Navigation's latest fit (index.json's predictedAfter) the states are its prediction, and a
+  // later table moves them: 2026-12-21's were up to 23 km from 2026-12-25's. How far off a prediction is, is not known here.
   // Helios asks Horizons for 10-minute states instead (MarsSystemClient.mro); a page cannot.
   const MRO_ARRIVED = Date.UTC(2006, 2, 10, 21, 24);     // Mars orbit insertion, 2006-03-10 21:24 UTC (NASA)
   const MRO_STEP = 6 * 3600e3, MRO_NODE = 120, MRO_SPAN = 6 * 3600, MRO_H = 20;
@@ -483,13 +487,14 @@
   // who is told when a table or a traverse arrives (the view and any open Mars window)
   const LISTEN = new Set(), changed = () => { for (const f of LISTEN) f(); };
   const indexOf = (d) => ({ first: Date.parse(d.first.replace(" ", "T") + "Z"), last: Date.parse(d.last.replace(" ", "T") + "Z"),
-                            predicted: d.predictedAfter ? Date.parse(d.predictedAfter + "T00:00Z") : null, years: d.years });
-  /** Reads assets/data/mro/index.json once, from `base` (the folder's URL, ending in "/"); onChange's listeners hear
-   *  when each table arrives. */
+                            predicted: d.predictedAfter ? Date.parse(d.predictedAfter + "T00:00Z") : null, years: d.years,
+                            read: d.read || null, digests: d.digests || {} });
+  /** Reads assets/data/mro/index.json once, from `base` (the folder's URL, ending in "/"), asking the server whether the
+   *  browser's copy still holds; onChange's listeners hear when each table arrives. */
   function loadMro(base) {
     if (MR.state !== "idle" || !base) return;
     MR.base = base; MR.state = "loading";
-    fetch(`${base}index.json`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    fetch(`${base}index.json`, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => { MR.index = indexOf(d); MR.state = "ready"; })
       .catch(() => { MR.state = "failed"; })
       .then(changed);
@@ -500,8 +505,9 @@
     if (Y && Y.s) return Y;
     if (!Y && MR.index && MR.base && MR.index.years.includes(y)) {
       MR.years[y] = { loading: true };
-      // the table's end in the address: a refreshed table is fetched afresh, not taken from the browser's cache
-      fetch(`${MR.base}${y}.json?v=${MR.index.last / 3600e3}`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      // the file's digest in its address: a table that was read again is fetched afresh, not taken from the browser's cache,
+      // also where it ends on the same day as before. (An index without digests: the table's end.)
+      fetch(`${MR.base}${y}.json?v=${MR.index.digests[y] || MR.index.last / 3600e3}`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
         .then((d) => { MR.years[y] = { ms0: jdMs(d.jd0), step: d.step * 864e5, s: d.s }; MR.tracks = []; })
         .catch(() => { MR.years[y] = { failed: true }; })
         .then(changed);
@@ -556,6 +562,26 @@
     if (k < 0 || f > L.count - 1) return null;
     const a = 6 * k, b = a + 6;
     return hermite([S[a], S[a + 1], S[a + 2]], [S[a + 3], S[a + 4], S[a + 5]], [S[b], S[b + 1], S[b + 2]], [S[b + 3], S[b + 4], S[b + 5]], MRO_NODE, f - k);
+  }
+  /** What MRO's position at ms rests on, by the 6-hour states it is computed from (at a state's own second, that one):
+   *  "fit", before the prediction starts; "prediction", at or after it; "mixed", from one of each; "unknown", when the
+   *  table names no start inside itself. Horizons gives the start as a day: the whole day counts as predicted. Null
+   *  outside the table. */
+  function mroStatus(ms) {
+    const I = MR.index;
+    if (!I || !(ms >= I.first && ms <= I.last)) return null;
+    const cut = I.predicted, t = Math.round(ms / 1000) * 1000, a = Math.floor(t / MRO_STEP) * MRO_STEP, b = t === a ? a : a + MRO_STEP;
+    if (!(cut >= I.first && cut <= I.last)) return "unknown";
+    return b < cut ? "fit" : a < cut ? "mixed" : "prediction";
+  }
+  /** The same in words, for the marker and the window (tag), the card, and their tooltips (tip); null for a fit. */
+  function mroSaid(ms) {
+    const S = { mixed: ["partly predicted", "MRO's orbit in these six hours is partly JPL's prediction."],
+                prediction: ["predicted", "MRO's orbit at this moment is JPL's prediction."],
+                unknown: ["prediction status unknown", "The page's MRO table does not say where JPL's prediction starts."] }[mroStatus(ms)];
+    if (!S) return null;
+    const I = MR.index, day = mroStatus(ms) === "unknown" ? null : new Date(I.predicted).toISOString().slice(0, 10);
+    return { tag: S[0], card: S[1], tip: [day && `JPL's prediction starts on ${day}.`, I.read && `The page's table was read from JPL Horizons on ${I.read}.`, "How far off a prediction is, is not known."].filter(Boolean).join(" ") };
   }
   /** Why MRO is not drawn at ms, in a sentence; null while it is. */
   function mroAbsence(ms) {
@@ -684,12 +710,14 @@
   /** Mars Sol Date at a UT instant (Allison & McEwen 2000, Planet. Space Sci. 48, 215: Mars24, eqs. C-2 and C-3). */
   const msd = (ms) => ((ms + ttMinusUtc(ms) * 1000) / 864e5 + 2440587.5 - 2405522.0028779) / 1.0274912517;
   // touchdown (spacecraft event time, UTC: sol 0 of each mission clock) and the landing site's east longitude (the
-  // clock's LMST meridian), NASA's MMGIS traverse, and the colors Helios draws them in (MarsScene.roverColor)
+  // clock's LMST meridian), NASA's MMGIS traverse, and the colors Helios draws them in (MarsScene.roverColor). known: the
+  // first and last sol and the number of positions of NASA's file when it was read for this version; a first load that
+  // brings less came incomplete
   const ROVERS = {
     perseverance: { key: "perseverance", name: "Perseverance", site: "Jezero crater", landing: Date.UTC(2021, 1, 18, 20, 43, 49), lon: 77.4508, lat: 18.4446, color: 0x5CE1E6,
-                    traverse: "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints.json" },
+                    traverse: "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints.json", known: { first: 13, last: 2072, n: 712, read: "2026-12-25" } },
     curiosity: { key: "curiosity", name: "Curiosity", site: "Gale crater", landing: Date.UTC(2012, 7, 6, 5, 17, 57), lon: 137.4417, lat: -4.5895, color: 0xFFC061,
-                 traverse: "https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints.json" },
+                 traverse: "https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints.json", known: { first: 3, last: 5109, n: 1400, read: "2026-12-25" } },
   };
   const localMsd = (ms, lon) => msd(ms) + lon / 360;
   /** The rover's mission sol at ms; null before landing. */
@@ -703,39 +731,126 @@
     const x = localMsd(ms, ROVERS[key].lon), h = (x - Math.floor(x)) * 24;
     return `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h * 60) % 60)).padStart(2, "0")}`;
   }
-  const TR = { perseverance: { state: "idle", w: [] }, curiosity: { state: "idle", w: [] } };
+  // Each rover's route, two things apart. held: the route in use, { w (its positions), bad (rows without a usable one), at
+  // (when it was fetched, ms), from ("net", or "copy": kept in this browser), whole (false for a part) }. state: how the
+  // last request went, "idle", "loading", "good", "failed", "empty" or "incomplete"; trouble: what was wrong with the last
+  // one that brought no good route, until one does; next: when it may be asked for again; odd: the last file that lacked
+  // something, to know it by if it comes again; most: the first and last sol and the number of positions of the last whole
+  // route, null before there is one (then ROVERS' known)
+  const newRoute = () => ({ held: null, state: "idle", trouble: null, next: 0, fails: 0, odd: null, most: null, clock: 0 });
+  const TR = { perseverance: newRoute(), curiosity: newRoute() };
   /** Parses an MMGIS waypoints file: each localization's sol, planetocentric latitude, east longitude and distance driven
    *  so far (m), by sol. A localization made in mid-drive has 0 for the distance: null, once the rover has driven. */
   const parseTraverse = (d) => (d && Array.isArray(d.features) ? d.features : []).map(x => x && x.properties)
     .filter(p => p && Number.isFinite(p.sol) && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90)
     .map(p => ({ sol: p.sol, lat: p.lat, lon: p.lon, dist: Number.isFinite(p.dist_total_m) ? p.dist_total_m : null })).sort((a, b) => a.sol - b.sol)
     .map((p, i, all) => (p.dist === 0 && all.slice(0, i).some(q => q.dist > 0) ? { ...p, dist: null } : p));
-  /** The traverses of `keys` (both unless given), once a visit, through `fetcher(url, label, { again, worth })` → the
-   *  parsed JSON; onChange's listeners hear when each is in. One that failed or came with no localization ("none") is
-   *  asked for again after a minute, and the browser does not keep the latter (`worth`); with `again` (a window's ↻) any
-   *  that is not loading is asked for at once, past the browser's kept copy. */
+  const MINUTE = 60e3, DAY = 864e5, WAITS = [1, 2, 4, 8, 16, 30];
+  /** What an answer is worth, against the route that is held and the last whole one or, before there is one, what NASA's
+   *  file had when this version was made. A route only grows: a file with fewer positions, without sols that are held, or a
+   *  part of one (HTTP 206) is "incomplete" and not taken; where nothing is held it is, as a part. Where the same file comes
+   *  for a day, NASA may have withdrawn something: it is taken then, still as a part, so that what is missing is said and
+   *  the file asked for on. One that reaches as far, with as many positions, and only lacks `lost` of the sols that are
+   *  held waits the same day and is whole then. Corrected positions of the same sols are taken. */
+  function judge(k, d, { from, at, status }) {
+    if (!d || !Array.isArray(d.features)) throw new SyntaxError("no list of positions in it");
+    const T = TR[k], H = T.held, most = T.most || ROVERS[k].known, w = parseTraverse(d), bad = d.features.length - w.length;
+    if (!w.length) return { state: "empty", bad };
+    const sols = new Set(w.map(p => p.sol)), print = JSON.stringify(w), part = status === 206, lost = H ? new Set(H.w.map(p => p.sol).filter(s => !sols.has(s))).size : 0;
+    const short = w[0].sol > most.first || w[w.length - 1].sol < most.last || w.length < most.n, stays = !!T.odd && T.odd.print === print && at - T.odd.at >= DAY;
+    const whole = !part && !short && (!lost || !H.whole || stays);
+    return { state: whole ? "good" : "incomplete", print, lost: part || short ? 0 : lost, route: whole || !H || (!part && (stays || (!lost && w.length >= H.w.length))) ? { w, bad, at, from, whole } : null };
+  }
+  const reach = (w) => ({ first: w[0].sol, last: w[w.length - 1].sol, n: w.length });
+  /** Why a request failed, in a word or two. */
+  const failure = (e) => { const m = /^HTTP \d{3}/.exec((e && e.message) || ""); return m ? m[0] : e && e.name === "SyntaxError" ? "unusable answer" : "no answer"; };
+  async function askRoute(k, fetcher, again) {
+    const T = TR[k], R = ROVERS[k], repeat = !again && !!T.trouble;
+    let past = again || !!T.trouble || !!T.held, J;          // past this browser's own copy: all but a visit's first request
+    T.state = "loading"; changed();
+    for (;;) {
+      let got = { from: "net", at: null, status: 200 }, last = null;
+      const weigh = (d) => { if (!last || last.d !== d) last = { d, J: judge(k, d, { ...got, at: got.at ?? Date.now() }) }; return last.J; };
+      try {
+        // the server is asked whether the browser's HTTP copy holds; after trouble, for the file itself. One try where the
+        // next follows in its time
+        J = weigh(await fetcher(R.traverse, `${R.name}'s traverse (NASA MMGIS)`, { again: past, cache: T.trouble ? "reload" : "no-cache", tries: repeat ? 1 : 4,
+          heard: (g) => { got = g; }, worth: (d) => weigh(d).state === "good" }));
+      } catch (e) { J = { state: "failed", why: failure(e) }; }
+      if (J.route) T.held = J.route;
+      if (J.state === "good") T.most = reach(T.held.w);      // also of a copy from this browser: it may reach past `known`
+      if (J.state === "incomplete" && !(T.odd && T.odd.print === J.print)) T.odd = { print: J.print, at: got.at ?? Date.now() };
+      if (got.from !== "copy" || (J.state === "good" && Date.now() - got.at < DAY)) break;
+      past = true; changed();                                // a copy older than a day, or a part: in use while the net is asked
+    }
+    T.state = J.state;
+    if (J.state === "good") Object.assign(T, { trouble: null, odd: null, fails: 0, next: T.held.at + DAY });
+    else {
+      T.trouble = { state: J.state, why: J.why || null, bad: J.bad || 0, lost: J.lost || 0, at: Date.now(), taken: !!J.route };
+      T.fails = again ? 1 : T.fails + 1; T.next = Date.now() + WAITS[Math.min(T.fails, WAITS.length) - 1] * MINUTE;
+      watch(k);
+    }
+    changed();
+  }
+  /** While something is wrong with a rover's route: a look every minute whether it is time to ask again. The listeners
+   *  hear it as any change, and those that show the rover ask (loadTraverses). */
+  function watch(k) {
+    const T = TR[k];
+    clearTimeout(T.clock);
+    T.clock = setTimeout(() => {
+      if (!T.trouble || T.state === "loading") return;
+      if (Date.now() >= T.next - 50) { T.next = Math.min(T.next, Date.now()); changed(); }
+      if (T.state !== "loading") watch(k);
+    }, MINUTE);
+  }
+  /** The traverses of `keys` (both unless given), through `fetcher(url, label, options)` → the parsed JSON (hso-live.js's
+   *  json); onChange's listeners hear when a request starts and when it ends. Asked for once, then again when the route is a
+   *  day old; after a request that failed, or brought no positions or not all of them, after a minute, then 2, 4, 8, 16 and
+   *  every 30. With `again` (a window's ↻) at once. A request that is under way is not doubled. */
   function loadTraverses(fetcher, { keys = Object.keys(ROVERS), again = false } = {}) {
     if (typeof fetcher !== "function") return;
-    for (const k of keys) {
-      if ((TR[k].state === "failed" || TR[k].state === "none") && (again || Date.now() - TR[k].at > 60e3)) TR[k].state = "idle";
-      if (again && TR[k].state === "ready") TR[k].state = "idle";
-      if (TR[k].state !== "idle") continue;
-      TR[k].state = "loading";
-      fetcher(ROVERS[k].traverse, `${ROVERS[k].name}'s traverse (NASA MMGIS)`, { again, worth: (d) => parseTraverse(d).length > 0 }).then((d) => {
-        const w = parseTraverse(d);
-        if (w.length || !TR[k].w.length) TR[k].w = w;    // an empty answer to ↻ leaves the traverse already in
-        TR[k].state = TR[k].w.length ? "ready" : "none"; TR[k].at = Date.now();
-      }).catch(() => { TR[k].state = "failed"; TR[k].at = Date.now(); }).then(changed);
-    }
+    for (const k of keys) if (TR[k].state !== "loading" && (again || Date.now() >= TR[k].next)) askRoute(k, fetcher, again);
   }
-  /** Where the rover was on sol s: its last localization at or before it, and before the first (Perseverance's is sol 13,
-   *  Curiosity's sol 3) its landing site. Null while the traverse is not in. */
+  /** What the page has of a rover's route, for the marker, the card and the window: held (n positions from sol first to
+   *  last, and as in TR) or null; ask, how the last request went; and in words, trouble: what is wrong, a sentence (`who`:
+   *  "Its" in the rover's own window), or null; short: the same for the window's line, a list of facts; about: what is held, and when it was fetched where trouble does not say it. */
+  function route(k, who = `${ROVERS[k].name}'s`) {
+    const T = TR[k], H = T.held, X = T.trouble, held = H && { ...reach(H.w), bad: H.bad, at: H.at, from: H.from, whole: H.whole };
+    // when it was fetched: always with the date, since the card and the window stand under the moment shown
+    const day = held && new Date(H.at).toISOString().slice(0, 10), clock = held && `${new Date(H.at).toISOString().slice(11, 16)} UTC`, most = T.most || ROVERS[k].known;
+    const none = X && X.state === "empty" ? `${X.bad ? "no usable" : "no"} positions` : null, lost = X && X.lost ? (X.lost > 1 ? `${X.lost} sols` : "a sol") : null;
+    let trouble = null, short = [];
+    if (X && held) {
+      trouble = `${who} ${lost ? `new route file lacks ${lost} that the page has` : `route ${{ failed: `could not be loaded again (${X.why})`, empty: `came without ${X.bad ? "usable " : ""}positions`, incomplete: "came incomplete" }[X.state]}`}. ` +
+        (!X.taken ? `The ${H.whole ? "" : "incomplete "}one fetched on ${day} at ${clock} is shown.` : held.last < most.last ? `It now ends on sol ${held.last}. It ended on sol ${most.last} before.` : "The part that came is shown.");
+      short = X.taken ? ["incomplete route"] : [`${H.whole ? "" : "incomplete "}route fetched ${day} ${clock}`, `not renewed (${X.why || none || (lost ? `${lost} missing` : "incomplete")})`];
+    } else if (X && T.state !== "loading") {
+      const what = `route ${none ? `file has ${none}` : `could not be loaded (${X.why})`}`;
+      trouble = `${who} ${what}. It is drawn at its landing site.`; short = [`Its ${what}`];
+    }
+    const about = held && [`The route has ${held.n.toLocaleString("en-US")} positions, from sol ${held.first} to sol ${held.last}.`, X && !X.taken ? null : `It was fetched on ${day} at ${clock}${held.from === "copy" ? " and kept in this browser" : ""}.`,
+      held.bad ? `${held.bad} ${held.bad > 1 ? "rows of the file have" : "row of the file has"} no usable position.` : null].filter(Boolean).join(" ");
+    return { held, ask: { state: T.state, why: X ? X.why : null, at: X ? X.at : H ? H.at : null }, trouble, short, about };
+  }
+  /** Where the rover was on sol s: its last localization at or before it. Before the first of the whole route
+   *  (Perseverance's is sol 13, Curiosity's sol 3), its landing site; before the first of a part that starts later, that
+   *  part's first (`ahead`). Null while no route is held. */
   function waypoint(key, s) {
-    const w = TR[key].w, R = ROVERS[key];
-    if (w.length && s >= 0 && s < w[0].sol) return { sol: 0, lat: R.lat, lon: R.lon, dist: null, landing: true };
+    const R = ROVERS[key], w = TR[key].held ? TR[key].held.w : [];
+    if (w.length && s >= 0 && s < w[0].sol) return s < R.known.first ? { sol: 0, lat: R.lat, lon: R.lon, dist: null, landing: true } : { ...w[0], dist: null, ahead: true };
     let lo = 0, hi = w.length - 1, best = null;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (w[m].sol <= s) { best = w[m]; lo = m + 1; } else hi = m - 1; }
     return best;
+  }
+  /** What to say of that place on sol s: where it comes from, and the end of the route when s lies past it; null each
+   *  where there is nothing to say. */
+  function placeWords(key, s) {
+    const at = waypoint(key, s), H = TR[key].held, T = TR[key];
+    if (!at) return { where: `its landing site (${T.state !== "loading" && T.trouble ? (T.trouble.state === "failed" ? "its route could not be loaded" : `its route file has no ${T.trouble.bad ? "usable " : ""}positions`) : "its route is loading"})`, edge: null };
+    if (at.landing) return { where: "its landing site", edge: null };
+    if (at.ahead) return { where: `localized on sol ${at.sol}`, edge: `the route file starts on sol ${at.sol}` };
+    const end = H.w[H.w.length - 1].sol;
+    return { where: at.sol < s ? `last localized on sol ${at.sol}` : null, edge: s > end ? `the route file ends on sol ${end}` : null };
   }
   /** A point on the sphere at planetocentric latitude and east longitude (degrees), in MSO R_M through bodyToMso. */
   const surface = (b2m, lat, lon) => { const la = lat * DEG, lo = lon * DEG; return apply(b2m, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]); };
@@ -755,21 +870,22 @@
       moons.push({ key: m, name: MOON[m].name, pos: st ? toMso(st.r) : null, km: st ? len(st.r) : null, orbit: st ? ellipse(st.r, st.v).map(toMso) : [] });
     }
     const mv = maven(ms), earth = earthFromMars(ms), au = len(earth), ss = subsolar(ms), mo = mro(ms), tw = tianwen(ms);
-    // each rover where its traverse puts it on its sol at ms, none before landing. While its traverse is not in, at its
-    // landing site (both rovers have stayed within 15 km of theirs, 0.005 R_M), with `route` saying so: "loading", "failed", or "empty" for a file with no
-    // localization in it
+    // each rover where its traverse puts it on its sol at ms, none before landing. While no route is held, at its landing
+    // site (both rovers have stayed within 15 km of theirs, 0.005 R_M), with `route` saying so: "loading", "failed", or
+    // "empty" for a file with no localization in it. where, edge and trouble: what to say of it (placeWords, route)
     const rovers = [];
     for (const k of Object.keys(ROVERS)) {
       const R = ROVERS[k], s = sol(k, ms), at = s == null ? null : waypoint(k, s);
       if (s == null) continue;
       const w = at || { sol: 0, lat: R.lat, lon: R.lon, dist: null, landing: true };
-      rovers.push({ key: k, name: R.name, color: R.color, sol: s, wp: w, pos: surface(b2m, w.lat, w.lon), route: at ? "ready" : ({ failed: "failed", none: "empty" })[TR[k].state] || "loading" });
+      rovers.push({ key: k, name: R.name, color: R.color, sol: s, wp: w, pos: surface(b2m, w.lat, w.lon), route: at ? "ready" : TR[k].state === "failed" || TR[k].state === "empty" ? TR[k].state : "loading",
+                    ...placeWords(k, s), trouble: route(k).trouble });
     }
     return {
       ms, model, mso: F, bodyToMso: b2m, bs: WIRES.bs, mpb: WIRES.mpb, sheathMid: WIRES.mid, fade: FADE,
       standoff: { bs: standoff(model.bs), mpb: standoff(model.mpb) }, moons, moonsCovered: !!(DATA && local(ms) && Object.keys(LOCAL.tracks).length),
       maven: mv ? { pos: scl(mv.pos, 1 / RM), alt: mv.alt, r: len(mv.pos) } : null, mavenOrbit: mavenOrbit(ms), mavenNote: mavenAbsence(ms),
-      mro: mo ? { pos: toMso(mo.r), r: len(mo.r), alt: len(mo.r) - RM, predicted: !!(MR.index && MR.index.predicted && ms >= MR.index.predicted) } : null,
+      mro: mo ? { pos: toMso(mo.r), r: len(mo.r), alt: len(mo.r) - RM, status: mroStatus(ms), said: mroSaid(ms), predicted: mroStatus(ms) === "prediction" } : null,
       mroOrbit: mo ? ellipse(mo.r, mo.v).map(toMso) : [], mroNote: mo ? null : mroAbsence(ms), rovers,
       tianwen: tw ? { pos: toMso(tw.r), r: len(tw.r), alt: len(tw.r) - RM, off: tianwenOff(ms) } : null, tianwenOrbit: tw ? ellipse(tw.r, tw.v).map(toMso) : [], tianwenNote: tw ? null : tianwenAbsence(ms),
       subsolar: ss, ls: solarLongitude(ms), sunDistance: sunDistance(ms), earthDistance: au, earthDir: scl(components(F, earth), 1 / au),
@@ -783,7 +899,7 @@
     const r = len(st.r), energy = dot(st.v, st.v) / 2 - MU / r, h = cross(st.r, st.v), pole = body(ms).z;
     const a = energy < 0 ? -MU / (2 * energy) : null;
     return { alt: r - RM, period: a ? TAU * Math.sqrt(a ** 3 / MU) / 60 : null, incl: Math.acos(clamp(dot(h, pole) / len(h), -1, 1)) / DEG,
-             predicted: !!(MR.index && MR.index.predicted && ms >= MR.index.predicted) };
+             status: mroStatus(ms), said: mroSaid(ms), predicted: mroStatus(ms) === "prediction" };
   }
 
   const api = {
@@ -796,10 +912,11 @@
      *  from t) under Mars's gravity to degree 4 and the Sun, in steps of at most h s (tools/tianwen_data.js). */
     fly: (y, t, times, h = 60) => flyThrough(y, t, times, spin(t), h),
     loadMaven, maven, mavenOrbit, mavenAbsence, get mavenState() { return MV.state; }, get mavenPeriod() { return MV.period; },
-    loadMro, mro, mroAbsence, mroOrbitInfo, get mroState() { return MR.state; }, get mroIndex() { return MR.index; },
+    loadMro, mro, mroStatus, mroAbsence, mroOrbitInfo, get mroState() { return MR.state; }, get mroIndex() { return MR.index; },
     loadTianwen, tianwen, tianwenAbsence, tianwenOff, get tianwenIndex() { return TW.index; }, get tianwenYears() { return TW.years; },
-    msd, sol, lmst, loadTraverses, waypoint, parseTraverse, surface, traverseState: (k) => TR[k].state,
-    /** fn is called whenever MRO's or Tianwen-1's table or a rover's traverse arrives; offChange(fn) stops it. */
+    msd, sol, lmst, loadTraverses, route, waypoint, placeWords, parseTraverse, surface, traverseState: (k) => TR[k].state,
+    /** fn is called whenever MRO's or Tianwen-1's table arrives, and when a request for a rover's traverse starts, ends or
+     *  is due again; offChange(fn) stops it. */
     onChange: (fn) => LISTEN.add(fn), offChange: (fn) => LISTEN.delete(fn),
     scene,
     /** For tests: the tables, handed in (MRO's index as index.json holds it, and its years by number). */
@@ -808,7 +925,7 @@
     /** For tests: the acceleration (km/s²) of a state y at ms, under every force the flights use. */
     accel: (y, ms) => rate(y, ms, spin(ms)).slice(3),
     useTianwen(index, years) { TW.index = twIndex(index); TW.state = "ready"; TW.base = null; TW.tracks = []; TW.years = {}; for (const [y, d] of Object.entries(years)) TW.years[y] = twTable(d); },
-    useTraverse(k, d) { TR[k].w = parseTraverse(d); TR[k].state = "ready"; },
+    useTraverse(k, d) { const w = parseTraverse(d); clearTimeout(TR[k].clock); TR[k] = { ...newRoute(), held: { w, bad: d.features.length - w.length, at: Date.now(), from: "net", whole: true }, state: "good", next: Date.now() + DAY }; },
   };
   (typeof window !== "undefined" ? window : globalThis).Mars = api;
 })();
