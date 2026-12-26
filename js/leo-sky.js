@@ -1108,7 +1108,7 @@
           const share = sureOf * (kind === "either" ? 1 : 1 - open);
           if (!unit || !dark || !d || !(share > 0) || !(colorNet(n) || ((n === "rego" || scale && scale.age < 100) && night > 0))) return null;
           const most = mostOf(), added = L.shine > 0.002 || L.sun > DUSK_ENDS;
-          const still = S.stillLight(dark, d, colorNet(n) ? S.colorHeld(dark, unit, most, looks, { added: added ? S.skyModel(unit, looks, L) : null, deep: () => (unjudged ? red : moonless > 0 ? moonless * S.redHeld(i.montage, minute, S.cameraSpec(n), i.lookup) : 0), black: cloud[k].known && S.blackSky(n, i.c.site) ? night * moonless : 0 }) : S.arcHeld(dark, most, n === "themis" ? i.lookup : null), share, colorNet(n) && moon ? S.rise(0.05, 0.2, L.shine) : 0);
+          const still = S.stillLight(dark, d, colorNet(n) ? S.colorHeld(dark, unit, most, looks, { added: added ? S.skyModel(unit, looks, L) : null, deep: () => (unjudged ? red : moonless > 0 ? moonless * S.redHeld(i.montage, minute, S.cameraSpec(n), i.lookup) : 0), black: cloud[k].known && S.blackSky(n, i.c.site) ? night * moonless : 0, tile: image }) : S.arcHeld(dark, most, n === "themis" ? i.lookup : null), share, colorNet(n) && moon ? S.rise(0.05, 0.2, L.shine) : 0);
           // (without a verdict it may be cloud that aurora lights from above; a camera's first minutes are told by the hour before)
           const by = still && unjudged ? S.wideShare(still, () => { const early = i.before && S.imagedMinutes(i.montage).length < 8; return S.starsAbout(early ? i.before : i.montage, early ? 59 : minute, S.cameraSpec(n), i.lookup, hourMs - (early ? HOUR : 0)); }) : 1;
           if (by < 1) for (let j = 0; j < still.light.length; j++) still.light[j] *= by;

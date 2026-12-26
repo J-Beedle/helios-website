@@ -161,6 +161,15 @@ function frame(net, site, ms, { per = 40, serial = null } = {}) {
       for (const [what, verdicts] of [["a clear verdict", clear], ["no verdict", null]]) for (const [when, on, near, off] of [["left", (m) => m < 57, 56, 57], ["is still to come", (m) => m > 2, 3, 1]]) {
         const see = await shot((x, y, m) => add(dark, on(m) ? arc(y) : [0, 0, 0]), { verdicts, code: "rabb" }), a = (await see(near - T)).at(0.05, -0.35), b = (await see(off - T)).at(0.05, -0.35);
         ok(a > 90 && b < 12, `${what}: a still arc at minute ${near} (${say(a)}), and at minute ${off}, when it ${when}, none (${say(b)} of 255)`); } }
+    { // over a sky that is dimly lit itself, too: in the arc's place the hour holds the arc's color, and the minute no more than that sky
+      const place = (s, m) => s(m - T).then((p) => p.at(0.05, -0.35)), haze = [["dim blue-green", [20, 26, 27]], ["gray", [28, 28, 28]], ["dim bluish", [33, 45, 42]]];
+      for (const [name, sky] of haze) for (const [what, verdicts] of [["a clear verdict", clear], ["no verdict", null]]) for (const [when, on, near, off] of [["left", (m) => m < 57, 56, 57], ["is still to come", (m) => m > 2, 3, 1]]) {
+        const see = await shot((x, y, m) => add(sky, on(m) ? of(1.4, arc(y)) : [0, 0, 0]), { verdicts, code: "gill" }), a = await place(see, near), b = await place(see, off), none = await place(await shot(() => sky, { verdicts, code: "gill" }), off);
+        ok(a > 60 && b < none + 8, `${what}, a ${name} sky: a still arc at minute ${near} (${say(a)}), and at minute ${off}, when it ${when}, no more than without it (${say(b)}, ${say(none)}; FSMI, 2021-11-04 06:57 UT)`); }
+      const red = await shot((x, y, m) => add([26, 26, 28], m < 57 ? of(bell(y + 0.35, 0.2), [90, 14, 20]) : [0, 0, 0]), { code: "gill" }), r0 = await place(red, 56), r1 = await place(red, 57); ok(r0 > 40 && r1 < 8, `deep red that has left a gray sky is not drawn either (${say(r0)}, then ${say(r1)})`);
+      // and what is still there stays: an arc at half its light, and one with light of another color moving over it
+      const half = await shot((x, y, m) => add([20, 26, 27], of(m < 56 ? 1.4 : 0.7, arc(y))), { code: "gill" }), whole = await place(half, 50), left = await place(half, 57); ok(left > 0.4 * whole, `a still arc that is down to half its light is drawn as that (${say(whole)}, then ${say(left)})`);
+      const over = await shot((x, y, m) => add(dark, arc(y), m === 57 ? of(bell(y + 0.35, 0.2), [70, 20, 40]) : [0, 0, 0]), { code: "gill" }), before = await place(over, 50), under = await place(over, 57); ok(under > before, `and one is not lost where red light comes over it (${say(before)}, then ${say(under)})`); }
     { // deep red that stands still, with and without the verdict of clear
       const red = (x, y) => add(dark, of(bell(y + 0.2, 0.3), [90, 16, 22])), a = await one(red, { code: "gill" }), b = await one(red, { verdicts: clear, code: "gill" }); ok(a.at(0, -0.2) > 40 && b.at(0, -0.2) > 0.8 * a.at(0, -0.2), `deep red is there without a verdict (${say(a.at(0, -0.2))}), and does not go when the sky is called clear (${say(b.at(0, -0.2))})`); }
     { // gray pictures: an arc by its shape

@@ -1699,9 +1699,13 @@
    *  HELD_HUE: `from`: how bright (of 255), `red`, `blue`: green over red and over blue, `deep`: red over green, `base`: taken off SMILE's red.
    *  Under the Moon and in twilight what is left over their own light has a chance color: the model is off by a third and more from camera to camera, and a sky close to white
    *  has none to read (blue, orange, red and white patches: GILL, 2025-03-13 07:10 UT, before these limits). So there the light has to be green twice, over what they add by the
-   *  model and over the most that such a sky holds, and it counts less where the darkest of the level's three channels nears `white`. */
+   *  model and over the most that such a sky holds, and it counts less where the darkest of the level's three channels nears `white`.
+   *  And the minute has to hold it. An arc that has left, or is still to come, is in the level all the same, and in its place the sky's own dim light was drawn, in the arc's shape
+   *  (a made-up arc in FSMI's hour of 2021-11-04 06 UT: 92 of 255 at minute 57, and 2 without the arc). So where the minute's own tile has less of that color than `there` of the
+   *  level's, what it has must be aurora's color itself. `own` is taken off SMILE's red there, and is more than `base`: in black skies its cameras hold 0 to 11 codes of red, by site
+   *  and night, and with `base` dim aurora of the minute itself passed for red and went (RABB, 2026-10-12 06:18 UT: 12/7/1). */
   const HELD_DARK = Object.freeze({ color: Object.freeze([4, 4, 4]), smile: Object.freeze([14, 4, 4]) });
-  const HELD_HUE = Object.freeze({ from: [2, 6], red: [1.1, 1.4], blue: [1.05, 1.3], deep: [1.8, 2.4], base: 5, white: [140, 200] });
+  const HELD_HUE = Object.freeze({ from: [2, 6], red: [1.1, 1.4], blue: [1.05, 1.3], deep: [1.8, 2.4], base: 5, white: [140, 200], there: [0.7, 0.9], own: 9 });
   /** The color cameras that are black on a clear night without a Moon: 0 codes of red, green and blue in the middle of their sky. (The others stand in or near
    *  a town. None of SMILE's: its cameras at LUCK and PINA hold 6 to 18 codes of red of their own where TREx RGB beside them holds 0 to 4, and the whole sky was drawn
    *  red: LUCK, 2026-01-20 08:43 UT.) `FILLED`: the share of the sky above 20° that has to be over half a dark sky's limit; a lamp and its glow on the horizon are less. */
@@ -1729,8 +1733,8 @@
   }
   /** `held` of a color level (`unit`: "color" or "smile"; `most`: its `skyMost` at `at`, its `looks`). `added`: what moonlight and twilight add (`skyModel`),
    *  or null. `deep`: how far deep red counts too (no Moon, and red light that is not a town's: `redHeld`). `black`: how far any color counts (`blackSky`, a
-   *  verdict of clear, no Moon and no twilight). */
-  function colorHeld(dark, unit, most, at, { added = null, deep = 0, black = 0 } = {}) {
+   *  verdict of clear, no Moon and no twilight). `tile`: the minute's own picture, which has to hold the light too. */
+  function colorHeld(dark, unit, most, at, { added = null, deep = 0, black = 0, tile = null } = {}) {
     const w = dark.width, h = dark.height, n = w * h, d = dark.rgba, own = SKY[unit].dark, low = HELD_DARK[unit], v = new Float32Array(3 * n), least = new Float32Array(3 * n);
     const sees = Uint8Array.from({ length: n }, (_, j) => (d[4 * j + 3] > 0 ? 1 : 0)), twice = smoother(w, h, sees), over = (a, b) => (b > 1e-6 ? a / b : a > 0 ? 9 : 0);
     let any = false;
@@ -1742,13 +1746,19 @@
     if (!any && !(black > 0)) return null;                   // (nothing to put back)
     const s = twice(v, 3), by = new Float32Array(n), past = () => { const a = new Float32Array(3 * n); for (let p = 0; p < n; p++) for (let q = 0; q < 3; q++) a[3 * p + q] = Math.max(0, d[4 * p + q] - least[3 * p + q]); return twice(a, 3); };
     let u = null;                                            // (what is over the most such a sky holds: worked out where there is a green over the model only)
+    let t = null; const shown = tile && tile.width === w && tile.height === h ? tile.rgba : null;       // (the minute's tile, taken as the level is: only where there is light to put back)
+    const minuteHas = () => { const a = new Float32Array(3 * n); for (let p = 0; p < n; p++) for (let q = 0; q < 3; q++) a[3 * p + q] = Math.max(0, shown[4 * p + q] - (added ? added[3 * p + q] : 0) - (low[q] > 4 ? HELD_HUE.own : 0)); return twice(a, 3); };
     let red1 = typeof deep === "function" ? null : deep;     // (asked for where there is deep red light only)
-    const [f0, f1] = HELD_HUE.from, [r0, r1] = HELD_HUE.red, [b0, b1] = HELD_HUE.blue, [d0, d1] = HELD_HUE.deep, [w0, w1] = HELD_HUE.white;
+    const [f0, f1] = HELD_HUE.from, [r0, r1] = HELD_HUE.red, [b0, b1] = HELD_HUE.blue, [d0, d1] = HELD_HUE.deep, [w0, w1] = HELD_HUE.white, [h0, h1] = HELD_HUE.there;
     const hue = (a, i) => { const g = a[3 * i + 1], x = rise(r0, r1, over(g, a[3 * i])); return x > 0 ? x * rise(b0, b1, over(g, a[3 * i + 2])) : 0; };
     for (let i = 0; i < n; i++) {
       const r = s[3 * i], g = s[3 * i + 1], most = Math.max(r, g); if (most <= f0) continue;
       let green = hue(s, i); if (green > 0 && added) green *= hue(u || (u = past()), i);
-      const crimson = rise(d0, d1, over(r, g)), sign = Math.max(green, crimson > 0 ? (red1 ?? (red1 = deep())) * crimson : 0);
+      const crimson = rise(d0, d1, over(r, g)), red = crimson > 0 ? (red1 ?? (red1 = deep())) * crimson : 0; let sign = Math.max(green, red);
+      if (sign > 0 && shown) {
+        const c = 3 * i + (green >= red ? 1 : 0), there = rise(h0, h1, ((t || (t = minuteHas()))[c] + (green >= red || low[0] <= 4 ? 0 : HELD_HUE.own - HELD_HUE.base)) / s[c]);      // (SMILE's red: as much off both)
+        if (there < 1) sign = Math.min(sign, Math.max(there, rise(f0, f1, Math.max(t[3 * i], t[3 * i + 1])) * (green >= red ? hue(t, i) : rise(d0, d1, over(t[3 * i], t[3 * i + 1])))));
+      }
       if (sign > 0) by[i] = rise(f0, f1, most) * sign * (added ? 1 - rise(w0, w1, Math.min(d[4 * i], d[4 * i + 1], d[4 * i + 2])) : 1);
     }
     const held = twice(by, 1);                               // (no hard edge where the color turns)
