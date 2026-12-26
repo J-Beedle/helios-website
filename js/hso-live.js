@@ -1732,12 +1732,19 @@
    *   - Density and velocity are the definitive file's where it has a velocity. Where it has no record within three minutes they are the key parameters'
    *     solar-wind analyzer's: a record or two that it skips are no gap to fill (on 2017-09-11 the key parameters have false velocities in such places).
    *     Where neither has a velocity, the density is the hot-plasma analyzer's.
-   *   - Temperature is two thirds of the hot-plasma analyzer's mean energy, except where that analyzer does not resolve the ions: where the flow's energy
-   *     is above 12.5 times the mean energy (the wind), or where it reads above 5 times the definitive density (the wind, or penetrating radiation).
-   *     There it is the definitive file's. Slow magnetosheath meets the second test too, but there it is the solar-wind analyzer that misses the ions: it
-   *     had 0.19 times LEP's density, 2.1 times its speed and 0.16 times its temperature on 1997-01-10, the hot-plasma one 0.93 times the temperature. So
-   *     the test does not count where the hot-plasma analyzer sees a plasma of less than 700 eV that moves at less than 3/4 of the definitive speed. In
-   *     the wind that share is 0.85 to 1.03, and radiation reads 810 eV and more. All are medians of five records.
+   *   - Temperature is the definitive file's in the wind and two thirds of the hot-plasma analyzer's mean energy elsewhere. The wind is a narrow beam. The
+   *     solar-wind analyzer resolves it. The hot-plasma one looks all around in wide sectors and does not, and energetic particles raise its mean
+   *     energy. The sheath's ions fill more than the solar-wind analyzer sees, and its temperature is then far too low (0.16 times LEP's on 1997-01-10).
+   *     So the wind is told by the definitive file's own moments: the flow's energy is above 18 times its mean energy (3/2 of its temperature), an ion
+   *     sonic Mach number of 5.7. The bow shock leaves the sheath below that, except far down its flanks. In the wind the median is 85.
+   *     The solar-wind analyzer can also catch a thin slice of a slower and hotter plasma. The hot-plasma one then sees less than the whole flow. In the
+   *     wind it does so only where a background of particles is in its moments, and a background that takes a share of the speed brings the same share of
+   *     its own mean energy, at least 2.5 keV. So its share of the speed and its mean energy over 2.5 keV have a sum of about 1 in the wind, with a
+   *     background or without. Below 0.85 it is no wind.
+   *     Both are medians of eleven of the definitive file's records, 9 to 18 minutes, and a record without a velocity counts as no wind. So one source
+   *     holds over a stretch. A drop-out in the wind stays empty.
+   *     Found on 74 windows of 4 hours, measured once on 107 others: over 10 times off OMNI's are 0.3 % of the records in ordinary wind and 1.1 % in
+   *     proton events. The hot wind behind a shock is not told from the sheath (2001-09-26, 2003-10-29), nor is the thin wind of 1999-05-11.
    *  Two kinds of the solar-wind analyzer's records are left out, as if it had no velocity there:
    *   - A glitch: a key-parameter record with more than a hundred times the hot-plasma analyzer's density. Two are 430 and 393 cm⁻³ in a tail of 0.3 and 0.1
    *     (2011-08-05 18:58:40, 2012-08-20 07:56:05). Of 8,370 records from 1994 to 2022, three are above a hundred, and the next is at 32.
@@ -1751,9 +1758,11 @@
    *     background's: 274 km/s for three hours of 2006-04-03, inside the magnetopause, where LEP has 11 km/s.
    *  def: [t, Vx, Vy, Vz, T in K, n], stamped at the start; swN, hpN, hpE: [t, value] above 0; swV: [t, Vx, Vy, Vz]; hpV: [t, Vx, Vy]; t in s, ascending.
    *  → n, T: [t, value, source]; v: [t, Vx, Vy, Vz, source]; source: GE_DEF, GE_KEY or GE_HOT; half: what the definitive records were moved by; and as
-   *    [t]: covered, the definitive file's records; glitches, those left out; slow, the definitive records in slow magnetosheath, as above; apart50, those
-   *    outside the wind where the two analyzers' densities are more than 50 times apart; denied: [t, whether the record would have been drawn] for every
-   *    denied one of either file. */
+   *    [t]: covered, the definitive file's records; glitches, those left out; slow, the definitive records in slow magnetosheath, where the hot-plasma
+   *    analyzer has above 5 times the density, below 700 eV and below 3/4 of the speed (0.85 to 1.03 of it in the wind); apart50, those
+   *    outside the wind where the two analyzers' densities are more than 50 times apart; slowWind, those in wind below 325 km/s; heated, those outside
+   *    the wind where the hot-plasma analyzer's mean energy is above 700 eV; denied: [t, whether the record would have been drawn] for every denied
+   *    one of either file. */
   const GE_DEF = "CPI solar wind, GE_H0_CPI", GE_KEY = "CPI solar wind, GE_K0_CPI", GE_HOT = "CPI hot plasma, GE_K0_CPI";
   const GE_LEP = "LEP, GE_K0_LEP";
   function geotailIons(def, swN, swV, hpN, hpE, hpV) {
@@ -1771,16 +1780,17 @@
       return !no;
     };
     const real = (x) => Math.abs(x) < 1e20, covered = [], beam = [];
-    for (const [tag, vx, vy, vz, T, n] of def) {
+    for (const [i, [tag, vx, vy, vz, T, n]] of def.entries()) {
       const t = tag + half, hasN = real(n) && n > 0, hasV = [vx, vy, vz].every(real) && (vx !== 0 || vy !== 0 || vz !== 0);
       if (hasN || hasV) covered.push(t);
-      if (hasN && hasV && holds(t, true, n, vx, vy, vz)) beam.push({ t, n, v: [t, vx, vy, vz, GE_DEF], T: real(T) && T > 0 ? T * KELVIN_EV : null });
+      if (hasN && hasV && holds(t, true, n, vx, vy, vz)) beam.push({ i, t, n, v: [t, vx, vy, vz, GE_DEF], T: real(T) && T > 0 ? T * KELVIN_EV : null });
     }
     /** The records with none of `times` within s seconds. */
     const apart = (p, times, s = 60) => { let k = 0; return p.filter(([t]) => { while (k < times.length && times[k] < t - s) k++; return k === times.length || times[k] > t + s; }); };
     /** For each beam record the hot-plasma analyzer's nearest value, at most 96 s away. */
     const beside = (p) => { let k = 0; return beam.map(({ t }) => { while (k + 1 < p.length && Math.abs(p[k + 1][0] - t) <= Math.abs(p[k][0] - t)) k++; return k < p.length && Math.abs(p[k][0] - t) <= 96 ? p[k][1] : null; }); };
-    const median5 = (r) => r.map((_, i) => { const w = r.slice(Math.max(0, i - 2), i + 3).filter(x => x !== null).sort((p, q) => p - q); return w.length ? w[w.length >> 1] : null; });
+    /** The median over the h records before and after each one too; null where they have no value. */
+    const median = (r, h) => r.map((_, i) => { const w = r.slice(Math.max(0, i - h), i + h + 1).filter(x => x !== null).sort((p, q) => p - q); return w.length ? w[w.length >> 1] : null; });
     const inOrder = (p) => p.sort((x, y) => x[0] - y[0]), beamAt = beam.map(r => r.t), rest = new Set(apart(swV, covered, 180).map(r => r[0])), glitches = [...rest].filter(glitch);
     const restV = swV.filter(([t, ...v]) => !glitch(t) && holds(t, rest.has(t), swAt.get(t), ...v) && rest.has(t)).map(r => [...r, GE_KEY]), v = inOrder([...restV, ...beam.map(r => r.v)]);
     const sw = swN.map(r => [...r, GE_KEY]), hp = hpN.map(r => [...r, GE_HOT]);
@@ -1793,16 +1803,21 @@
       n = inOrder([...apart(inOrder([...sw.filter(r => seen.has(r[0])), ...hp.filter(r => !seen.has(r[0]) && !cold.has(r[0]))]), beamAt), ...beam.map(r => [r.t, r.n, GE_DEF])]);
     }
     // ½·mₚ·V² in eV, with V in km/s: 5.22e-3 V²
-    const flow = median5(beside(hpE).map((e, i) => (e === null ? null : 5.2198e-3 * (beam[i].v[1] ** 2 + beam[i].v[2] ** 2 + beam[i].v[3] ** 2) / e)));
-    const over = median5(beside(hpN).map((x, i) => (x === null ? null : x / beam[i].n)));
-    // the share of a record's velocity that the hot-plasma analyzer sees along it, and that analyzer's mean energy
-    const share = median5(beside(hot3.map(h => [h.t, h])).map((h, i) => { const [, x, y] = beam[i].v; return h === null || (x === 0 && y === 0) ? null : (h.x * x + h.y * y) / (x * x + y * y); }));
-    const energy = median5(beside(hpE)), wide = (i, k) => flow[i] !== null && flow[i] <= 12.5 && over[i] !== null && over[i] > k;
-    const sheath = beam.map((_, i) => wide(i, 5) && energy[i] < 700 && share[i] !== null && share[i] < 0.75);
-    const narrow = beam.filter((_, i) => flow[i] === null || flow[i] > 12.5 || (wide(i, 5) && !sheath[i])), when = (f) => beam.filter((_, i) => f(i)).map(r => [r.t]);
+    const ram = beam.map(({ v: [, x, y, z] }) => 5.2198e-3 * (x * x + y * y + z * z)), hots = beside(hot3.map(h => [h.t, h]));
+    // the share of a record's velocity that the hot-plasma analyzer sees along it
+    const share = beam.map(({ v: [, x, y] }, k) => (!hots[k] || (x === 0 && y === 0) ? null : (hots[k].x * x + hots[k].y * y) / (x * x + y * y)));
+    const flow = median(beside(hpE).map((e, k) => (e === null ? null : ram[k] / e)), 2), over = median(beside(hpN).map((x, k) => (x === null ? null : x / beam[k].n)), 2);
+    const energy = median(beside(hpE), 2), part = median(share, 2), wide = (k, x) => flow[k] !== null && flow[k] <= 8 && over[k] !== null && over[k] > x;
+    // the wind, by most of eleven of the definitive file's records
+    const own = def.map(() => 0), sees = def.map(() => null);
+    beam.forEach((r, k) => { own[r.i] = r.T === null ? null : ram[k] / (1.5 * r.T); if (share[k] !== null) sees[r.i] = share[k] + hots[k].E / 2500; });
+    const mach = median(own, 5), seen = median(sees, 5), inWind = def.map((_, i) => mach[i] > 18 && (seen[i] === null || seen[i] > 0.85));
+    const when = (f) => beam.filter((r, k) => f(k, inWind[r.i])).map(r => [r.t]), windAt = def.filter((_, i) => inWind[i]).map(r => r[0] + half);
     // the hot-plasma analyzer's average energy is 3/2 kT; the solar-wind one's is in the spacecraft frame, where the beam's ½mV² dominates it
-    const hot = apart(hpE.map(([t, e]) => [t, e * 2 / 3, GE_HOT]), narrow.map(r => r.t)), wind = narrow.filter(r => r.T !== null).map(r => [r.t, r.T, GE_DEF]);
-    return { n, v, T: inOrder([...hot, ...wind]), half, covered: covered.map(t => [t]), glitches: glitches.map(t => [t]), denied, slow: when(i => sheath[i]), apart50: when(i => wide(i, 50)) };
+    const hot = apart(hpE.map(([t, e]) => [t, e * 2 / 3, GE_HOT]), windAt, 96), wind = beam.filter(r => inWind[r.i] && r.T !== null).map(r => [r.t, r.T, GE_DEF]);
+    return { n, v, T: inOrder([...hot, ...wind]), half, covered: covered.map(t => [t]), glitches: glitches.map(t => [t]), denied,
+      slow: when(k => wide(k, 5) && energy[k] < 700 && part[k] !== null && part[k] < 0.75), apart50: when(k => wide(k, 50)),
+      slowWind: when((k, w) => w && ram[k] < 551), heated: when((k, w) => !w && energy[k] > 700) };   // (551 eV: 325 km/s)
   }
   /** Geotail, as Helios's fetchGeotail: MGF's key-parameter field (0.1-nT counts), CPI's plasma (geotailIons; zero is CPI's
    *  no-measurement marker), LEP's key-parameter density and flow speed (DQF-screened), and, under Plot selection, LEP's
@@ -1848,16 +1863,24 @@
     // solar-wind one's on such days (from 10 to 37 cm⁻³ and from 3 to 13 on 2001-11-05).
     const tenth = (p) => p.length > N.length / 10, denied = inView(ions.denied), glitches = inView(ions.glitches).length, many = tenth(denied), denial = !many && !denied.some(r => r[1]) ? ""
       : "Records of CPI's solar-wind analyzer are left out where they show a flow that its hot-plasma analyzer does not. Background counts can cause such records, above all in solar proton events. The hot-plasma density can then be too high.";
-    // …and of those that are drawn and doubtful, where they are more than a tenth. In slow magnetosheath LEP has five times the definitive density (above).
+    // …and of those that are drawn and doubtful, where they are more than a tenth. In slow wind the median of 61 hours, on eight days of 2003 to 2012, is
+    // 0.6 times OMNI's density. In faster wind it is 1.3 times (87 hours). In slow magnetosheath LEP has five times the definitive density (above).
     // In the proton event of 2000-11-09 the two analyzers read 0.5 and 100 cm⁻³ in a wind of 10; elsewhere outside the wind they were at most 28 times apart.
+    const lowSlow = !tenth(inView(ions.slowWind)) ? "" : "In solar wind below about 325 km/s, the density of CPI's definitive file often reads low.";
     const slow = !tenth(inView(ions.slow)) ? "" : "In slow magnetosheath, the density of CPI's definitive file can read several times too low and its speed too high.";
     const wild = !tenth(inView(ions.apart50)) ? "" : "CPI's two analyzers differ by more than 50 times in density here. Solar energetic particles can cause that. Neither may be right.";
+    // (such a mean energy outside the magnetosphere was found in proton events only: in the hot wind behind a shock it is not told from the sheath)
+    const heated = !tenth(inView(ions.heated)) ? "" : "The temperature from CPI's hot-plasma analyzer can read far too high here. Solar energetic particles can cause that.";
     const blind = !lostKey ? "" : `CDAWeb did not send CPI's key parameters (GE_K0_CPI).${V.length ? " Without them, false records of its definitive file cannot be left out." : ""}`;
-    const says = (o) => Object.fromEntries(Object.entries(o).map(([k, p]) => [k, p.filter(Boolean).join(" ")]).filter(r => r[1])), doubts = [slow, wild, blind];
+    const says = (o) => Object.fromEntries(Object.entries(o).map(([k, p]) => [k, p.filter(Boolean).join(" ")]).filter(r => r[1])), doubts = [lowSlow, slow, wild, blind];
+    // The key parameters' solar-wind analyzer read 0.29, 0.63 and 0.49 times OMNI's density on 2021-02-12, 03-05 and 03-10, and 0.83 to 0.92 times its
+    // speed. The window says so where more than a tenth of its density is from there (a record or two at a seam say nothing). Without the definitive file
+    // the temperature is the hot-plasma analyzer's in the wind too: 1.5 to 18 times OMNI's on six days of 2020 to 2022.
+    const keyed = lostDef ? V.length > 0 : tenth(N.filter(r => r[2] === GE_KEY)), warm = keyed ? "In the solar wind, the temperature from CPI's hot-plasma analyzer can read far too high." : "";
     let hpVn = 0;
     if (N.length) sv.dis = Object.assign(sourced(N, set({ t: at(N), n: [f32(N.map(r => r[1])), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low], [GE_HOT]: [denial, wild] }) });
     if (V.length) sv.cpiV = Object.assign(sourced(V, set({ t: at(V), v: [f32(V.flatMap(r => r.slice(1, 4))), 3], speed: [f32(V.map(r => Math.hypot(r[1], r[2], r[3]))), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low] }) });
-    if (T.length) sv.cpiT = sourced(T, set({ t: at(T), v: [f32(T.map(r => r[1])), 1] }));
+    if (T.length) sv.cpiT = Object.assign(sourced(T, set({ t: at(T), v: [f32(T.map(r => r[1])), 1] })), { says: says({ [GE_HOT]: [heated, warm] }) });
     // inside the magnetosphere the solar-wind analyzer has no velocity, or a few records of one: the hot-plasma one's two components (≈GSE X–Y), where the
     // first has one for no more than a tenth of the densities
     if (V.length <= N.length / 10) {
@@ -1914,16 +1937,14 @@
     if (speeds.length) relabel.geSpeed = named("Flow speed  |V|  (", speeds);
     const empty = !Object.keys(sv).length;
     const cpiDead = cpi.n && !hpN.length && !swN.length && !V.length && !hpVn && !N.length;
-    // The key parameters' solar-wind analyzer read 0.29, 0.63 and 0.49 times OMNI's density on 2021-02-12, 03-05 and 03-10, and 0.83 to 0.92 times its
-    // speed. The window says so where more than a tenth of its density is from there (a record or two at a seam say nothing).
-    const some = nFrom.includes(GE_DEF) || vFrom.includes(GE_DEF), keyed = lostDef ? V.length > 0 : tenth(N.filter(r => r[2] === GE_KEY));
+    const some = nFrom.includes(GE_DEF) || vFrom.includes(GE_DEF);
     const none = inView(ions.covered).length ? "no velocity" : "nothing";
     const noDef = "CDAWeb did not send CPI's definitive file (GE_H0_CPI).", reads = !keyed ? null : (lostDef ? noDef : b > GE_DEFINITIVE_END ? "CPI's definitive file (GE_H0_CPI) ends on 2020-08-29."
-      : `CPI's definitive file (GE_H0_CPI) has ${some ? "gaps" : none} in this window.`) + ` ${some ? "Where it has no record, density" : "Density"} and velocity are from the key parameters. In the solar wind they can read low.`;
+      : `CPI's definitive file (GE_H0_CPI) has ${some ? "gaps" : none} in this window.`) + ` ${some ? "Where it has no record, density" : "Density"} and velocity are from the key parameters. In the solar wind they can read low. The temperature can read far too high there.`;
     const banner = empty ? (lostDef || lostKey ? ["No Geotail data came for this window.", lostDef && noDef, blind].filter(Boolean).join(" ") : "No Geotail data for this window on CDAWeb (MGF, CPI, LEP and EPIC).")
       : cpiDead ? `CPI was not operating in this window: every sample is 0, its no-measurement marker. That is a gap, not the end of CPI, which reports plasma through 2022-06-27.${sv.lepE || sv.lepI ? " LEP's count spectra cover this window: add them under Plot selection." : ""}`
       : !sv.dis && !sv.lep && (sv.lepE || sv.lepI) ? "No plasma moments in this window. LEP's count spectra cover it: add them under Plot selection."
-      : [many && denial, slow, wild, blind, reads].filter(Boolean).join(" ") || null;
+      : [many && denial, slow, wild, heated, blind, reads].filter(Boolean).join(" ") || null;
     const notes = ["Geotail, via CDAWeb HAPI.",
       sv.fgm ? "Magnetic field in GSE, 64 s (MGF key parameters). The file holds 0.1-nT counts; they are scaled here, after its integer fill is dropped. The 3-s field ends in 2006." : "",
       // (Helios's words)
@@ -1931,7 +1952,7 @@
         : !some ? `Velocity is CPI's solar-wind analyzer. Density is the same analyzer's where it has a velocity, as in the solar wind and the magnetosheath, and the hot-plasma analyzer's elsewhere. In the solar wind the first catches part of the beam in some records, and its density and speed read low there. CPI's definitive file ${lostDef ? "did not come" : b > GE_DEFINITIVE_END ? "ends on 2020-08-29" : `has ${none} in this window`}.`
         : nFrom.length + vFrom.length < 3 ? "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI)."
         : "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI), where that has a velocity. Elsewhere they are the key parameters', with the hot-plasma analyzer's density where there is no velocity.",
-      denial, slow, wild, blind,
+      lowSlow, denial, slow, wild, heated, warm, blind,
       glitches ? `${glitches} key-parameter record${glitches > 1 ? "s" : ""} of the solar-wind analyzer ${glitches > 1 ? "are" : "is"} left out: the density is more than 100 times the hot-plasma analyzer's.` : "",
       hpVn ? `Inside the magnetosphere, where the solar-wind analyzer has ${V.length ? "few velocities" : "no velocity"}, the hot-plasma analyzer's two components (≈GSE X–Y) have a row of their own.` : "",
       tFrom.length ? `Temperature is a scalar: ${tFrom.length > 1 ? "the definitive file's in the solar wind and 2/3 of the hot-plasma analyzer's average energy elsewhere" : tFrom[0] === GE_DEF ? "the definitive file's" : "2/3 of the hot-plasma analyzer's average energy"}. CPI publishes no T∥ or T⊥.` : "",
