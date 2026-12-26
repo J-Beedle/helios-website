@@ -3002,12 +3002,12 @@
 
   // ───────────────────────── SSCWeb ─────────────────────────
   const stamp = (ms) => iso(ms).replace(/[-:]/g, "");
-  /** Positions (GSE, R_E) of several observatories over [a, b]: { id: { t (s after T0), p } }. */
-  async function ssc(ids, a, b) {
+  /** Positions (GSE, R_E) of several observatories over [a, b]: { id: { t (s after T0), p } }. P: { signal }, as in hapi(). */
+  async function ssc(ids, a, b, P = null) {
     await relay;
     const url = `${SSC}/locations/${ids.join(",")}/${stamp(a)},${stamp(b)}/gse/`;
     const text = textOf(await kept(url, async () => {
-      const r = await get(url, { headers: { Accept: "application/json" } });
+      const r = await get(url, { headers: { Accept: "application/json" }, ...(P && P.signal ? { signal: P.signal } : {}) });
       if (!r.ok) throw new Error(`SSCWeb: HTTP ${r.status}`);
       const body = await bodyOf(r); bytes += body.length; emit();
       return body;
@@ -3073,6 +3073,7 @@
   }
 
   // ───────────────────────── the scene ─────────────────────────
+  const SSC_WAIT = 8e3;                                     // how long the view waits for SSCWeb's MMS where MEC has the moment itself (a silent SSCWeb held it for 190 s)
   let mecP = null, mec1P = null;                           // (mec1P: MMS1's own MEC, the first of mec()'s four)
   /** MMS1's MEC for ±43 h (the track, the frames, Kp and the dipole tilt) and MMS2–4's positions for the formation. */
   function mec() {
@@ -3091,8 +3092,10 @@
     track("MMS2–4 positions (MEC)", Promise.all(rest).then(rs => ({ empty: rs.some(r => rowAt(r.t, HALF, 90) < 0) }))).catch(() => {});
     return (mecP = Promise.all([mec1P, ...rest.map(p => p.catch(() => null))]).then(async (got) => {
       if (holdsBar(got[0].t)) return got;
-      const own = await mecFromSSC(a, b, k0, k1);
-      return own[0].noMMS && rowAt(got[0].t, HALF, 90) >= 0 ? got : own;   // (SSCWeb has none either: what there is of MEC)
+      const has = rowAt(got[0].t, HALF, 90) >= 0, ac = new AbortController(), timer = has ? setTimeout(() => ac.abort(), SSC_WAIT) : 0;
+      const own = await mecFromSSC(a, b, k0, k1, { signal: ac.signal });
+      clearTimeout(timer);
+      return own[0].noMMS && has ? got : own;               // (SSCWeb has none either, or did not answer: what there is of MEC)
     }));
   }
   /** An answer with every column that was asked for. A row that is cut short is no answer. */
@@ -3164,9 +3167,9 @@
     });
     return [{ t: Float64Array.from(t), cols, n, computed: true, noMMS: true }, null, null, null];
   }
-  async function mecFromSSC(a, b, k0, k1) {
+  async function mecFromSSC(a, b, k0, k1, P = null) {
     const pos = await track(NOW ? "MMS positions (SSCWeb, predicted) and computed frames" : "MMS positions (SSCWeb) and computed frames",
-      ssc(["mms1", "mms2", "mms3", "mms4"], a, b).then(o => (covers(o.mms1) ? o : { empty: true }))).catch(() => ({}));
+      ssc(["mms1", "mms2", "mms3", "mms4"], a, b, P).then(o => (covers(o.mms1) ? o : { empty: true }))).catch(() => ({}));
     const o1 = pos.mms1;
     if (!o1) return framesOnly(a, b);                       // no MMS positions anywhere: the view opens without MMS
     const n = o1.t.length, cols = Array.from({ length: 17 }, () => new Float64Array(n));
@@ -3202,7 +3205,7 @@
         // CDAWeb not answering is no reason to keep the view shut: it opens as it does for a moment OMNI does not cover, and the
         // data list names the request that failed (2026-12-21: no past moment opened while CDAWeb was down)
         .catch(() => ({ t: new Float64Array(0), cols: [], n: 0 }))]);
-    if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC (from 2015-09-01) nor SSCWeb has any. MMS launched in March 2015.");
+    if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC nor SSCWeb has any. MMS launched in March 2015.");
     // MMS1's orbit, a point a minute across the overview, for the view's MMS1 marker (none before MMS)
     const ot = [], or = [];
     for (let i = 0; i < m1.n; i++) {
@@ -3364,7 +3367,7 @@
     const o1 = { t: Array.from(m1.t), p: Array.from({ length: m1.n }, (_, i) => [m1.cols[0][i], m1.cols[1][i], m1.cols[2][i]]) };
     const op = others.map(o => (o && o.n ? { t: Array.from(o.t), p: Array.from({ length: o.n }, (_, i) => [o.cols[0][i], o.cols[1][i], o.cols[2][i]]) } : null));
     for (const t of T) {
-      if (t < KEEP[0] || t > KEEP[1] || [o1, ...op].some(o => !o || rowAt(o.t, t, 90) < 0)) continue;   // (all four, or no formation)
+      if (t < KEEP[0] || t > KEEP[1] || [o1, ...op].some(o => !o || rowAt(o.t, t, 90) < 0 || t > o.t[o.t.length - 1])) continue;   // (all four at t itself, or no formation)
       const p1 = posAt(o1, t);
       formT.push(t);
       op.forEach((o, k) => { const p = posAt(o, t); rel[k + 2].push(r3([0, 1, 2].map(c => p[c] - p1[c]), 2)); });
@@ -3372,12 +3375,12 @@
     // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X and the ecliptic
     // pole on +Z (transposed()), and worked out here where MEC has no row within a minute: the Earth turns on without MMS
     const framesOf = (m1) => {
-    const i0 = nearest(m1.t, HALF), q = (c, i) => rot(m1.cols[c][i], m1.cols[c + 1][i], m1.cols[c + 2][i], m1.cols[c + 3][i]);
+    const own = !m1.computed, i0 = nearest(m1.t, HALF), q = (c, i) => rot(m1.cols[c][i], m1.cols[c + 1][i], m1.cols[c + 2][i], m1.cols[c + 3][i]);
     const M0 = q(5, i0), flip = transposed(M0, AT);
     const eciTo = (c, i) => (flip ? T_(q(c, i)) : q(c, i));
-    const J2G = rowAt(m1.t, HALF, 60) < 0 ? framesAt(AT).gse : eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
+    const J2G = !own || rowAt(m1.t, HALF, 60) < 0 ? framesAt(AT).gse : eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
     for (let t = KEEP[0]; t <= KEEP[1]; t += 300) {
-      const i = rowAt(m1.t, t, 60), F = i < 0 ? framesAt(T0 + t * 1000) : null, G = F ? F.gse : eciTo(5, i);
+      const i = own ? rowAt(m1.t, t, 60) : -1, F = i < 0 ? framesAt(T0 + t * 1000) : null, G = F ? F.gse : eciTo(5, i);   // (computed ones for this very minute, not for the row beside it)
       frames.t.push(t);
       frames.geo.push(mul(G, T_(F ? F.geo : eciTo(9, i))).map(x => +x.toFixed(6)));
       frames.sm.push(mul(G, T_(F ? F.sm : eciTo(13, i))).map(x => +x.toFixed(6)));
