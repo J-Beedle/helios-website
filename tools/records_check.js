@@ -179,6 +179,9 @@ const ROWS = {
 2008-02-26T04:50:01.114Z,0.300165,274.6587,NaN,2120.748,23476.22,1443.437,21388.46,9527.363,22334.32,17218.39,45728.28,43774.5,72499.86,73884.9,133496.9,143784.2,140637.2,121544.5,154972.9,142588.9,56130.36,27937.59,15563.3,6615.513,6999.578,2539.915,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,278.0348,272.5609,273.3805,-31.48636,-4.533531,12.47107`,
   "THC_L2_ESA@3": `
 2008-02-26T04:50:01.114Z,0.2836742,66.49354,NaN,4650.889,19959.84,9763.516,7916.963,6892.404,8591.589,17603.06,30915.32,22027.79,44182.86,76459.97,111101.9,223486.9,421726.7,1043447,1993328,3236659,4715359,6529968,7555059,8525896,8338212,7143676,5866747,5190215,6.955231e+07,2.794069e+08,7.077473e+07,1.011294e+08,1.008128e+08,1.29254e+08,65.87606,66.79305,66.81152,16.78884,-9.089999,57.27549`,
+  "THC_L2_ESA@6": `
+2008-02-26T04:50:01.114Z,0
+2008-02-26T04:50:04.119Z,0`,                                       // thc_eesa_solarwind_flag (the second is of the spin of GMOM's record)
   "THC_L2_GMOM@2": `
 2008-02-26T04:50:02.617Z,0,4385.367,4891.086,13864.85,28598.2,61741.33,90102.41,126074,97949.6,96450.32,120169.4,106565.9,87218.72,68872.81,27420.09,21205,19255.24,16201.75,3789.25,9415.058,0,0,0,3.805545,6.842744,20.27862,56.04744,145.3741,168.7518,129.2355,153.3581,40.38461,1.180693,0.0004264199,0,0,0,0,0,0,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN`,
   "THC_L2_GMOM@3": `
@@ -213,7 +216,7 @@ async function open(key, at, { without = [], lost = [] } = {}) {
     const [a, b] = ["time.min", "time.max"].map(k => Date.parse(u.searchParams.get(k)));
     return new Response(ROWS[id].trim().split("\n").filter(r => { const t = Date.parse(r.slice(0, r.indexOf(",")).replace(/(\.\d{3})\d*Z/, "$1Z")); return t >= a && t < b; }).join("\n") + "\n");
   };
-  const env = { document: { body: null }, location: { search: `?t=${at}`, hash: "" }, console: { warn() {}, log() {}, info() {} }, setTimeout: (f, ms, ...x) => setTimeout(f, ms > 2e4 ? ms : 0, ...x), clearTimeout, setInterval: () => 0, clearInterval() {},
+  const env = { document: { body: null }, location: { search: `?t=${at}`, hash: "" }, console: { warn() {}, log() {}, info() {} }, setTimeout: (f, ms, ...x) => setTimeout(f, ms >= 2e4 ? ms : 0, ...x), clearTimeout, setInterval: () => 0, clearInterval() {},
     requestAnimationFrame: () => 0, performance, fetch: (u) => answer(String(u)), addEventListener() {}, dispatchEvent: () => true, DecompressionStream,
     ...Object.fromEntries(["Event", "CustomEvent", "URL", "URLSearchParams", "Response", "Blob", "AbortController", "AbortSignal", "DOMException", "TextDecoder", "TextEncoder"].map(k => [k, globalThis[k]])) };
   env.window = env; vm.createContext(env); for (const s of src) s.runInContext(env);

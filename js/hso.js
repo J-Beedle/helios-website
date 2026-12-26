@@ -614,7 +614,9 @@
           }
         }
       }
-      const fill = S.fillGaps && i > 0 && i + 1 < tt.length, spc = S.spec;
+      // an isolated empty cell takes the value before it: never in a sample whose energies are not known (S.tabled), nor from a sample on another
+      // energy table, whose channels are other energies
+      const fill = S.fillGaps && i > 0 && i + 1 < tt.length && (!S.tabled || S.tabled[i]) && S.eidx[i - 1] === S.eidx[i] && S.eidx[i + 1] === S.eidx[i], spc = S.spec;
       for (let y = 0, o = x; y < H; y++, o += W) {            // one 32-bit write a pixel, its color looked up once per code
         const j = ok ? rm[y] : -1;
         let q = many ? colMax[y] : j < 0 ? 0 : spc[base + j];
@@ -1869,15 +1871,16 @@
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
               if (S.t[i] < a || S.t[i] > b) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
+              if (S.sweeps && !S.tabled[i]) continue;         // THEMIS's electrons: no energies are known, and nothing is drawn
               const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = en.join();
               let g = groups.get(key);
-              if (!g) groups.set(key, g = { energies: en, t: [], rows: [] });
+              if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0 });
               const row = new Array(nr);
               for (let j = 0; j < nr; j++) {
                 if (S.specLog) { const l = S.specLog[i * nc + j]; row[j] = 10 ** l; }   // −∞ is a flux of 0, NaN a missing one
                 else { const v = S.spec[i * nc + j]; row[j] = v ? 10 ** (store[0] + (v - 1) / 254 * (store[1] - store[0])) : NaN; coded = true; }
               }
-              g.t.push(S.t[i]); g.rows.push(row);
+              g.t.push(S.t[i]); g.rows.push(row); if (S.unsure) g.unsure += S.unsure[i];
             }
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
@@ -2594,7 +2597,7 @@
         <div class="fw-cuts" hidden><span class="fc-l">VDF cuts</span><span class="fc-chips"></span>${HAS_CRESCENT ? `<button class="fc-cres" title="${esc(CRESCENT_HELP)}">Crescent</button>` : ""}<div class="fw-add"><button class="pick fc-add" aria-haspopup="menu" aria-expanded="false" title="Add a VDF cut: a species at the current time. Then drag its numbered line, or type its time in its column."><b>+</b>Add</button><div class="pick-menu fc-menu" role="menu" hidden></div></div></div>
         <div class="fw-range"><button class="fw-ic fw-csv" aria-label="Save this window's data as CSV" title="Save the data as CSV files, as the window draws them. Each subplot is one file. They come in a zip with a README.">${CSV}</button><button class="fw-ic fw-save" aria-label="Save this figure as a PNG" title="Save this figure as a PNG, as it is drawn: its range, subplots, LMN frame, painted regions and VDF cuts">${SAVE}</button><button class="fw-reset" hidden aria-label="Reset the time range" title="Reset the trimmed time range to the full ±window (or double-click the figure)">${RESET}</button><button class="pick fw-rb" aria-haspopup="listbox" aria-expanded="false"><span></span>${CHEV}</button><div class="pick-menu" role="listbox" aria-label="Time range" hidden>${WINDOW_CHOICES.map(m => `<button role="option" data-m="${m}">${rangeLabel(m)}</button>`).join("")}</div></div>
       </div>
-      <div class="fw-banner" role="note" hidden><p class="fw-bt"></p><button class="fw-bx" type="button" aria-label="Dismiss this note" title="Dismiss this note. It comes back if the window's data change.">×</button></div>
+      <div class="fw-banner" role="note" hidden><p class="fw-bt"></p><button class="fw-ask mw-again" type="button" hidden>Ask again</button><button class="fw-bx" type="button" aria-label="Dismiss this note" title="Dismiss this note. It comes back if the window's data change.">×</button></div>
       <div class="fw-main">
         <aside class="fw-side tk" aria-label="Figure and analysis tools" hidden></aside>
         <div class="fw-body"><canvas class="fw-plot" aria-label="The window's data: magnetic field, spectrograms, moments and currents"></canvas><canvas class="fw-over" aria-hidden="true"></canvas><div class="panel-loading" role="status" hidden></div></div>
@@ -2895,6 +2898,8 @@
     // a late record set (loadMission): the default rows it carries come back to the figure, in their default places
     window.addEventListener("hso-late", (e) => {
       if (e.detail !== W.n || !W.dropped) return;
+      const now = D.craft[W.n];                              // asked for again in another window of this craft: this one shows it too
+      if (now && now.sv !== W.view.sv) { Object.assign(W.view, { sv: now.sv, bu: now.bu, segs: now.segs, erange: now.erange, kind: now.kind, relabel: now.relabel || null }); noteBar(); }
       const back = [...W.dropped].filter(q => has(W.view, C.mission, q));
       if (back.length) {
         const def = MISSIONS[C.mission].stack;
@@ -2938,6 +2943,21 @@
         ? `<button role="option" data-n="${k}" style="--c:${CRAFT[k].col}" aria-selected="${String(k) === String(W.n)}"><i class="sw"></i>${CRAFT[k].name}</button>`
         : `<button role="option" disabled title="In the app; the demo carries ${CRAFT[fam.find(x => CRAFT[x])].name}" style="--c:#555"><i class="sw"></i>${k}</button>`).join("");
     }
+    /** A craft-level note, as Helios's (Cluster-2's dead CIS). Its × hides it until its text changes (Helios's dismissedNote). Where a request had no
+     *  answer (data.again), a button asks for this window's data again; the rows that come with it join the figure (hso-late). */
+    function noteBar() {
+      const data = D.craft[W.n] || {}, ban = $(".fw-banner", el), note = data.banner || "", ask = $(".fw-ask", ban);
+      $(".fw-bt", ban).textContent = note;
+      ban.hidden = !note || W.dismissedNote === note;
+      $(".fw-bx", ban).onclick = () => { W.dismissedNote = note; ban.hidden = true; relayout(); };
+      ask.hidden = !data.again; ask.disabled = false; ask.textContent = "Ask again";
+      ask.onclick = async () => {
+        const k = W.n;
+        ask.disabled = true; ask.textContent = "Asking…";
+        await W.reload(); noteBar();
+        window.dispatchEvent(new CustomEvent("hso-late", { detail: k }));
+      };
+    }
     W.setCraft = async (k) => {
       if (k === W.n) return;
       const Cr = CRAFT[k], busy = $(".panel-loading", el);
@@ -2964,11 +2984,7 @@
       Object.assign(W.lmn, { frame: null, draft: false, error: null });
       if (W.lmn.range) W.lmn.range = null;
       el.setAttribute("aria-label", `${Cr.name} data`);
-      // a craft-level note, as Helios's (Cluster-2's dead CIS). Its × hides it until its text changes (Helios's dismissedNote).
-      const ban = $(".fw-banner", el), note = data.banner || "";
-      $(".fw-bt", ban).textContent = note;
-      ban.hidden = !note || W.dismissedNote === note;
-      $(".fw-bx", ban).onclick = () => { W.dismissedNote = note; ban.hidden = true; relayout(); };
+      noteBar();
       const pb = $(".fw-pb", el);
       pb.style.setProperty("--c", Cr.col); $("span", pb).textContent = Cr.name;
       pickerMenu();
@@ -3550,6 +3566,8 @@
       }
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;
+      const note = (D.craft[W.n] || {}).banner;
+      if (note) readme += `The window's note: ${note}\n`;
       if (T.tier === "reduced") readme += "At this time range the window draws B box-averaged to 0.15 s and the burst electron moments averaged onto the ion records, as Helios does; the files hold those averages.\n";
       if (T.tier === "survey") readme += "At this time range the window draws survey data only, with B box-averaged to 4.5 s, as Helios does; the files hold those averages.\n";
       if (T.rows.some(r => r.fpiJ)) readme += J_NOTE + "\n";
@@ -3570,7 +3588,8 @@
             for (let i = 0; i < g.t.length; i++) out.push(isoMs(g.t[i]) + "," + g.rows[i].map(g7).join(","));
             files.push({ name: fname, text: out.join("\n") + "\n" });
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
-              + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + "\n";
+              + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
+                : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + "\n";
           });
           return;
         }

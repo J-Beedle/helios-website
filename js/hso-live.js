@@ -63,12 +63,19 @@
   const ION24 = [6.541, 11.35, 19.43, 33.858, 58.482, 101.382, 175.254, 303.568].concat(ION32.slice(16));
   const GMOM_E = [7.271, 9.21, 12.604, 15.997, 20.844, 28.115, 36.841, 48.475, 63.502, 83.862, 110.523, 144.94, 190.507, 251.1, 330.115, 434.821, 571.52,
     752.817, 991.799, 1304.462, 1717.469, 2260.874, 2976.85, 3917.75, 5157.255, 6788.924, 8936.366, 11763.429, 15484.854, 20383.252, 26831.396];
-  const ELEC32 = GMOM_E.concat([31766.637]);
+  const ELEC32 = GMOM_E.concat([31766.637]);                 // the electrons' magnetosphere sweep
+  // the two other sweeps, sent in the same 32 channels: the solar wind's (the L2 files of ARTEMIS-P1, 2009-12-09, and P2, 2009-10-15, less their
+  // factors) and the low-energy one (THEMIS-A, 2016-12-01; its lowest channel has no energy in the file)
+  const ELEC_SOLAR = [4.848, 5.817, 7.756, 10.18, 12.604, 16.482, 20.844, 26.176, 33.932, 42.658, 54.777, 69.804, 88.709, 112.947, 143.971, 182.751,
+    232.195, 296.182, 376.651, 480.873, 610.786, 778.509, 991.315, 1261.806, 1606.464, 2045.163, 2604.08, 3315.209, 4221.208, 5373.946, 6842.74, 7940.215];
+  const ELEC_LOW = [NaN, 1.939, 3.878, 5.817, 7.756, 9.695, 11.634, 13.573, 15.512, 17.451, 19.39, 21.329, 23.268, 25.207, 27.631, 30.055,
+    32.963, 36.841, 42.658, 51.868, 67.38, 95.98, 147.364, 243.829, 426.58, 770.753, 1423.226, 2664.186, 5022.01, 9503.039, 18023.006, 29932.344];
   // Helios's fallback tables: GMOM's combined ESA∪SST sweeps (ascending; ions 40- and 48-live, electrons 46-live) and
   // ESA full mode (served high → low; ions 32, electrons 15-live — a 32-live electron sweep has no verified table)
   const GMOM_SST = [25000, 26000, 28000, 30000, 34000, 41000, 53000, 67400, 95400, 142600, 207400, 297000, 421800, 654600, 1134600, 2329800, 4005000];
   const GMOM_I40 = ION24.slice(0, 23).concat(GMOM_SST), GMOM_I48 = ION32.slice(0, 31).concat(GMOM_SST);
-  const GMOM_E46 = GMOM_E.concat([27000, 28000, 29000, 30000, 31000, 41000, 52000, 65500, 93000, 139000, 203500, 293000, 408000, 561500, 719500]);
+  const GMOM_SSTE = [27000, 28000, 29000, 30000, 31000, 41000, 52000, 65500, 93000, 139000, 203500, 293000, 408000, 561500, 719500];
+  const GMOM_E46 = GMOM_E.concat(GMOM_SSTE), GMOM_E46_SOLAR = ELEC_SOLAR.slice(0, 31).concat(GMOM_SSTE);
   const ESAF_E15 = [10.907, 18.42, 32.478, 55.989, 97.192, 167.723, 290.608, 503.171, 872.308, 1510.966, 2618.862, 4537.502, 7862.645, 13624.142, 23607.324];
 
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
@@ -843,14 +850,17 @@
     const mom = (s) => [`th${l}_pe${s}m_data_quality`, `th${l}_pe${s}m_density`, `th${l}_pe${s}m_velocity_gse`, `th${l}_pe${s}m_t3_mag`];
     const esa = (s) => [`th${l}_pe${s}_density`, `th${l}_pe${s}_avgtemp`, `th${l}_pe${s}_en_eflux`, `th${l}_pe${s}_magt3`, `th${l}_pe${s}_velocity_gse`];
     const none = { t: new Float64Array(0), cols: [], n: 0 };
+    const lost = { ...none, lost: true };                       // no answer, which is not the archive's word that it has none
+    const flagOf = (id) => hapi(`TH${L}_L2_${id}`, [`th${l}_eesa_solarwind_flag`], a, b, true).catch(() => lost);
+    const flagged = flagOf("ESA@6").then(async (r) => { if (r.n) return r; const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
     const [fg, ir, er, mi, me, efi] = await Promise.all([
       track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(() => none)),
       track(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).catch(() => none)),
       track(`${P} ESA electron spectra`, hapi(`TH${L}_L2_ESA@3`, esa("er"), a, b, true).catch(() => none)),
       track(`${P} ion moments (MOM)`, hapi(`TH${L}_L2_MOM@0`, mom("i"), a, b, true).catch(() => none)),
-      track(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).catch(() => none)),
+      track(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).catch(() => lost)),
       hapi(`TH${L}_L2_FIT@1`, [`th${l}_efs_dot0_gse`], a, b, true).catch(() => null),
-    ]);
+    ]), flag = await Promise.race([flagged, sleep(SILENT).then(() => lost)]);   // asked first, and waited for no longer than SILENT once the others are in
     const sv = {}, notes = [];
     const bm = stack(fg.cols, 0, 4), b4 = new Float32Array(fg.n * 4);
     for (let i = 0; i < fg.n; i++) { b4[i * 4] = bm[i * 4 + 1]; b4[i * 4 + 1] = bm[i * 4 + 2]; b4[i * 4 + 2] = bm[i * 4 + 3]; b4[i * 4 + 3] = bm[i * 4]; }
@@ -859,42 +869,85 @@
     // whose count has no verified table is left blank. The tables are THEMIS-A's; each other probe's ESA energies are these times one factor per
     // species, in every mode and in GMOM's ESA part (Helios's themisESAScale, read from each probe's L2 files).
     const CAL = { ion: { B: 0.97531, C: 0.98700, D: 0.97531, E: 0.97271 }, elec: { B: 0.98247, C: 0.99381, D: 0.98247, E: 0.98350 } };
+    // ESA measures electrons with three energy sweeps, and the archive sends all of them in the same channels: the values do not show which one
+    // it was. The L2 file flags the solar-wind sweep for every spin, and bit 4 of MOM's data quality marks the low-energy one. The flag changes with the
+    // file's own energies, to the sample (ARTEMIS-P2, 2009-10-16 18:40:02). So no sweep is taken from the date
+    const nearest = (r, within) => (t) => {                     // the value of the record nearest t, none as far from it as `within`
+      let lo = 0, hi = r.n;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (r.t[m] < t) lo = m + 1; else hi = m; }
+      const i = lo > 0 && (lo >= r.n || t - r.t[lo - 1] < r.t[lo] - t) ? lo - 1 : lo;
+      return i < r.n && Math.abs(r.t[i] - t) < within ? r.cols[0][i] : NaN;
+    };
+    // What the records r say of the samples at these times: 1, 0, or NaN for nothing. A sample has a record at its own time (within 0.75 spin, for the
+    // tags of two files can stand half a spin apart). One without takes what the samples before and after it have, none from farther than 5 minutes,
+    // and nothing where those differ. A record that stands in a gap of the samples can be wrong and is not used (ARTEMIS-P1, 2008-08-15 12:23:58: not
+    // the solar wind's sweep, by the flag; the samples on both sides of the gap were measured with it)
+    const ofSamples = (r, times, say) => {
+      const own = times.map(nearest(r, 0.75 * spin)).map(say), n = own.length, before = [], after = [];
+      const at = (k, i) => (k >= 0 && k < n && Math.abs(times[k] - times[i]) < 300 ? own[k] : NaN);
+      for (let i = 0, k = -1; i < n; i++) { if (own[i] >= 0) k = i; before[i] = at(k, i); }
+      for (let i = n - 1, k = n; i >= 0; i--) { if (own[i] >= 0) k = i; after[i] = at(k, i); }
+      return before.map((x, i) => (x === after[i] || !(after[i] >= 0) ? x : x >= 0 ? NaN : after[i]));
+    };
+    // a flag that differs from both its neighbors for one spin is taken as theirs: at a change of sweep the spin that full mode sends can carry the
+    // other sweep's flag (ARTEMIS-P2, 2009-10-16 18:36:36: its counts and temperature are those of the spins beside it)
+    const f = flag.n ? flag.cols[0] : [], flags = Float64Array.from(f, (x, i) => (i > 0 && i + 1 < f.length && f[i - 1] === f[i + 1] ? f[i - 1] : x));
+    const inView = (t) => t >= 0 && t <= SPAN;
+    const seenOf = { all: 0, blank: 0, noQuality: 0 };           // of the electron samples in the window
+    /** The sweep of each electron sample: "solar-wind", "low-energy", "magnetosphere", or null where the archive does not say. low: MOM's word, for all. */
+    const sweepsOf = (times) => {
+      const solar = ofSamples({ n: flag.n, t: flag.t, cols: [flags] }, times, x => (x === 0 || x === 1 ? x : NaN)), low = ofSamples(me, times, q => (isFinite(q) ? +(q >= 0 && q < 1e6 && (Math.round(q) & 4) > 0) : NaN));
+      return { of: solar.map((s, i) => (s === 1 ? "solar-wind" : low[i] === 1 ? "low-energy" : s === 0 ? "magnetosphere" : null)), low };
+    };
     const spectra = (r, off, tables, sp, o = {}) => {
-      const n = r.n, nc = (o.nc || 32), flux = new Float32Array(n * 32).fill(NaN), eidx = new Uint8Array(n), tabs = [], keys = [], top = [];
+      const n = r.n, nc = (o.nc || 32), flux = new Float32Array(n * 32).fill(NaN), eidx = new Uint8Array(n), tabs = [], keys = [], top = [], sweeps = [], tabled = new Uint8Array(n), unsure = new Uint8Array(n), seen = { all: 0, blank: 0, noQuality: 0 };
       const cal = CAL[sp === "dis" ? "ion" : "elec"][L] || 1;
       let used = 0;
+      const lastOf = (i) => { for (let c = nc - 1; c >= 0; c--) if (r.cols[off + c] && isFinite(r.cols[off + c][i])) return c; return -1; };   // the sweep: its last live column (Helios)
+      const said = o.sweeps && sweepsOf(Array.from(r.t, (t, i) => (lastOf(i) >= 0 ? t + (o.shift || 0) : NaN)));
       for (let i = 0; i < n; i++) {
         const row = []; for (let c = 0; c < nc; c++) row.push(r.cols[off + c] ? r.cols[off + c][i] : NaN);
-        let last = -1; for (let c = 0; c < nc; c++) if (isFinite(row[c])) last = c;   // the sweep: its last live column (Helios)
-        let tab = tables[last + 1];
+        const last = lastOf(i), sweep = said && last >= 0 ? said.of[i] : "", of = sweep === "" ? tables : tables[sweep];
+        unsure[i] = +(L === "A" && sweep === "magnetosphere" && !isFinite(said.low[i]));   // the low-energy sweep, for all that is known
+        if (sweep !== "" && inView(r.t[i])) { seen.all++; if (!of) seen.blank++; else seen.noQuality += unsure[i]; }
+        let tab = of && of[last + 1];
         if (!tab) continue;
         let vals = row.slice(0, last + 1);
         if (o.desc) vals.reverse();                                      // each value in its own channel, gaps kept
         if (o.below) { const k = tab.filter(e => e < o.below).length; tab = tab.slice(0, k); vals = vals.slice(0, k); }   // GMOM cropped to ESA
+        if (!(tab[0] > 0)) { tab = tab.slice(1); vals = vals.slice(1); }  // (the low-energy sweep's lowest channel)
         const key = `${tab.length}:${tab[0]}`;
         let k = keys.indexOf(key);
-        if (k < 0) { keys.push(key); tabs.push(tab); top.push(-1); k = tabs.length - 1; }
-        eidx[i] = k; used++;
+        if (k < 0) { keys.push(key); tabs.push(tab); top.push(-1); sweeps.push(sweep); k = tabs.length - 1; }
+        eidx[i] = k; tabled[i] = 1; used++;
         for (let c = 0; c < Math.min(tab.length, vals.length, 32); c++) { flux[i * 32 + c] = vals[c]; if (vals[c] > 0) top[k] = Math.max(top[k], c); }
       }
+      if (o.sweeps && (used || !seenOf.all)) Object.assign(seenOf, seen);
       if (!used) return null;
       const etab = new Float32Array(tabs.length * 32);
       tabs.forEach((tb, k) => { for (let c = 0; c < 32; c++) etab[k * 32 + c] = (c < tb.length ? tb[c] : tb[tb.length - 1] * (1 + 1e-3 * (c - tb.length + 1))) * cal; });
       // channels empty at every record (the dead top one) stay off the axis, as Helios drops them
-      return { spec: [spec8(flux, n, 32, sp), 32], etab: [etab, 32], eidx: [eidx, 1], etabN: top.map((t, k) => Math.max(2, t + 1)), t: r.t };
+      return { spec: [spec8(flux, n, 32, sp), 32], etab: [etab, 32], eidx: [eidx, 1], etabN: top.map((t, k) => Math.max(2, t + 1)), t: r.t, tabled, unsure, sweeps: o.sweeps ? sweeps : null };
     };
+    // the length of a spin: the step of FGM's fits, one a spin
+    const step = (t) => { const d = t.slice(1).map((x, i) => x - t[i]).sort((p, q) => p - q); return d[d.length >> 1]; };
+    const spin = [fg, ir, er, mi, me].map(r => step(r.t)).find(s => s > 2 && s < 6) || 3;
     // Helios's ionSpec / elecSpec: ESA reduced mode → GMOM cropped to its ESA range → ESA full mode. An answer counts only if
     // one of its samples lies in the window itself (themisSpectrogram): those from beyond its ends only complete the edges
     const inside = (r) => r.n > 0 && r.t.some(t => t >= 0 && t <= SPAN);
     const fallbackSpec = async (sp) => {
-      const ion = sp === "dis", red = inside(ion ? ir : er) && spectra(ion ? ir : er, 2, ion ? { 32: ION32, 31: ION32, 24: ION24, 23: ION24 } : { 32: ELEC32, 31: ELEC32 }, sp, { desc: true });
+      const ion = sp === "dis", red = inside(ion ? ir : er) && spectra(ion ? ir : er, 2, ion ? { 32: ION32, 31: ION32, 24: ION24, 23: ION24 } : { magnetosphere: { 32: ELEC32, 31: ELEC32 }, "solar-wind": { 32: ELEC_SOLAR, 31: ELEC_SOLAR }, "low-energy": { 32: ELEC_LOW, 31: ELEC_LOW.slice(1) } }, sp, { desc: true, sweeps: !ion });
       if (red) return [red, "ESA reduced mode"];
+      const noFlag = () => !ion && flag.lost && seenOf.blank > 0;   // GMOM needs the flag too, and full mode in its place would pass the loss over
+      if (noFlag()) return [null, null];
       const gm = await hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).catch(() => none);
-      const g = inside(gm) ? spectra(gm, 0, ion ? { 40: GMOM_I40, 48: GMOM_I48 } : { 46: GMOM_E46 }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900 }) : null;
+      const g = inside(gm) ? spectra(gm, 0, ion ? { 40: GMOM_I40, 48: GMOM_I48 } : { magnetosphere: { 46: GMOM_E46 }, "solar-wind": { 46: GMOM_E46_SOLAR } }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900, sweeps: !ion, shift: spin / 2 }) : null;
       if (g) return [g, "GMOM (its ESA range)"];
+      if (noFlag()) return [null, null];
       // full mode: a sample every 32nd or 128th spin (up to 430 s apart), each drawn until the next, so the next one after the window too
       const FAR = 480e3, fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).catch(() => none);
       const f = inside(fu) ? spectra(fu, 0, ion ? { 32: ION32 } : { 15: ESAF_E15 }, sp, { nc: fu.cols.length, desc: true }) : null;
+      if (f && !ion) seenOf.all = seenOf.blank = seenOf.noQuality = 0;   // (its 15 channels are the magnetosphere's sweep)
       return f ? [f, "ESA full mode"] : [null, null];
     };
     // the moments: MOM, screened; where CDAWeb's MOM is degenerate (< 5 % of a 3-s cadence — Helios then reads the
@@ -945,11 +998,9 @@
     // ESA's tag is the center of the sample, and a sample is one spin, also where full mode sends one of 32 or 128 (the L2
     // files, ions and electrons: "marks center time of data sample", *_delta_time 2.74 to 3.36 s). GMOM's file says the same,
     // but its tag is the start of the spin: it stands half a spin before ESA's for the same spin (THEMIS-D 2026-08-30, 1.681 of
-    // 3.362 s; ARTEMIS-P1 2011-07-31, 1.840 of 3.680 s). CDAWeb does not serve the length: the spin is the step of FGM's fits,
-    // one a spin. hso.js's cadence() places each sample by it
-    const step = (t) => { const d = t.slice(1).map((x, i) => x - t[i]).sort((p, q) => p - q); return d[d.length >> 1]; };
-    const spin = [fg, ir, er, mi, me].map(r => step(r.t)).find(s => s > 2 && s < 6) || 3;
-    const withN = ({ etabN, t, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, fillGaps: true, mid: spin, starts: /^GMOM/.test(src) });
+    // 3.362 s; ARTEMIS-P1 2011-07-31, 1.840 of 3.680 s). CDAWeb does not serve the length, so `spin` is used. hso.js's
+    // cadence() places each sample by it
+    const withN = ({ etabN, t, tabled, unsure, sweeps, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, tabled, unsure, sweeps, fillGaps: true, mid: spin, starts: /^GMOM/.test(src) });
     if (is) sv.isp = withN(is, isrc);
     if (es) sv.esp = withN(es, esrc);
     if (isrc && isrc !== "ESA reduced mode") notes.push(`Ion spectrogram from ${isrc}: ESA reduced mode has none here.`);
@@ -965,10 +1016,14 @@
     if (ti) relabel.ti = ti;
     if (te) relabel.te = te;
     const label = { B: "ARTEMIS-P1", C: "ARTEMIS-P2" }[L] || `THEMIS-${L}`;
-    const noPlasma = !sv.isp && !sv.esp && !sv.dis.t.length && !sv.des.t.length;
-    const banner = noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.` : null;
-    return { sv, bu: null, kind: "tha", label, relabel, banner, empty: !fg.n && !ir.n && !sv.isp,
-             notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode." + (notes.length ? " " + notes.join(" ") : "") };
+    const noPlasma = !sv.isp && !sv.esp && !sv.dis.t.length && !sv.des.t.length && !seenOf.blank;
+    const banner = noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.`
+      : seenOf.blank ? `${flag.lost ? "CDAWeb did not answer the request for the flag of ESA's energy sweep. " : ""}${seenOf.blank === seenOf.all ? "The electron spectrogram is left out" : `${seenOf.blank} of ${seenOf.all} electron samples are not drawn`}. The energies of these samples are not known.`
+      : seenOf.noQuality && me.lost ? "CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The electron samples are drawn as if that sweep was not used."
+      : seenOf.noQuality ? `The archive does not say whether ${seenOf.noQuality === seenOf.all ? "the" : `${seenOf.noQuality} of ${seenOf.all}`} electron samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.` : null;
+    const again = !noPlasma && !!(seenOf.blank ? flag.lost : seenOf.noQuality && me.lost);   // the banner's button asks again (hso.js)
+    return { sv, bu: null, kind: "tha", label, relabel, banner, again, empty: !fg.n && !ir.n && !sv.isp,
+             notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode. The electrons' energies are those of the sweep that ESA used: the magnetosphere's, the solar wind's or the low-energy one." + (notes.length ? " " + notes.join(" ") : "") };
   }
   function interp(t, v, x) {
     const n = t.length;

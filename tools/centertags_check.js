@@ -5,15 +5,18 @@
  *    each sample's length, one spin (2.74 to 3.36 s), also in full mode, where only every 32nd or 128th spin is sent;
  *  - SWEA: "Time, center of sample"; one sweep of 2 s ("two-second accumulations per energy spectrum": 1), also where the
  *    spectra come 4 s apart.
- * GMOM's file says "center" too, but its tag is the start of the spin (half a spin before ESA's for the same spin; Helios's
- * docs/THEMIS-AUDIT-2026-12-06.md): its samples stand from their tags on, as they always did.
+ * GMOM's file says "center" too, but its tag is the start of the spin (half a spin before ESA's for the same spin): its
+ * samples stand from their tags on, as they always did.
  * Until December 2026 the page painted each from its tag on: half a spin, or 1 s, late. Here a made-up step at a known time
  * must stand at that time to within a pixel, at every zoom, in each of the sources a window falls back on; the real tags and
  * lengths below (cut from the archives' files) must come out as the files say; the lines stay at their tags; the CSV keeps
  * the archive's times. A sample that is held over a view counts there, for the row and for its colors, wherever its tag is
  * (full mode: up to 430 s away); samples from beyond the window alone make no spectrogram and no note. The page's own code,
  * cut from js/hso-live.js and js/hso.js; no requests.
+ * ESA measures electrons with three energy sweeps and the archive sends them in the same channels. The page finds the sweep from the L2 file's
+ * flag and from MOM's data quality, never from the date: each sample must come out at the energies that the team's files give for its sweep.
  * With whole days of tags and lengths in the folder CENTERTAGS_FIXTURES ({ t, d } or { t, n } in JSON), those too.
+ * A request for the flag that is not answered is said over the figure, with a button that asks again; that part looks at the page of this folder.
  * Run: node tools/centertags_check.js [a site folder]
  */
 "use strict";
@@ -34,21 +37,22 @@ function fn(src, name) {
 }
 const line = (src, start) => { const a = src.indexOf(start); if (a < 0) throw new Error(`no line ${start}`); return src.slice(a, src.indexOf("\n", a) + 1); };
 const span = (src, start, end) => { const a = src.indexOf(start), b = src.indexOf(end, a + 1); if (a < 0 || b < 0) throw new Error(`no part ${start} … ${end}`); return src.slice(a, b); };
-/** The page over [T0, T0 + 4 h]; csv(id, params) is CDAWeb's answer in text, or null. */
+const LOST = { lost: true }, SILENCE = { silent: true };
+/** The page over [T0, T0 + 4 h]; csv(id, params) is CDAWeb's answer in text, null (it has none), LOST (it refuses) or SILENCE (it never answers). */
 function page(T0, csv, LIVE = true) {
   const c = {
     console: { log() {}, info() {}, warn() {}, error: console.error }, TextDecoder, T0, SPAN: 4 * 3600, LIVE, missionsIndex: null,
-    track: (_, p) => p, hapiBins: async () => null, asked: [],
+    track: (_, p) => p, sleep: (ms) => new Promise(r => setTimeout(r, ms / 1000)), hapiBins: async () => null, asked: [],
     fetch: async (f) => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(TOP, f), "utf8")), arrayBuffer: async () => { const b = fs.readFileSync(path.join(TOP, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }),
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)), LUT: Uint8Array.from({ length: 768 }, (_, i) => Math.floor(i / 3)), ImageData: class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } },
     LMN: ["L", "M", "N"], cfg: { mission: "tha" }, C: { mission: "tha" }, CRAFT: { 1: { name: "THEMIS" } }, D0: { n: 1, craft: {} }, D: { craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", img: null,
   };
   c.window_ = [T0 - 60e3, T0 + c.SPAN * 1000 + 60e3];
-  c.hapi = async (id, params, a, b) => { c.asked.push([id, params, a, b]); return c.api.parseCSV(id, csv(id, params), a, b); };
+  c.hapi = async (id, params, a, b) => { c.asked.push([id, params, a, b]); const got = csv(id, params); if (got === LOST) throw new Error("refused"); if (got === SILENCE) return new Promise(() => {}); return c.api.parseCSV(id, got, a, b); };
   c.SRC = { mission: (key) => (key === "maven" ? c.api.mavenWindow() : c.api.themis(key)) };
   c.scratch = { getContext: () => ({ putImageData: (im) => { c.img = im; } }) };
   c.W = { n: 1, drawNow() {}, awaited: () => [], view: { sv: {} }, panel: { warnings: () => [], momentless: () => ({}) } };
-  const parts = [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), span(live, "  const ION32 =", "  const iso ="), line(live, "const iso ="), line(live, "const sec ="),
+  const parts = [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const SILENT ="), span(live, "  const ION32 =", "  const iso ="), line(live, "const iso ="), line(live, "const sec ="),
     fn(live, "parseCSV"), fn(live, "hapiTime"), span(live, "  const stack = ", "  /** Box-car means"), fn(live, "themis"), span(live, "  const MAVEN_END =", "  /** STEREO-A, as Helios's"),
     line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="), line(hso, "const BASE ="),
     span(hso, "  const unpack = ", "  /** The manifest and the context"), ...["lower", "cadence", "edges", "loadMission", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
@@ -74,7 +78,7 @@ function painted(c, a, b) {
 }
 /** The files of a window drawn over [a, b] with one spectrogram. */
 function files(P, D, ds, label, a, b) {
-  P.W.view = { sv: D.sv };
+  P.W.view = { sv: D.sv }; P.D.craft[1] = D;
   P.L = { a, b, R: null, D: {}, rows: [{ row: { label, unit: "(eV)", spec: ds, range: "dis" }, specD: D }] };
   return P.api.dataFiles().files;
 }
@@ -84,10 +88,13 @@ const LOW = 1e4, HIGH = 5e7, FLUX = [1e5, 1e6, 1e7], codeOf = (i) => [64, 128, 1
 /** The HAPI text of records [time in s after T0, value, …]; times to the millisecond, as CDAWeb sends THEMIS's. */
 const text = (T0, recs) => recs.map(([t, ...v]) => [new Date(T0 + Math.round(t * 1000)).toISOString(), ...v.map(x => (Number.isNaN(x) ? '"NaN"' : x))].join(",") + "\n").join("");
 const row = (n, f, dead = 1) => [...new Array(dead).fill(NaN), ...new Array(n - dead).fill(f)];
-/** Archive answers of a THEMIS probe. `src` names where its spectra are: reduced, gmom or full. Each record { t: the tag, f: the flux } or, in full mode, { t, v: its values as sent }. */
+/** The archive's flag of the solar-wind sweep, one a spin, where solar(t) says so; null: it has none. */
+const flags = (T0, solar = () => 0) => (solar ? text(T0, upTo(4900, i => [-59 + 3 * i, solar(-59 + 3 * i)])) : null);
+/** Archive answers of a THEMIS probe, all of the magnetosphere's sweep. `src` names where its spectra are: reduced, gmom or full. Each record { t: the tag, f: the flux } or, in full mode, { t, v: its values as sent }. */
 function themisCSV(T0, src, ions, elec, fgm) {
   return (id, params) => {
     const p = params[0].slice(4), n = id.slice(-1);
+    if (/solarwind_flag/.test(p)) return /ESA/.test(id) ? flags(T0) : null;
     if (/_L2_FGM/.test(id)) return fgm ? text(T0, fgm.map(t => [t, 30, 20, 10, 20])) : null;
     if (/_L2_ESA/.test(id) && (n === "2" || n === "3")) return src === "reduced" ? text(T0, (n === "2" ? ions : elec).map(r => [r.t, 1, 1000, ...(r.v || row(32, r.f)), 900, 900, 1100, -100, 5, 6])) : null;
     if (/_L2_GMOM/.test(id)) return src === "gmom" ? text(T0, (n === "2" ? ions : elec).map(r => [r.t, ...row(n === "2" ? 40 : 46, r.f, 0)])) : null;
@@ -259,7 +266,109 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     same([named(D), D.sv.isp && D.sv.isp.t.length], ["GMOM (its ESA range)", 2], "reduced mode 30 s before the window, GMOM in it: GMOM is drawn, and named");
   }
 
-  // ── 8. whole days of tags and lengths from the archives' files, where they are at hand ──
+  // ── 8. the electrons' sweeps. The energies below are those of the team's L2 files, as sent (high → low) ──
+  {
+    const FILE = {
+      solar: ["thb", [7800.98, 6722.74, 5279.71, 4147.18, 3257.07, 2558.42, 2009.3, 1578.29, 1239.68, 973.93, 764.86, 600.08, 472.44, 370.05, 290.99, 228.12, 179.55, 141.45, 110.97, 87.15, 68.58, 53.82, 41.91, 33.34, 25.72, 20.48, 16.19, 12.38, 10.0, 7.62, 5.72, 4.76]],   // ARTEMIS-P1, 2009-12-09
+      magnetosphere: ["thb", [31209.62, 26360.92, 20025.84, 15213.33, 11557.16, 8779.67, 6669.88, 5066.82, 3849.05, 2924.65, 2221.23, 1687.35, 1281.59, 974.41, 739.62, 561.5, 427.2, 324.33, 246.7, 187.17, 142.4, 108.58, 82.39, 62.39, 47.62, 36.2, 27.62, 20.48, 15.72, 12.38, 9.05, 7.14]],
+      low: ["tha", [29932.34, 18023.01, 9503.04, 5022.01, 2664.19, 1423.23, 770.75, 426.58, 243.83, 147.36, 95.98, 67.38, 51.87, 42.66, 36.84, 32.96, 30.05, 27.63, 25.21, 23.27, 21.33, 19.39, 17.45, 15.51, 13.57, 11.63, 9.7, 7.76, 5.82, 3.88, 1.94, 0]],   // THEMIS-A, 2016-12-01
+    };
+    // a value of its own in each channel, the highest (served first) empty, as the archive sends it
+    const vals = (k = 1) => [NaN, ...upTo(31, c => k * 10 ** (4 + c / 10))], tags = upTo(200, i => 1000 + 3 * i), elec = tags.map(t => ({ t, v: vals() })), END = tags[199] + 1.5;
+    const mom = (q) => text(T0, upTo(4900, i => [-60 + 3 * i, q, 5, 1, 2, 3, 10, 10, 10]));
+    /** The window of a probe whose archive has these answers; asked: what it asked for. */
+    const make = async (key, { t0 = T0, flag = flags(t0), copy = null, quality = mom(0), src = "reduced", e = elec } = {}) => {
+      const base = themisCSV(t0, src, [], e, upTo(4800, i => 3 * i)), P = page(t0, (id, p) => (/solarwind_flag/.test(p[0]) ? (/ESA@6/.test(id) ? flag : /MOM@3/.test(id) ? copy : null) : /MOM@1/.test(id) ? quality : base(id, p)));
+      return { P, D: await open(P, key) };
+    };
+    const saved = (P, D) => { const f = files(P, D, "esp", "Electrons", 900, 1700); return f.slice(1).map(x => { const L = x.text.trim().split("\n").map(l => l.split(",")); return { E: L[0].slice(1).map(Number), at: L.slice(1).map(l => l[0]), rows: L.slice(1).map(l => l.slice(1).map(Number)), said: f[0].text.split("\n").find(l => l.startsWith(x.name)) }; }); };
+    /** Every flux stands at its own channel's energy, to a thousandth, but for the empty highest and for one without an energy in the file. */
+    const right = (g, E, k = 1) => { const due = vals(k).map((v, c) => [E[c], v]).filter(([e, v]) => e > 0 && v > 0).sort((p, q) => p[0] - q[0]); return g.E.length === due.length && due.every(([e, v], j) => Math.abs(g.E[j] / e - 1) < 1.3e-3 && g.rows.every(r => Math.abs(r[j] / v - 1) < 1e-4)); };
+    for (const [name, opt, sweep] of [["solar", { flag: flags(T0, () => 1) }, "solar-wind"], ["magnetosphere", {}, "magnetosphere"], ["low", { quality: mom(20) }, "low-energy"]]) {
+      const [key, E] = FILE[name], { P, D } = await make(key, opt), g = saved(P, D);
+      ok(g.length === 1 && right(g[0], E), `the ${sweep} sweep: every flux at its energy in the team's file`);
+      ok(g.length === 1 && g[0].said.endsWith(`These samples were measured with ESA's ${sweep} sweep. Its energies are from a table in the page.`), `the ${sweep} sweep: the README names it`);
+      ok(!D.banner, `the ${sweep} sweep: nothing to say over the figure`);
+    }
+    // the same answers on any date
+    for (const day of ["2007-06-01", "2010-01-01", "2012-01-01", "2016-06-01", "2020-01-01", "2026-01-01"]) for (const [key, E, opt] of [["thb", FILE.solar[1], (t0) => ({ flag: flags(t0, () => 1) })], ["thc", FILE.magnetosphere[1].map(e => e / 0.98247 * 0.99381), () => ({})], ["tha", FILE.magnetosphere[1].map(e => e / 0.98247), () => ({})]]) {
+      const t0 = Date.parse(day + "T04:00:00Z"), { P, D } = await make(key, { t0, quality: text(t0, upTo(4900, i => [-60 + 3 * i, 0, 5, 1, 2, 3, 10, 10, 10])), ...opt(t0) }), g = saved(P, D);
+      ok(g.length === 1 && right(g[0], E), `${key} on ${day}: at the sweep that the archive names, whatever the date`);
+    }
+    // a change of sweep: from one sample to the next, no color carried over it, and a flag that stands alone for one spin is not one
+    {
+      const at = 1300, lone = 1120, e = tags.map((t, i) => ({ t, v: vals().map((v, c) => (c === 9 && t === (i % 2 ? at + 1 : at) ? NaN : v)) })), { P, D } = await make("thc", { flag: flags(T0, t => +(t < at && t !== lone)), e }), g = saved(P, D);
+      const n = tags.filter(t => t < at).length;
+      same(g.map(x => x.at.length), [n, 200 - n], "a change of sweep: the samples before it and after it");
+      ok(g[0] && right(g[0], FILE.solar[1].map(x => x / 0.98247 * 0.99381)) && g[1] && g[1].E.length === 31 && Math.abs(g[1].E[30] / (26360.92 / 0.98247 * 0.99381) - 1) < 1.3e-3, "a change of sweep: each part at its own energies");
+    }
+    // an empty channel takes the value before it, but not across a change of sweep
+    {
+      const e = tags.map((t, i) => ({ t, v: vals(t < 1300 ? 1 : 100).map((v, c) => (c === 16 && (t === 1150 || t === 1300) ? NaN : v)) })), { P, D } = await make("thd", { flag: flags(T0, t => +(t < 1299)), e });
+      const cell = (t, E) => { const S = D.sv.esp, [e0, e1] = D.erange.esp, H = 400; P.api.spectrogram({ drawImage() {} }, { x: 0, y: 0, w: 1, h: H }, t - 0.2, t + 0.2, D, "esp", false, 1, [2, 9]); return new Uint32Array(P.img.data.buffer)[Math.round((e1 - Math.log10(E)) / (e1 - e0) * H - 0.5)] !== 0xffffffff; };
+      same([cell(1150, FILE.solar[1][16]), cell(1300, FILE.magnetosphere[1][16]), cell(1303, FILE.magnetosphere[1][16])], [true, false, true], "an empty channel: filled within a sweep, white at a change");
+    }
+    // no flag in ESA's file: MOM's copy; none there: the row is left out, and that is said; fill (255) is no flag
+    {
+      const a = await make("thb", { flag: null, copy: flags(T0, () => 1) }), g = saved(a.P, a.D);
+      ok(g.length === 1 && right(g[0], FILE.solar[1]) && a.P.asked.some(([id]) => id === "THB_L2_MOM@3"), "without ESA's flag, MOM's copy is read");
+      const b = await make("thb", {}); ok(!b.P.asked.some(([id]) => /MOM@3/.test(id)), "and only then");
+      for (const [what, flag] of [["no flag", null], ["fill for the flag", flags(T0, () => 255)]]) { const c = await make("thb", { flag }); same([!!c.D.sv.esp, c.D.banner], [false, "The electron spectrogram is left out. The energies of these samples are not known."], `${what} anywhere`); }
+      const d = await make("thb", { flag: text(T0, upTo(100, i => [900 + 3 * i, 1])) }), k = saved(d.P, d.D), n = tags.filter(t => t <= 1197 + 300).length;
+      ok(d.D.banner === `${200 - n} of 200 electron samples are not drawn. The energies of these samples are not known.` && k.length === 1 && k[0].at.length === n, `flags that end early: ${d.D.banner}`);
+    }
+    // a sample without a flag of its own: what the samples before and after it have, never a flag from a gap between them. As on ARTEMIS-P1 from
+    // 2008-08-15 12:22:42 on: no samples between 27 and 78 s; flags of 1 to 63 s, then of 0 at 66 and 75 s and of 1 at 87 s and from 120 s on
+    {
+      const spins = upTo(400, i => 1000 + 3.007 * i), e = spins.filter((_, i) => i < 9 || i > 25).map(t => ({ t, v: vals() })), shown = (i0, i1) => spins.slice(i0, i1).filter(t => t <= 1700).length;
+      const said = (at, value) => text(T0, spins.flatMap((t, i) => (at(i) ? [[t, ...value(i)]] : [])));
+      const a = await make("thb", { e, flag: said(i => i < 23 || i === 25 || i === 29 || i > 39, i => [+(i !== 22 && i !== 25)]) }), g = saved(a.P, a.D);
+      same([g.map(x => x.at.length), g.length === 1 && right(g[0], FILE.solar[1]), a.D.banner], [[9 + shown(26)], true, null], "flags of 0 in a gap between solar-wind samples: all of these at the solar wind's energies");
+      const b = await make("thb", { e, flag: said(i => i < 9 || i > 39, i => [+(i < 9)]) }), k = saved(b.P, b.D);
+      same([k.map(x => x.at.length), b.D.banner], [[9, shown(40)], `14 of ${e.length} electron samples are not drawn. The energies of these samples are not known.`], "samples without a flag between two sweeps: not drawn, and that is said");
+      ok(k.length === 2 && right(k[0], FILE.solar[1]) && right(k[1], FILE.magnetosphere[1]), "the samples before and after them: each at its own sweep's energies");
+      const c = await make("tha", { e, quality: said(i => i < 26 || i > 30, i => [i > 8 && i < 26 ? 0 : 20, 5, 1, 2, 3, 10, 10, 10]) }), h = saved(c.P, c.D);
+      same([h.length === 1 && right(h[0], FILE.low[1]), c.D.banner], [true, null], "MOM's quality from a gap between low-energy samples is not used");
+      const d = await make("thb", { flag: text(T0, tags.map(t => [t - 1.5, 1])) }), m = saved(d.P, d.D);
+      same([m.length === 1 && right(m[0], FILE.solar[1]), d.D.banner], [true, null], "flags that stand half a spin before their samples are read");
+    }
+    // a request for the flag that is not answered: said so, with a button that asks again; the archive's word that it has none is not that
+    {
+      const NOT = "CDAWeb did not answer the request for the flag of ESA's energy sweep. ", OUT = "The electron spectrogram is left out. The energies of these samples are not known.";
+      for (const [what, flag, copy, banner, again] of [["neither file answers", LOST, LOST, NOT + OUT, true], ["ESA's does not, MOM's has none", LOST, null, NOT + OUT, true], ["MOM's does not, ESA's has none", null, LOST, NOT + OUT, true], ["ESA's request stays without an answer", SILENCE, null, NOT + OUT, true], ["neither has a flag", null, null, OUT, false]]) {
+        const c = await make("thb", { flag, copy }); same([!!c.D.sv.esp, c.D.banner, c.D.again], [false, banner, again], what);
+        if (again) ok(!c.P.asked.some(([id, [p]]) => /GMOM@3|ESA@1/.test(id) && /en_eflux/.test(p)), `${what}: no other electron spectra are asked for`);
+      }
+      const c = await make("thb", { flag: LOST, copy: flags(T0, () => 1) }); same([right(saved(c.P, c.D)[0], FILE.solar[1]), c.D.banner, c.D.again], [true, null, false], "ESA's does not answer, MOM's has the flag");
+      const g = await make("thb", { src: "gmom", flag: LOST, copy: LOST, e: tags.map(t => ({ t: t - 1.5, f: 1e6 })) }); same([!!g.D.sv.esp, g.D.banner, g.D.again], [false, NOT + OUT, true], "GMOM without an answer for the flag");
+      const l = await make("tha", { flag: LOST, copy: LOST, quality: mom(4) }); same([right(saved(l.P, l.D)[0], FILE.low[1]), l.D.banner, l.D.again], [true, null, false], "the low-energy sweep needs no flag");
+      const q = await make("tha", { quality: LOST }); same([!!q.D.sv.esp, q.D.banner, q.D.again], [true, "CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The electron samples are drawn as if that sweep was not used.", true], "THEMIS-A without an answer for MOM");
+      const d = await make("thd", { quality: LOST }); same([d.D.banner, d.D.again], [null, false], "THEMIS-D without an answer for MOM: nothing is said");
+    }
+    // THEMIS-A's low-energy sweep is named by MOM's quality alone
+    {
+      const a = await make("tha", { quality: null }), d = await make("thd", { quality: null });
+      ok(right(saved(a.P, a.D)[0], FILE.magnetosphere[1].map(e => e / 0.98247)) && a.D.banner === "The archive does not say whether the electron samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.", `THEMIS-A without MOM: ${a.D.banner}`);
+      ok(!d.D.banner, "THEMIS-D without MOM: nothing is said");
+      // the README does not state as known what is only assumed
+      const NOT = (n) => `It is not known whether ${n} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`, END = "These samples were measured with ESA's magnetosphere sweep. Its energies are from a table in the page.";
+      const q = await make("tha", { quality: LOST }), k = await make("tha", {}), u = await make("tha", { quality: text(T0, upTo(100, i => [900 + 3 * i, 0, 5, 1, 2, 3, 10, 10, 10])) }), n = tags.filter(t => t > 1197 + 300).length;
+      const noted = (x) => (/^The window's note: (.*)$/m.exec(files(x.P, x.D, "esp", "Electrons", 900, 1700)[0].text) || [])[1] || null;
+      same([a, q, u, k, d].map(noted), [a, q, u, null, null].map(x => x && x.D.banner), "the note over the figure stands in the README too");
+      for (const [what, x, say] of [["MOM has no quality", a, NOT("these")], ["no answer for MOM's quality", q, NOT("these")], ["MOM's quality ends early", u, NOT(`${n} of these`)], ["MOM has the quality", k, END], ["THEMIS-D without MOM", d, END]]) {
+        const g = saved(x.P, x.D); ok(g.length === 1 && g[0].said.endsWith(`, 200 rows. ${say}`), `the README, ${what}: ${g[0] && g[0].said}`);
+      }
+    }
+    // GMOM's ESA part: the solar wind's sweep at its energies, the low-energy one left out
+    {
+      const e = tags.map(t => ({ t: t - 1.5, f: 1e6 })), a = await make("thc", { src: "gmom", flag: flags(T0, () => 1), e }), g = saved(a.P, a.D), due = FILE.solar[1].slice(1).reverse().map(x => x / 0.98247 * 0.99381);
+      ok(g.length === 1 && g[0].E.length === 31 && g[0].E.every((x, j) => Math.abs(x / due[j] - 1) < 1.3e-3), "GMOM in the solar wind's sweep");
+      const b = await make("tha", { src: "gmom", quality: mom(4), e }); same([!!b.D.sv.esp, b.D.banner], [false, "The electron spectrogram is left out. The energies of these samples are not known."], "GMOM in the low-energy sweep");
+      const c = await make("thb", { src: "full", flag: null, e: tags.map(t => ({ t, f: 1e6 })) }); ok(!!c.D.sv.esp && !c.D.banner && saved(c.P, c.D)[0].E.length === 15, "full mode's 15 channels need no flag");
+    }
+  }
+
+  // ── 9. whole days of tags and lengths from the archives' files, where they are at hand ──
   const dir = process.env.CENTERTAGS_FIXTURES;
   for (const f of dir ? fs.readdirSync(dir).filter(f => /\.json$/.test(f)).sort() : []) {
     const J = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")), swea = !!J.n, full = /pe[ie]f$/.test(J.mode || "") , long = J.d || J.n.map(n => 2 * n);
@@ -280,6 +389,44 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     ok(n > 0 && off <= 0.07 && seams === 0, `${f}: each sample begins half its length before its tag, to ${(off * 1000).toFixed(0)} ms; ${seams} seams`);
     console.log(`${f}: ${n} samples begin half their length before their tag, to ${(off * 1000).toFixed(0)} ms`);
   }
+  // ── 10. the window in the page, with a flag that is not answered at first (headless Chrome; without it, this part says so and passes) ──
+  const e = upTo(4800, i => ({ t: 1.5 + 3 * i, v: [NaN, ...upTo(31, c => 10 ** (4 + c / 10))] })), base = themisCSV(T0, "reduced", e.map(x => ({ t: x.t, f: 1e6 })), e, upTo(4800, i => 3 * i)), NONE = '{"status":{"code":1201,"message":"OK - no data for time range"}}';
+  await require("./page.js").run({ "the button that asks again": async (open) => {
+    let there = false; const asked = [];
+    const P = await open("app.html?t=2013-11-05T06:00:00Z&solo=thb&a=6000&b=8400", { h: 1000, hook: "window.__saved = []; const make = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved.push(b); return make.call(URL, b); };",
+      answer: (url) => {
+        const q = new URL(url).searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
+        if (!/^THB_L2/.test(id)) return { status: 404, body: "" };
+        asked.push(id); return /solarwind_flag/.test(par[0]) ? (there ? { body: flags(T0, () => 1) } : { status: 403, body: "" }) : { body: base(id, par) || NONE };
+      } });
+    const bar = 'const b = document.querySelector("#solo-win .fw-banner"), k = b.querySelector(".fw-ask");';
+    /** Whether the README of the window's files names the sweep. (A figure that is not drawn yet saves nothing: the button is clicked again.) */
+    const named = () => P.until('window.__saved.length = 0; document.querySelector("#solo-win .fw-csv").click(); await new Promise(r => setTimeout(r, 100)); const b = window.__saved[0]; return b && [(await b.text()).includes("measured with ESA\'s solar-wind sweep")]');
+    const said = await P.until(`${bar} return b.hidden ? null : [b.querySelector(".fw-bt").textContent.split(". ")[0], k.hidden, k.textContent]`);
+    same(said, ["CDAWeb did not answer the request for the flag of ESA's energy sweep", false, "Ask again"], "the note and its button");
+    same(await named(), [false], "no electron spectrogram is in the window's files");
+    await P.click("#solo-win .fw-ask"); same(await P.until(`${bar} return k.disabled || k.hidden ? null : [b.hidden, k.textContent]`), [false, "Ask again"], "asked in vain: the note and the button stay");
+    there = true; await P.click("#solo-win .fw-ask"); await P.until(`${bar} return b.hidden`);
+    same(await P.js(`${bar} return [b.hidden, k.hidden]`), [true, true], "with the flag: no note"); same(await named(), [true], "and the electron spectrogram is in the figure and its files");
+    same([asked.filter(id => id === "THB_L2_ESA@3").length, P.errors], [1, []], "nothing that had come is asked for again, and no errors");
+    if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "asked_again.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    await P.close();
+  }, "two windows of one craft": async (open) => {
+    let there = false;
+    const P = await open("app.html?t=2013-11-05T06:00:00Z&open=thc,thb", { w: 1700, h: 1000, answer: (url) => {
+      const q = new URL(url).searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
+      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : /solarwind_flag/.test(par[0]) ? (there ? { body: flags(T0, () => 1) } : { status: 403, body: "" }) : { body: base(id, par) || NONE };
+    } });
+    const both = 'const w = [...document.querySelectorAll("[role=dialog]")].filter(x => x.querySelector(".fw-ask")), k = w.map(x => x.querySelector(".fw-ask"));';
+    await P.until(`${both} return w.length === 2 && w.every(x => x.querySelector(".panel-loading").hidden)`);
+    await P.js(`${both} w.map(x => x.querySelector('.fw-pick [data-n="thb"]')).forEach(o => { if (o.getAttribute("aria-selected") !== "true") o.click(); }); return 1`);
+    const notes = `${both} return w.map((x, i) => [x.getAttribute("aria-label"), x.querySelector(".fw-banner").hidden, k[i].hidden]);`;
+    same(await P.until(`${both} return k.every(x => !x.hidden)`) && await P.js(notes), upTo(2, () => ["ARTEMIS-P1 data", false, false]), "two windows of one craft: the note and the button in both");
+    there = true; await P.js(`${both} k[0].click(); return 1`); await P.until(`${both} return k.every(x => x.hidden)`, 8e3);
+    same([await P.js(notes), P.errors], [upTo(2, () => ["ARTEMIS-P1 data", true, true]), []], "asked again in one: the note is gone from both");
+    await P.close();
+  } }, (name, e) => ok(false, `${name}: ${String(e.message || e).slice(0, 300)}`));
+
   ended = true; console.log(fails ? `\n${fails} of ${passes + fails} FAILED` : `\nall ${passes} checks passed${dir ? ` (whole days: ${dir})` : ""}`);
   process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
