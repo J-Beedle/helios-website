@@ -1101,16 +1101,22 @@
          *  a first pass found, { town, glow }, each 0 to 1. `fog`: how surely it is cloud. `full`: how surely it is a saturated picture. */
         let other = 0, hue = {};                             // how far what is not green goes gray under the Moon, however little it is; and which colors count as aurora's
         const unjudged = colorNet(n) && !cloud[k].known, moonless = 1 - S.rise(...MOON_RED, L.shine), red = unjudged && moonless > 0 ? moonless * S.redHeld(i.montage, minute, S.cameraSpec(n), i.lookup) : 0;
-        // What stands still and is light all the same (S.capDark's `held`), by its color, or by its shape in a gray picture without a Moon or twilight, whose own
-        // light has any shape. (A THEMIS tile only where a frame has measured its grays: by an assumed scale a dark sky has bright sides.)
-        const night = (1 - S.rise(0.01, 0.04, L.shine)) * (1 - S.rise(-15, -14, L.sun));
-        let still = null;
-        const heldOf = (most) => still || (still = { at: colorNet(n) ? S.colorHeld(dark, unit, most, looks, { added: L.shine > 0.002 || L.sun > DUSK_ENDS ? S.skyModel(unit, looks, L) : null, deep: red, black: cloud[k].known && !(cloud[k].share > 0) && S.blackSky(n, i.c.site) ? night : 0 })
-          : (n === "rego" || scale && scale.age < 100) && night > 0 ? S.arcHeld(dark, most) : null });
-        const nightly = colorNet(n) ? 1 : night * (1 - L.cloudy);
+        // Light that stands still and is no lamp's (S.stillLight), by its color, or by its shape in a gray picture without a Moon or twilight, whose own light has any
+        // shape. (A THEMIS tile only where a frame has measured its grays: by an assumed scale a dark sky has bright sides.) As far as the sky is clear by its verdicts
+        const night = (1 - S.rise(0.01, 0.04, L.shine)) * (1 - S.rise(-15, -14, L.sun)), sureOf = (1 - L.cloudy) * (colorNet(n) ? 1 : night);
+        const stillOf = (d, open, kind) => {
+          const share = sureOf * (kind === "either" ? 1 : 1 - open);
+          if (!unit || !dark || !d || !(share > 0) || !(colorNet(n) || ((n === "rego" || scale && scale.age < 100) && night > 0))) return null;
+          const most = mostOf(), added = L.shine > 0.002 || L.sun > DUSK_ENDS;
+          const still = S.stillLight(dark, d, colorNet(n) ? S.colorHeld(dark, unit, most, looks, { added: added ? S.skyModel(unit, looks, L) : null, deep: () => (unjudged ? red : moonless > 0 ? moonless * S.redHeld(i.montage, minute, S.cameraSpec(n), i.lookup) : 0), black: cloud[k].known && S.blackSky(n, i.c.site) ? night * moonless : 0 }) : S.arcHeld(dark, most), share, colorNet(n) && moon ? S.rise(0.05, 0.2, L.shine) : 0);
+          // (without a verdict it may be cloud that aurora lights from above; a camera's first minutes are told by the hour before)
+          const by = still && unjudged ? S.wideShare(still, () => { const early = i.before && S.imagedMinutes(i.montage).length < 8; return S.starsAbout(early ? i.before : i.montage, early ? 59 : minute, S.cameraSpec(n), i.lookup, hourMs - (early ? HOUR : 0)); }) : 1;
+          if (by < 1) for (let j = 0; j < still.light.length; j++) still.light[j] *= by;
+          return still;
+        };
         const left = (open, share, lamp, fog = 0, full = 0, kind = null) => {
           const limit = unit && open < 1, most = limit && dark ? mostOf() : null;
-          const d = most ? S.capDark(dark, most, { white, haze: n !== "rego", unit, at: looks, open, held: heldOf(most).at, share: nightly * (kind === "either" ? 1 : 1 - open) }) : dark, over = d ? S.lessDark(image, d) : image, less = d && colorNet(n) ? S.withRoom(over, d, cloud[k].known && !(cloud[k].share > 0) ? image : null) : over;
+          const d = most ? S.capDark(dark, most, { white, haze: n !== "rego", unit, at: looks, open }) : dark, over = d ? S.lessDark(image, d) : image, less = d && colorNet(n) ? S.withRoom(over, dark, cloud[k].known && !(cloud[k].share > 0) ? image : null) : over;
           const nodes = limit ? S.skyMost(unit, S.nodeLooks(moon), L).map(x => x / (1 - open)) : null;
           const levels = (unit ? S.SKY[unit].dark : [0]).map((_, ch) => S.skyLevels(less, i.lookup, moon, ch, nodes, { dark: d, slack: L.slack, take: open < 1 ? L.take / (1 - open) : Infinity, glare, around }));
           if (levels.some(l => !l)) return null;
@@ -1144,7 +1150,8 @@
           const every = Math.max(full, fog);
           const lit = colorNet(n) && (every > 0 || share > 0 || other > 0) ? S.grayed(calm.image, i.lookup, moon, floors, { every, share, pale: !!town, other, picture }) : calm.image;
           if (lit !== less) levels.forEach((l, ch) => { l.high = S.skyHigh(lit, i.lookup, moon, ch, l.floor, glare, around) ?? 0; });
-          return { image: unjudged && every < 1 ? Object.assign(S.makeImage(lit.width, lit.height, lit.rgba), { free: S.auroraSpots(lit, i.lookup, moon, floors, { picture, hue }) }) : lit, levels, glow: Math.max(lamp ? lamp.glow : 0, (d && d.glow) || 0), dusk: dusk.out, hazy: calm.part, white: full,
+          const still = stillOf(d, open, kind);
+          return { still, image: unjudged && every < 1 ? Object.assign(S.makeImage(lit.width, lit.height, lit.rgba), { free: S.auroraSpots(lit, i.lookup, moon, floors, { picture, hue }) }) : lit, levels, glow: Math.max(lamp ? lamp.glow : 0, ((d && d.glow) || 0) * (1 - (still ? still.part : 0))), dusk: dusk.out, hazy: calm.part, white: full,
                    lamp: byTown >= 0.5 ? "town" : cloud[k].known || full >= 0.5 ? null : fog >= 0.5 ? kind || "fog" : null, asked: !!kind && byTown < 0.5 && sure < 0.5, maybe: !!kind && fog >= 0.1 && fog < 0.5 && byTown < 0.5 && full < 0.5, told: cloud[k].known ? null : kind,
                    gain: 1 - (1 - S.CLOUDY_GAIN) * Math.max(L.cloudy, every, byTown) };
         };
@@ -1169,7 +1176,7 @@
         const i = inputs[k], known = i.scale || scaleOf(i.c, hourMs, i.lookup), spec = S.cameraSpec("themis");
         return known && memo(`${camKey(i.c)}|${known.id}|${light ? lightKey(k) : "W"}`, () => {
           const img = S.montageImage(i.montage, minute, spec, i.lookup, false), c = img && S.montageCounts(img, known, i.lookup), L = c && light ? lightOf(k, c.image, "counts", { scale: known }) : null;
-          return !L ? c : L.few || S.tileTop(img, i.lookup) < S.TILE_BOTTOM ? { few: true } : Object.assign(c, { image: L.image, glow: L.glow, dusk: L.dusk, lamp: L.lamp, asked: L.asked, maybe: L.maybe, told: L.told, gain: L.gain }, L.levels[0]);
+          return !L ? c : L.few || S.tileTop(img, i.lookup) < S.TILE_BOTTOM ? { few: true } : Object.assign(c, { image: L.image, still: L.still, glow: L.glow, dusk: L.dusk, lamp: L.lamp, asked: L.asked, maybe: L.maybe, told: L.told, gain: L.gain }, L.levels[0]);
         });
       };
       /** Only the light of a color or REGO tile (`lightOf`), or null. */
@@ -1205,7 +1212,7 @@
           if (r.lightKey !== key) {
             const tile = dark ? S.montageImage(i.montage, minute, spec, i.lookup, false) : null, now = !tile ? null : n === "themis" ? (S.montageCounts(tile, r.scale, i.lookup) || {}).image || null : noBloom(k, tile);
             const L = lightOf(k, r.image, n === "themis" ? "counts" : r.rayleighs ? "rayleighs" : null, { scale: now ? r.scale : null, now });
-            r.lit = !L ? {} : L.few ? { few: true } : Object.assign({ few: false, image: S.lessGrain(L.image), glow: L.glow, dusk: L.dusk, lamp: L.lamp, asked: L.asked, maybe: L.maybe, told: L.told, gain: L.gain }, L.levels[0]); r.lightKey = key;
+            r.lit = !L ? {} : L.few ? { few: true } : Object.assign({ few: false, image: S.lessGrain(L.image), still: L.still, glow: L.glow, dusk: L.dusk, lamp: L.lamp, asked: L.asked, maybe: L.maybe, told: L.told, gain: L.gain }, L.levels[0]); r.lightKey = key;
           }
           r = Object.assign({}, r, r.lit);
         }
@@ -1328,13 +1335,19 @@
       };
       const say = (site, more) => { const had = summary.notes[site]; summary.notes[site] = had ? `${had.replace(/\.$/, "")}. ${more}` : more; };
       const made = [];
+      /** `image`, camera k's light over its curves `floors`, with the light in it that stands still (`x.still`), as it is drawn up to `full`. Kept with that light. */
+      const lightIn = (k, x, image, floors, full) => {
+        const s = x && x.still; if (!s) return image;
+        if (!s.drawn || s.drawn.full !== full || s.drawn.of !== image) s.drawn = { full, of: image, image: S.withStill(image, s, inputs[k].lookup, moons[k] && moons[k].m, floors, full) };
+        return s.drawn.image;
+      };
       /** A color camera's whole picture without a verdict: with where it goes past the cap, by its light alone of the same minute (S.wholeSpots). Without that, nowhere. */
       const wholeOf = (k, image) => {
         if (light || !alone[k] || !(capOf(k) > 0)) return image;
         const L = lights.get(k) || null, full = ownTop.get(k) || out.tops.color || 0;
         return memo(`${camKey(inputs[k].c)}|whole|${lightKey(k)}|${L ? full : ""}`, () => {
           const moon = moons[k];
-          return Object.assign(S.makeImage(image.width, image.height, image.rgba), { free: S.wholeSpots(image, L && L.image, inputs[k].lookup, { moon: moon && moon.m, glare: moon ? moon.w : 0, around: moon ? moon.around : [], floors: L && L.levels.map(l => l.floor), gain: L ? L.gain : 1, full }) });
+          return Object.assign(S.makeImage(image.width, image.height, image.rgba), { free: S.wholeSpots(image, L && lightIn(k, L, L.image, L.levels.map(l => l.floor), full), inputs[k].lookup, { moon: moon && moon.m, glare: moon ? moon.w : 0, around: moon ? moon.around : [], floors: L && L.levels.map(l => l.floor), gain: L ? L.gain : 1, full }) });
         });
       };
       inputs.forEach((i, k) => {
@@ -1384,7 +1397,7 @@
             if (gray || L) {
               summary.drawn[n] = (summary.drawn[n] || 0) + 1;
               made.push(gray ? camera(S, line, i, gray, 0, 255 / S.saturatedLevel, 0, C.saturated, k, null, null, 1, 1, 0, capOf(k))
-                             : camera(S, line, i, L.image, palette, ownTop.get(k) || out.tops.color, 0, C.saturated, k, L.levels.map(l => l.floor), moons[k], L.gain, lamps[k].good, 0, capOf(k)));
+                             : camera(S, line, i, lightIn(k, L, L.image, L.levels.map(l => l.floor), ownTop.get(k) || out.tops.color), palette, ownTop.get(k) || out.tops.color, 0, C.saturated, k, L.levels.map(l => l.floor), moons[k], L.gain, lamps[k].good, 0, capOf(k)));
             }
             return;
           }
@@ -1406,6 +1419,7 @@
         const src = r || tile, L = litTiles.get(k), lamp = light && !!(L || src || {}).lamp;
         const floor = !light ? null : L ? L.levels.map(l => l.floor) : [(src && src.floor) || new Float32Array(S.SKY_FLOOR_NODES)];
         if (L) { image = L.image; full = ownTop.get(k) || (palette === 2 ? out.tops.color : out.tops.regoTile); } else if (!light) image = wholeOf(k, image);
+        if (light) image = lightIn(k, L || src, image, floor, full);
         // (an uncalibrated REGO frame has no measure of twilight: it fades out as a whole from −14° to −11°)
         const x = light && n === "rego" && r && !r.rayleighs ? Math.max(0, Math.min(1, (-11 - lamps[k].sun) / 3)) : 1;
         if (x < 0.9) summary.dusk.push(i.c.site);
@@ -1421,7 +1435,7 @@
       for (const site of summary.maybe) say(site, summary.pressed.includes(site) ? `Some of its light at ${hhmm(stamp)} UT does not have aurora's color and may be cloud. That part is drawn less bright.` : `Its light at ${hhmm(stamp)} UT may be cloud. It is drawn less bright.`);
       for (const site of summary.red) say(site, `The page has no cloud verdict near ${hhmm(stamp)} UT. The red line alone does not tell aurora from cloud, moonlight or twilight. Its light is drawn dim.`);
       for (const site of summary.few) say(site, `No light is drawn from it at ${hhmm(stamp)} UT: it has too few pictures yet to know its dark sky by, or they are too dark to measure.`);
-      for (const site of summary.glow) say(site, `A steady glow over the whole sky at ${hhmm(stamp)} UT, as from town light, haze or snow on the dome, is taken out. Only what changes is drawn. Still aurora can look the same, and the whole pictures show it.`);
+      for (const site of summary.glow) say(site, `A steady glow over the whole sky at ${hhmm(stamp)} UT, as from town light, haze or snow on the dome, is taken out. Still aurora can look the same. The whole pictures show it.`);
       for (const [k, i] of inputs.entries()) if (light && summary.dusk.includes(i.c.site)) say(i.c.site, `Twilight at ${hhmm(stamp)} UT: the Sun is ${Math.round(-lamps[k].sun)}° below the horizon. Light that twilight could be is left out.`);
       made.sort((a, b) => a.layer - b.layer || a.order - b.order);
       keeps[mode] = { camScales: out.camScales, tops: out.tops, softs: out.softs, scales: out.scales, skies: skiesKey, ranks, line, at: stamp };
@@ -1550,7 +1564,7 @@
         else moon = `Moon up, ${pct}: ` + m.moonUp.map(s => s.toUpperCase()).sort().join(", ");
         cond = `${cloud} · ${moon}` + (m.saturated.length ? " · Saturated, drawn dim in gray: " + m.saturated.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.brightSky.length ? " · Bright sky, drawn dim: " + m.brightSky.map(s => s.toUpperCase()).sort().join(", ") : "")
-          + (m.glow.length ? " · Steady glow taken out (haze, or still aurora): " + m.glow.map(s => s.toUpperCase()).sort().join(", ") : "")
+          + (m.glow.length ? " · Steady glow taken out (haze or still aurora): " + m.glow.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.fog.length ? " · Cloud, haze or snow, drawn dim: " + m.fog.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.either.length ? " · Cloud or aurora, not told apart, drawn dim: " + m.either.map(s => s.toUpperCase()).sort().join(", ") : "")
           + (m.maybe.length ? " · May be cloud, drawn less bright: " + m.maybe.map(s => s.toUpperCase()).sort().join(", ") : "")
