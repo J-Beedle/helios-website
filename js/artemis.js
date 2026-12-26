@@ -308,6 +308,7 @@
     setPlay(playing);
     requestAnimationFrame(tick);
     new ResizeObserver(() => { try { draw(); } catch (e) { console.error(e); } }).observe(canvas);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { try { draw(); } catch (e) { console.error(e); } });   // a still figure's words in their own typeface when it comes late
   }
 
   window.FK.fontsReady().then(start);

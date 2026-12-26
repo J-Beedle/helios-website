@@ -19,11 +19,15 @@
   --gutter: clamp(20px, 4.5vw, 72px);
   --head: 80px;
   --measure: 36rem;
-  --display: "Barlow Semi Condensed", "Helvetica Neue", Arial, sans-serif;
-  --text: "Inter", "Helvetica Neue", Arial, sans-serif;
+  --display: "Barlow Semi Condensed", "Barlow stand-in", "Helvetica Neue", Arial, sans-serif;
+  --text: "Inter", "Inter stand-in", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: dark;
 }
+
+/* Until the web fonts arrive the words stand in Arial, brought to their widths and heights: nothing moves when they do. */
+@font-face { font-family: "Barlow stand-in"; font-weight: 600 700; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"); size-adjust: 78.4%; ascent-override: 127.5%; descent-override: 25.5%; line-gap-override: 0%; }
+@font-face { font-family: "Inter stand-in"; font-weight: 400 600; src: local("Arial"), local("ArialMT"), local("Liberation Sans"); size-adjust: 106.7%; ascent-override: 90.8%; descent-override: 22.6%; line-gap-override: 0%; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -784,6 +788,11 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 @keyframes mw-late { from { opacity: 0; } to { opacity: 1; } }
 .mw-again, .mw-retry { padding: 3px 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 5px; background: rgba(255, 255, 255, 0.07); color: #e3e3eb; font-size: 11px; cursor: pointer; }
 .mw-again:hover, .mw-retry:hover { background: rgba(255, 255, 255, 0.12); }
+/* "Ask again" behind the view's own line on what did not come (hsoview.js sceneNote): in the line's type, and tall enough to be hit */
+.hso-again { position: absolute; margin: 0; padding: 8px 5px; border: 0; background: transparent; color: #8fd3ff; font: 9px/1 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; cursor: pointer; }
+.hso-again[hidden] { display: none; }
+.hso-again:hover { color: #c5e8ff; }
+.hso-again:focus-visible { outline: 2px solid #8fd3ff; outline-offset: -2px; border-radius: 4px; }
 .mw-strip { flex: none; display: flex; gap: 5px; height: 78px; box-sizing: border-box; padding: 6px 8px; overflow-x: auto; overflow-y: hidden; background: #16171b; border-top: 1px solid rgba(255, 255, 255, 0.08); scrollbar-width: thin; }
 .mw-strip:empty { height: 0; padding: 0; border: 0; }
 .mw-strip button { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 70px; padding: 0; border: 0; background: none; cursor: pointer; }
@@ -1085,6 +1094,7 @@ body.solo-hso #stage { position: fixed; inset: 0; height: auto; min-height: 0; m
 .cc-h button { background: #26272d; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 5px; color: #e3e3eb; font: 10.5px ui-monospace, Menlo, monospace; padding: 1px 6px; cursor: pointer; }
 .cc-h .cc-x { background: none; border: 0; font-size: 15px; padding: 0 2px; color: #aeaeb6; }
 .cc-r { display: flex; align-items: center; gap: 5px; color: var(--c); font-weight: 600; margin-bottom: 4px !important; }
+.cc-w { margin: -3px 0 4px 11px !important; color: #aeaeb6; font-size: 10.5px; }   /* what the region's name rests on: an assumed or an older wind */
 .cc-r i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
 .cc-t { margin: 7px 0 3px !important; color: #6c6c74; font-size: 9.5px; letter-spacing: 0.05em; }
 .cc-t span { letter-spacing: 0; color: #55555c; }

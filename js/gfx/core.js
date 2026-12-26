@@ -202,6 +202,7 @@
     new ResizeObserver(() => st.redraw()).observe(canvas);
     if ("IntersectionObserver" in window) new IntersectionObserver(es => { st.visible = es.some(e => e.isIntersecting); queue(); }, { rootMargin: "10% 0px" }).observe(canvas);
     document.addEventListener("visibilitychange", queue);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", st.redraw);   // a still figure's words in their own typeface when it comes late
     queue();
     return st;
   }

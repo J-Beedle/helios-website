@@ -22,8 +22,10 @@
   <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/site.css?v=98">  <!-- /chrome:meta -->
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+  <script src="js/fonts.js?v=1" data-href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" async></script>
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap"></noscript>
+  <link rel="stylesheet" href="css/site.css?v=101">  <!-- /chrome:meta -->
   <link rel="preload" href="assets/data/hero-geometry.json" as="fetch" crossorigin>
 </head>
 <body>
@@ -369,7 +371,7 @@
     </video>
   </dialog>
 
-  <script src="js/gfx/switch.js?v=43" data-new="js/figkit.js js/gfx/core.js js/gfx/meridian.js js/gfx/hero.js js/gfx/dungey.js" data-classic="js/figkit.js js/hero.js"></script>
+  <script src="js/gfx/switch.js?v=45" data-new="js/figkit.js js/gfx/core.js js/gfx/meridian.js js/gfx/hero.js js/gfx/dungey.js" data-classic="js/figkit.js js/hero.js"></script>
   <script src="js/site.js?v=39"></script>
 </body>
 </html>

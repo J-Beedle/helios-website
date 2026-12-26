@@ -85,6 +85,7 @@
       draw(ctx, w, h);
     };
     new ResizeObserver(() => fig.redraw()).observe(canvas);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", fig.redraw);   // a still figure's words in their own typeface when it comes late
     return fig;
   }
 
