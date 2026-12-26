@@ -141,6 +141,20 @@
     if (cap <= 0.0) return c;
     return mix(c / (1.0 + max(c.r, max(c.g, c.b)) * (1.0 / cap - 1.0)), c, clamp((alpha - 1.0) * ${FREE}.0, 0.0, 1.0));
   }
+  // The alpha of the drawn pixels at a place in a picture (v: the sample there). Where the picture ends, the sample's alpha is lower than theirs: the pixels that
+  // are not drawn are in it. A light free of the cap read as one under it there, and a dark line ran along the end of the picture (SkyMosaic.bilinearRGBA in the Mac app)
+  float drawnAlpha(int i, vec3 at, float a) {
+    if (K(i, 16).w <= 0.0) return a;
+    ivec2 size = textureSize(uImg, 0).xy;
+    vec2 f = at.xy * vec2(size) - 0.5;
+    ivec2 i0 = ivec2(floor(f));
+    vec2 w = f - vec2(i0), sum = vec2(0.0);
+    for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
+      float t = texelFetch(uImg, ivec3(clamp(i0 + ivec2(dx, dy), ivec2(0), size - 1), int(at.z)), 0).a;
+      if (t > 0.0) sum += (dx == 1 ? w.x : 1.0 - w.x) * (dy == 1 ? w.y : 1.0 - w.y) * vec2(t, 1.0);
+    }
+    return sum.x / max(sum.y, 1e-6);
+  }
   // REGO's brightness in its palette, for the whole pictures, where each camera is colored by itself. (Only the light: the palette comes last, once the cameras are
   // blended, so that a fainter red is a darker one)
   vec3 tint(vec3 c, int i) { float w = K(i, 3).w; return w > 0.5 && w < 1.5 ? heat(c.r) : c; }
@@ -182,6 +196,7 @@
         vec2 fuv = (l.xy / l.z) * img.xy;
         vec4 v = texture(uImg, vec3(fuv, misc.x));
         if (v.a < 0.5) continue;
+        float alpha = drawnAlpha(i, vec3(fuv, misc.x), v.a);
         float g = acos(min(cg, 1.0));
         float rim = rimAt(i, l.xy / l.z), fade = smoothstep(0.0, 1.0, (look.w - g) / look.z) * rim;
         if (fade <= 0.0) continue;
@@ -195,8 +210,8 @@
           vec3 dir = sight(i, vec2(dot(n, e.xyz), dot(n, nn.xyz)), cg);
           vec2 k = worth(i, dir), gain = K(i, 16).xy;
           moon = k.x; ex += 8.0 * log(k.x * gain.x * gain.y + 0.001); E += k.x * k.y * rim;
-          col = moon * judged(gain.x * skyColor(v.rgb / v.a, i, cg, darkAt(i, apart(dir, K(i, 6).xyz))), i, v.a);
-        } else col = tint(judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, v.a), i);
+          col = moon * judged(gain.x * skyColor(v.rgb / v.a, i, cg, darkAt(i, apart(dir, K(i, 6).xyz))), i, alpha);
+        } else col = tint(judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, alpha), i);
         if (ex > m) { float r = exp(m - ex); S *= r; V *= r; M *= r; m = ex; }
         float w = exp(ex - m) * fade;
         S += w; V += w * col; M += w * moon; A = max(A, fade);
@@ -220,6 +235,7 @@
         vec2 fuv = (l.xy / l.z) * img.xy;
         vec4 v = texture(uImg, vec3(fuv, misc.x));
         if (v.a < 0.5) continue;
+        float alpha = drawnAlpha(i, vec3(fuv, misc.x), v.a);
         if (uLight == 1) {
           // the camera that sees the point highest among those that draw a third of their light there, else the one that draws most
           vec3 dir = sight(i, vec2(dot(n, e.xyz), dot(n, nn.xyz)), cg);
@@ -227,8 +243,8 @@
           float good = k.x * k.y * gain.x * gain.y;
           if (best > -2.0 && !(good >= 0.33 ? had < 0.33 || cg > best : had < 0.33 && good > had)) continue;
           had = good; shows = k.x * k.y * rimAt(i, l.xy / l.z);
-          pick = shows * judged(gain.x * skyColor(v.rgb / v.a, i, cg, darkAt(i, apart(dir, K(i, 6).xyz))), i, v.a);
-        } else pick = tint(judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, v.a), i);
+          pick = shows * judged(gain.x * skyColor(v.rgb / v.a, i, cg, darkAt(i, apart(dir, K(i, 6).xyz))), i, alpha);
+        } else pick = tint(judged(skyColor(v.rgb / v.a, i, cg, vec3(0.0)), i, alpha), i);
         best = cg;
         float dc = abs(dot(dnx, s.xyz)) + abs(dot(dny, s.xyz));
         aa = clamp((cg - s.w) / max(dc, 1e-7), 0.0, 1.0);

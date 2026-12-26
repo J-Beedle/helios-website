@@ -267,7 +267,17 @@ if (SHARE) (async () => {
       const two = SM.makeImage(2, 1, Float32Array.from([10, 40, 20, 1, 10, 40, 20, 1])); two.free = Float32Array.from([1, 0]); draw([cam(b, two)]); const sent = uploads.filter(u => u.fmt !== "RG_INTEGER").map(u => u.data).find(x => x && x.length === 24); eq(sent && [...sent.slice(0, 8)].join(), [...[10, 40, 20, 1].map(x => x * (1 + 1 / FREE)), 10, 40, 20, 1].join(), "aurora's color goes with an alpha a little over 1, the rest with 1");
       // halfway between a pixel of aurora's color and one without, the GPU mixes both by halves (until 2026-12-26 by two thirds and one)
       const pair = SM.makeImage(2, 1, Float32Array.from([90, 90, 90, 1, 0, 0, 0, 1])); pair.free = Float32Array.from([1, 0]); draw([cam(b, pair)]); const p = uploads.filter(u => u.fmt !== "RG_INTEGER").map(u => u.data).find(x => x && x.length === 24), mid = [0, 3].map(q => (p[q] + p[q + 4]) / 2), share = mid[0] / mid[1] / 90;
-      ok(Math.abs(share - 0.5) < 0.02, `halfway between two pixels their colors count alike (${share.toFixed(3)}; 0.667 while the alpha went to 2)`); ok(Math.abs((held1(0.9, 0.3, mid[1]) - held1(0.9, 0.3)) / (0.9 - held1(0.9, 0.3)) - 0.5) < 1e-6, "and the light there is half under the cap"); }
+      ok(Math.abs(share - 0.5) < 0.02, `halfway between two pixels their colors count alike (${share.toFixed(3)}; 0.667 while the alpha went to 2)`); ok(Math.abs((held1(0.9, 0.3, mid[1]) - held1(0.9, 0.3)) / (0.9 - held1(0.9, 0.3)) - 0.5) < 1e-6, "and the light there is half under the cap");
+      // where a picture ends: the shader's own `drawnAlpha`, run here on a row of pixels free of the cap and then none
+      const from = src.indexOf("float drawnAlpha("), whole = from < 0 ? "" : src.slice(src.indexOf("{", from) + 1, src.indexOf("\n  }", from));
+      const row = [1, 1, 1, 0, 0].map(x => x && 1 + 1 / FREE), sampled = (x) => { const f = x - 0.5, k = Math.floor(f), t = f - k, at = (q) => row[Math.min(4, Math.max(0, q))]; return at(k) * (1 - t) + at(k + 1) * t; };
+      const js = whole.replace(/ivec2 size = [^;]*;/, "const size = 5;").replace(/vec2 f = [^;]*;/, "const f = x - 0.5;").replace(/ivec2 i0 = [^;]*;/, "const i0 = Math.floor(f);")
+        .replace(/vec2 w = [^;]*;/, "const w = { x: f - i0, y: 0 }, sum = { x: 0, y: 0 };").replace(/int (d[xy]) = 0/g, "let $1 = 0").replace(/float t = [^;]*;/, "const t = row[clamp(i0 + dx, 0, size - 1)];")
+        .replace(/sum \+= (.*) \* vec2\(t, 1\.0\);/, "{ const ww = $1; sum.x += ww * t; sum.y += ww; }");
+      const drawn = whole ? new Function("i", "x", "a", "K", "row", "max", "clamp", js) : (i, x, a) => a, capped = () => ({ w: 0.3 });
+      const ends = [1.5, 2.2, 2.5, 2.52, 2.6, 2.75, 2.9, 2.99].map(x => ({ x, bare: held1(0.9, 0.3, sampled(x)), now: held1(0.9, 0.3, drawn(0, x, sampled(x), capped, row, Math.max, (v, lo, hi) => Math.min(hi, Math.max(lo, v)))) }));
+      ok(ends.every(e => Math.abs(e.now - 0.9) < 1e-6) && ends.some(e => e.bare < 0.35), `light free of the cap stays so up to the end of its picture (${ends.map(e => e.now.toFixed(2)).join(" ")}; without the count ${ends.map(e => e.bare.toFixed(2)).join(" ")})`);
+      eq((body.match(/float alpha = drawnAlpha\(i, vec3\(fuv, misc\.x\), v\.a\);/g) || []).length + ":" + (body.match(/, i, alpha\)/g) || []).length + ":" + (body.match(/, i, v\.a\)/g) || []).length, "2:4:0", "and all four places use it"); }
     // a lost context draws nothing; restored, every slot is sent again
     let prevented = false;
     listeners.webglcontextlost({ preventDefault: () => { prevented = true; } });
