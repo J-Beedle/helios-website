@@ -1,5 +1,5 @@
 /* Artemis II, flown on the page: Orion's track as Helios has it (JPL Horizons, target −1024, in GSE), the Moon
- * beside it, and Earth's magnetosphere and radiation belts for scale. Seen from above the ecliptic, the Sun to the
+ * beside it (Horizons too), and Earth's magnetosphere and radiation belts for scale. Seen from above the ecliptic, the Sun to the
  * left. NASA's photographs from the flight appear as Orion reaches each moment.
  */
 (function () {
@@ -14,7 +14,19 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const VIEW = { right: [-1, 0, 0], down: [0, 1, 0], toward: [0, 0, 1] };   // from ecliptic north, in GSE
 
-  const lerp3 = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+  /** Positions p at the hours t as a cubic through its points: h → [x, y, z]. Straight lines between points 15 minutes apart are 40 km off where
+   *  Orion leaves the Earth. The speed at a point is from its two neighbors; at either end, that of a parabola. */
+  function track(t, p) {
+    const n = t.length, slope = p.slice(1).map((q, i) => q.map((x, c) => (x - p[i][c]) / (t[i + 1] - t[i])));
+    const v = p.map((q, i) => q.map((x, c) => (i && i < n - 1 ? (slope[i - 1][c] * (t[i + 1] - t[i]) + slope[i][c] * (t[i] - t[i - 1])) / (t[i + 1] - t[i - 1]) : 0)));
+    v[0] = v[1].map((x, c) => 2 * slope[0][c] - x); v[n - 1] = v[n - 2].map((x, c) => 2 * slope[n - 2][c] - x);
+    return (h) => {
+      let i = 0;
+      while (i < n - 2 && t[i + 1] < h) i++;
+      const H = t[i + 1] - t[i], u = Math.max(0, Math.min(1, (h - t[i]) / H)), w = 1 - u;
+      return p[i].map((x, c) => w * w * (1 + 2 * u) * x + u * w * w * H * v[i][c] + u * u * (3 - 2 * u) * p[i + 1][c] - u * u * w * H * v[i + 1][c]);
+    };
+  }
   const box = (el) => [el.offsetLeft, el.offsetTop, el.offsetLeft + el.offsetWidth, el.offsetTop + el.offsetHeight];
   const meets = (r, s) => r[0] < s[2] && r[2] > s[0] && r[1] < s[3] && r[3] > s[1];
   const pad = (r, m) => [r[0] - m, r[1] - m, r[2] + m, r[3] + m];
@@ -35,7 +47,7 @@
     const canvas = $("#fig-artemis");
     if (!canvas) return;
     const [D, photos, tex] = await Promise.all([
-      fetch("assets/data/artemis2.json").then(r => r.json()),
+      fetch("assets/data/artemis2.json?v=3").then(r => r.json()),
       fetch("assets/data/artemis2-photos.json").then(r => r.json()),
       window.FK.pixels("assets/img/earth-equirect.jpg"),
     ]);
@@ -49,12 +61,7 @@
     let hours = 0, playing = !still, last = performance.now(), shown = null, globeKey = "", globeImg = null;
     let labelKey = "", labels = [];
 
-    const at = (arr, h) => {
-      let i = 0;
-      while (i < n - 2 && D.t[i + 1] < h) i++;
-      const u = Math.max(0, Math.min(1, (h - D.t[i]) / (D.t[i + 1] - D.t[i])));
-      return lerp3(arr[i], arr[i + 1], u);
-    };
+    const orionAt = track(D.t, D.orion), moonAt = track(D.t, D.moonPos);
 
     // the magnetosphere in the ecliptic plane for a typical solar wind (Shue et al. 1998 at 2 nPa, Bz = 0;
     // Jelínek et al. 2012), turned by the aberration
@@ -96,7 +103,7 @@
       if (!L.wide) taken.push(L.card[2] > w - 40 ? [0, L.card[1] - 4, w, h] : pad(L.card, 8));   // a phone's strip, or the card
       const fly = events.find(e => e.id === "flyby");
       if (fly) {
-        const q = at(D.orion, fly.h), f = P(q[0], q[1]);
+        const q = orionAt(fly.h), f = P(q[0], q[1]);
         ctx.font = `500 12px ${SANS}`;
         taken.push([f[0] - 16 - ctx.measureText("Lunar flyby").width, f[1] + 6, f[0] + 4, f[1] + 26]);
       }
@@ -224,12 +231,12 @@
       // the part flown so far
       ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,92,77,0.95)"; ctx.beginPath();
       for (let i = 0; i < n && D.t[i] <= hours; i++) { const p = P(D.orion[i][0], D.orion[i][1]); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
-      const o = at(D.orion, Math.max(0, hours)), m = at(D.moonPos, Math.max(0, hours));
+      const o = orionAt(Math.max(0, hours)), m = moonAt(Math.max(0, hours));
       const po = P(o[0], o[1]); ctx.lineTo(po[0], po[1]); ctx.stroke();
       // the flight's events along the path
       for (const e of events) {
         if (e.h < 0 || e.h > tEnd) continue;
-        const q = at(D.orion, e.h), p = P(q[0], q[1]), done = hours >= e.h;
+        const q = orionAt(e.h), p = P(q[0], q[1]), done = hours >= e.h;
         ctx.fillStyle = done ? C.accent : "rgba(247,197,92,0.45)";
         ctx.beginPath(); ctx.arc(p[0], p[1], 3, 0, TAU); ctx.fill();
         if (e.id === "flyby") text(ctx, "Lunar flyby", p[0] - 12, p[1] + 16, { size: 12, align: "right", color: done ? C.text : C.muted });
