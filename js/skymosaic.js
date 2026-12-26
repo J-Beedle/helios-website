@@ -1739,12 +1739,16 @@
       if (d[4 * p + q] > least[i]) any = true;
     }
     if (!any && !(black > 0)) return null;                   // (nothing to put back)
-    const s = twice(v, 3), u = added ? twice(Float32Array.from(v, (_, i) => Math.max(0, d[4 * ((i - i % 3) / 3) + i % 3] - least[i])), 3) : null, by = new Float32Array(n);
+    const s = twice(v, 3), by = new Float32Array(n), past = () => { const a = new Float32Array(3 * n); for (let p = 0; p < n; p++) for (let q = 0; q < 3; q++) a[3 * p + q] = Math.max(0, d[4 * p + q] - least[3 * p + q]); return twice(a, 3); };
+    let u = null;                                            // (what is over the most such a sky holds: worked out where there is a green over the model only)
     let red1 = typeof deep === "function" ? null : deep;     // (asked for where there is deep red light only)
+    const [f0, f1] = HELD_HUE.from, [r0, r1] = HELD_HUE.red, [b0, b1] = HELD_HUE.blue, [d0, d1] = HELD_HUE.deep, [w0, w1] = HELD_HUE.white;
+    const hue = (a, i) => { const g = a[3 * i + 1], x = rise(r0, r1, over(g, a[3 * i])); return x > 0 ? x * rise(b0, b1, over(g, a[3 * i + 2])) : 0; };
     for (let i = 0; i < n; i++) {
-      const r = s[3 * i], g = s[3 * i + 1], b = s[3 * i + 2]; if (Math.max(r, g) <= HELD_HUE.from[0]) continue;
-      const green = rise(...HELD_HUE.red, over(g, r)) * rise(...HELD_HUE.blue, over(g, b)) * (u ? rise(...HELD_HUE.red, over(u[3 * i + 1], u[3 * i])) * rise(...HELD_HUE.blue, over(u[3 * i + 1], u[3 * i + 2])) : 1), crimson = rise(...HELD_HUE.deep, over(r, g)), red = crimson > 0 ? (red1 ?? (red1 = deep())) * crimson : 0;
-      by[i] = rise(...HELD_HUE.from, Math.max(r, g)) * Math.max(green, red) * (added ? 1 - rise(...HELD_HUE.white, Math.min(d[4 * i], d[4 * i + 1], d[4 * i + 2])) : 1);
+      const r = s[3 * i], g = s[3 * i + 1], most = Math.max(r, g); if (most <= f0) continue;
+      let green = hue(s, i); if (green > 0 && added) green *= hue(u || (u = past()), i);
+      const crimson = rise(d0, d1, over(r, g)), sign = Math.max(green, crimson > 0 ? (red1 ?? (red1 = deep())) * crimson : 0);
+      if (sign > 0) by[i] = rise(f0, f1, most) * sign * (added ? 1 - rise(w0, w1, Math.min(d[4 * i], d[4 * i + 1], d[4 * i + 2])) : 1);
     }
     const held = twice(by, 1);                               // (no hard edge where the color turns)
     if (black > 0) {
