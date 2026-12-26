@@ -532,7 +532,8 @@
   }
   /** Live: the spectrogram's color range as Helios sets it (MMSStackPlot.specRange): the 2–99.5th percentile of the
    *  flux in the window (≤ 600 columns sampled), out to whole decades, at least 3 and at most 7 of them; a fixed
-   *  fallback (10³–10⁷ ions, 10⁴–10⁹ electrons) when fewer than 30 values. The demo keeps its fixed ranges. */
+   *  fallback (10³–10⁷ ions, 10⁴–10⁹ electrons) when fewer than 30 values: for Geotail's LEP counts and EPIC ions, where one record has no more, the decades
+   *  that hold over 99 % of their values above zero on the kept days (2,677 and 915 records). The demo keeps its fixed ranges. */
   function specRange(D, ds, rangeKey, a, b, burst) {
     const store = (D.sv[ds] && D.sv[ds].store) || (D.m.spectra[rangeKey] || D.m.spectra.dis).log10;
     if (!LIVE) return store;
@@ -548,7 +549,7 @@
         else { const v = S.spec[i * nc + j]; if (v > 1) q.push(store[0] + (v - 1) / 254 * (store[1] - store[0])); }
       }
     }
-    if (q.length <= 30) return ({ dis: [3, 7], hpH: [3, 7], hpHepp: [2, 6], hpHep: [1, 5], hpO: [1, 5], epsd: [-16, -8], radio: [1, 6] })[rangeKey] || [4, 9];
+    if (q.length <= 30) return ({ dis: [3, 7], hpH: [3, 7], hpHepp: [2, 6], hpHep: [1, 5], hpO: [1, 5], epsd: [-16, -8], radio: [1, 6], counts: [0, 5], epi: [-3, 4] })[ds === "epi" ? ds : rangeKey] || [4, 9];
     q.sort((x, y) => x - y);
     const lg = (l) => l;
     const hi = Math.ceil(lg(q[Math.floor(q.length * 0.995)]) - 1e-9);

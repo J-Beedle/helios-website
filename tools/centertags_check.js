@@ -250,6 +250,15 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     const P = page(T0, epiCSV(T0, tags.map(t => ({ t, f: 40 })))), S = (await open(P, "geotail")).sv.epi;
     same(S.begin && [Array.from(S.begin), Array.from(S.end)], [tags.map(t => t - 48), tags.map(t => t + 48)], `EPIC ions, ${tags.length} record${tags.length > 1 ? "s with one missing between them" : ""}: each lasts from 48 s before its tag to 48 s after it`);
   }
+  // a view of one or two records has too few values for a color range of its own: the fixed one must be of LEP's counts and EPIC's fluxes, not of eV fluxes
+  {
+    const L = page(T0, lepCSV(T0, upTo(9, i => ({ t: 6000 + 64 * i, e: i % 2 ? 0 : 700, i: 0 })))), E = await open(L, "geotail"), X = page(T0, epiCSV(T0, upTo(9, i => ({ t: 6000 + 96 * i, f: 7 })))), F = await open(X, "geotail");
+    E.sv.lepE.specLog.fill(NaN, 5 * 32 + 20);                    // (the record at 6320 s has 20 channels with counts)
+    E.sv.lepE.specLog.fill(2, 5 * 32, 5 * 32 + 20);
+    same([L.api.specRange(E, "lepE", "counts", 6310, 6330, false), X.api.specRange(F, "epi", "nflux", 6200, 6260, false)].map(r => Array.from(r)), [[0, 5], [-3, 4]], "the colors of a view of one LEP record, and of one of EPIC");
+    same(Array.from(X.api.specRange(F, "epi", "nflux", 6000, 6500, false)), [-2, 1], "EPIC in a view of five records: its own range");
+    same([["hepl", "nflux"], ["des", "des"], ["dis", "dis"]].map(([ds, key]) => Array.from(X.api.specRange({ ...F, sv: { [ds]: { ...F.sv.epi } } }, ds, key, 6200, 6260, false))), [[4, 9], [4, 9], [3, 7]], "the fixed ranges of the other spectra");
+  }
 
   // ── 4. close zoom, the color range, a hole, the last sample, the CSV ──
   {
