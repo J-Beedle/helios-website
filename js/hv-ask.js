@@ -1,4 +1,4 @@
-/* Helios Live: the coronagraph pictures' lookups (js/corona.js). Helioviewer lets no other site read its answers except
+/* Helios Live: the lookups of the coronagraph and SDO pictures (js/corona.js asker). Helioviewer lets no other site read its answers except
  * through a JSONP callback, which runs the script Helioviewer returns. So that script runs here, in a sandboxed frame with
  * no origin of its own, never in the page. The page posts { hvAsk: { token, date, src } }; this checks them, asks
  * getClosestImage, and posts back only the image's id, time and observer distance (the page checks them again). */

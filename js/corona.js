@@ -280,6 +280,48 @@
     return Number.isFinite(ms) ? { id, ms, dsun: Number.isFinite(dsun) ? dsun : NaN } : null;
   }
 
+  /** Which image is nearest a time, asked through the sandboxed helper page hv-ask.html. Its frame is made the first time one is needed and holds that
+   *  asker's lookups only, so that close() ends those on their way with it; unused for half a minute it is put away. ask(source, ms, most): { id, ms, dsun },
+   *  null (none) or "failed", after `most` ms at the latest. Used by the coronagraphs, by each SDO window and by the Sun's globe (js/hso.js). */
+  function asker() {
+    let frame = null, ready = null, token = 0, ended = null, idle = null;
+    const answers = new Map();
+    function open() {
+      if (ready) return ready;
+      ready = new Promise((res) => {
+        const f = document.createElement("iframe");
+        f.hidden = true; f.setAttribute("sandbox", "allow-scripts"); f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
+        f.title = "Helioviewer lookups";
+        const timer = setTimeout(() => { end(); res(false); }, 20000);
+        const hear = (e) => {
+          if (e.source !== f.contentWindow || !e.data || typeof e.data !== "object") return;
+          if (e.data.hvReady === true) { clearTimeout(timer); res(true); return; }
+          const done = answers.get(e.data.hvAnswer);
+          if (done) { answers.delete(e.data.hvAnswer); done(e.data.failed === true ? "failed" : closestOf(e.data.closest)); }
+        };
+        const end = () => { clearTimeout(timer); window.removeEventListener("message", hear); f.remove(); if (frame === f) { frame = ready = ended = null; } };
+        window.addEventListener("message", hear);
+        frame = f; ended = () => { end(); res(false); };
+        f.src = "hv-ask.html?v=3";
+        document.body.appendChild(f);
+      });
+      return ready;
+    }
+    const close = () => { clearTimeout(idle); if (ended) ended(); for (const done of [...answers.values()]) done("failed"); answers.clear(); };
+    return {
+      async ask(source, ms, most = 30000) {
+        clearTimeout(idle);
+        if (!(await open()) || !frame) return "failed";
+        return new Promise((res) => {
+          const t = ++token, over = (r) => { clearTimeout(timer); answers.delete(t); clearTimeout(idle); if (!answers.size) idle = setTimeout(close, 30e3); res(r); }, timer = setTimeout(() => over("failed"), most);
+          answers.set(t, over);
+          frame.contentWindow.postMessage({ hvAsk: { token: t, date: iso(ms), src: source } }, "*");
+        });
+      },
+      close,
+    };
+  }
+
   // ───────────────────────── the pictures made see-through, without reading them ─────────────────────────
   //    Helioviewer's color tables saturate one or two channels first (LASCO C3's blue, PUNCH's red and green), so the
   //    sky is taken off the picture's brightness, not channel by channel, and the picture's own colors are put back
@@ -439,29 +481,10 @@
     const reached = {}, following = {};
     const lookQ = [], picQ = [];
     let lastLook = -1e9, lastPic = -1e9, inLook = 0, inPic = 0, pumpTimer = null, settleTimer = null, settleKey = "", gen = 0, playhead = 0;
-    let helper = null, helperReady = null, token = 0, swpcWake = null;
-    const answers = new Map();
+    let swpcWake = null;
+    const helio = asker();                                    // one helper page for every lookup
     const changed = () => { if (onChange) onChange(); };
 
-    // the helper page: one sandboxed frame for every lookup, made the first time one is needed
-    function helperFrame() {
-      if (helperReady) return helperReady;
-      helperReady = new Promise((res) => {
-        helper = document.createElement("iframe");
-        helper.hidden = true; helper.setAttribute("sandbox", "allow-scripts"); helper.setAttribute("aria-hidden", "true"); helper.tabIndex = -1;
-        helper.title = "Helioviewer lookups";
-        const timer = setTimeout(() => res(false), 20000);
-        window.addEventListener("message", (e) => {
-          if (!helper || e.source !== helper.contentWindow || !e.data || typeof e.data !== "object") return;
-          if (e.data.hvReady === true) { clearTimeout(timer); res(true); return; }
-          const done = answers.get(e.data.hvAnswer);
-          if (done) { answers.delete(e.data.hvAnswer); done(e.data.failed === true ? "failed" : closestOf(e.data.closest)); }
-        });
-        helper.src = "hv-ask.html?v=1";
-        document.body.appendChild(helper);
-      });
-      return helperReady;
-    }
     /** SWPC's frames for `ch`'s folder, read again after 5 min (SWPC adds one every 15). A refresh that fails keeps the
      *  frames already read and is not tried again for a minute; null when SWPC has not answered at all. */
     function swpcList(ch) {
@@ -481,12 +504,7 @@
     /** The image of `ch` nearest `q` [ms]: { id, ms, dsun[, url] }, null (none), or "failed". 30 s at most. */
     async function ask(ch, q) {
       if (ch.swpc) { const fr = await swpcList(ch); return fr ? swpcNearest(ch, fr, q) : "failed"; }
-      if (!(await helperFrame())) { helperReady = null; if (helper) helper.remove(); helper = null; return "failed"; }
-      return new Promise((res) => {
-        const t = ++token, timer = setTimeout(() => { answers.delete(t); res("failed"); }, 30000);
-        answers.set(t, (r) => { clearTimeout(timer); res(r); });
-        helper.contentWindow.postMessage({ hvAsk: { token: t, date: iso(q), src: ch.source } }, "*");
-      });
+      return helio.ask(ch.source, q);
     }
 
     // the two queues, paced: a lookup every 0.4 s and a picture every second at most, two of each in flight
@@ -695,7 +713,7 @@
 
   const api = {
     CHANNELS, REACH, channels, covers, earthSun_km, observer, observerFor, project, elongation, factor, picture, pixel, billboard,
-    ring, thomsonPoint, cone, PLAY, playStep, playNext, caption, offset, pictureURL, closestOf, model, RSUN_KM, RE_KM, AU_KM,
+    ring, thomsonPoint, cone, PLAY, playStep, playNext, caption, offset, pictureURL, closestOf, asker, model, RSUN_KM, RE_KM, AU_KM,
     SWPC_KEEPS, SWPC_RECENT, SWPC_WAKE, swpcListURL, swpcFrames, swpcNearest, swpcListFresh, swpcAskAgain, swpcWaiting, fieldPx,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

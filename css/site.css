@@ -738,6 +738,13 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .sun-blurb { flex: 1; min-width: 0; color: #a9adb6; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .sun-src { flex: none; color: #7d818b; font: 500 10px/1.2 ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
 .sunw .fw-grip { filter: invert(1); opacity: 0.55; }
+/* the SDO window: each picture's time beside its channel's name in Quad; the foot in two rows where the window is narrow; the download off while there is nothing to save */
+.sdow .sun-cell b { right: 6px; line-height: 1.25; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+.sdow .sun-cell b i { font-style: normal; font-weight: 500; }
+.sdow .sun-foot { flex-wrap: wrap; row-gap: 2px; }
+.sdow .sun-blurb { flex: 1 1 120px; }
+.sdow.told .sun-blurb { color: #d5d8de; display: block; }
+.sdow .sun-dl[aria-disabled="true"] { opacity: 0.38; background: none; color: #a3a7b1; cursor: default; }
 /* the Mars imagery windows (Helios's MarsRoverWindow and MROWindow, on the SDO window's pattern): the place and the sol,
    the cameras as chips, one frame on black, the sol's or the day's frames as a strip, and where the pixels came from */
 .mw-head { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 6px 10px; background: #1f2025; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }

@@ -3563,56 +3563,101 @@
   }
 
   // ───────────────────────── the SDO window (Helios's SDOSunPanel) ─────────────────────────
-  // The Sun as SDO saw it, following the view's time: a film strip of frames across the view's track, fetched once and
-  // held, the one nearest the time bar on screen, and the exact instant fetched when a scrub settles. Frames are
-  // Helioviewer's renders of the AIA/HMI archive (takeScreenshot, 512 px); at the present, unscrubbed, the observatory's
-  // own latest 1024-px frame. Both are public. Helios Live opens moments from 2001; Helioviewer holds AIA from
-  // 2010-06-02 and HMI from 2010-12-06 (asked 2026-12-20), and answers an earlier date with its first frame, so a
-  // channel says where it begins instead of showing that frame under the wrong date.
+  // The Sun as SDO saw it, following the view's time: a film strip of pictures across the view's track, fetched once and
+  // held, the one nearest the time bar on screen, and the one nearest the exact instant fetched when a scrub settles. They
+  // are Helioviewer's renders of the AIA/HMI archive (takeScreenshot, 512 px; 1024 px in a pinned window); at the present,
+  // unscrubbed, the observatory's own latest 1024-px frame. Both are public.
+  //
+  // Every picture is its own exposure (2026-12-24). Helioviewer answers a time with its nearest exposure, however far away
+  // that is: for 2016-08-03 12:00 one of the day before, for January 2001 its first of June 2010. So it is asked first which
+  // exposure is nearest (getClosestImage), then for the render at that exposure's own second. What is on screen, the time
+  // under it and the file saved are then one exposure, at any size. None farther from the moment than SUN_REACH is shown.
   const SDO_CH = [
-    ["0193", "193", 11, "#c9a648", "AIA 193 Å — Fe XII, ~1.2 MK corona: loops, coronal holes, flare arcades"],
-    ["0304", "304", 13, "#d8663a", "AIA 304 Å — He II, ~50,000 K chromosphere and transition region: prominences, filaments"],
-    ["0171", "171", 10, "#e6c24d", "AIA 171 Å — Fe IX, ~0.6 MK quiet corona and upper transition region: fine loops"],
-    ["0211", "211", 12, "#b86ad8", "AIA 211 Å — Fe XIV, ~2 MK active-region corona"],
-    ["0131", "131", 9, "#5fc4d6", "AIA 131 Å — Fe VIII / XXI, flaring plasma to ~10 MK"],
-    ["0094", "94", 8, "#7ebb6a", "AIA 94 Å — Fe XVIII, ~6 MK flaring regions"],
-    ["HMIB", "HMI B", 19, "#bfbfbf", "HMI line-of-sight magnetogram — photospheric field, white toward you"],
-    ["HMIIC", "HMI IC", 18, "#e0a860", "HMI continuum — the visible photosphere: sunspots"],
-  ].map(([id, label, hv, tint, blurb]) => ({ id, label, hv, tint, blurb }));
+    ["0193", "193", 11, "#c9a648", "2010-06-02T00:05:32Z", "AIA 193 Å — Fe XII, ~1.2 MK corona: loops, coronal holes, flare arcades"],
+    ["0304", "304", 13, "#d8663a", "2010-06-02T00:05:39Z", "AIA 304 Å — He II, ~50,000 K chromosphere and transition region: prominences, filaments"],
+    ["0171", "171", 10, "#e6c24d", "2010-06-02T00:05:36Z", "AIA 171 Å — Fe IX, ~0.6 MK quiet corona and upper transition region: fine loops"],
+    ["0211", "211", 12, "#b86ad8", "2010-06-02T00:05:38Z", "AIA 211 Å — Fe XIV, ~2 MK active-region corona"],
+    ["0131", "131", 9, "#5fc4d6", "2010-06-02T00:05:35Z", "AIA 131 Å — Fe VIII / XXI, flaring plasma to ~10 MK"],
+    ["0094", "94", 8, "#7ebb6a", "2010-06-02T00:05:33Z", "AIA 94 Å — Fe XVIII, ~6 MK flaring regions"],
+    ["HMIB", "HMI B", 19, "#bfbfbf", "2010-12-06T06:53:41Z", "HMI line-of-sight magnetogram — photospheric field, white toward you"],
+    ["HMIIC", "HMI IC", 18, "#e0a860", "2010-12-06T06:53:41Z", "HMI continuum — the visible photosphere: sunspots"],
+  ].map(([id, label, hv, tint, from, blurb]) => ({ id, label, hv, tint, from: Date.parse(from), blurb, name: id.startsWith("HMI") ? label : `AIA ${label} Å` }));
+  // (from: the channel's first exposure at Helioviewer, asked 2026-12-24)
   const SDO_QUAD = ["0193", "0304", "0171", "HMIB"];
   const SDO_BY = Object.fromEntries(SDO_CH.map(c => [c.id, c]));
-  const sdoFrom = (ch) => (ch.id.startsWith("HMI") ? Date.UTC(2010, 11, 6, 7) : Date.UTC(2010, 5, 2, 1));   // Helioviewer's first frame of the channel, ms
-  const SDO_STRIP = { one: 20, quad: 8 };                  // frames per channel (Helios: 30 and 10; fewer on the web, where each is ~300 kB)
+  const SDO_STRIP = { one: 20, quad: 8 };                  // moments per channel (Helios: 30 and 10; fewer on the web, where a picture is ~300 kB)
+  /** Farther from the moment than this, a picture is not of that time (Helios's EpochPicture.reach). */
+  const SUN_REACH = 6 * 3600e3;
+  // (checked on 19 headers of 2010 to 2026: the archive's time is DATE-OBS; T_OBS is half an AIA exposure later, and 22.5 s later for HMI)
+  const SUN_TIMES = "The time is the start of the exposure, as Helioviewer's archive gives it. AIA exposes for up to 3 seconds. HMI's pictures combine 45 seconds, centered about 22 seconds after that time.";
   const isoS = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   // 4.8″/px × 512 px (or 2.4″ × 1024) = 2458″ across: the full disc (~1920″) with a margin
   const hvURL = (ch, ms, px) => `https://api.helioviewer.org/v2/takeScreenshot/?date=${isoS(ms)}&imageScale=${px === 512 ? 4.8 : 2.4}&layers=%5B${ch.hv},1,100%5D&x0=0&y0=0&width=${px}&height=${px}&display=true&watermark=false`;
   const sdoLatest = (ch, salt) => `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_${ch.id}.jpg?r=${Math.floor(Date.now() / 900e3)}${salt ? `-${salt}` : ""}`;
   const RELOAD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.6v2.6h-2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  /** An image, or null on an error or after 40 s. */
-  function loadImg(url) {
+  /** What Helioviewer holds of one channel, as far as it was asked. "E is nearest to t" also says that nothing else lies closer to t than E does. So the
+   *  same answer holds for every moment between E and t, and two moments with the same exposure answer all between them. Times are ms at whole seconds. */
+  function sunShelf() {
+    let asked = [], gaps = [];                                // [{ t, d, at }]: a moment, how far its exposure is, when asked; the stretches known to be empty, apart
+    const known = new Map();                                 // the exposures heard of, by id: { id, ms }
+    function sum() {
+      gaps = [];
+      for (const [a, b] of asked.filter(q => q.d > 0).map(q => [q.t - q.d, q.t + q.d]).sort((p, q) => p[0] - q[0])) {
+        const last = gaps[gaps.length - 1];
+        if (last && a < last[1]) last[1] = Math.max(last[1], b); else gaps.push([a, b]);
+      }
+    }
+    const empty = (a, b) => a >= b || gaps.some(g => g[0] <= a && b <= g[1]);
+    return {
+      /** Helioviewer said at `at` that `e` is nearest to t. */
+      put(t, e, at) { known.set(e.id, { id: e.id, ms: e.ms }); asked.push({ t, d: Math.abs(e.ms - t), at }); sum(); },
+      /** The exposure nearest t, or null while that is not known. */
+      nearest(t) {
+        let best = null;
+        for (const e of known.values()) if (!best || Math.abs(e.ms - t) < Math.abs(best.ms - t)) best = e;
+        const d = best && Math.abs(best.ms - t);
+        return best && empty(t - d, t + d) ? best : null;
+      },
+      /** Whether nothing is known to lie between a and b. */
+      empty,
+      /** Pictures of the last two days still arrive: what was missing there then is asked again. */
+      forget() { asked = asked.filter(q => q.d <= 90e3 || q.t < q.at - 2 * 864e5); sum(); },
+    };
+  }
+  /** Helioviewer's answers to "which exposure is nearest?" (js/corona.js asker, in a sandboxed frame). One from before the channel's first exposure or
+   *  from after the present is no answer; 10 minutes are allowed for a clock that is slow. */
+  function sunLookups() {
+    if (!window.CORONA) return { ask: () => Promise.resolve("failed"), close() {} };
+    const helio = window.CORONA.asker(), from = (hv) => (SDO_CH.find(c => c.hv === hv) || { from: -Infinity }).from;
+    return { close: helio.close, ask: (hv, ms, most) => helio.ask(hv, ms, most).then(e => (e && e !== "failed" && !(e.ms >= from(hv) && e.ms <= Date.now() + 600e3) ? "failed" : e)) };
+  }
+  /** An image, or null on an error or after 40 s. `drop`: a set that holds, while the request lasts, the function that ends it. */
+  function loadImg(url, drop = new Set()) {
     return new Promise((res) => {
-      const im = new Image(), timer = setTimeout(() => { im.onload = im.onerror = null; im.src = ""; res(null); }, 40000);
+      const im = new Image(), over = (r) => { clearTimeout(timer); drop.delete(end); im.onload = im.onerror = null; res(r); }, end = () => { over(null); im.src = ""; }, timer = setTimeout(end, 40000);
+      drop.add(end);
       im.decoding = "async"; im.alt = "";
-      im.onload = () => { clearTimeout(timer); res(im); };
-      im.onerror = () => { clearTimeout(timer); res(null); };
+      im.onload = () => over(im); im.onerror = () => over(null);
       im.src = url;
     });
   }
-  /** A Helioviewer screenshot's id (2048 px, 1.2″/px), asked for by the sandboxed helper page hv-frame.html: Helioviewer
+  /** A Helioviewer screenshot (2048 px, 1.2″/px) of the exposure at `ms`, asked for by the sandboxed helper page hv-frame.html: Helioviewer
    *  answers other sites only through a JSONP callback, and the script it returns runs there, with no origin, not here.
-   *  Only an integer comes back. null when Helioviewer did not answer within 45 s. */
+   *  { id, took: ms until its file began when the helper looked at it }; only these two numbers come back. null when Helioviewer
+   *  did not answer within 45 s, or has an error or a web page where the file should be. */
   function hvShot(ch, ms) {
     return new Promise((res) => {
       const f = document.createElement("iframe");
       f.hidden = true; f.setAttribute("sandbox", "allow-scripts"); f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
       const on = (e) => {
         if (e.source !== f.contentWindow || !e.data || typeof e.data !== "object" || !("hvShot" in e.data)) return;
-        done(Number.isInteger(e.data.hvShot) && e.data.hvShot > 0 ? e.data.hvShot : null);
+        const id = e.data.hvShot, took = e.data.took;
+        done(Number.isInteger(id) && id > 0 && Number.isInteger(took) && took >= 0 && took <= 45000 ? { id, took } : null);
       };
       const timer = setTimeout(() => done(null), 45000);
-      function done(id) { clearTimeout(timer); window.removeEventListener("message", on); f.remove(); res(id); }
+      function done(r) { clearTimeout(timer); window.removeEventListener("message", on); f.remove(); res(r); }
       window.addEventListener("message", on);
-      f.src = `hv-frame.html?v=1#date=${isoS(Math.round(ms / 1000) * 1000)}&scale=1.2&src=${ch.hv}&px=2048`;
+      f.src = `hv-frame.html?v=4#date=${isoS(ms)}&scale=1.2&src=${ch.hv}&px=2048`;
       document.body.appendChild(f);
     });
   }
@@ -3621,11 +3666,23 @@
     const a = Object.assign(document.createElement("a"), { href: `https://api.helioviewer.org/v2/downloadScreenshot/?id=${id}`, rel: "noopener noreferrer" });
     document.body.appendChild(a); a.click(); a.remove();
   }
+  // The files of all Sun windows come one after another: a link clicked before the last file has begun ends that file. In Safari a clicked link also ends
+  // what the page itself is loading, and nothing loads until the file begins. (Tried 2026-12-25 in Chrome and in Safari's engine. A frame for each file
+  // would avoid both, but Helioviewer's answers forbid frames, and Safari then refuses the file as well.)
+  let hvLine = Promise.resolve(), hvClear = 0;                // hvClear: when the last file has surely begun (performance.now)
+  const pause = (ms) => new Promise(r => setTimeout(r, Math.max(0, ms)));
+  /** After a link was clicked: when the page can load again, tried with a small file of its own. 20 s at most. */
+  async function hvBegun() {
+    for (const end = performance.now() + 20e3; performance.now() < end;) {
+      await pause(300);
+      if (await fetch("hv-frame.html?v=4", { cache: "no-store" }).then(() => true, () => false)) return;
+    }
+  }
   /** host: { el, pinned (s after T0, or null), now (the page is ?t=now), time() and scrubbed() (the view's clock),
    *  span() (the view's track, s after T0) }. Returns the window the stage moves, minimizes and closes. */
   function SunWindow(host) {
     const el = host.el, pinned = host.pinned;
-    el.classList.add("fw", "sunw");
+    el.classList.add("fw", "sunw", "sdow");
     el.innerHTML = `<div class="fw-bar">
         <span class="tl"><button class="tl-c" aria-label="Close"></button><button class="tl-m" aria-label="Minimize"></button><button class="tl-z" aria-label="Fill the screen"></button></span>
         <span class="sun-name"><i class="sw" style="--c:${CRAFT.sdo.col}"></i>SDO<em>the Sun · AIA and HMI</em></span>
@@ -3634,180 +3691,272 @@
       <div class="sun-tools">
         <span class="sun-chips">${SDO_CH.map(c => `<button data-ch="${c.id}" style="--tint:${c.tint}" title="${esc(c.blurb)}">${c.label}</button>`).join("")}</span>
         <label class="sun-quad" title="193 · 304 · 171 · HMI magnetogram at once"><input type="checkbox">Quad</label>
-        <button class="fw-ic sun-dl" aria-label="Download the frame on screen" title="Download the frame on screen as a 2048-px PNG (Helioviewer's render of the SDO archive; in Quad, one file per channel)">${SAVE}</button>
-        <button class="fw-ic sun-re" aria-label="Reload the frames" title="Reload the frames">${RELOAD}</button>
+        <button class="fw-ic sun-dl" aria-label="Download the picture on screen">${SAVE}</button>
+        <button class="fw-ic sun-re" aria-label="Reload the pictures" title="Reload the pictures">${RELOAD}</button>
       </div>
       <div class="sun-body"><div class="sun-grid"></div><p class="sun-bar" hidden></p></div>
-      <div class="sun-foot"><span class="sun-blurb"></span><span class="sun-src"></span></div>
+      <div class="sun-foot"><span class="sun-blurb" role="status"></span><span class="sun-src"></span></div>
       <span class="fw-grip" aria-hidden="true"></span>`;
-    const grid = $(".sun-grid", el), barEl = $(".sun-bar", el), blurbEl = $(".sun-blurb", el), srcEl = $(".sun-src", el);
+    const grid = $(".sun-grid", el), barEl = $(".sun-bar", el), blurbEl = $(".sun-blurb", el), srcEl = $(".sun-src", el), dl = $(".sun-dl", el);
     const st = { ch: "0193", quad: false, salt: 0 };
     const W = { n: "sdo", el, host };
-    let dead = false, gen = 0, jobs = [], lanes = 0, refining = 0, refineTimer = null, lastKey = "";
-    const asked = new Set();                                  // exact instants already asked for, `${id}|${t}`
-    const strips = new Map();                                // `${id}|${count}` → { frames: [{ t, im }], refined, loaded, total }
+    const LANES = 3, PX = pinned != null ? 1024 : 512, sec = (ms) => Math.round(ms / 1000) * 1000, clockNow = () => Math.floor(Date.now() / 1000) * 1000;
+    let dead = false, settled = true, settleTimer = null, lastKey = "";
+    // what was read and what is on its way, all of it forgotten by Reload. top: the present as it was when this began; no picture is newer
+    let held, road, top, silent, helio;
+    function begin() {
+      if (road) { road.gone = true; road.drop.forEach(f => f()); helio.close(); }
+      held = new Map(); road = { n: 0, drop: new Set(), gone: false }; top = clockNow(); silent = { look: 0, picture: 0, stop: false }; helio = sunLookups();
+    }
+    begin();
+    /** A channel's shelf: shots by exposure { id, ms, im }, busy and tried by request (an exposure's id, or a moment), strips by length. */
+    const channel = (ch) => { let A = held.get(ch.id); if (!A) held.set(ch.id, A = { ch, shelf: sunShelf(), shots: new Map(), busy: new Set(), tried: new Map(), strips: new Map() }); return A; };
     const shown = () => (st.quad ? SDO_QUAD : [st.ch]).map(id => SDO_BY[id]);
-    const count = () => (st.quad ? SDO_STRIP.quad : SDO_STRIP.one);
-    const cur = () => T0 + (pinned ?? host.time()) * 1000;  // the instant on screen, ms
-    /** live: the present, unscrubbed (the latest frame); single: a pinned window (one frame at its moment); strip. */
+    const cur = () => sec(T0 + (pinned ?? host.time()) * 1000);   // the instant on screen, ms
+    /** live: the present, unscrubbed (the latest frame); single: a pinned window (one picture, of its moment); strip. */
     const mode = () => (pinned != null ? "single" : host.now && !host.scrubbed() ? "live" : "strip");
-    const strip = (ch) => strips.get(`${ch.id}|${count()}`);
-    function nearest(ch, ms) {
-      const s = strip(ch);
-      if (!s) return null;
-      let best = null;
-      for (const f of s.frames.concat(s.refined)) if (!best || Math.abs(f.t - ms) < Math.abs(best.t - ms)) best = f;
-      return best;
-    }
-    // three at a time, nearest the time bar first (Helios's lanes), so the instant on screen fills before its neighbors
-    function pump() {
-      while (lanes < 3 && jobs.length && !dead) {
-        const j = jobs.shift();
-        lanes++;
-        loadImg(j.url).then((im) => {
-          lanes--;
-          if (dead || j.gen !== gen) return pump();
-          if (j.refine) refining--; else if (++j.s.loaded === j.s.total) setTimeout(refine, 0);   // filled: now sharpen the instant on screen
-          if (im) { const list = j.refine ? j.s.refined : j.s.frames; list.push({ t: j.t, im }); list.sort((p, q) => p.t - q.t); }
-          if (j.refine && j.s.refined.length > 12) {            // capped: drop the one furthest from where the viewer is looking
-            const c = cur();
-            j.s.refined.sort((p, q) => Math.abs(p.t - c) - Math.abs(q.t - c)); j.s.refined.length = 12; j.s.refined.sort((p, q) => p.t - q.t);
-          }
-          draw(); pump();
-        });
+    const near = (e, t) => Math.abs(e.ms - t) <= SUN_REACH;
+    /** The moments of the channel's strip: across the track, none before its first exposure or past the present. */
+    function strip(A) {
+      const n = st.quad ? SDO_STRIP.quad : SDO_STRIP.one;
+      if (!A.strips.has(n)) {
+        const [a, b] = host.span().map(s => sec(T0 + s * 1000)), z = Math.min(b, top);
+        A.strips.set(n, z - a < 600e3 ? [] : Array.from({ length: n }, (_, i) => sec(a + (z - a) * i / (n - 1))).filter(t => t >= A.ch.from));
       }
+      return A.strips.get(n);
     }
-    /** The strips of the channels on screen, started where they are missing: frames across the track, none past now. */
-    function ensureStrips() {
-      if (mode() !== "strip") return;
-      const [S0, S1] = host.span(), a = T0 + S0 * 1000, b = Math.min(T0 + S1 * 1000, Date.now()), n = count();
-      if (b - a < 600e3) return;
-      const fresh = [];
-      for (const ch of shown()) {
-        const k = `${ch.id}|${n}`;
-        if (strips.has(k)) continue;
-        const s = { frames: [], refined: [], loaded: 0, total: n };
-        strips.set(k, s);
-        for (let i = 0; i < n; i++) { const t = a + (b - a) * i / (n - 1); if (t >= sdoFrom(ch)) fresh.push({ gen, s, t, url: hvURL(ch, t, 512) }); else s.total--; }
-      }
-      if (!fresh.length) return;
-      const c = cur();
-      fresh.sort((p, q) => Math.abs(p.t - c) - Math.abs(q.t - c));
-      jobs = fresh.concat(jobs);
-      pump();
+    /** What is known of the picture of moment t: { is: "held", "none" (no exposure near it), "failed", "busy" or "wanted" }, with the exposure e or the
+     *  moment q to ask for. `nearest`: which exposure is nearest is wanted even where none is near. */
+    function find(A, t, nearest = false) {
+      const q = Math.min(t, top), e = A.shelf.nearest(q), key = e ? e.id : q, of = (is) => ({ is, e, q, key });
+      if (e ? !near(e, t) : !nearest && A.shelf.empty(t - SUN_REACH, Math.min(t + SUN_REACH, top))) return of("none");
+      if (e && A.shots.has(e.id)) return of("held");
+      return of(A.busy.has(key) ? "busy" : A.tried.get(key) ? "failed" : "wanted");
     }
-    /** A settled scrub: the exposure at exactly that instant, where the strip's nearest frame is over a minute away. */
-    function refine() {
-      if (mode() !== "strip") return;
-      const t = Math.round(cur() / 10e3) * 10e3;               // a tick finer than 10 s asks for the same exposure
-      if (t > Date.now()) return;                             // no exposure from the future
-      for (const ch of shown()) {
-        const s = strip(ch), f = nearest(ch, t), k = `${ch.id}|${count()}|${t}`;
-        if (!s || !f || Math.abs(f.t - t) <= 60e3 || asked.has(k)) continue;
-        asked.add(k); refining++;
-        jobs.unshift({ gen, s, t, url: hvURL(ch, t, 512), refine: true });
-      }
-      pump(); draw();
+    /** The picture in hand nearest the moment, if one is near. */
+    function best(A, t) {
+      let s = null;
+      for (const p of A.shots.values()) if (near(p, t) && (!s || Math.abs(p.ms - t) < Math.abs(s.ms - t))) s = p;
+      return s;
     }
-    const note = (text, busy) => `<p class="sun-note">${busy ? '<i class="sun-spin"></i>' : ""}${esc(text)}</p>`;
-    /** One channel's cell: the frame for the mode, or why there is none. */
-    function cell(ch, box) {
-      const m = mode();
-      box.dataset.ch = ch.id;
-      if (m !== "live" && cur() < sdoFrom(ch)) {              // before the channel's first frame
-        box.dataset.url = "";
-        box.innerHTML = note(`SDO's ${ch.id.startsWith("HMI") ? "HMI images begin on 6 December 2010" : "AIA images begin on 2 June 2010"}. Before SDO, the Sun view's globe is built from SOHO EIT.`);
-        return;
-      }
+    /** What to ask Helioviewer for next, or null: the picture on screen, once the time bar rests, then the strip's, nearest the time bar first. */
+    function next() {
+      const m = mode(), t = cur(), all = m === "live" ? [] : shown().filter(ch => t >= ch.from || m === "strip").map(channel);
+      const here = settled ? all.filter((A) => { const s = m === "strip" && best(A, t); return t >= A.ch.from && !(s && Math.abs(s.ms - t) <= 60e3); }) : [];
+      for (const A of here) { const f = find(A, t, true); if (f.is === "wanted") return { A, ...f }; }
+      if (silent.stop) return null;
       if (m === "strip") {
-        const f = nearest(ch, cur());
-        if (f) { if (box.firstChild !== f.im) box.replaceChildren(f.im); }
-        else if (!box.querySelector(".sun-note")) box.innerHTML = note("loading the Sun over this window…", true);
-        return;
+        const rest = all.flatMap((A) => {
+          const ts = strip(A), f = ts.length && find(A, t, true), far = f && f.e && Math.abs(f.e.ms - f.q) > 1800e3;   // in a gap the strip's two ends answer for most of it
+          return ts.map((x, i) => ({ A, x, d: far && (i === 0 || i === ts.length - 1) ? 0 : Math.abs(x - t) }));
+        }).sort((p, q) => p.d - q.d);
+        for (const r of rest) { const f = find(r.A, r.x); if (f.is === "wanted") return { A: r.A, ...f }; }
       }
-      const url = m === "live" ? sdoLatest(ch, st.salt) : hvURL(ch, cur(), 1024);
-      if (box.dataset.url === url) return;
-      box.dataset.url = url;
-      box.innerHTML = note(m === "live" ? "loading SDO's latest frame…" : "loading the Sun at this moment…", true);
-      loadImg(url).then((im) => {
-        if (dead || box.dataset.url !== url) return;
-        if (im) box.replaceChildren(im);
-        else box.innerHTML = note(m === "live" ? "No frame from sdo.gsfc.nasa.gov" : "No archive frame near this time");
+      for (const A of here) { const f = find(A, t, true); if (f.is === "failed" && A.tried.get(f.key) < 2) return { A, ...f }; }   // what failed on screen once more, when the rest is in
+      return null;
+    }
+    // three requests at a time, a download's before a picture's; no picture's while a file is about to begin (hush)
+    const files = [];
+    let saving = 0, hush = false;
+    function pump() {
+      if (dead) { files.splice(0).forEach(f => f()); return; }   // (a download that waits here would hold up the other windows')
+      while (road.n + saving < LANES) {
+        if (files.length) { saving++; files.shift()(); continue; }
+        if (hush) break;
+        const j = next();
+        if (!j) break;
+        ask(j);
+      }
+    }
+    function ask({ A, e, key, q }) {
+      const r = road, kind = e ? "picture" : "look", t0 = performance.now();
+      r.n++; A.busy.add(key);
+      (e ? loadImg(hvURL(A.ch, e.ms, PX), r.drop) : helio.ask(A.ch.hv, q, 15e3)).then((x) => {
+        if (dead || r.gone) return;                            // the window closed, or was reloaded: an answer to what is gone
+        let late = false;
+        r.n--; A.busy.delete(key);
+        if (x && x !== "failed") {
+          silent[kind] = 0; A.tried.delete(key);
+          if (e) keep(A, e, x); else A.shelf.put(q, x, Date.now());
+        } else {
+          late = performance.now() - t0 > 12e3;
+          const n = late ? 2 : 1;                                // no answer at all: it is not waited for twice
+          A.tried.set(key, (A.tried.get(key) || 0) + n); silent[kind] += n;
+        }
+        silent.stop = silent.look >= 6 || silent.picture >= 6;   // one of the two is not answered: only the moment on screen is asked for, until it is
+        draw();
+        if (late) setTimeout(pump, 200); else pump();          // (those begun together end together: none is begun between them)
       });
     }
+    /** A picture in hand. Those off the strips are capped: the one farthest from where the viewer is looking goes. */
+    function keep(A, e, im) {
+      im.alt = `${A.ch.name}, ${when(e.ms)} UTC`;
+      A.shots.set(e.id, { id: e.id, ms: e.ms, im });
+      const on = new Set([...A.strips.values()].flat().map(t => (A.shelf.nearest(Math.min(t, top)) || {}).id)), t = cur(), off = [...A.shots.values()].filter(s => !on.has(s.id));
+      if (off.length > 12) A.shots.delete(off.sort((p, q) => Math.abs(q.ms - t) - Math.abs(p.ms - t))[0].id);
+    }
+    /** The time bar rests: the picture nearest its exact moment. */
+    function settle() {
+      settled = true;
+      if (mode() === "strip" && clockNow() - top > 600e3) { top = clockNow(); for (const A of held.values()) A.shelf.forget(); }
+      draw(); pump();
+    }
+
+    // ── words ──
+    const when = (ms) => isoS(ms).slice(0, 19).replace("T", " "), day = (ms) => when(ms).slice(0, 10), size = (a) => (a <= 90e3 ? `${Math.round(a / 1000)} s` : a < 7200e3 ? `${Math.round(a / 60e3)} min` : `${(a / 3600e3).toFixed(1)} h`);
+    /** The time alone, with its day where that is not `ref`'s. */
+    const at = (ms, ref) => (day(ms) === day(ref) ? when(ms).slice(11) : when(ms));
+    /** How far a picture is from the moment on screen, where that is more than 90 s. */
+    const off = (ms, t) => (Math.abs(ms - t) <= 90e3 ? "" : ` · ${ms > t ? "+" : "−"}${size(Math.abs(ms - t))}`);
+    const begins = (ch) => `SDO's ${ch.id.startsWith("HMI") ? "HMI images begin on 6 December 2010" : "AIA images begin on 2 June 2010"}.`;
+    /** One channel at the moment on screen: { s: its picture }, or { says: why there is none, busy, why: the same in a few words, for the button }. */
+    function look(ch) {
+      const t = cur();
+      if (t < ch.from) return { says: `${begins(ch)} Before SDO, the Sun view's globe is built from SOHO EIT.`, why: `has none before ${ch.id.startsWith("HMI") ? "6 December" : "2 June"} 2010` };
+      const A = channel(ch), s = best(A, t), f = find(A, t);
+      if (s) return { s, sharper: settled && Math.abs(s.ms - t) > 60e3 && /busy|wanted/.test(f.is) };
+      if (f.is === "none") return { says: `No ${ch.name} image within 6 hours of this time.${f.e ? ` The nearest is from ${when(f.e.ms).slice(0, 16)} UTC.` : ""}`, why: "has none within 6 hours" };
+      const strips = mode() === "strip" && !silent.stop && strip(A).some(x => /busy|wanted/.test(find(A, x).is));
+      if (A.busy.size || strips || (settled && (f.is === "wanted" || (f.is === "failed" && !silent.stop && A.tried.get(f.key) < 2))))
+        return { says: mode() === "strip" ? "loading the Sun over this window…" : "loading the Sun at this moment…", busy: true, why: "is still loading" };
+      if (f.is === "wanted" && !silent.stop) return { says: "The picture is fetched when the time bar rests.", why: "is not loaded yet" };
+      return { says: "Helioviewer did not answer.", why: "did not come" };
+    }
+    /** The present: NASA's latest frame, which carries its own printed time. */
+    function latest(ch, box) {
+      const url = sdoLatest(ch, st.salt);
+      if (box.dataset.url !== url) {
+        box.dataset.url = url; box.dataset.is = "busy";
+        tell(box, "loading SDO's latest frame…", true);
+        loadImg(url).then((im) => {
+          if (dead || box.dataset.url !== url) return;
+          box.dataset.is = im ? "here" : "failed";
+          if (im) { im.alt = `${ch.name}, SDO's latest frame`; put(box, im); } else tell(box, "No frame from sdo.gsfc.nasa.gov");
+          draw();
+        });
+      }
+      return box.dataset.is === "here" ? { live: true } : { why: box.dataset.is === "busy" ? "is still loading" : "did not come" };
+    }
+    function put(box, im) { box.dataset.says = ""; if (box.firstChild !== im) box.replaceChildren(im); }
+    function tell(box, text, busy) {
+      if (box.dataset.says === text) return;
+      box.dataset.says = text;
+      box.innerHTML = `<p class="sun-note">${busy ? '<i class="sun-spin"></i>' : ""}${esc(text)}</p>`;
+    }
+    let cells = [], said = "", saidTimer = null, busy = false;   // cells: what is on screen, by channel
     function draw() {
       if (dead) return;
-      const chans = shown(), m = mode(), c = cur();
-      ensureStrips();
+      const chans = shown(), m = mode(), t = cur();
       grid.classList.toggle("quad", st.quad);
       const key = `${m}|${chans.map(x => x.id).join(",")}`;
       if (key !== lastKey) {                                   // a new layout: fresh cells
         lastKey = key;
-        grid.innerHTML = chans.map(ch => `<div class="sun-cell">${st.quad ? `<b>${ch.label}</b>` : ""}<div class="sun-img"></div></div>`).join("");
+        grid.innerHTML = chans.map(ch => `<div class="sun-cell">${st.quad ? `<b>${ch.label}<i></i></b>` : ""}<div class="sun-img" data-ch="${ch.id}"></div></div>`).join("");
       }
-      [...grid.querySelectorAll(".sun-img")].forEach((box, i) => cell(chans[i], box));
+      const boxes = [...grid.querySelectorAll(".sun-img")];
+      cells = chans.map((ch, i) => {
+        const c = m === "live" ? latest(ch, boxes[i]) : look(ch);
+        if (c.s) put(boxes[i], c.s.im); else if (c.says) tell(boxes[i], c.says, c.busy);
+        return { ch, ...c };
+      });
       $$(".sun-chips button", el).forEach(b => b.setAttribute("aria-pressed", String(!st.quad && b.dataset.ch === st.ch)));
       $(".sun-quad input", el).checked = st.quad;
-      blurbEl.textContent = st.quad ? "AIA 193 · 304 · 171 Å and the HMI line-of-sight magnetogram" : SDO_BY[st.ch].blurb;
-      // where the pixels came from
-      let src;
-      if (m !== "live" && chans.every(ch => c < sdoFrom(ch))) src = "";
-      else if (m === "live") src = "latest frame · NASA/SDO";
-      else if (m === "single") src = `${isoS(c).slice(0, 16).replace("T", " ")} UTC · nearest exposure · Helioviewer`;
-      else {
-        const f = nearest(chans[0], c);
-        if (!f) src = `${isoS(c).slice(0, 16).replace("T", " ")} UTC · nearest exposure · Helioviewer`;
-        else {
-          const dt = (f.t - c) / 60e3;
-          src = `${isoS(f.t).slice(0, 16).replace("T", " ")} UTC${Math.abs(dt) * 60 < 90 ? "" : ` · ${dt > 0 ? "+" : "−"}${Math.abs(dt).toFixed(0)} min`}${refining > 0 ? " · sharpening…" : ""} · Helioviewer`;
-        }
-      }
-      srcEl.textContent = src;
-      // progress while a strip fills: the frames already in hand stay on screen
-      const ss = m === "strip" ? chans.map(strip).filter(Boolean) : [];
-      const done = ss.reduce((n, s) => n + s.loaded, 0), all = ss.reduce((n, s) => n + s.total, 0);
-      barEl.hidden = !(all > 0 && done < all);
-      if (!barEl.hidden) barEl.innerHTML = `<span style="--p:${(done / all * 100).toFixed(1)}%"></span>${done}/${all} frames`;
+      // whose the pictures are and when each was taken: in Quad beside each channel's name, with how far apart they are at the foot
+      const here = cells.filter(c => c.s), ms = here.map(c => c.s.ms), from = cells.some(c => c.sharper) ? "sharpening…" : "Helioviewer";
+      if (st.quad) grid.querySelectorAll(".sun-cell b i").forEach((e, i) => { const s = cells[i].s; e.textContent = s ? ` · ${at(s.ms, ms[0])}${off(s.ms, t)}` : ""; });
+      srcEl.textContent = m === "live" ? "latest frame · NASA/SDO" : !ms.length ? ""
+        : !st.quad ? `${when(ms[0])} UTC${off(ms[0], t)} · ${from}`
+        : `${day(ms[0])} UTC${ms.length > 1 ? ` · pictures ${size(Math.max(...ms) - Math.min(...ms))} apart` : ""} · ${from}`;
+      srcEl.title = m !== "live" && ms.length ? SUN_TIMES : "";
+      // progress while a strip fills: the pictures already in hand stay on screen
+      const all = m === "strip" && !silent.stop ? chans.map(channel).flatMap(A => strip(A).map(x => find(A, x).is)) : [], done = all.filter(is => is !== "busy" && is !== "wanted").length;
+      barEl.hidden = done === all.length;
+      if (!barEl.hidden) barEl.innerHTML = `<span style="--p:${(done / all.length * 100).toFixed(1)}%"></span>${done}/${all.length} frames`;
+      button();
     }
-    // the download: the frame on screen (the strip's nearest, a pinned moment, or the present) at 2048 px, from Helioviewer
-    const dl = $(".sun-dl", el), DL_TITLE = dl.title;
-    let dlBusy = false, dlTimer = null;
+
+    // ── the download: what is on screen, at 2048 px, from Helioviewer; each picture asked for at its exposure's own time ──
+    const list = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0]);
+    /** The pictures that are not there: "HMI B has none within 6 hours. 304 and 171 are still loading." */
+    const without = (cs, quad) => [...new Set(cs.map(c => c.why))].map((why) => {
+      const of = cs.filter(c => c.why === why).map(c => c.ch);
+      return !quad ? `${of[0].name} ${why.replace("none", "no image")}.` : `${list(of.map(ch => ch.label))} ${of.length > 1 ? why.replace(/^is/, "are").replace(/^has/, "have") : why}.`;
+    }).join(" ");
+    function button() {
+      const m = mode(), ready = cells.filter(c => c.s || c.live), not = cells.filter(c => !c.s && !c.live);
+      if (ready.length && /^Nothing/.test(said)) said = "";   // it has come meanwhile
+      const blurb = said || (st.quad ? "AIA 193 · 304 · 171 Å and the HMI line-of-sight magnetogram" : SDO_BY[st.ch].blurb);
+      if (blurbEl.textContent !== blurb) blurbEl.textContent = blurb;
+      el.classList.toggle("told", !!said);
+      dl.setAttribute("aria-disabled", String(!ready.length && !busy));
+      dl.title = busy ? "Asking Helioviewer for the picture…" : !ready.length ? `Nothing to save. ${without(not, st.quad)}`
+        : (m === "live" ? "Download the newest picture in Helioviewer's archive as a 2048-px PNG. It can be older than the one on screen."
+          : "Download the picture on screen as a 2048-px PNG, rendered by Helioviewer.") + (st.quad ? " One file per channel." : "") + (not.length ? ` ${without(not, st.quad)}` : "");
+    }
+    /** What came of a download, in the place of the channel's description, for a while. */
+    function report(text, how) {
+      clearTimeout(saidTimer);
+      said = text; dl.classList.remove("done", "failed"); if (how) dl.classList.add(how);
+      dl.innerHTML = how === "done" ? SAVED : SAVE;
+      saidTimer = setTimeout(() => { said = ""; dl.innerHTML = SAVE; dl.classList.remove("done", "failed"); if (!dead) button(); }, 10e3);
+      button();
+    }
+    /** A request's turn among the window's three; its end is told with the function it gets. In a window that was closed it comes at once. */
+    const turn = () => new Promise(r => { files.push(() => r(() => { saving--; pump(); })); pump(); });
     async function download() {
-      if (dlBusy) return;
-      dlBusy = true; clearTimeout(dlTimer);
-      dl.classList.remove("done", "failed"); dl.classList.add("busy"); dl.title = "Asking Helioviewer for the frame…";
-      const m = mode(), c = cur();
-      const at = (ch) => { if (m !== "strip") return Math.min(c, Date.now()); const f = nearest(ch, c); return f ? f.t : Math.min(c, Date.now()); };
-      let ok = 0;
-      const chans = shown();
-      for (const ch of chans) {
-        const id = await hvShot(ch, at(ch));
+      if (busy) return;
+      const m = mode(), t = clockNow(), quad = cells.length > 1, not = cells.filter(c => !c.s && !c.live).map(c => ({ ch: c.ch, why: c.why }));
+      const picks = cells.filter(c => c.s || c.live).map(c => ({ ch: c.ch, ms: c.s ? c.s.ms : null }));   // fixed here: no later click changes it
+      if (!picks.length) { report(`Nothing to save. ${without(not, quad)}`); return; }
+      busy = true; said = ""; dl.classList.remove("done", "failed"); dl.classList.add("busy"); button();
+      const sent = [], mute = [], archive = m === "live" ? sunLookups() : null;
+      async function save(p) {
+        if (p.ms == null) {                                    // the present: the newest exposure in Helioviewer's archive
+          const over = await turn(), e = dead ? null : await archive.ask(p.ch.hv, t, 15e3);
+          over();
+          if (!e || e === "failed") { mute.push(p.ch.label); return; }
+          if (!near(e, t)) { not.push({ ch: p.ch, why: "has none within 6 hours" }); return; }
+          p.ms = e.ms;
+        }
+        const over = await turn(), r = dead ? null : await hvShot(p.ch, p.ms);
+        over();
+        if (!r) { mute.push(p.ch.label); return; }
+        await pause(hvClear - performance.now());
+        hush = true;                                           // what this window has on its way ends first
+        for (const end = performance.now() + 8e3; !dead && road.n && performance.now() < end;) await pause(50);
         if (dead) return;
-        if (id) { hvDownload(id); ok++; if (chans.length > 1) await new Promise(r => setTimeout(r, 400)); }
+        hvDownload(r.id); sent.push(p); hvClear = performance.now() + r.took + 3000;
+        await hvBegun();
+        hush = false; pump();
       }
-      dlBusy = false; dl.classList.remove("busy");
-      if (ok) { dl.innerHTML = SAVED; dl.classList.add("done"); dl.title = ok < chans.length ? `${ok} of ${chans.length} frames downloaded; Helioviewer did not answer for the rest` : DL_TITLE; }
-      else { dl.classList.add("failed"); dl.title = "Helioviewer did not answer. Try again in a moment."; }
-      dlTimer = setTimeout(() => { dl.innerHTML = SAVE; dl.classList.remove("done", "failed"); dl.title = DL_TITLE; }, ok ? 1600 : 6000);
+      for (const p of picks) await (hvLine = hvLine.then(() => (dead ? null : save(p))).catch(() => { mute.push(p.ch.label); }));
+      if (archive) archive.close();
+      busy = false; dl.classList.remove("busy");
+      if (dead) return;
+      const n = picks.length + not.filter(c => !picks.some(p => p.ch === c.ch)).length, rest = [mute.length ? `It did not answer for ${list(mute)}.` : "", without(not, quad)].filter(Boolean).join(" ");
+      if (!sent.length) report(mute.length ? `Helioviewer did not answer. Try again in a moment.${not.length ? ` ${without(not, quad)}` : ""}` : `Nothing to save. ${without(not, quad)}`, "failed");
+      else if (!quad) report(archive ? `Helioviewer sent its newest ${sent[0].ch.name} picture, from ${when(sent[0].ms)} UTC.` : `Helioviewer sent ${sent[0].ch.name} from ${when(sent[0].ms)} UTC.`, "done");
+      else report([archive ? `Helioviewer sent its newest: ${sent.map(p => `${p.ch.label} from ${at(p.ms, t)}`).join(", ")} UTC.` : `Helioviewer sent ${sent.length < n ? `${sent.length} of ${n}` : n} pictures.`, rest].filter(Boolean).join(" "), "done");
     }
     el.addEventListener("click", (e) => {
       if (e.target.closest(".sun-dl")) { download(); return; }
       const b = e.target.closest(".sun-chips button");
-      if (b) { st.ch = b.dataset.ch; st.quad = false; draw(); return; }
-      if (e.target.closest(".sun-re")) { gen++; jobs = []; refining = 0; strips.clear(); asked.clear(); st.salt++; lastKey = ""; draw(); }
+      if (b) { st.ch = b.dataset.ch; st.quad = false; draw(); pump(); return; }
+      if (e.target.closest(".sun-re")) { clearTimeout(settleTimer); settled = true; begin(); st.salt++; lastKey = ""; draw(); pump(); }
     });
-    $(".sun-quad input", el).addEventListener("change", (e) => { st.quad = e.target.checked; draw(); });
-    W.redraw = draw;
-    /** The view's time moved: pick the frame, and sharpen it once the scrub settles. */
+    $(".sun-quad input", el).addEventListener("change", (e) => { st.quad = e.target.checked; draw(); pump(); });
+    W.redraw = () => { draw(); pump(); };
+    /** The view's time moved: the picture in hand nearest it, and the one nearest its exact moment once the scrub settles. */
     W.onTime = () => {
       if (pinned != null) return;
-      draw();
-      clearTimeout(refineTimer);
-      refineTimer = setTimeout(refine, 700);
+      settled = false;
+      draw(); pump();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(settle, 700);
     };
     const tick = setInterval(() => { if (mode() === "live" && !el.hidden) draw(); }, 60e3);   // the latest frame, every 15 min
-    W.destroy = () => { dead = true; jobs = []; clearInterval(tick); clearTimeout(refineTimer); };
-    draw();
+    W.destroy = () => { dead = true; road.drop.forEach(f => f()); helio.close(); pump(); clearInterval(tick); clearTimeout(settleTimer); clearTimeout(saidTimer); };
+    draw(); pump();
     return W;
   }
 
@@ -5218,9 +5367,13 @@
   /** What the HSO view needs beyond the scene: the live page has no SDO map yet, and its own day. */
   /** Live: the images the Sun rung's globe is built from (hsoview.js sunGlobe) — AIA 193 Å, Helioviewer's renders (the
    *  SDO window's source) at 4.8″ a pixel. Seven, as Helios takes them (SunSurface.frameTimes): the moment, then six on
-   *  a fixed grid every 27.2753/6 days back through the rotation before it, so nearby moments share them. Helioviewer
+   *  a fixed grid every 27.2753/6 days back through the rotation before it, so nearby moments share them. For each the
+   *  view asks which exposure is nearest (`ask`), takes none farther than half a grid step (`reach`, Helios's
+   *  SunFrameCache.reachDays), and turns the picture by the exposure's own time. The first of `sources` with an
+   *  exposure near the moment is taken: SOHO EIT stands in where SDO has none, as in Helios. Helioviewer
    *  scales every render to the Sun as seen from 1 au: the disc's radius is 959.63″/4.8 = 199.9 px whatever the date
    *  (measured 2026-11-27 on HMI renders at perihelion and aphelion). The present uses the latest image. */
+  let sunAsker = null;
   function sunDisc() {
     const ms = SRC.now ? Date.now() - 20 * 60e3 : SRC.at, step = 27.2753 / 6 * 864e5, grid = Math.floor(ms / step) * step, times = [ms];
     for (let k = 0; k < 6; k++) if (ms - (grid - k * step) > 6 * 3600e3) times.push(grid - k * step);
@@ -5228,8 +5381,8 @@
     // before SDO (Helioviewer holds AIA from 2010-06-02; a rotation's margin, up to 32 days, so the seven frames are one
     // instrument's): SOHO EIT 195 Å,
     // Helioviewer source 1, the same corona in its own green
-    const pre = ms < Date.UTC(2010, 6, 5), ch = pre ? { hv: 1 } : SDO_BY["0193"];
-    return { frames: times.map(t => ({ ms: t, url: hvURL(ch, t, 512) })), url: hvURL(ch, ms, 512), ms, discPx: 959.63 / 4.8, sizePx: 512, label: pre ? "SOHO EIT 195 Å" : "SDO 193 Å" };
+    const eit = { hv: 1, label: "SOHO EIT 195 Å" }, aia = { hv: SDO_BY["0193"].hv, label: "SDO 193 Å" }, sources = ms < Date.UTC(2010, 6, 5) ? [eit] : [aia, eit];
+    return { times: times.filter(t => t <= Date.now()), sources, ask: (src, t) => (sunAsker = sunAsker || sunLookups()).ask(src.hv, t), url: (src, t) => hvURL(src, t, 512), reach: step / 2, ms, discPx: 959.63 / 4.8, sizePx: 512, label: sources[0].label };
   }
   function viewOpts() {
     const d = new Date(T0 + 7200e3);

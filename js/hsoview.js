@@ -672,26 +672,35 @@
     // differential rotation (prepare_hso_sun.py); here it is turned to the view and drawn as a sphere.
     let sunMap = null, sunHit = null, helioHits = [];
     // live (o.sunDisc): no map of the whole surface, but SDO's images of the moment and of the rotation before it
-    // ({ frames: [{ ms, url }] newest first, discPx: the disc's radius in a 512-px render, label }), fetched the first
-    // time the Sun rung is drawn and drawn as a globe by sunGlobe below
+    // ({ times: newest first, sources, ask, url, reach, discPx: the disc's radius in a 512-px render, label }), fetched the
+    // first time the Sun rung is drawn and drawn as a globe by sunGlobe below. sunImgs: each exposure in hand under its
+    // own time, { ms, url, im, mips }, newest first
     const sunImgs = [];
     let sunImgsAsked = false, sunImgSerial = 0;
     function askSunImages() {
       if (sunImgsAsked || !o.sunDisc || sunMap) return;
       sunImgsAsked = true;
-      for (const f of o.sunDisc.frames || [{ ms: o.sunDisc.ms, url: o.sunDisc.url }]) sunImgs.push({ ms: f.ms, url: f.url, im: null, mips: [] });
-      let next = 0;
-      const one = () => {                                    // the image of the moment first, two in flight at most
-        const f = sunImgs[next++];
-        if (!f) return;
-        const im = new Image();
+      const D = o.sunDisc, near = (e, t) => e && e !== "failed" && Math.abs(e.ms - t) <= D.reach, taken = new Set();
+      let next = 1, src = null;
+      const picture = (e) => new Promise((res) => {           // the exposure's own render; two times with the same nearest exposure share it
+        if (taken.has(e.id)) { res(); return; }
+        taken.add(e.id);
+        const f = { ms: e.ms, url: D.url(src, e.ms), im: null, mips: [] }, im = new Image();
         im.decoding = "async";
-        const done = () => { f.im = im; sunImgSerial++; request(); one(); };
+        const done = () => { f.im = im; sunImgs.push(f); sunImgs.sort((p, q) => q.ms - p.ms); sunImgSerial++; request(); res(); };
         im.onload = () => (im.decode ? im.decode().then(done, done) : done());
-        im.onerror = one;
+        im.onerror = () => res();
         im.src = f.url;
-      };
-      one(); one();
+      });
+      const rest = async () => { while (next < D.times.length) { const t = D.times[next++], e = await D.ask(src, t); if (near(e, t)) await picture(e); } };
+      (async () => {                                          // the image of the moment first, two requests in flight at most
+        let e = null;
+        for (const s of D.times.length ? D.sources : []) { e = await D.ask(s, D.times[0]); if (near(e, D.times[0]) || e === "failed") { src = s; D.label = s.label; break; } }
+        if (!src) return;                                     // no instrument has a picture near the moment: the Sun stays plain
+        rest();
+        if (near(e, D.times[0])) await picture(e);
+        rest();
+      })();
     }
     const helioRings = new Map();                           // one ring object per craft, so the hover test can compare them
     if (o.sun !== null) fetch(o.sun || "assets/data/hso/sun.json").then(r => r.json()).then(m => {
@@ -823,7 +832,7 @@
     function sunGlobe(size, b, atMs, only) {
       const fr = sunImgs.filter((f, k) => f.im && (only == null || k === only));
       if (!fr.length) return null;
-      const T = isFinite(atMs) ? atMs : sunImgs[0].ms;
+      const T = isFinite(atMs) ? atMs : o.sunDisc.ms;
       const key = [size, sunImgSerial, only, Math.round(T / 3e5), b.right.map(v => v.toFixed(4)).join(), b.down.map(v => v.toFixed(4)).join()].join("|");
       if (key === globeKey) return globeCv;
       globeKey = key;
