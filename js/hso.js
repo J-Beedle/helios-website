@@ -200,7 +200,7 @@
     return { m, ctx: unpack(ctx, m.context.arrays), craft: {}, bytes: ctx.byteLength };
   }
   /** Each record set's cadence; a gap is a bit over three steps. A set whose time tags mark the MIDDLE of its records
-   *  (S.mid: about how long one lasts, s; PEACE's and THEMIS's spins, SWEA's sweeps) also gets the time each record begins and ends (S.begin,
+   *  (S.mid: about how long one lasts, s; PEACE's and THEMIS's spins, SWEA's sweeps, Geotail LEP's records) also gets the time each record begins and ends (S.begin,
    *  S.end): the tag less and plus the half widths of the source's file (S.half, s). Where the file gives none it is half
    *  the spacing, or half of its nth part in a set that holds one spin of n (Helios's stampedAtSpinMiddle). Tags that mark
    *  the start (S.starts, with S.mid: THEMIS's GMOM) are where each record begins, and it lasts one spin. The widths
@@ -3559,7 +3559,8 @@
                : "CDAWeb's HAPI text service can send fewer digits than its CDF files hold.\n");
       let placed = false;
       for (const [sets, title, name, whose, what] of [[["esp"], /^PEACE/, "PEACE", "ESA's", "spin"], [["isp", "dis"], /^Ions$/, "Ion", "the archive's", "spin"],
-                                                       [["esp", "des"], /^Electrons$/, "Electron", "the archive's", "spin"], [["swea"], /^SWEA/, "SWEA", "the archive's", "sweep"]]) {
+                                                       [["esp", "des"], /^Electrons$/, "Electron", "the archive's", "spin"], [["swea"], /^SWEA/, "SWEA", "the archive's", "sweep"],
+                                                       [["lepE"], /^LEP e/, "LEP electron", "the archive's", "record"], [["lepI"], /^LEP ions$/, "LEP ion", "the archive's", "record"]]) {
         const S = sets.map(ds => W.view?.sv?.[ds]).find(S => S && S.mid);
         if (!S || !T.rows.some(r => title.test(r.title) && r.spec && r.spec.length)) continue;
         placed = true;

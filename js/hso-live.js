@@ -2032,7 +2032,10 @@
       }
       if (N.some(isFinite) || S.some(isFinite)) sv.lep = Object.assign(set({ t: [f64(lep.t), 1], n: [N, 1], speed: [S, 1] }), { from: GE_LEP });
       // the count spectra: summed over the four look directions, each record on its own 32-step table (the ion sweep
-      // switches between 31 eV–39.5 keV and 5.1–43 keV); a record its DQF marks, or with no ascending table, is blank
+      // switches between 31 eV–39.5 keV and 5.1–43 keV); a record its DQF marks, or with no ascending table, is blank.
+      // The tag is the middle of the 64 s that a record counts (the file: "Time, centered"). Measured: at 31 boundaries on six days of 1995 to 2005 the
+      // counts follow LEP's 12-s moments best with means over 64 s about 0 s after the tag (ions −0.2 s, electrons 1.9 s; half of them within 5 s). Later
+      // there is only a 64-s field to hold them against: −1 to 19 s on days of 2009, 2017 and 2018. hso.js's cadence() places each record by its length
       for (const [ds, c0, e0] of [["lepE", 4, 261], ["lepI", 132, 293]]) {
         const tables = [], keys = new Map(), eidx = new Uint8Array(n), flux = new Float32Array(n * 32).fill(NaN);
         let used = 0;
@@ -2049,7 +2052,7 @@
             if (any) { flux[i * 32 + e] = s; used++; }
           }
         }
-        if (used) sv[ds] = set({ t: [f64(lep.t), 1], spec: [spec8(flux, n, 32, "counts"), 32], etab: [Float32Array.from(tables.flat()), 32], eidx: [eidx, 1] });
+        if (used) sv[ds] = Object.assign(set({ t: [f64(lep.t), 1], spec: [spec8(flux, n, 32, "counts"), 32], etab: [Float32Array.from(tables.flat()), 32], eidx: [eidx, 1] }), { mid: 64 });
       }
     }
     if (epi.n) {                                              // EPIC/ICS ions on Helios's nominal table; e⁻ > 38 keV
