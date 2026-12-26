@@ -598,14 +598,20 @@
     const iso = (t) => new Date(t).toISOString().slice(0, 19) + "Z";
     // Every column is asked for (time, n, v, two of T, P_dyn, B, Bx, the Earth–Sun–Jupiter angle): naming two parameters
     // puts a comma in AMDA's Content-Disposition file name, and Chromium then refuses the whole reply.
-    const ask = (id, a, b) => fetch(`${AMDA}?id=${id}&time.min=${iso(a)}&time.max=${iso(b)}`).then(r => (r.ok ? r.text() : "")).then(text => {
-      const out = [];
-      for (const ln of text.split("\n")) {
+    // An answer can break off and still come as a whole one. Half an hour's row is left out (every row ends with a line end), and one that does not
+    // reach the end asked for is asked for once more.
+    const ask = async (id, a, b, again = true) => {
+      const r = await fetch(`${AMDA}?id=${id}&time.min=${iso(a)}&time.max=${iso(b)}`), text = r.ok ? await r.text() : "", rows = text.slice(0, text.lastIndexOf("\n") + 1), out = [];
+      let last = -Infinity;
+      for (const ln of rows.split("\n")) {
         const f = ln.split(","), t = Date.parse(f[0]), p = +f[5], da = +f[f.length - 1];   // T takes two columns
+        if (isFinite(t)) last = t;
         if (f.length === 9 && isFinite(t) && isFinite(p) && p > 0 && p < 1e30) out.push({ t, pdyn: p, separation: isFinite(da) && Math.abs(da) < 1e4 ? da : null });
       }
-      return out;
-    });
+      if (!again || !r.ok || text[0] === "{" || (rows.length === text.length && b - last <= 1.1 * 3600e3)) return out;
+      const more = await ask(id, a, b, false).catch(() => []);
+      return more.length > out.length ? more : out;
+    };
     (async () => {
       let last = null;
       for (const [id, name] of RUNS) {

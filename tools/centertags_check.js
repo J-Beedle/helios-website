@@ -46,10 +46,10 @@ const LOST = { lost: true }, SILENCE = { silent: true };
 function page(T0, csv, LIVE = true) {
   const c = {
     console: { log() {}, info() {}, warn() {}, error: console.error }, TextDecoder, T0, SPAN: 4 * 3600, LIVE, missionsIndex: null,
-    track: (_, p) => p, sleep: (ms) => new Promise(r => setTimeout(r, ms / 1000)), hapiBins: async () => null, asked: [],
+    track: (_, p) => p, allOf: (p) => p, orNone: (none) => () => none, inPlace() {}, letGo() {}, BrokenOff: class extends Error {}, sleep: (ms) => new Promise(r => setTimeout(r, ms / 1000)), hapiBins: async () => null, asked: [],
     fetch: async (f) => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(TOP, f), "utf8")), arrayBuffer: async () => { const b = fs.readFileSync(path.join(TOP, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }),
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)), LUT: Uint8Array.from({ length: 768 }, (_, i) => Math.floor(i / 3)), ImageData: class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } },
-    LMN: ["L", "M", "N"], cfg: { mission: "tha" }, C: { mission: "tha" }, CRAFT: { 1: { name: "THEMIS" } }, D0: { n: 1, craft: {} }, D: { craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", img: null,
+    LMN: ["L", "M", "N"], cfg: { mission: "tha" }, C: { mission: "tha" }, CRAFT: { 1: { name: "THEMIS" } }, D0: { n: 1, craft: {} }, D: { craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", notCome: () => "", img: null,
   };
   c.window_ = [T0 - 60e3, T0 + c.SPAN * 1000 + 60e3];
   c.hapi = async (id, params, a, b) => { c.asked.push([id, params, a, b]); const got = csv(id, params); if (got === LOST) throw new Error("refused"); if (got === SILENCE) return new Promise(() => {}); return c.api.parseCSV(id, got, a, b); };
@@ -62,7 +62,7 @@ function page(T0, csv, LIVE = true) {
     span(hso, "  const unpack = ", "  /** The manifest and the context"), ...["lower", "cadence", "edges", "loadMission", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
     // the figure's own lines that leave out a subplot with nothing in the window [a, b]
     "const accessor = (line) => (S) => (i) => S[line.v][i];", `function rowsIn(D, a, b, rows) {\n${span(hso, "        const inWin = ", "        if (kept.length) rows = kept;")}        return kept.map(r => r.key);\n}`];
-  c.api = vm.runInContext(`"use strict";${parts.join("\n")}\n({ parseCSV, themis, mavenWindow, geotailWindow, loadMission, lower, cadence, specRange, spectrogram, table, dataFiles, rowsIn })`, vm.createContext(c));
+  c.api = vm.runInContext(`"use strict";${line(live, "const stood =")}${fn(live, "orElse")}${line(live, "const flagWas =")}${parts.join("\n")}\n({ parseCSV, themis, mavenWindow, geotailWindow, loadMission, lower, cadence, specRange, spectrogram, table, dataFiles, rowsIn })`, vm.createContext(c));
   c.W.panel.table = c.api.table;
   return c;
 }
@@ -499,7 +499,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     }
     // no plasma data at all: the archive's word that it has none, or requests without an answer, and then the button asks again
     {
-      const CAME = "No ARTEMIS-P1 plasma data came for this window. CDAWeb did not answer every request.", at = (csv) => open(page(T0, csv), "thb"), said = (D) => [D.banner.startsWith("CDAWeb has no ARTEMIS-P1 plasma data in this window (no MOM, ESA or GMOM records).") || D.banner, D.again];
+      const CAME = "No ARTEMIS-P1 plasma data came for this window.", at = (csv) => open(page(T0, csv), "thb"), said = (D) => [D.banner.startsWith("CDAWeb has no ARTEMIS-P1 plasma data in this window (no MOM, ESA or GMOM records).") || D.banner, D.again];
       same(said(await at(() => null)), [true, false], "an archive without plasma data");
       same(said(await at(() => LOST)), [CAME, true], "no request answered");
       for (const id of ["ESA@2", "ESA@3", "MOM@0", "MOM@1", "GMOM@2", "GMOM@3", "ESA@0", "ESA@1"]) same(said(await at((x, p) => (x.endsWith(`_L2_${id}`) && !/_t3$/.test(p[0]) ? LOST : null))), [CAME, true], `${id} not answered, the others without data`);
@@ -558,7 +558,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       answer: (url) => {
         const q = new URL(url).searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
         if (!/^THB_L2/.test(id)) return { status: 404, body: "" };
-        asked.push(id); return /solarwind_flag/.test(par[0]) ? (there ? { body: flags(T0, () => 1) } : { status: 403, body: "" }) : { body: base(id, par) || NONE };
+        asked.push(`${id} ${q.get("time.min")}`); return /solarwind_flag/.test(par[0]) ? (there ? { body: flags(T0, () => 1) } : { status: 403, body: "" }) : { body: base(id, par) || NONE };
       } });
     const bar = 'const b = document.querySelector("#solo-win .fw-banner"), k = b.querySelector(".fw-ask");';
     /** How many spectrograms the README of the window's files names the sweep of. (A figure that is not drawn yet saves nothing: the button is clicked again.) */
@@ -566,10 +566,14 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     const said = await P.until(`${bar} return b.hidden ? null : [b.querySelector(".fw-bt").textContent.split(". ")[0], k.hidden, k.textContent]`);
     same(said, ["CDAWeb did not answer the request for the flag of ESA's energy sweep", false, "Ask again"], "the note and its button");
     same(await named(), [0], "no spectrogram is in the window's files");
+    ok(await P.js('return (await window.__saved[0].text()).includes("CDAWeb did not answer the request for the flag of ESA\'s energy sweep. The ion and electron spectrograms are left out.")'), "…and their README says why");
+    await P.click("#solo-win .fw-bx"); const before = asked.length; await P.click("#solo-win .fw-pb"); await P.click('#solo-win .fw-pick [data-n="thb"]');
+    same([await P.until(`${bar} return b.hidden ? null : [k.hidden, k.textContent]`), asked.length > before], [[false, "Ask again"], true], "the note dismissed and the spacecraft picked again: asked again, and said again");
     await P.click("#solo-win .fw-ask"); same(await P.until(`${bar} return k.disabled || k.hidden ? null : [b.hidden, k.textContent]`), [false, "Ask again"], "asked in vain: the note and the button stay");
     there = true; await P.click("#solo-win .fw-ask"); await P.until(`${bar} return b.hidden`);
     same(await P.js(`${bar} return [b.hidden, k.hidden]`), [true, true], "with the flag: no note"); same(await named(), [2], "and the ions' and the electrons' are in the figure and its files");
-    same([asked.filter(id => id === "THB_L2_ESA@3").length, P.errors], [1, []], "nothing that had come is asked for again, and no errors");
+    const spectra = asked.filter(x => /^THB_L2_ESA@3 /.test(x));      // (once whole, and once for what follows the last sample, a minute before the window's end)
+    same([spectra.length, new Set(spectra).size, spectra.filter(x => x < "THB_L2_ESA@3 2013-11-05T07:59").length, P.errors], [2, 2, 1, []], "nothing that had come is asked for again, and no errors");
     if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "asked_again.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     await P.close();
   }, "the loading card": async (open) => {

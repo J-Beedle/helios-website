@@ -13,7 +13,7 @@
  */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
-const root = path.resolve(process.argv[2] || path.join(__dirname, "..")), src = ["igrf14", "hso-live"].map(n => new vm.Script(fs.readFileSync(path.join(root, `js/${n}.js`), "utf8"), { filename: `${n}.js` }));
+const root = path.resolve(process.argv[2] || path.join(__dirname, "..")), src = ["omni", "igrf14", "hso-live"].map(n => new vm.Script(fs.readFileSync(path.join(root, `js/${n}.js`), "utf8"), { filename: `${n}.js` }));
 const ROWS = {
   "WI_H1_SWE": `
 2024-05-10T14:33:01.950Z,10,455,-455,9.09,-6.44,30.8,14
@@ -227,7 +227,7 @@ async function open(key, at, { without = [], lost = [] } = {}) {
   const title = (k) => (r.relabel && r.relabel[k] && r.relabel[k].title) || "";
   /** What a set says of its records: the archive's set that was moved, and by how much; where they are from, one after the other or once for all. */
   const moved = (ds) => { const m = r.sv[ds] && r.sv[ds].moved; return m ? m.join(" ") : ""; }, from = (ds) => { const s = r.sv[ds] && r.sv[ds].from; return Array.isArray(s) ? Array.from(s) : s; };
-  return { ...r, col, times, title, asked, moved, from };
+  return { ...r, col, times, title, asked, moved, from, said: env.HSO_SOURCE.short(key) };
 }
 const num = (v) => v.filter(Number.isFinite);
 
@@ -691,7 +691,7 @@ const num = (v) => v.filter(Number.isFinite);
   // Without the key parameters nothing can be compared, and the false wind of 2001-11-05 stays. The window says that they did not come.
   const BLIND = "CDAWeb did not send CPI's key parameters (GE_K0_CPI).", FALSE = " Without them, false records of its definitive file cannot be left out.";
   w = await open("geotail", "2001-11-05T17:00:00Z", { lost: ["GE_K0_CPI"] }); same([w.times("cpiV").length, w.banner, w.notes.includes(BLIND + FALSE), (w.sv.dis.says || {})[DEFINITIVE]], [3, BLIND + FALSE, true, BLIND + FALSE], "2001-11-05 without the key parameters");
-  w = await open("geotail", "2017-09-11T08:00:00Z", { lost: ["GE_K0_CPI"] }); same(w.banner, `No Geotail data came for this window. ${BLIND}`, "…and with nothing else, a file that did not come is no lack of data");
+  w = await open("geotail", "2017-09-11T08:00:00Z", { lost: ["GE_K0_CPI"] }); same([w.banner, w.said], ["No Geotail data came for this window.", "GE_K0_CPI data from 05:59 to 10:01 UT did not load: CDAWeb did not deliver them."], "…and with nothing else, a file that did not come is no lack of data");
   const field = ROWS.GE_K0_MGF; ROWS.GE_K0_MGF += "\n2017-09-11T06:21:00.000Z,-43,7,33";
   w = await open("geotail", "2017-09-11T08:00:00Z", { lost: ["GE_K0_CPI"] }); same([w.times("cpiV").length, w.times("dis").length, w.banner], [0, 0, BLIND], "2017-09-11 without them: no plasma, and the window says why"); ROWS.GE_K0_MGF = field;
   // Made-up records, 60 of them 48 s apart: [Vx, Vy, n, T in K] of the solar-wind analyzer and [n, energy, Vx, Vy] of the hot-plasma one

@@ -305,7 +305,7 @@
         pushWind();
         return n.t;
       } },
-    eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, stale: 3 * 3600e3,
+    eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, again: MIN, stale: 3 * 3600e3,
       async run() { takeEph(await getJSON(`${SWPC}/json/rtsw/rtsw_ephemerides_1h.json`)); pushWind(); return eph[eph.length - 1].t; } },
     kp: { label: "Kp, 3-hour", src: "NOAA SWPC planetary K index", every: 15 * MIN, again: MIN, stale: 4 * 3600e3,
       async run() {
@@ -640,7 +640,7 @@
     panel.addEventListener("click", (e) => {
       const b = e.target.closest("[data-now]");
       if (!b) return;
-      if (b.dataset.now === "fold") { open = !open; LSset("helios-now-panel", open ? "open" : "closed"); render(); }
+      if (b.dataset.now === "fold") { open = !open; LSset("helios-now-panel", open ? "open" : "closed"); render(); if (stage && stage.scene) stage.scene.redraw(); }   // (the view says what the folded panel no longer does: hsoview.js, windLine)
       if (b.dataset.now === "wide") { wide = !wide; LSset("helios-now-wide", wide ? "1" : ""); render(); }
       if (b.dataset.now === "follow" && stage && stage.home) stage.home();
     });
@@ -943,7 +943,7 @@
     const drawn = (first) => `${first} boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).`;
     const soonest = [...rows.values()].filter(usable).reduce((m, r) => Math.min(m, r.arr), Infinity);
     if (!lastRow) {
-      w = `<p class="np-n bad">${st && st.loading && !st.fetched ? "Fetching NOAA SWPC's real-time solar wind…" : drawn("No real-time solar wind: the")}</p>`;
+      w = `<p class="np-n bad">${st && st.loading && !st.fetched ? `Fetching NOAA SWPC's real-time solar wind… ${drawn("Until it comes, the")}` : drawn("No real-time solar wind: the")}</p>`;
     } else if (!nose && isFinite(soonest)) {                    // all of it still between L1 and Earth
       w = `<p class="np-n bad">No measured wind has reached Earth yet. The first minute arrives at ${hm(soonest)} UTC. ${drawn("Until then the")}</p>${figSlot("wind")}${key}`;
     } else if (!nose) {

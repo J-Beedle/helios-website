@@ -126,6 +126,10 @@ const PARTS = {
     const T = await now(open, "13:30", once("est", "minutes(now, () => 5.33)") + once("block", `[{ t: ${D("09:00")}, k: 2 }]`) + once("wind", day) + once("mag", day) + once("hour", day));
     await T.ready(); let s = await see(T);
     eq([s.kp, s.src, s.dp, s.windTask, s.kpTask], [2, "assumed", "assumed", "error failed", "error failed"], "NOAA refuses at the start"); has(s.head, /^— Kp \| NOAA's Kp did not load/, "the headline"); has(s.wind, /No real-time solar wind: the boundaries are drawn for Helios's default/, "the wind"); await shot(T, "refused-1");
+    // the view's own line stands in for the panel while that is folded, and not beside it
+    await T.js("const P = CanvasRenderingContext2D.prototype, f = P.fillText; window.__words = []; P.fillText = function (s) { window.__words.push(String(s)); return f.apply(this, arguments); };");
+    const fold = async () => { await T.js("window.__words = []; document.querySelector('[data-now=fold]').click();"); await wait(150); return T.js("return [window.__words.includes('MMS'), window.__words.filter(x => /drawn for/.test(x)).pop() || ''];"); };
+    eq([await fold(), await fold()], [[true, "No solar wind at Earth for this minute. The boundaries are drawn for an assumed 2 nPa and Bz 0."], [true, ""]], "the panel folded, and opened again");
     await T.run("return window.HSO_STAGE.S.kp === 5.33 && !window.HSO_STAGE.scene.boundaryAt(window.HSO_STAGE.scene.time).dpAssumed;", 120); s = await see(T);
     eq([s.src, s.windTask, s.kpTask, s.cap], ["NOAA", "ok ✓", "ok ✓", CAP("5.3")], "and answers later"); ok(s.clock < "13:33:30", `Kp's files are asked for again after two minutes, as the wind's are, and not after ten: in at ${s.clock}`); await shot(T, "refused-2-good");
   },
@@ -213,6 +217,7 @@ const PARTS = {
     const T = await now(open, "13:30", "eph: () => ({ fail: true }),"); await T.ready(); let s = await see(T);
     eq([s.dp, s.windTask], ["assumed", "none no L1 position"], "the wind without the monitor's position is not loaded"); has(s.wind, /The L1 spacecraft's position is missing, so the wind's arrival is not known\./, "and it says why"); await shot(T, "noPosition");
     await T.run("return window.__asked.hour >= 1 && !window.HSO_STAGE.scene.boundaryAt(window.HSO_STAGE.scene.time).dpAssumed;", 30); s = await see(T); eq(s.windTask, "ok ✓", "a minute later SWPC's own arrival times place it");
+    await T.to("13:40", 90, 20e3); s = await see(T); ok(s.asked.eph >= 3, `and the position is asked for again after 2 and 4 minutes, as the other files are: ${s.asked.eph} times by 13:40`);
   },
   async hidden(open) {
     const T = await now(open, "13:30", `est: (now) => minutes(now, (t) => (t < ${D("13:45")} ? 4 : 6.33)),`); await T.ready(); let s = await see(T); eq(s.kp, 4, "Kp 4");
@@ -237,7 +242,7 @@ const PARTS = {
     ok(await T.until("return document.querySelector('.hv-cap') && !document.querySelector('.la-card.on') && [...document.querySelectorAll('#la-tasks li')].some(l => /^OMNI solar wind/.test(l.textContent) && l.className === 'ok') && document.querySelector('.ht-stamp').textContent;"), "the past date opens");
     await T.js("document.querySelector('[data-model=t89]').click(); document.querySelector('[data-rung=leo]').click();"); await wait(2500);
     const s = await T.js("const t = (q) => { const e = document.querySelector(q); return e && e.textContent.replace(/\\s+/g, ' ').trim(); }; return { cap: t('.hv-cap'), all: document.querySelector('#stage-body').textContent, tasks: t('#la-tasks'), panel: !!document.querySelector('.now-panel'), asked: Object.assign({}, window.__asked), stamp: t('.ht-stamp') };");
-    eq([s.cap, s.panel, s.asked], ["IGRF-14 with T89 (Tsyganenko 1989) at the moment's Kp, 5.7.", false, {}], "OMNI2's Kp, no Now panel, and none of NOAA's files asked for"); has(s.tasks, /Kp \(OMNI2\) and AL \(OMNI\)✓/, "the list"); has(s.stamp, /Oct 16, 2015 · 13:00 UTC/, "the time"); await shot(T, "past");
+    eq([s.cap, s.panel, s.asked], ["IGRF-14 with T89 (Tsyganenko 1989) for Kp 5.7 at 13:00 UTC.", false, {}], "OMNI2's Kp, no Now panel, and none of NOAA's files asked for"); has(s.tasks, /Kp \(OMNI2\) and AL \(OMNI\)✓/, "the list"); has(s.stamp, /Oct 16, 2015 · 13:00 UTC/, "the time"); await shot(T, "past");
   },
 };
 (async () => {

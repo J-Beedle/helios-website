@@ -28,7 +28,7 @@ const dayOf = (ms) => Math.floor(ms / DAY) * DAY;
 // ───────────────────────── the page, on a clock of its own ─────────────────────────
 const SITES = JSON.parse(fs.readFileSync(path.join(TOP, "assets/data/live/asi-sites.json"), "utf8"));
 // (Math as a local: looked up through the context it took nine tenths of the run)
-const SCRIPTS = ["igrf14", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "hsoview", "hso-live"]
+const SCRIPTS = ["igrf14", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "hsoview", "hso-live"]
   .map(n => new vm.Script(`(function (Math) {${fs.readFileSync(path.join(TOP, `js/${n}.js`), "utf8")}\n})(Math);`, { filename: `js/${n}.js` }));
 /** Dates, timers and frames for a page. pass(ms) moves the clock from timer to timer and lets the promises settle; asleep(ms): the clock
  *  goes on and the timers stand still, as while the computer sleeps. */
@@ -645,9 +645,9 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     view.v.setView("auroraCard", false); view.cv.texts.length = 0; view.draw(); ok(view.cv.texts.includes("assumed Kp 2.0 oval (Starkov 1994) · drag to turn"), "so does the legend drawn where there is no Aurora card"); view.v.setView("auroraCard", true);
     // a measured 2 is told apart from it
     Object.assign(now.S, { kp: 2, kpSrc: "NOAA", kpSrcNow: src }); curve(); eq(view.info().oval, `Starkov 1994 · Kp 2.0 (${src})`, "a Kp 2 of NOAA's is not called assumed");
-    // neither of NOAA's files in after ten seconds; one of the two
+    // neither of NOAA's files in when the view opens; one of the two
     const late = await opened("2026-12-21T13:30:00Z", { live: { now: null, wait: new Promise(() => {}) }, listing: () => [] }), lv = leoView(late); lv.at(T);
-    eq([late.S.kp, late.S.kpSrc, late.S.kpSrcNow, lv.info().oval].join(" | "), "2 | assumed |  | Starkov 1994 · assumed Kp 2.0", "no file in after ten seconds: assumed");
+    eq([late.S.kp, late.S.kpSrc, late.S.kpSrcNow, lv.info().oval].join(" | "), "2 | assumed |  | Starkov 1994 · assumed Kp 2.0", "no file in: assumed");
     const one = await opened("2026-12-21T13:30:00Z", { live: { now: { kp: 4, src }, wait: new Promise(() => {}) }, listing: () => [] }); eq([one.S.kp, one.S.kpSrc, one.S.kpSrcNow].join(" | "), `4 | NOAA | ${src}`, "with one of the two in, that one");
   });
   await part("an address that opens the LEO view asks for its sky pictures' lists first", async () => {
@@ -658,13 +658,13 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
   await part("a CDAWeb that does not answer does not keep the view shut", async () => {
     const T = "2024-05-11T06:00:00Z", at = Date.UTC(2024, 4, 11, 6), NOW = Date.UTC(2026, 11, 21, 12), row = (ms) => `${new Date(ms).toISOString().replace(".000", "")},5,1,2,-3,450,6,2\n`;
     const wind = () => new Response(Array.from({ length: 60 }, (_, k) => row(at - 30 * MIN + k * MIN)).join(""));
-    const both = async (cdaweb) => { const p = await open(T, { cdaweb }); let ctx = null, when = 0; p.win.HSO_SOURCE.load().then((r) => { ctx = r.ctx; when = p.clock.now(); }); await p.clock.pass(400e3); return { p, scene: Math.round((p.ready - NOW) / 1000), wind: Math.round((when - NOW) / 1000), n: ctx ? Array.from(ctx.omni.v || []).filter(isFinite).length : -1 }; };
+    const both = async (cdaweb) => { const p = await open(T, { cdaweb }); let ctx = null, when = 0, came = null; p.win.addEventListener("hso-wind", () => { if (ctx && ctx.omni.t.length) came = came ?? p.clock.now(); }); p.win.HSO_SOURCE.load().then((r) => { ctx = r.ctx; when = p.clock.now(); }); await p.clock.pass(400e3); return { p, scene: Math.round((p.ready - NOW) / 1000), wind: Math.round((when - NOW) / 1000), came: came && Math.round((came - NOW) / 1000), n: ctx ? Array.from(ctx.omni.v || []).filter(isFinite).length : -1 }; };
     const dead = await both(() => "silent");
-    ok(dead.scene >= 18 && dead.scene <= 26 && dead.wind >= 18 && dead.wind <= 26, `silent: the scene after ${dead.scene} s, the rest after ${dead.wind} s`); eq(dead.n, 0, "with no solar wind");
+    ok(dead.scene <= 2 && dead.wind <= 2, `silent: the scene after ${dead.scene} s, the rest after ${dead.wind} s`); eq(dead.n, 0, "with no solar wind");
     eq((dead.p.win.HSO_SOURCE.tasks().find(x => x[0] === "OMNI solar wind") || [])[1], "error", "and the loading list says which request failed");
-    // one request it sits on, the others answered: asked again after 45 s, and the answer is used
+    // one request it sits on, the others answered: asked again after 45 s, and the answer joins the open view
     const sat = await both((id, k) => (id !== "OMNI_HRO_1MIN" ? null : k < 2 ? "silent" : wind()));
-    ok(sat.n > 30 && sat.wind >= 44 && sat.wind <= 60, `a request it sits on is asked again: ${sat.n} minutes of wind after ${sat.wind} s`);
+    ok(sat.scene <= 2 && sat.wind <= 2 && sat.n > 30 && sat.came >= 44 && sat.came <= 60, `a request it sits on is asked again: ${sat.n} minutes of wind after ${sat.came} s, the scene after ${sat.scene} s`);
   });
 
   console.log(`\n${passes} passed, ${fails} failed`);

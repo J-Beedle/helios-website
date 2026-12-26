@@ -140,9 +140,10 @@
    *  north–south asymmetry sat up to 33° (4.5 R_E at the demo's moment) from the traced field lines. */
   function boundary(w, tilt, theta = 0) {
     const Dp = w.n > 0 && w.v > 0 ? 2e-6 * w.n * w.v * w.v : NaN;
-    const dp = pressure(isFinite(Dp) ? Dp : 2.0), bz = isFinite(w.bz) ? w.bz : 0;
+    // (mpBz: OMNI's Bz of the row the plasma is from, js/omni.js; what is shown as the wind's Bz, and its color, is the field's)
+    const dp = pressure(isFinite(Dp) ? Dp : 2.0), bz = isFinite(w.mpBz) ? w.mpBz : isFinite(w.bz) ? w.bz : 0;
     const B = {
-      dp, bz, south: bz < 0, lam: 1.17, ab: aberration(w.v), mach: mach(w.v, w.n, w.bt, NaN),
+      dp, bz, south: w.bz < 0, lam: 1.17, ab: aberration(w.v), mach: mach(w.v, w.n, w.bt, NaN),
       mpR0: (10.22 + 1.29 * Math.tanh(0.184 * (bz + 8.14))) * Math.pow(dp, -1 / 6.6),
       mpAlpha: Math.max((0.58 - 0.007 * bz) * (1 + 0.024 * Math.log(dp)), 0.05),
       bsR0: 15.02 * Math.pow(dp, -1 / 6.55),
@@ -150,7 +151,7 @@
       pr: { pd: Math.max(dp, 0.1), bz },
     };
     B.rhoInf = PR.asym(B.pr);
-    B.key = [B.dp, B.bz, B.ab, B.mach, B.lin.pm, tilt, theta].map(v => v.toFixed(4)).join("|");
+    B.key = [B.dp, B.bz, +B.south, B.ab, B.mach, B.lin.pm, tilt, theta].join("|");   // (not rounded: what is drawn is the minute's own, whichever came before it)
     return B;
   }
   /** Where a GSE position sits against the boundaries (RegionLocator.swift). */
@@ -174,39 +175,10 @@
     return ["Magnetosphere", 0x9FC0FF];
   }
 
-  // ───────────────────────── OMNI, a minute at a time (OmniClient.minuteSamples) ─────────────────────────
-  function Winds(om) {
-    if (om.arrives) return Arrived(om);
-    const n = om.t.length, t = Array.from(om.t);
-    // each quantity from the nearest minute that has it, up to 30 minutes away
-    const fill = (src) => {
-      const out = new Float64Array(n).fill(NaN);
-      let prev = -1;
-      const before = new Int32Array(n);
-      for (let i = 0; i < n; i++) { if (isFinite(src[i])) prev = i; before[i] = prev; }
-      let next = -1;
-      for (let i = n - 1; i >= 0; i--) {
-        if (isFinite(src[i])) next = i;
-        let best = -1;
-        for (const j of [before[i], next]) if (j >= 0 && Math.abs(t[j] - t[i]) <= 1800 && (best < 0 || Math.abs(t[j] - t[i]) < Math.abs(t[best] - t[i]))) best = j;
-        if (best >= 0) out[i] = src[best];
-      }
-      return out;
-    };
-    const q = { v: fill(om.v), n: fill(om.n), bz: fill(om.bz), by: fill(om.by), bt: fill(om.b) };
-    const idx = [];
-    for (let i = 0; i < n; i++) if (isFinite(q.v[i]) || isFinite(q.bz[i])) idx.push(i);
-    const ts = idx.map(i => t[i] + 30);                     // the sample is the minute's middle
-    return {
-      at(tt) {
-        if (!idx.length) return { v: NaN, n: NaN, bz: NaN, by: NaN, bt: NaN, t: tt };
-        let lo = 0, hi = ts.length - 1;
-        while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ts[m] <= tt) lo = m; else hi = m; }
-        const k = Math.abs(ts[hi] - tt) < Math.abs(ts[lo] - tt) ? hi : lo, i = idx[k];
-        return { v: q.v[i], n: q.n[i], bz: q.bz[i], by: q.by[i], bt: q.bt[i], t: ts[k], gap: Math.abs(ts[k] - tt) };
-      },
-    };
-  }
+  // ───────────────────────── the wind at a time ─────────────────────────
+  /** A past moment's is OMNI's, by js/omni.js: its plasma and its field each from the nearest minute that has them, at most 30 minutes from the time asked for.
+   *  Past that there is none, and what is drawn for the defaults says so (windLine, windWhy). The present's is NOAA's real-time wind (Arrived). */
+  function Winds(om) { return om.joined ? window.Omni.winds(om) : Arrived(om); }
 
   /** The present's wind (app.html?t=now, js/hso-now.js), its times the arrivals at the bow shock's nose, in order: at tt, of the
    *  minutes that have reached the nose (their own minute allowed) the one whose middle is nearest, each quantity from the newest
@@ -263,8 +235,8 @@
     const L1_MISSION = { ACE: "ace", Wind: "wind", DSCOVR: "dscovr", IMAP: "imap", "SOLAR-1": "solar1" };
     const HELIO_MISSION = { "Parker SP": "psp", "Solar Orbiter": "solo", "STEREO-A": "stereo", "STEREO-B": "stereo", MAVEN: "maven", Juno: "juno", BepiColombo: "bepi" };
     const OUTER_MISSION = { voyager1: "voyager", voyager2: "voyager", newHorizons: "newHorizons", pioneer10: "pioneer", pioneer11: "pioneer" };
-    // before MMS's launch the scene has no MMS (hso-live.js framesOnly): it is drawn nowhere, as if switched off
-    const hasMMS = !S.mms.none && S.mms.t.length > 0 && o.orbit && o.orbit.t.length > 1;
+    // before MMS's launch the scene has no MMS (hso-live.js framesOnly), nor while its positions have not come: it is drawn nowhere, as if switched off
+    let hasMMS = false;                                     // (fit)
     const shows = (m) => !m || (!hiddenM.has(m) && (m !== "mms" || hasMMS));
     /** A fleet object's mission: its category (the app's names), the L1 monitors one by one; the Moon is none. */
     const fleetMission = (f) => (f.cat === "moon" ? null : f.cat === "l1" ? L1_MISSION[f.id] ?? null : f.cat);
@@ -347,26 +319,55 @@
     // alone) or "t89" (with Tsyganenko 1989 at the moment's Kp). Every cache is keyed by it.
     let fieldModel = "off";                                  // off until the View options pick a model (2026-11-12)
     const kpField = () => (fieldModel === "igrf" ? -1 : S.kp ?? 2);
-    /** The moment's Kp in words. At the present, where none of NOAA's counts (hso-now.js), it says that it is assumed. */
-    const kpText = (kp = S.kp ?? 2) => `${S.kpSrcNow === null ? "assumed " : ""}Kp ${kp.toFixed(1)}`;
-    /** The model a line was traced through, as js/fieldlines.js names it ("IGRF-14 + T89, Kp level 2"), an assumed Kp said too. */
-    const modelText = (m) => (S.kpSrcNow === null ? m.replace(", Kp", ", assumed Kp") : m);
+    /** Whether a Kp is the default, for want of one: of a past moment by where it came from (`from`; S.kpSrc, or the minute's own, S.ovalAt), of the present
+     *  where none of NOAA's counts (hso-now.js). */
+    const kpGuessed = (from = S.kpSrc) => S.kpSrcNow === null || from === "assumed";
+    /** A Kp in words, an assumed one called so. */
+    const kpText = (kp = S.kp ?? 2, from = S.kpSrc) => `${kpGuessed(from) ? "assumed " : ""}Kp ${kp.toFixed(1)}`;
+    /** The time a past moment's lines and feet have their Kp from: the moment loaded, wherever the time bar stands. null at the present, whose Kp is now's. */
+    const kpTime = () => (S.kpSrcNow !== undefined || !o.epochMs ? null : `${hhmmOf(o.epochMs(S.epoch))} UTC`);
+    const kpAtTime = () => (kpGuessed() || !kpTime() ? "" : ` at ${kpTime()}`);
+    /** The Kp the lines and the feet are traced with, in words: "Kp 3.3 at 06:00 UTC", "assumed Kp 2.0". */
+    const kpTraced = () => kpText() + kpAtTime();
+    /** The model a line was traced through, as js/fieldlines.js names it ("IGRF-14 + T89, Kp level 2"), its Kp said as in kpTraced. */
+    const modelText = (m) => (m.includes(", Kp") ? m.replace(", Kp", `, ${kpGuessed() ? "assumed " : ""}Kp`) + kpAtTime() : m);
     const view = { az: 0, tilt: 0 };
     let time = S.epoch, hover = null, rings = [], formDots = [], P = null, anim = null;
 
     // the stars, already in GSE: unit vector (int16 × 3), V as (V + 2) × 25, color
-    const nStars = o.stars.byteLength / 10, sv = new DataView(o.stars);
-    const stars = new Float32Array(nStars * 7);
-    for (let i = 0; i < nStars; i++) {
-      const b = i * 10;
-      stars.set([sv.getInt16(b, true) / 32767, sv.getInt16(b + 2, true) / 32767, sv.getInt16(b + 4, true) / 32767,
-                 sv.getUint8(b + 6) / 25 - 2, sv.getUint8(b + 7) / 255, sv.getUint8(b + 8) / 255, sv.getUint8(b + 9) / 255], i * 7);
+    let nStars = 0, stars = null;
+    function setStars(buffer) {
+      const n = buffer.byteLength / 10, sv = new DataView(buffer);
+      stars = new Float32Array(n * 7);
+      for (let i = 0; i < n; i++) {
+        const b = i * 10;
+        stars.set([sv.getInt16(b, true) / 32767, sv.getInt16(b + 2, true) / 32767, sv.getInt16(b + 4, true) / 32767,
+                   sv.getUint8(b + 6) / 25 - 2, sv.getUint8(b + 7) / 255, sv.getUint8(b + 8) / 255, sv.getUint8(b + 9) / 255], i * 7);
+      }
+      nStars = n;
     }
+    if (o.stars) setStars(o.stars);
+    else if (S.starsLate) S.starsLate.then((b) => { if (b) { setStars(b); skyCache = null; request(); } });   // (without them the sky is dark, and nothing else is missing)
 
     // MMS: the full ±43 h track frames the view; one period of it is drawn
-    const trackT = S.mms.t, trackP = S.mms.p, loopPts = trackP.slice(S.mms.loop[0], S.mms.loop[1] + 1);
-    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    let trackT, trackP, loopPts, box, held = null, earthRE;  // held: the box the Magnetosphere view is still framed on, for a visitor who has zoomed or panned it
+    /** From the craft in the scene, and again when more of them have come ("hso-fleet"). */
+    function fit() {
+    hasMMS = !S.mms.none && S.mms.t.length > 0 && !!o.orbit && o.orbit.t.length > 1;
+    trackT = S.mms.t; trackP = S.mms.p; loopPts = trackP.slice(S.mms.loop[0], S.mms.loop[1] + 1);
+    box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
     for (const p of trackP) { box.minX = Math.min(box.minX, p[0]); box.maxX = Math.max(box.maxX, p[0]); box.minY = Math.min(box.minY, p[1]); box.maxY = Math.max(box.maxY, p[1]); }
+    // the Earth's drawn radius: just inside the lowest perigee on the figure (drawEarth)
+    let perigee = Math.min(...trackP.map(len3));
+    for (const f of S.fleet) {
+      if (f.cat === "moon" || f.cat === "l1") continue;
+      const m = Math.min(...f.orbit.map(len3));
+      if (m > 0.2) perigee = Math.min(perigee, m);
+      if (len3(f.pos) > 0.2) perigee = Math.min(perigee, len3(f.pos));
+    }
+    earthRE = clamp(perigee - 0.30, 0.55, 1.0);
+    }
+    fit();
     /** Whether one of the times is within s seconds of t. */
     const holds = (ts, t, s) => ts.some(x => Math.abs(x - t) <= s);
     const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position)
@@ -377,15 +378,15 @@
       const f = clamp((t - O.t[i - 1]) / (O.t[i] - O.t[i - 1]), 0, 1);
       return [0, 1, 2].map(k => O.r[(i - 1) * 3 + k] + (O.r[i * 3 + k] - O.r[(i - 1) * 3 + k]) * f);
     };
-    // the Earth's drawn radius: just inside the lowest perigee on the figure (drawEarth)
-    let perigee = Math.min(...trackP.map(len3));
-    for (const f of S.fleet) {
-      if (f.cat === "moon" || f.cat === "l1") continue;
-      const m = Math.min(...f.orbit.map(len3));
-      if (m > 0.2) perigee = Math.min(perigee, m);
-      if (len3(f.pos) > 0.2) perigee = Math.min(perigee, len3(f.pos));
-    }
-    const earthRE = clamp(perigee - 0.30, 0.55, 1.0);
+    const calmQ = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null, calm = () => !!calmQ && calmQ.matches;
+    /** The Earth's radius as drawn now: it goes to a new one (a craft with a lower perigee has come) as the framing does. */
+    let earthFrom = null;
+    const earthR = () => {
+      const u = earthFrom ? (performance.now() - earthFrom.t0) / 450 : 1;
+      if (u >= 1) { earthFrom = null; return earthRE; }
+      request();
+      return earthFrom.r + (earthRE - earthFrom.r) * u * u * (3 - 2 * u);
+    };
 
     // the frames from MEC: GEO and SM in GSE every 5 minutes
     const frameAt = (name, t) => {
@@ -400,22 +401,81 @@
     const gsmAt = (t) => { const M = frameAt("sm", t); return Math.atan2(M[5], M[8]); };
 
     // ── the boundaries for the minute on screen, kept until the wind changes ──
-    let G = null;
+    let G = null, settle = 0;                              // settle: when the first wind came to a view that had opened on an assumed one
+    /** The boundaries go from the assumed wind's place (2 nPa, Bz 0) to the measured one's in half a second, and do not jump. */
+    function settling(w) {
+      const u = settle ? (performance.now() - settle) / 500 : 1;
+      if (u >= 1 || !(w.n > 0 && w.v > 0)) { settle = 0; return w; }
+      request();
+      const e = u * u * (3 - 2 * u), v = 400 + (w.v - 400) * e, bz = isFinite(w.mpBz) ? w.mpBz : isFinite(w.bz) ? w.bz : 0;
+      return { ...w, v, n: 2 * (2e-6 * w.n * w.v * w.v / 2) ** e / (2e-6 * v * v), mpBz: bz * e, bt: 5 + ((isFinite(w.bt) ? w.bt : 5) - 5) * e };
+    }
     function geometry(t) {
-      const w = winds.at(t), B = boundary(w, tiltAt(w.t), gsmAt(w.t));
-      if (G && G.B.key === B.key) return G;
+      const w = winds.at(t), B = boundary(settling(w), tiltAt(w.t), gsmAt(w.t));
+      if (G && G.B.key === B.key) { G.w = w; return G; }    // (the same numbers, from an older or another minute)
       // the loop the top view strokes is Lin's surface cut by the GSE X–Y plane: Lin's azimuths θ and θ + π
       const bs = bsOutline(B).map(p => aberrate(p, B.ab)), mp = linOutline(B.lin.theta, B.lin.theta + Math.PI, B).map(p => aberrate(p, B.ab));
-      G = { B, w, bs, mp, wire: null, ghosts: [] };
-      for (const [dt, a] of [[-3600, 0.55], [-7200, 0.30]]) {
-        const gw = winds.at(t + dt);
-        if (!(gw.gap < 5400)) continue;
-        const gb = boundary(gw, tiltAt(gw.t), gsmAt(gw.t));
-        G.ghosts.push({ alpha: a, pts: linOutline(gb.lin.theta, gb.lin.theta + Math.PI, gb).map(p => aberrate(p, gb.ab)) });
-      }
+      G = { B, w, bs, mp, wire: null };
       clipTopology();
       return G;
     }
+    /** f(), with the boundaries where the wind puts them, also while the drawn ones are still on their way there. For the cards, which are written once: one that
+     *  was open when the first wind came kept the region that the assumed wind had given. */
+    const settled = (f) => { const s = settle; if (!s) return f(); settle = 0; G = null; try { return f(); } finally { settle = s; G = null; geometry(time); } };
+    /** The magnetopause's outline one and two hours before t, each by the wind of its own minute: { alpha, pts }. An outline is worked out again when
+     *  that wind changes, and not with the present one's: a gap now, filled from a neighbor, once held the earlier ones still for 80 s. */
+    const EARLIER = [[-3600, 0.55], [-7200, 0.30]].map(([dt, alpha]) => ({ dt, alpha, key: "", pts: [] }));
+    const earlier = (t) => EARLIER.filter((g) => {
+      const w = winds.at(t + g.dt);
+      if (w.joined ? !w.plasma || !w.field : !(w.gap < 5400)) return false;   // (none for an assumed wind)
+      const B = boundary(w, tiltAt(w.t), gsmAt(w.t));
+      if (B.key !== g.key) { g.key = B.key; g.pts = linOutline(B.lin.theta, B.lin.theta + Math.PI, B).map(p => aberrate(p, B.ab)); }
+      return true;
+    });
+    /** What the wind drawn for rests on, in Omni.words()'s form: of a past moment, with what became of the request to OMNI (S.lacks, js/hso-live.js); of the
+     *  present, only what no minute of the last half hour has. */
+    function windSays() {
+      const w = G.w;
+      if (w.joined) return window.Omni.words(w, S.lacks ? S.lacks().wind : null);
+      const flow = w.n > 0 && w.v > 0, field = isFinite(w.bz), lost = flow && field ? "" : `an assumed ${flow ? "Bz of 0" : field ? "2 nPa" : "2 nPa and Bz 0"}`, wait = !!(S.waits && S.waits.wind);
+      const drawn = ` The boundaries are drawn for ${lost}.`;
+      return lost ? { line: (wait ? "The solar wind has not come yet." : `No ${flow ? "IMF" : field ? "solar wind plasma" : "solar wind"} at Earth for this minute.`) + drawn, drawn, short: [`for ${lost}`], none: wait ? "wait" : "" } : { line: "", short: [] };
+    }
+    /** Whether the Now panel says it: of the present, while it is open. */
+    function panelTells() {
+      const panel = !G.w.joined && root.querySelector(".now-panel:not(.folded)");
+      return !!panel && !!panel.offsetParent && Math.abs(o.epochMs(time) - Date.now()) < 120e3;
+    }
+    /** The view's own line on it, "" where there is nothing to say. With both boundaries off it is of the field lines, where those are drawn. */
+    const windLine = () => (show.mp || show.bs ? (panelTells() ? "" : windSays().line) : rung === "mag" && show.lines && o.feet && fieldModel !== "off" && window.FieldLines ? feetLine("Field lines") : "");
+    /** What the footprints rest on where the wind is assumed or old, for the Aurora card: they are those of the spacecraft inside its magnetopause. And the
+     *  LEO view's line, with the reason before it. "" while the wind is there and fresh, or no spacecraft is inside. */
+    const feetWhy = (what = "Footprints") => { const { short } = windSays(); return short.length && feetAt(time).craft.length ? `${what} are drawn for spacecraft inside the magnetopause ${short.map(x => (x.startsWith("for ") ? x : `for the ${x}`)).join(" and ")}.` : ""; };
+    function feetLine(what) { const why = panelTells() ? "" : feetWhy(what), { line, drawn = "" } = windSays(); return why && `${line.replace(drawn, "")} ${why}`; }
+    /** The view's line on what it still waits for and on what did not come: the craft's positions (S.waits, S.lacks), and the wind; "" where nothing is missing. */
+    function lateLine() {
+      // (the lines through T89 are on by a visitor's choice, and nothing else on the view says that their Kp is not a measured one)
+      const traced = rung === "mag" && fieldModel === "t89" && (show.ref || (show.lines && (hasMMS || S.fleet.length || S.themis.length))) && S.kpSrcNow === undefined && kpGuessed() ? " The field lines are drawn for an assumed Kp of 2." : "";
+      return (arrivals() + traced).trim();
+    }
+    function arrivals() {
+      const line = windLine(), craft = craftLine(), { none = "", drawn = "" } = line && (show.mp || show.bs) ? windSays() : {};
+      if (none === "wait" && craft.endsWith("not come yet.")) return `The solar wind and some spacecraft positions have not come yet.${drawn}`;
+      if (none === "error" && craft.startsWith("No spacecraft")) return `No solar wind and no spacecraft positions: NASA's archives did not send them.${drawn}`;
+      return [craft, line].filter(Boolean).join(" ");
+    }
+    /** Whether something of that line was asked for and did not come, so that asking again can bring it. */
+    const missed = () => /did not /.test(craftLine()) || !!(windLine() && windSays().again);
+    /** The craft's part of it alone. */
+    function craftLine() {
+      const w = S.waits || {}, no = S.lacks ? S.lacks() : {};
+      return w.mms || w.craft ? "Some spacecraft positions have not come yet." : no.mms && !S.fleet.length && !S.themis.length ? "No spacecraft positions: NASA's archives did not send them."
+        : no.craft ? "Some spacecraft positions are missing: NASA's SSCWeb did not send them." : no.mms ? "MMS's positions are missing: NASA's archives did not send them." : no.part ? "Some of MMS's positions are missing: CDAWeb did not send all of them." : "";
+    }
+    /** The same for the craft near the Sun, on the Sun's own view. */
+    const sunCraftLine = () => (S.waits && S.waits.sun ? "Some spacecraft positions have not come yet." : S.lacks && S.lacks().sun ? "Some spacecraft positions are missing: CDAWeb did not send them." : "");
+    /** What a region's name rests on where the wind is assumed or old, for a card: ["for an assumed 2 nPa and Bz 0"]; nothing while it is there and fresh. */
+    const windWhy = () => windSays().short;
     function wireframe() {
       if (G.wire) return G.wire;
       const B = G.B, psis = [1, 2, 3, 4, 5].map(k => k * Math.PI / 6), xs = [-20, -70, -130];
@@ -508,9 +568,9 @@
     function baseFraming(W, fh) {
       const R = RUNGS[rung];
       if (R) return { scale: Math.min(W * 0.92 / (2 * R.extent[0]), fh * 0.92 / (2 * R.extent[1])), c: R.center };
-      const m = 0.14;
-      const minX = Math.min(16, 0, -2, box.minX), maxX = Math.max(16, 0, -2, box.maxX);
-      const minY = Math.min(-15, box.minY), maxY = Math.max(15, box.maxY);
+      const m = 0.14, on = held || box;
+      const minX = Math.min(16, 0, -2, on.minX), maxX = Math.max(16, 0, -2, on.maxX);
+      const minY = Math.min(-15, on.minY), maxY = Math.max(15, on.maxY);
       const cy = (minY + maxY) / 2, maxAbsX = Math.max(Math.abs(minX), Math.abs(maxX), 1), spanY = Math.max(maxY - minY, 1);
       return { scale: Math.min(W * (1 - 2 * m) / (2 * maxAbsX), fh * (1 - 2 * m) / spanY), c: [0, cy, 0] };
     }
@@ -1008,7 +1068,7 @@
     const earthCv = document.createElement("canvas"), moonCv = document.createElement("canvas");
     function earthFrame() { const M = frameAt("geo", time); return { axis: [M[2], M[5], M[8]], prime: [M[0], M[3], M[6]], east: [M[1], M[4], M[7]] }; }
     function drawEarth(ctx, dpr) {
-      const e = P.earth, r = P.scale * earthRE, glowR = r * 1.7;
+      const e = P.earth, r = P.scale * earthR(), glowR = r * 1.7;
       const g = ctx.createRadialGradient(e[0], e[1], r * 0.7, e[0], e[1], glowR);
       g.addColorStop(0, rgba(0x3a7bd5, 0.32)); g.addColorStop(1, rgba(0x3a7bd5, 0));
       circle(ctx, e[0], e[1], glowR, g);
@@ -2983,6 +3043,31 @@
     // as last drawn: the day's stations, and the pictures in the mosaic (site → network; null with no sky pictures on)
     let leoDay = null, skyShown = null;
     window.addEventListener("hso-stations", () => { if (rung === "leo") request(); });   // a day's listings came, or are due again
+    // ── what comes after the view has opened (hso-live.js OPEN_BY): spacecraft, the solar wind, Kp and AL. The time and the way the view is turned stay. ──
+    /** The spacecraft of the scene changed. The Magnetosphere view widens to MMS's orbit, once and eased; not under a visitor who has zoomed or panned it: it
+     *  is framed on what it was until the zoom is given back (resetZoom). */
+    function craftCame() {
+      const was = held || box, r = earthR();
+      fit(); newSeeds();
+      const wider = ["minX", "maxX", "minY", "maxY"].some(k => box[k] !== was[k]);
+      held = wider && P && !zoomIdentity("mag") ? was : null;
+      if (P && !calm()) {
+        if (wider && !held && rung === "mag") zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() };
+        if (Math.abs(earthRE - r) > 1e-6) earthFrom = { r, t0: performance.now() };
+      }
+      cardsAgain(); request();
+    }
+    window.addEventListener("hso-fleet", craftCame);
+    window.addEventListener("hso-wind", () => {
+      if (G && !(G.w.n > 0 && G.w.v > 0) && !calm()) settle = performance.now();
+      winds = Winds(o.omni); G = null; cardsAgain(); request();
+    });
+    /** The two cards of the pointer, where one is open, on the new data. */
+    function cardsAgain() {
+      if (!P) return;
+      if (!card.hidden && !card.classList.contains("st")) showCard(over && nearestOrbit(...over));
+      if (craftCard && !craftCard.hidden && carded) showCraftCard(...carded);
+    }
     const leoCv = document.createElement("canvas");
     let leoCache = null, stationMarks = [], dragging = false, legendLinks = [];   // legendLinks: the LEO legend's links, {x, y, w, h, url}
     // While zoom steps are arriving (a wheel, a pinch, the eased reset) the globe is drawn as it is while dragged: at
@@ -3170,6 +3255,15 @@
           stroke(ctx, "rgba(150,245,190,0.55)", 0.9);
         }
       }
+      // what is missing, one line over the other (above the folded Aurora card on a narrow screen)
+      const no = S.lacks ? S.lacks() : {}, w = S.waits || {}, cameras = no.cameras;
+      let lineAt = P.H - (P.W < 800 ? 132 : 90);
+      const say = (s, again = false) => { lineAt = sceneNote(ctx, s, lineAt, undefined, again) - 18; };
+      // (a moment without an index: a storm would have the oval of a quiet day, so the view says so, as it does of an assumed wind; of the present the Now panel says it)
+      if (show.oval !== false && o.epochMs && S.kpSrcNow === undefined && ov.al == null && ov.kpFrom === "assumed")
+        say(`${w.kp || w.mec ? "The Kp and AL of this time have not come yet." : no.kp ? "No Kp or AL: OMNI did not send them." : "No Kp or AL for this time."} The oval is drawn for an assumed Kp of 2.`, !!no.kp);
+      if (o.feet && fieldModel !== "off") { const s = craftLine(); if (s) say(s, /did not /.test(s)); }   // (their feet)
+      if (cameras === "failed") say("The list of sky cameras did not load.", true);
       if (mosaicOn) {
         // each camera of the line in view: its own field of view (5° elevation at 110 km, 6.68°; REGO 10° at 230 km,
         // 8.10°), a ring on the surface, as Helios draws them since the review of 2026-12-12
@@ -3265,7 +3359,7 @@
         }
       }
       feetNotes = new Map();
-      if (o.feet && window.FieldLines && fieldModel !== "off") drawFeet(ctx, taken);
+      if (o.feet && window.FieldLines && fieldModel !== "off") { drawFeet(ctx, taken); const s = feetLine(); if (s) say(s, !!windSays().again); }
       stationCard();
       // the way to the Sun, at the limb
       const sq = P.pt([1, 0, 0]), dx = sq[0] - e[0], dy = sq[1] - e[1], ln = Math.hypot(dx, dy);
@@ -3283,18 +3377,19 @@
       legendLinks = [];
       const { nets, day: dayMs } = leoDay, found = leoDay.list.some(s => Object.keys(s.keo || {}).length), state = listState(nets, found);
       const status = !leoDay.listed || !window.Keogram || dayMs == null ? null
+        : cameras ? `${dateOf(dayMs)} UT · ${cameras === "failed" ? "no list of cameras" : "loading the list of cameras…"}`
         : nets.length && stillToCome(state, found) ? `${dateOf(dayMs)} UT · no keogram posted yet`
         : Keogram.legendStatus({ day: dateOf(dayMs), ms: dayMs, nets, status: state, counts: Object.fromEntries(nets.map(k => [k, leoDay.list.filter(s => s.keo && s.keo[k]).length])) });
       const hint = o.onStation ? "Click a station for its keogram" : "Hover a station for its details";
       // with the mosaic: what is drawn, its scale (a ramp for white light and the red line) and the cameras' skies
       // (Helios's skyCaption, scaleText and conditionText)
-      const cap = mosaicOn && skyNow ? skyNow.captions : skyMissing();
+      const cap = cameras === "failed" ? { sky: "Sky images · no list of cameras" } : cameras ? null : mosaicOn && skyNow ? skyNow.captions : skyMissing();
       if (show.auroraCard) auroraTell(nets, status, hint, cap);
       else if (P.W >= 420) {
         const rows = [status, hint].filter(Boolean), marks = markWords();
-        const feetBy = fieldModel === "t89" ? `T89 ${kpText()}` : fieldModel === "igrf" ? "feet IGRF alone" : "no feet traced";
+        const feetBy = fieldModel === "t89" ? `T89 ${kpTraced()}` : fieldModel === "igrf" ? "feet IGRF alone" : "no feet traced";
         const foot = ov.al != null ? `oval AL ${nT(ov.al)}, mean over the hour${ov.used != null ? ` (${ov.used} nT used)` : ""} · ${o.feet ? feetBy : "drag to turn"}`
-          : o.feet ? `${kpText(ov.kp)}: oval Starkov · ${feetBy}` : `${kpText(ov.kp)} oval (Starkov 1994) · drag to turn`;
+          : o.feet ? `${kpText(ov.kp, ov.kpFrom)}: oval Starkov · ${feetBy}` : `${kpText(ov.kp, ov.kpFrom)} oval (Starkov 1994) · drag to turn`;
         const dy = 16 * rows.length;
         // each caption wrapped to the box
         ctx.font = `8.5px ${MONO}`;
@@ -3396,8 +3491,12 @@
       return (B.tails = tails);
     }
     function newSeeds() { gridSeeds.clear(); if (feetNow) feetNow.seeds = null; }
-    /** The field that lines are traced through, for the keys: the model, and T89's interval of Kp. */
-    const fieldKey = () => `${fieldModel}${fieldModel === "t89" ? window.FieldLines.kpLevel(kpField()) : ""}`;
+    let framesOf = null, framesNo = 0;
+    /** The field that lines are traced through, for the keys: the model, T89's interval of Kp, and the frames (MEC's can take the place of the computed ones). */
+    function fieldKey() {
+      if (S.frames !== framesOf) { framesOf = S.frames; framesNo++; trackCache.clear(); refCache.clear(); }
+      return `${fieldModel}${fieldModel === "t89" ? window.FieldLines.kpLevel(kpField()) : ""}#${framesNo}`;
+    }
     /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t, all) {
@@ -3674,14 +3773,13 @@
     // ── the Aurora card (app.html, 2026-12-19; js/hso.js viewOptions sets it as text): the lines the LEO legend drew,
     //    told when they change ──
     let auroraNow = null, auroraKey = null;
-    const KP_FROM = { OMNI2: "OMNI2", MEC: "MMS MEC", assumed: "assumed" };
+    const KP_FROM = { OMNI2: "OMNI2", MEC: "MMS MEC" };
     /** The oval's line (Helios's ovalCaption), for the minute on show: AL where OMNI has it for the hour around it, else Kp,
      *  and where that came from. */
     function ovalCaption(x = ovalNow()) {
       if (x.al != null) return `Starkov 1994 · AL ${nT(x.al)} (OMNI, mean over the hour${o.epochMs ? ` around ${hhmmOf(o.epochMs(time))} UT` : ""})` + (x.used != null ? ` · ${x.used} nT used, the model's limit` : "");
-      if (S.kpSrcNow === null) return `Starkov 1994 · ${kpText(x.kp)}`;   // the present, with no Kp of NOAA's that counts
-      const from = x.kpFrom === "NOAA" ? S.kpSrcNow || "NOAA SWPC" : KP_FROM[x.kpFrom] || "assumed";
-      return `Starkov 1994 · Kp ${x.kp.toFixed(1)} (${from})`;
+      const from = x.kpFrom === "NOAA" ? S.kpSrcNow || "NOAA SWPC" : KP_FROM[x.kpFrom];
+      return `Starkov 1994 · ${kpText(x.kp, x.kpFrom)}${from && !kpGuessed(x.kpFrom) ? ` (${from})` : ""}`;
     }
     /** What a filled and an open station mark mean (the marks' key): a picture on show there, with sky pictures on. */
     const markWords = () => (skyShown ? ["image shown", "no image shown"] : ["dark now, has a keogram", leoDay.open ? "not dark, or no keogram yet" : "not dark, or no keogram"]);
@@ -3712,7 +3810,7 @@
         // the scale's ramp: gray for white light, gist_heat for the red line, none for true color
         ramp: (sky && sky.scale && sky.ramp) || null,
         feet: !o.feet ? null : !window.FieldLines || fieldModel === "off" ? "No spacecraft feet are traced. Field lines are off in View."
-          : `Spacecraft feet: ${fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpText()}`}.`,
+          : `Spacecraft feet: ${fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpTraced()}`}. ${feetWhy()}`.trimEnd(),
       };
       markKey(info.marks);
       const key = JSON.stringify(info);
@@ -3789,7 +3887,7 @@
       const on = rung === "mag" && (show.lines || show.ref) && fieldModel !== "off" && !!window.FieldLines;
       el.hidden = !on;
       if (!on) return;
-      const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpText()}`;
+      const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpTraced()}`;
       if (el.dataset.kp !== t) {
         el.dataset.kp = t;
         el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's magnetopause · ${t}`;
@@ -3939,6 +4037,43 @@
       const mean = e.reduce((p, q) => p + q, 0) / 6;
       return { v, maxR: Math.max(...v.map(x => len3(x[1])), 1e-4), tqf: mean > 0 ? clamp(vol / (mean ** 3 / (6 * Math.SQRT2)), 0, 1) : 0, sep: mean };
     }
+    /** A line of the scene's own at its lower left, above the axes and right of the ruler, in as many rows as there is room for before `right`, the last at y.
+     *  `again`: with "Ask again" after it, in a row of its own where the last has no room for it. Returns the top row's y. */
+    function sceneNote(ctx, s, y, right = P.W - 14, again = false) {
+      const font = `9px ${MONO}`, x = 56, rows = inLines(ctx, font, s, right - x), wide = (r) => { ctx.font = font; return ctx.measureText(r).width; };
+      const link = again && !asked ? askLink() : 0, end = x + wide(rows[rows.length - 1]), own = link > 0 && end + link > right, last = own ? y - 14 : y, top = last - 13 * (rows.length - 1);
+      rows.forEach((r, i) => text(ctx, r, x, top + 13 * i, font, "rgba(255,255,255,0.7)", "left"));
+      if (link) { asked = true; askBtn.style.left = `${Math.round(own ? x - 5 : end + 3)}px`; askBtn.style.top = `${Math.round(y - askBtn.offsetHeight / 2)}px`; }
+      return top;
+    }
+    /** "Ask again", a button of the page's behind the first line of a frame that names what did not come: that is asked for once more (S.askAgain). It lies under the
+     *  cards, as the line does. Returns its width. */
+    let askBtn = null, asked = false;                      // asked: this frame has the link already
+    function askLink() {
+      if (!S.askAgain) return 0;
+      if (!askBtn) {
+        askBtn = Object.assign(document.createElement("button"), { type: "button", className: "hso-again", textContent: "Ask again", title: "Ask the archives once more for what did not come" });
+        askBtn.addEventListener("click", () => { S.askAgain(); request(); });
+        cv.after(askBtn);
+      }
+      askBtn.hidden = false;
+      return askBtn.offsetWidth;
+    }
+    /** A text in lines no wider than `max`: broken after a sentence where that is enough, at a space where not. */
+    function inLines(ctx, font, s, max) {
+      const out = [], wide = (t) => { ctx.font = font; return ctx.measureText(t).width; };
+      for (let rest = s; rest;) {
+        if (wide(rest) <= max) { out.push(rest); break; }
+        let cut = null;
+        for (const re of [/\. /g, / /g]) {
+          for (const m of rest.matchAll(re)) { const head = rest.slice(0, m.index + (m[0] === ". " ? 1 : 0)); if (wide(head) <= max) cut = [head, rest.slice(m.index + m[0].length)]; }
+          if (cut) break;
+        }
+        if (!cut) { out.push(rest); break; }
+        out.push(cut[0]); rest = cut[1];
+      }
+      return out;
+    }
     function drawInsets(ctx, w) {
       const W = P.W, H = P.H, F = shows("mms") ? formationAt(time) : null;
       // the TQF and the mean separation, bottom right
@@ -3986,8 +4121,9 @@
     function request() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } }
     function draw() {
       if (!cv.clientWidth || !cv.clientHeight) return;
-      seen = new Set();
+      seen = new Set(); asked = false;
       drawFrame();
+      if (askBtn && !asked) askBtn.hidden = true;
       const key = [...seen].sort().join(",");
       if (key !== seenKey) { seenKey = key; window.dispatchEvent(new CustomEvent("hso-missions", { detail: key ? key.split(",") : [] })); }
     }
@@ -4019,7 +4155,12 @@
       if (rung === "mars") { drawMars(ctx, dpr); drawAxes(ctx, AXES, "MSO"); drawRulers(ctx, "Rₘ"); updateSW(); return; }
       if (rung === "mercury") { drawMercury(ctx, dpr); drawAxes(ctx, AXES, "MSO"); drawRulers(ctx, "R☿"); updateSW(); return; }
       if (rung === "interstellar") { drawInterstellar(ctx); drawAxes(ctx, FAR_AXES, "ECLIPTIC"); updateSW(); return; }
-      if (rung === "sun") { drawHelio(ctx, dpr); drawAxes(ctx); updateSW(); return; }
+      if (rung === "sun") {
+        drawHelio(ctx, dpr); drawAxes(ctx);
+        // (clear of the cards at the lower right: over them on a phone, where they are as wide as the view)
+        const say = sunCraftLine(), phone = P.W < 700; if (say) sceneNote(ctx, say, phone ? 118 : P.H - 106, P.W - (phone ? 14 : 312), /did not /.test(say));
+        updateSW(); return;
+      }
       const sun = skySun();
       if (sun) drawSkySun(ctx, sun);
       drawSkyPlanets(ctx);
@@ -4045,7 +4186,7 @@
       if (show.mp) {
         path(ctx, G.mp, true);
         stroke(ctx, tailShade(ctx, rim, 0.10), 6); stroke(ctx, tailShade(ctx, rim, 0.22), 3); stroke(ctx, tailShade(ctx, rim, 0.85), 1.2);
-        for (const g of G.ghosts) { path(ctx, g.pts, true); stroke(ctx, tailShade(ctx, rim, 0.26 * g.alpha), 1, [2, 3]); }
+        for (const g of earlier(time)) { path(ctx, g.pts, true); stroke(ctx, tailShade(ctx, rim, 0.26 * g.alpha), 1, [2, 3]); }
       }
       // the 3-D shells and the plasma sheet, fading in as the view tilts
       const vis = Math.sin(P.tilt);
@@ -4138,6 +4279,7 @@
         stroke(ctx, rgba(r.color, hover && hover.ring === r ? 1 : 0.85), 1.3);
       }
       drawInsets(ctx, G.w);
+      { const say = lateLine(); if (say) sceneNote(ctx, say, P.H - (rung === "l1" ? 106 : P.W < 600 ? 103 : 90), P.W < 520 || P.H < 420 ? P.W - 14 : P.W - (shows("mms") && formationAt(time) ? 180 : 76), missed()); }
       updateSW();
     }
 
@@ -4178,7 +4320,7 @@
       let best = null;
       for (const r of rings) { const d = Math.hypot(r.q[0] - x, r.q[1] - y); if (d < 14 && (!best || d < best.d)) best = { ring: r, d }; }
       if (!best && o.onEarth && P) {                       // the Earth itself: the host's solar-wind window
-        const e = P.earth, rr = Math.max(9, P.scale * (rung === "mag" ? earthRE : 1) * 1.1);
+        const e = P.earth, rr = Math.max(9, P.scale * (rung === "mag" ? earthR() : 1) * 1.1);
         if (Math.hypot(e[0] - x, e[1] - y) < rr) return { earth: true };
       }
       return best;
@@ -4195,16 +4337,16 @@
     function showCard(h) {
       if (card.classList.contains("st")) { card.classList.remove("st"); stationKey = ""; }
       if (!h) { card.hidden = true; return; }
-      const p = trackP[h.i], [name, col] = region(p, G.B), w = 158, hh = 58;
-      card.innerHTML = `<p class="hc-r" style="--c:${rgba(col)}"><i></i>${name}</p>` +
+      const p = trackP[h.i], [[name, col], why] = settled(() => [region(p, geometry(time).B), windWhy()]), hh = 58 + 14 * why.length;
+      card.innerHTML = `<p class="hc-r" style="--c:${rgba(col)}"><i></i>${name}</p>` + why.map(s => `<p class="hc-p">${s}</p>`).join("") +
         `<p class="hc-p">GSE  ${p.map(v => (v >= 0 ? "+" : "") + v.toFixed(1)).join("  ")}</p>` +
         `<p class="hc-t">|r| ${len3(p).toFixed(1)} Rₑ · ${o.stamp(trackT[h.i])}</p>`;
-      card.style.borderColor = rgba(col, 0.45);
+      card.style.borderColor = rgba(col, 0.45); card.hidden = false;
+      const w = why.length ? card.offsetWidth : 158;
       let x = h.q[0] + 16;
       if (x + w > P.W - 6) x = h.q[0] - 16 - w;
       card.style.left = `${clamp(x, 6, P.W - w - 6)}px`;
       card.style.top = `${clamp(h.q[1] - 8, hh / 2 + 6, P.H - hh / 2 - 6) - hh / 2}px`;
-      card.hidden = false;
     }
     /** The station hover card (Helios's LEOStationCard): which site, which cameras, and why its marker is filled or not.
      *  Redrawn with the globe, so it follows the mark while the view turns or plays. */
@@ -4242,11 +4384,30 @@
       card.style.left = `${clamp(x, 8, Math.max(8, P.W - w - 8))}px`;
       card.style.top = `${clamp(m.q[1] - h / 2, 8, Math.max(8, P.H - h - 8))}px`;
     }
-    let drag = null, toastTimer = 0;
+    let drag = null, toastTimer = 0, over = null, carded = null;   // over: where the pointer is on the figure; carded: what the spacecraft card shows, and where
     function say(msg, ms = 2600) {
       toast.textContent = msg; toast.hidden = false;
       clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
     }
+    // what did not come of the view's own data (hso-live.js shortNote), as it is known; the data list goes on saying it
+    let gone = "", placing = 0;
+    // …below the notes of the windows that lie under it, which come and move while it stands
+    const belowNotes = () => {
+      toast.style.top = "";
+      if (toast.hidden || toast.textContent !== gone) { clearInterval(placing); return; }
+      const at = toast.getBoundingClientRect(), notes = [...document.querySelectorAll(".fw-banner:not([hidden])")].map(n => n.getBoundingClientRect());
+      let y = at.top;
+      for (const n of notes.sort((p, q) => p.top - q.top)) if (n.height && n.left < at.right && n.right > at.left && n.top < y + at.height && n.bottom > y) y = n.bottom + 8;
+      if (y !== at.top) toast.style.top = `${parseFloat(getComputedStyle(toast).top) + y - at.top}px`;
+    };
+    const sayGone = () => {
+      const src = window.HSO_SOURCE, s = src && src.short ? src.short("view") : "";
+      if (!s && gone && toast.textContent === gone) toast.hidden = true;   // (it has come since)
+      const news = s && s !== gone;
+      gone = s;
+      if (news) { say(s, 15000); clearInterval(placing); placing = setInterval(belowNotes, 250); belowNotes(); }
+    };
+    window.addEventListener("hso-live", sayGone); sayGone();
     cv.addEventListener("pointerdown", (e) => {
       // a Shift-drag or a middle-button drag moves the view (o.leoZoom pages; not LEO, whose camera is Earth-fixed)
       const pan = !!o.leoZoom && rung !== "leo" && (e.button === 1 || (e.button === 0 && e.shiftKey));
@@ -4283,6 +4444,7 @@
         return;
       }
       if (!P || e.pointerType === "touch") return;
+      over = [x, y];
       const h = hit(x, y);
       cv.style.cursor = h ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
@@ -4338,20 +4500,20 @@
     function showCraftCard(name, x, y) {
       const c = craftAt(name);
       if (!c || !c.p) return false;
-      const g = geometry(time), [reg, regCol] = region(c.p, g.B), m = magOf(c.p), L = m.r / Math.cos(m.mlat * DEG) ** 2;
+      carded = [name, x, y];
+      const traces = window.FieldLines && fieldModel !== "off", [[reg, regCol], why, hit] = settled(() => [region(c.p, geometry(time).B), windWhy(), traces && feetAt(time).craft.find(k => k.id === c.seed)]), m = magOf(c.p), L = m.r / Math.cos(m.mlat * DEG) ** 2;
       const inv = L >= 1 ? Math.acos(Math.sqrt(1 / L)) / DEG : NaN;
       const rows = [[`L (dipole)`, isFinite(L) ? L.toFixed(2) : "—"], ["MLT", `${m.mlt.toFixed(2)} h  (${hm(m.mlt)})`], ["MLAT (SM)", `${m.mlat >= 0 ? "+" : ""}${m.mlat.toFixed(1)}°`],
                     ["Invariant lat.", isFinite(inv) ? `${inv.toFixed(1)}°` : "—"], ["r", `${m.r.toFixed(2)} Rₑ`], ["GSE", c.p.map(v => (v >= 0 ? "+" : "") + v.toFixed(2)).join("  ")]];
       let traced = "";
-      const now = window.FieldLines && fieldModel !== "off" && feetAt(time), hit = now && now.craft.find(k => k.id === c.seed);
       if (hit) {
         const l = hit.line, apex = l.topology === "closed" && l.line ? Math.max(...l.line.map(len3)) : null;
         const foot = (f, hemi) => { if (!f) return `${hemi}  —`; const mg = magOf(geoToGSE(f.geo)); return `${hemi}  ${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? "N" : "S"} ${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? "E" : "W"} · MLAT ${mg.mlat >= 0 ? "+" : ""}${mg.mlat.toFixed(1)}° · MLT ${mg.mlt.toFixed(1)} h`; };
         const topo = { closed: "closed", openNorth: "open — north foot only", openSouth: "open — south foot only", unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
-        traced = `<p class="cc-t">FIELD LINE · ${esc(modelText(now.model))}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
+        traced = `<p class="cc-t">FIELD LINE · ${esc(modelText(feetNow.model))}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
       } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced (T89 means nothing there)." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
       craftCard.innerHTML = `<div class="cc-h"><b>${esc(c.label)}</b><span>${o.clock(time)} UTC</span><button class="cc-copy" title="Copy as text">Copy</button><button class="cc-x" aria-label="Close">×</button></div>
-        <p class="cc-r" style="--c:${rgba(regCol)}"><i></i>${reg}</p>
+        <p class="cc-r" style="--c:${rgba(regCol)}"><i></i>${reg}</p>${why.map(s => `<p class="cc-w">${s}</p>`).join("")}
         <p class="cc-t">L-SHELL · MLT <span>IGRF-14 centered dipole, SM</span></p>${rows.map(([k, v]) => `<p class="cc-k"><span>${k}</span><b>${v}</b></p>`).join("")}${traced}`;
       craftCard.hidden = false;
       const W_ = root.clientWidth, H_ = root.clientHeight, w = craftCard.offsetWidth, h = craftCard.offsetHeight;
@@ -4472,6 +4634,7 @@
     function resetZoom() {
       if (P) zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() };   // eased back, as a change of view is
       delete zoomFocus[rung]; setZoomOf(rung, 1);
+      if (rung === "mag") held = null;                      // (and widened to what has come since)
       zoomQuick(450);
       zoomSync(); request();
     }
@@ -4627,8 +4790,11 @@
       setFieldModel(m) { if (!["off", "igrf", "t89"].includes(m) || m === fieldModel) return; fieldModel = m; request(); },
       get fieldModel() { return fieldModel; },
       get kp() { return S.kp ?? 2; },
-      /** Whether that Kp is an assumed one at the present (hso-now.js). */
-      get kpAssumed() { return S.kpSrcNow === null; },
+      /** Whether that Kp is an assumed one, at any time; and the time it is of, "06:00 UTC" (null at the present). */
+      get kpAssumed() { return kpGuessed(); },
+      /** Of a past moment, why its Kp is an assumed one, in a sentence. */
+      get kpWhy() { return { wait: "The Kp of this time has not come yet.", error: "OMNI did not send it." }[S.kpWhy ? S.kpWhy() : ""] || "No Kp was found for this moment."; },
+      get kpTime() { return kpTime(); },
       setTopology(d) { topo = d; clipTopology(); request(); },
       setRung, get rung() { return rung; },
       say,
@@ -4647,12 +4813,15 @@
         return { canvas: copy, stat: sunMap ? { demo: true } : Object.assign({}, globeStat), loaded: sunMap ? 7 : sunImgs.filter(f => f.im).length, frames: sunImgs.map(f => new Date(f.ms).toISOString()) };
       },
       /** A new solar-wind set (the OMNI shape: t in s, b, bx, by, bz, v, n, p): the boundaries are drawn from it. */
-      setWind(om) { winds = Winds(om); G = null; request(); },
+      setWind(om) {
+        if (G && !(G.w.n > 0 && G.w.v > 0) && !calm()) settle = performance.now();
+        winds = Winds(om); G = null; cardsAgain(); request();
+      },
       /** The drawn boundaries' numbers at t (s): the wind sample they use, Shue's standoff, Jelínek's nose and the nose of
-       *  Lin's surface, R_E; dpAssumed where the sample has no pressure and the default 2 nPa stands in. */
+       *  Lin's surface, R_E; dpAssumed and bzAssumed where the sample has none and the default (2 nPa, 0 nT) stands in. */
       boundaryAt(t) {
         const w = winds.at(t), B = boundary(w, tiltAt(w.t), gsmAt(w.t));
-        return { w, mpR0: B.mpR0, bsR0: B.bsR0, linR0: Lin.radius(0, 0, B.lin), dp: B.dp, bz: B.bz, dpAssumed: !(w.n > 0 && w.v > 0) };
+        return { w, mpR0: B.mpR0, bsR0: B.bsR0, linR0: Lin.radius(0, 0, B.lin), dp: B.dp, bz: B.bz, dpAssumed: !(w.n > 0 && w.v > 0), bzAssumed: !isFinite(w.bz) };
       },
       /** Each drawn spacecraft (the Moon left out) against the model boundaries at t (region(): Shue 1998 and Jelínek
        *  2012 in the aberrated frame): [{ name, region, color, r (R_E) }]. MMS1–4 share one entry (MMS1's orbit). */

@@ -6,6 +6,9 @@
   const $ = (s, el = document) => el.querySelector(s);
   const M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const q = new URLSearchParams(location.search);
+  // the typefaces come beside the page, not before it: as a style sheet in the head they held everything back until Google
+  // answered (0.2 to 12 s, 2026-12-22). Until they are here the system's own faces stand in.
+  { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap"; document.head.appendChild(l); }
   const solo = q.has("solo");                               // a window in a tab of its own: none of this page's chrome
 
   // ── held back before anything is fetched: a browser without what the app needs, or a screen too small for it ──
@@ -356,31 +359,37 @@
   // ── what is loading: a pill in the bar, its list behind it ──
   const pill = $("#la-status"), pillText = $("span", pill), tasksEl = $("#la-tasks");
   const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-  const word = { loading: "fetching…", ok: "✓", none: "no data", error: "failed" };
+  const word = { loading: "fetching…", ok: "✓", none: "no data", error: "failed", short: "incomplete" };
   let failed = null;
-  // The screen while a moment loads: each fetch, its archive's answer as it comes, and the bytes so far (it was one line,
-  // "Fetching the orbits and the solar wind…", on black). The view replaces it once the orbits and the wind are in.
+  // The screen where the view is not up LIST_AFTER ms after the page's start, on a slow line or a slow machine: each fetch, and what became of it.
+  // (js/hso-live.js opens the view about 2 s after the page's start, whatever the archives do. A list that came before that was gone again a moment later.)
   const stageLoad = $("#stage-loading"), stageEl = $("#stage");
-  const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>' };
-  const said = { loading: "fetching", ok: "done", none: "no data", error: "failed" };
-  function loadingCard(tasks, bytes, kept) {
+  const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>', short: '<i class="ld-short" aria-hidden="true">!</i>' };
+  const said = { loading: "fetching", ok: "done", none: "no data", error: "failed", short: "incomplete" };
+  const LIST_AFTER = 3000;
+  let listed = 0, latest = null;
+  function loadingCard(tasks) {
+    latest = tasks;
     if (!stageLoad || !stageEl || stageEl.classList.contains("ready") || failed || !tasks.length) return;
+    const wait = LIST_AFTER - performance.now();
+    if (wait > 0) { clearTimeout(listed); listed = setTimeout(() => loadingCard(latest), wait); return; }
     const done = tasks.filter(([, v]) => v !== "loading").length;
     stageLoad.innerHTML = `<span class="ld-card" role="status"><b class="ld-h">Fetching</b>`
-      + `<span class="ld-sub">Requesting data from the following sources: ${done} out of ${tasks.length} fetched</span>`
+      + `<span class="ld-sub">Requesting data from the following sources: ${done} of ${tasks.length} finished</span>`
       + `<span class="ld-bar"><u style="width:${(100 * done / tasks.length).toFixed(0)}%"></u></span>`
       + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}">${mark[v] || ""}<span>${esc(k)}</span><em>${esc(note || said[v] || "")}</em></li>`).join("")}</ul>`
-      + `<span class="ld-foot">The screen will open once the necessary data is loaded.</span></span>`;
+      + `<span class="ld-foot">The view opens in a moment. What comes later is added.</span></span>`;
   }
   window.addEventListener("hso-live", (e) => {
-    const { tasks, bytes, kept } = e.detail, busy = tasks.filter(([, v]) => v === "loading").length, bad = tasks.filter(([, v]) => v === "error").length;
+    const { tasks, bytes, kept, short = "" } = e.detail, busy = tasks.filter(([, v]) => v === "loading").length, bad = tasks.filter(([, v]) => v === "error").length;
     const mb = ((bytes + (kept || 0)) / 1e6).toFixed(1);
-    pill.classList.toggle("busy", busy > 0); pill.classList.toggle("bad", !busy && (bad > 0 || !!failed));
-    pillText.textContent = failed ? "Could not load" : busy ? `Loading ${busy}…` : bad ? `${bad} failed · ${mb} MB` : `${mb} MB`;
-    pill.title = busy ? "Fetching from the archives: click for the list" : "What was fetched for this moment";
+    pill.classList.toggle("busy", busy > 0); pill.classList.toggle("bad", !busy && (bad > 0 || !!failed)); pill.classList.toggle("short", !busy && !bad && !failed && !!short);
+    pillText.textContent = failed ? "Could not load" : busy ? `Loading ${busy}…` : bad ? `${bad} failed · ${mb} MB` : short ? `Incomplete · ${mb} MB` : `${mb} MB`;
+    pill.title = busy ? "Fetching from the archives: click for the list" : short || "What was fetched for this moment";
     tasksEl.innerHTML = `<p class="ls-h">${(bytes / 1e6).toFixed(1)} MB from the archives${kept > 0 ? ` · ${(kept / 1e6).toFixed(1)} MB from this browser's copy` : ""}</p>`
+      + (short ? `<p class="ls-short">${esc(short)}</p>` : "")
       + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${esc(note || word[v] || "")}</b></li>`).join("")}</ul>`;
-    loadingCard(tasks, bytes, kept);
+    loadingCard(tasks);
   });
   window.addEventListener("hso-failed", (e) => { failed = e.detail || " "; pill.classList.remove("busy"); pill.classList.add("bad"); pillText.textContent = "Could not load"; });
   const showTasks = (on) => { tasksEl.hidden = !on; pill.setAttribute("aria-expanded", String(on)); };

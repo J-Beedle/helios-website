@@ -32,8 +32,10 @@ function line(src, start) { const a = src.indexOf(start); if (a < 0) throw new E
 function span(src, start, end) { const a = src.indexOf(start), b = src.indexOf(end, a + 1); if (a < 0 || b < 0) throw new Error(`no part ${start} … ${end}`); return `${src.slice(a, b)}\n`; }
 /** The names wanted, from pieces of the page's code run by themselves over `ctx`. */
 function cut(pieces, names, ctx = {}) {
-  const c = vm.createContext(Object.assign({ console, TextDecoder, TextEncoder, Blob, DecompressionStream, setTimeout, clearTimeout }, ctx));
-  return vm.runInContext(`"use strict";${pieces.join("\n")}\n({${names.join(",")}})`, c);
+  // (answers that broke off have a suite of their own, cut_answers_check.js: here all came whole)
+  const whole = { cutsOf: () => [], allOf: (p) => p, orNone: (none) => () => none, inPlace() {}, letGo() {}, notCome: () => "" };
+  const c = vm.createContext(Object.assign({ console, TextDecoder, TextEncoder, Blob, DecompressionStream, setTimeout, clearTimeout }, whole, ctx));
+  return vm.runInContext(`"use strict";${line(live, "const stood =")}${fn(live, "orElse")}${pieces.join("\n")}\n({${names.join(",")}})`, c);
 }
 const T0 = Date.UTC(2015, 11, 8, 9), NAN = [NaN, NaN, NaN];
 const nan3 = (a, i) => [0, 1, 2].every(c => Number.isNaN(a[i * 3 + c]));
@@ -119,7 +121,7 @@ group("GOES and Geotail: a particle flux of 0 is 0", async () => {
   const { sv } = await goesWindow("g16");
   same([words(sv.gpro.f), words(sv.gele.f)], [[0, 5, "nan", 6, 3, 7], [0, 2, 0]], "the integral fluxes (a channel of zeros alone has no line, as before)");
   const feed = [["2026-12-20T00:00:00Z", 0, "80 keV"], ["2026-12-20T00:05:00Z", null, "80 keV"], ["2026-12-20T00:10:00Z", 4, "80 keV"], ["2026-12-20T00:00:00Z", 0, "0.1-0.8nm"]].map(([time_tag, flux, energy]) => ({ time_tag, flux, energy, satellite: 19 }));
-  const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([line(live, "const sec ="), line(live, "const SWPC_GOES ="), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
+  const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([line(live, "const sec ="), line(live, "const SWPC_J ="), line(live, "const swpcLast ="), fn(live, "swpcFile"), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, cuts: new Map(), emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
   same((await swpcGoes("primary", "differential-electrons", a, a + 36e5)).map(r => [r.t, r.e, r.f]), [[0, "80 keV", 0], [600, "80 keV", 4]], "SWPC's differential fluxes: 0 stays, null is missing, and X-rays of 0 are none");
   const epic = `function read(epi) { const sv = {}, columnSpec = () => null, GE_EPIC_KEV = null;\n${span(live, "    if (epi.n) {", "    // the rows' names under Plot selection say")}\n return sv.epiE; }`;
   const { read } = cut([...store(), line(live, "const pos ="), line(live, "const seen = (x)"), epic], ["read"], { T0 }), cols = (v) => Object.assign([], { 12: v });

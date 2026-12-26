@@ -24,6 +24,13 @@ function ok(cond, what) { if (cond) passes++; else { fails++; console.log(`  FAI
 function eq(v, ref, what) { ok(v === ref, `${what}: ${v} vs ${ref}`); }
 const near = (v, ref, tol, what) => ok(v != null && Math.abs(v - ref) <= tol, `${what}: ${v} vs ${ref} (±${tol})`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** f(pass) with the clocks in hand, so that nothing in it goes by how busy this computer is: setTimeout and Date stand still but for pass(ms), and the clock by which the page parts its work
+ *  over its frames (performance.now: 7 ms a frame) goes on by 2 ms each time that the page looks at it. */
+async function byHand(now, f) {
+  const { mock } = require("node:test"), real = performance.now; let work = 0;
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now }); performance.now = () => Date.now() - now + (work += 2);
+  try { return await f(async (ms) => { mock.timers.tick(ms); for (let q = 0; q < 12; q++) await new Promise((r) => setImmediate(r)); }); } finally { mock.timers.reset(); performance.now = real; }
+}
 /** A new copy of the data layer (its gate, rests and caches start empty). */
 function fresh() { const p = require.resolve("../js/leo-sky-data.js"); delete require.cache[p]; return require(p); }
 const settle = (p) => p.then((v) => ["ok", v], (e) => ["err", e]);
@@ -548,25 +555,25 @@ if (SHARE) (async () => {
       eq(aborted, 0, "no montage of the hour dropped by a step of a minute"); eq(log.montages.length, 3, "each asked for once");
       eq(log.rawLists.length, 1, "a failing list of frames asked for once, not at every redraw");
     }
-    if (mine(3)) {
+    if (mine(3)) await byHand(Date.now(), async (pass) => {
       // one full frame that never answers holds back its own camera's montage, for 2.5 s; a list of frames that cannot be had, none
       const w = 256, counts = new Uint16Array(w * w).fill(4000), codes = ["b1", "b2", "b3"], t = d0 + 6 * HOUR + 30e3, sites = codes.map((code, k) => ({ code, nets: ["themis"], lat: 54.6 + k / 10, lon: -113.6 }));
       const good = (net, site, ms) => ({ width: w, height: w, counts, exposureMs: 2000, serial: null, start: ms, net, site, minute: ms });
       const hung = stub({ codes, frame: (net, site, ms) => (site === "b2" ? new Promise(() => {}) : Promise.resolve(good(net, site, ms))) }), from = Date.now(), first = {};
       let r = null;
-      for (let k = 0; k < 95; k++) { r = hung.model.update({ ms: t, playing: false, line: "white", light: false, sites, inView: () => true }); for (const u of hung.log.montages) first[u] ??= Date.now() - from; await sleep(40); }
+      for (let k = 0; k < 95; k++) { r = hung.model.update({ ms: t, playing: false, line: "white", light: false, sites, inView: () => true }); for (const u of hung.log.montages) first[u] ??= Date.now() - from; await pass(40); }
       const when = (c) => first[Object.keys(first).find(u => u.includes(`_${c}_`))];
       ok(when("b1") < 1500 && when("b3") < 1500, `the others' montages come with their frames (${when("b1")}, ${when("b3")} ms)`); ok(when("b2") > 2500 && when("b2") < 4200, `the one's after its wait (${when("b2")} ms)`);
       eq(r.mosaic.cams.length, 3, "so all three are drawn"); eq(r.mosaic.summary.raw, 2, "two by their frames");
       const none = stub({ codes, noList: true, frame: () => new Promise(() => {}) }), f2 = Date.now(); let asked = null;
-      for (let k = 0; k < 40 && asked == null; k++) { none.model.update({ ms: t, playing: false, line: "white", light: false, sites, inView: () => true }); if (none.log.montages.length === 3) asked = Date.now() - f2; await sleep(40); }
+      for (let k = 0; k < 40 && asked == null; k++) { none.model.update({ ms: t, playing: false, line: "white", light: false, sites, inView: () => true }); if (none.log.montages.length === 3) asked = Date.now() - f2; await pass(40); }
       ok(asked != null && asked < 1200, `no list of frames: the montages at once (${asked} ms)`);
       // only the light: the montages first, the frames in the last lane, and no frame drawn before its dark level
       const lit = stub({ codes, frame: (net, site, ms) => Promise.resolve(good(net, site, ms)), montage: (url) => (url.includes("_b2_") ? sleep(1500).then(() => MONTAGE) : url.includes("_b3_") ? new Promise(() => {}) : Promise.resolve(MONTAGE)) }), begun = Date.now(), seen = {};
-      for (let k = 0; k < 95; k++) { const q = lit.model.update({ ms: t, playing: false, line: "white", light: true, sites, inView: () => true }); for (const c of q.mosaic ? q.mosaic.cams : []) seen[c.site] ??= [Date.now() - begun, c.image.width]; await sleep(40); }
+      for (let k = 0; k < 95; k++) { const q = lit.model.update({ ms: t, playing: false, line: "white", light: true, sites, inView: () => true }); for (const c of q.mosaic ? q.mosaic.cams : []) seen[c.site] ??= [Date.now() - begun, c.image.width]; await pass(40); }
       eq(lit.log.order.slice(0, 3).join(), "montage,montage,montage", "only the light: the montages first"); ok(lit.log.frameLanes.every(l => l === 3), "and the frames after everything else");
       ok(seen.b1 && seen.b1[0] < 1200, "a camera is drawn once its montage is in"); ok(seen.b2 && seen.b2[0] > 1500, `not before, its frame in hand (${seen.b2 && seen.b2[0]} ms)`); ok(seen.b3 && seen.b3[0] > 2500 && seen.b3[1] === w, `one whose montage never comes by its frame alone, after its wait (${seen.b3 && seen.b3[0]} ms)`);
-    }
+    });
     if (mine(3)) {
       // the legend: a held picture is described as what it is, and cameras in twilight are named
       const w = 256, counts = new Uint16Array(w * w).fill(4000), codes = ["d1", "d2"], sites = codes.map((code, k) => ({ code, nets: ["themis"], lat: 54.6 + k / 10, lon: -113.6 }));
@@ -895,15 +902,12 @@ if (SHARE) (async () => {
       const { mock } = require("node:test"), at = (h, m) => d0 + h * HOUR + m * 60e3;
       /** A montage holding the hour's minutes before `upTo`; the rest flat, of the gray `empty`. */
       const until = (upTo, empty = 255) => { const m = px(); m.tag = `v${upTo}`; for (let k = upTo; k < 60; k++) for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const i = 4 * ((Math.floor(k / 10) * 64 + y) * 640 + (k % 10) * 64 + x); m.rgba[i] = m.rgba[i + 1] = m.rgba[i + 2] = empty; } return m; };
-      const live = async (now, o, tell) => {
-        mock.timers.enable({ apis: ["setTimeout", "Date"], now });
-        try {
+      const live = (now, o, tell) => byHand(now, async (tick) => {
           let frame = false; const { model, log } = stub({ request: () => { frame = true; }, ...o }), line = o.line || "color", sites = o.sites || sitesFor(line === "color" ? "trexRGB" : "themis");
           // (in the whole pictures too a color camera's light alone is worked out over some frames of the page: those are drawn before the clock goes on)
-          const look = async (n = 6, playing = false, step = 1000) => { let r = null; for (let k = 0; k < n; k++) { const draw = () => { frame = false; r = model.update({ ms: o.ms ? o.ms() : Date.now() - (o.behind || 0), playing, rate: "rate" in o ? o.rate : 1, line, light: !!o.light, sites, inView: () => true, ...(o.view ? o.view() : {}) }); }; draw(); for (let q = 0; !o.light && frame && q < 90; q++) draw(); mock.timers.tick(step); for (let q = 0; q < 12; q++) await new Promise((res) => setImmediate(res)); } return r; };
+          const look = async (n = 6, playing = false, step = 1000) => { let r = null; for (let k = 0; k < n; k++) { const draw = () => { frame = false; r = model.update({ ms: o.ms ? o.ms() : Date.now() - (o.behind || 0), playing, rate: "rate" in o ? o.rate : 1, line, light: !!o.light, sites, inView: () => true, ...(o.view ? o.view() : {}) }); }; draw(); for (let q = 0; !o.light && frame && q < 90; q++) draw(); await tick(step); } return r; };
           await tell(look, log, (ms) => mock.timers.tick(ms), (ms) => { const now = Date.now; Date.now = () => now.call(Date) + ms; });      // (the last: the clock alone goes on, as while the computer sleeps)
-        } finally { mock.timers.reset(); }
-      };
+      });
       const shown = (r) => (r.mosaic && r.mosaic.cams.length ? new Date(r.mosaic.summary.time).toISOString().slice(11, 16) : "none");
       let hold = 10;
       await live(at(8, 33), { hours: (c, h) => h <= 8, montage: (u) => Promise.resolve(u.includes(`_${d0}_8_`) ? until(hold) : until(60)), again: () => until(hold) }, async (look, log, pass) => {

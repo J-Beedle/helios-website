@@ -44,7 +44,7 @@ function app({ store = new Map(), recent = false, now = NOON, small = true, noSt
       if (!a || a instanceof Error) throw a || new TypeError("Failed to fetch");
       return new Response(a.raw ?? JSON.stringify({ features: a.rows }), { status: a.status || 200 });
     } });
-  ctx.window = ctx;
+  ctx.window = ctx; ctx.addEventListener = () => {};
   vm.runInContext(SRC.mars, ctx); vm.runInContext(SRC.live, ctx);
   const M = ctx.Mars;
   if (small) for (const k of [P, C]) M.ROVERS[k].known = { first: k === P ? 13 : 3, last: 30, n: 3, read: "2026-12-25" };   // what the small routes here have

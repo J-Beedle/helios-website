@@ -8,6 +8,7 @@
 (function () {
   "use strict";
 
+  const Omni = window.Omni;                                // OMNI's rules (js/omni.js)
   const q = new URLSearchParams(location.search);
   if (window.HSO_GATED) return;                            // app.html held back (a small screen, or a browser missing a piece)
   // app.html names a default moment on <body>, so the app never opens empty
@@ -87,32 +88,37 @@
   const ESAF_E15 = [10.907, 18.42, 32.478, 55.989, 97.192, 167.723, 290.608, 503.171, 872.308, 1510.966, 2618.862, 4537.502, 7862.645, 13624.142, 23607.324];
 
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+  const isoMs = (ms) => new Date(ms).toISOString();           // with its milliseconds
   const sec = (ms) => (ms - T0) / 1000;
   let bytes = 0;
 
   // ───────────────────────── what is loading, for the page ─────────────────────────
   const tasks = new Map(), taskSeq = new Map(), taskNote = new Map();
   let taskN = 0;                                            // each fetch's start, in order: a window shows the ones it began
+  const lacks = (v) => !!v && (!!v.short || (Array.isArray(v) && v.some(x => x && x.short)));   // an answer that stayed short (toEnd), or a list with one in it
   function track(label, p) {
     tasks.set(label, "loading"); taskNote.delete(label); taskSeq.set(label, ++taskN); emit();
-    return p.then((v) => { tasks.set(label, v && v.empty ? "none" : "ok"); taskNote.set(label, v && v.empty && v.note || ""); emit(); return v; },
+    return p.then((v) => { tasks.set(label, lacks(v) ? "short" : v && v.empty ? "none" : "ok"); taskNote.set(label, v && v.empty && v.note || ""); emit(); return v; },
                   (e) => { tasks.set(label, "error"); emit(); console.warn(label, e); throw e; });
   }
+  /** Whether what a line of the data list stands for is still missing, or a part of it. */
+  const failed = (label) => tasks.get(label) === "error" || tasks.get(label) === "short";
   /** [label, status, the order it (last) began in, what is missing in place of "no data"]. */
   const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k), taskNote.get(k) || ""]);
   let emitQueued = false;
   function emit() {                                         // at most once a frame: a download reports every chunk
     if (emitQueued) return;
     emitQueued = true;
-    setTimeout(() => { emitQueued = false; window.dispatchEvent(new CustomEvent("hso-live", { detail: { tasks: taskList(), bytes, kept: keptBytes, relay: viaRelay } })); }, 60);
+    setTimeout(() => { emitQueued = false; window.dispatchEvent(new CustomEvent("hso-live", { detail: { tasks: taskList(), bytes, kept: keptBytes, relay: viaRelay, short: shortNote() } })); }, 60);
   }
 
   // ───────────────────────── the relay (server/live_cache.py): the archives behind one cached origin ─────────────────────────
-  // assets/data/live/config.json's "cache" names it (an https origin); no config or no answer within 2.5 s means the
-  // archives directly. Never from the page's URL: a link must not be able to put another server behind the figures.
+  // assets/data/live/config.json's "cache" names it (an https origin); no config within 2.5 s, or no answer within 2.5 s more,
+  // means the archives directly. Never from the page's URL: a link must not be able to put another server behind the figures.
   let viaRelay = false;
   const relay = (async () => {
-    let url = String((await fetch("assets/data/live/config.json").then(r => r.json()).catch(() => ({}))).cache || "").replace(/\/$/, "");
+    const said = await fetch("assets/data/live/config.json", { signal: AbortSignal.timeout(2500) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const url = String(said && said.cache || "").replace(/\/$/, "");
     if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(url)) return false;
     try {
       const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500) });
@@ -126,58 +132,100 @@
   const queue = [];
   let active = 0;
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-  /** Runs fn when one of MAXQ slots is free; `first` jumps the queue (a VDF cut the viewer is waiting on). */
-  async function slot(fn, first) {
+  /** A pause that ends when `sig` does. */
+  const pause = (ms, sig) => new Promise((r) => {
+    if (sig.aborted) { r(); return; }
+    const end = () => { clearTimeout(timer); sig.removeEventListener("abort", end); r(); }, timer = setTimeout(end, ms);
+    sig.addEventListener("abort", end);
+  });
+  /** What `p` gives, or `none` where that takes longer than `ms`. */
+  const inTime = (p, ms, none = null) => Promise.race([p, sleep(ms).then(() => none)]);
+  /** The view opens on what the archives and the page's own files have sent by OPEN_BY, counted from the page's start. The Earth, the oval, the cameras and
+   *  the planets need none of them, the frames are worked out here (framesOnly), and the boundaries are drawn for 2 nPa until the wind is in. Craft, wind and
+   *  Kp that answer later join the open view ("hso-fleet", "hso-wind", "hso-kp"); S.waits and S.lacks tell the view what to write of them. (2026-12-25: with
+   *  SSCWeb silent it opened after 6 minutes, with one stuck request after 1 to 3.) */
+  const OPEN_BY = 1500, openBy = sleep(OPEN_BY);
+  const FRAME_BY = 500;                                     // and this much longer for MMS alone, where the archives do answer: the Magnetosphere view is framed on its orbit, and would widen a moment after it opened
+  const LATE = Symbol("late");                              // what byThen gives for an answer that has not come
+  const byThen = (p) => Promise.race([p, openBy.then(() => LATE)]);
+  /** One of the page's own files, or null where it did not come or `read`(response) finds something else in it. The page goes on without any of them. */
+  const ownFile = (path, read) => get(path, undefined, 20000, null, 2).then(r => (r.ok ? read(r) : null)).catch(() => null).then((x) => { if (!x) console.warn(`${path} did not load`); return x; });
+  // A page that is left asks for nothing more. A browser keeps a left page for a while, to come back to: its requests and their further tries held all six
+  // connections to CDAWeb for a minute, and the next moment waited in line behind them (2026-12-25).
+  let visit = new AbortController(), going = 0, cutOff = false;   // going: requests on their way, with the pauses between their tries
+  window.addEventListener("pagehide", () => { cutOff = going > 0 || active > 0 || queue.length > 0; visit.abort(); });
+  window.addEventListener("pageshow", (e) => { if (!e.persisted) return; if (cutOff) location.reload(); else visit = new AbortController(); });
+  /** Runs fn when one of MAXQ slots is free; `first` jumps the queue (a VDF cut the viewer is waiting on). `view`: a request of the view's own. These leave one
+   *  slot to a window that the address opens, and to any once the view is up: with the positions silent they held all six, and a window stood empty for a minute. */
+  let viewing = 0, spare = q.get("solo") || q.get("open") ? 1 : 0;   // viewing: the view's among the active
+  openBy.then(() => { spare = 1; });
+  async function slot(fn, first, view = false) {
     await relay;
     return new Promise((res, rej) => {
-      const run = () => { active++; fn().then(res, rej).finally(() => { active--; const next = queue.shift(); if (next) next(); }); };
-      if (active < MAXQ) run(); else if (first) queue.unshift(run); else queue.push(run);
+      const run = () => { active++; viewing += view; fn().then(res, rej).finally(() => { active--; viewing -= view; next(); }); };
+      queue[first ? "unshift" : "push"]({ run, view }); next();
     });
   }
-  /** What a past moment needs from CDAWeb to open, and its sky with it. `ask` is given { signal, add } to pass on to hapi(). The request is
-   *  dropped, and the view opens without it, once CDAWeb has been silent for SILENT from the start, or for STALLED after its last answer or
-   *  bytes: long enough for a request it sits on to be asked again. (On 2026-12-21, and again on the 25th, CDAWeb took every request and
-   *  answered none: no past moment opened, so none of its sky pictures could be seen.) The present asks as it always did. */
+  function next() {
+    const k = active < MAXQ ? queue.findIndex(x => !x.view || viewing < MAXQ - spare) : -1;
+    if (k >= 0) queue.splice(k, 1)[0].run();
+  }
+  /** What the view needs from an archive (`who`: "cda" for CDAWeb, "ssc" for SSCWeb). `ask` is given { view, signal, add } to pass on to hapi() or ssc().
+   *  The request is dropped, and the view says what is missing, once that archive has been silent for SILENT from the start, or for STALLED after its last
+   *  answer or bytes: long enough for a request it sits on to be asked again. (On 2026-12-21, and again on the 25th, CDAWeb took every request and
+   *  answered none.) */
   const SILENT = 20e3, STALLED = 60e3;
-  let heard = 0;                                            // when CDAWeb last sent anything
-  function opening(ask) {
-    if (NOW) return ask({});
+  let patience = SILENT;                                    // (what is asked for a second time has STALLED for its first word: an archive that takes 25 s for each answer is still used)
+  const heard = { cda: 0, ssc: 0 };                         // when each last sent anything
+  const hanging = new Set();                                // for "Ask again": each gives up its request where that has had no word for HANGS (the link is not there while all is awaited, so no click follows on another)
+  const HANGS = 5e3;
+  function opening(ask, who = "cda") {
     return new Promise((res, rej) => {
       const ac = new AbortController(), from = Date.now();
-      let timer = 0;
+      let timer = 0, word = from;
+      const end = () => { ac.abort(); rej(new Error(`${who === "ssc" ? "SSCWeb" : "CDAWeb"} does not answer`)); }, drop = () => { if (Date.now() - word > HANGS) end(); };
       const look = () => {
-        const left = (heard ? Math.max(from, heard) + STALLED : from + SILENT) - Date.now();
-        if (left > 0) { timer = setTimeout(look, left); return; }
-        ac.abort(); rej(new Error("CDAWeb does not answer"));
+        const left = (heard[who] ? Math.max(from, heard[who]) + STALLED : from + patience) - Date.now();
+        if (left > 0) timer = setTimeout(look, left); else end();
       };
-      look();
-      ask({ signal: ac.signal, add: () => { heard = Date.now(); } }).then(res, rej).finally(() => clearTimeout(timer));
+      look(); hanging.add(drop);
+      ask({ view: true, signal: ac.signal, add: () => { heard[who] = word = Date.now(); } }).then(res, rej).finally(() => { clearTimeout(timer); hanging.delete(drop); });
     });
   }
-  /** fetch, retried three times (1.5, 3, 6 s apart; `tries` in all) on a network error, a 5xx/429 answer, or no answer
-   *  within `wait` ms (CDAWeb sometimes sits on a request under load, then answers a retry in seconds). */
+  /** fetch, retried three times (1.5, 3, 6 s apart; `tries` in all) on a network error, a 5xx/429 answer, or nothing new
+   *  within `wait` ms: no answer (CDAWeb sometimes sits on a request under load, then answers a retry in seconds), or no
+   *  further byte of one. The wait begins again with each piece, so a slow line has the time it needs. */
   async function get(url, init, wait = 45000, onBytes = null, tries = 4) {
-    const outer = init && init.signal;                       // the caller's own cancel: at once, and no retry after it
+    const stop = new AbortController(), end = () => stop.abort(), by = [visit.signal, init && init.signal].filter(Boolean);   // the page is left, or the caller's own cancel: at once, and no retry after it
+    for (const x of by) if (x.aborted) end(); else x.addEventListener("abort", end);
+    going++;
+    try { return await tried(url, init, wait, onBytes, tries, stop.signal); } finally { going--; for (const x of by) x.removeEventListener("abort", end); }
+  }
+  async function tried(url, init, wait, onBytes, tries, stop) {
     for (let k = 0; ; k++) {
-      if (outer && outer.aborted) throw new DOMException("cancelled", "AbortError");
-      const ac = new AbortController(), timer = setTimeout(() => ac.abort(), wait);
-      if (outer) outer.addEventListener("abort", () => ac.abort(), { once: true });
+      if (stop.aborted) throw new DOMException("cancelled", "AbortError");
+      const ac = new AbortController();
+      let timer = 0;
+      const late = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), wait); };
+      late();
+      stop.addEventListener("abort", () => ac.abort(), { once: true });
       try {
         const r = await fetch(url, Object.assign({}, init, { signal: ac.signal }));
-        if (url.startsWith(HAPI)) heard = Date.now();
-        if (r.ok && onBytes && r.body) {                    // streamed, so a progress bar can follow it
+        const came = () => { const who = url.startsWith(HAPI) ? "cda" : url.startsWith(SSC) ? "ssc" : ""; if (who) heard[who] = Date.now(); late(); };
+        came();
+        if (r.ok && r.body) {                               // read in pieces: each begins the wait again, and a progress bar can follow them
           const rd = r.body.getReader(), parts = [];
           let n = 0;
-          for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onBytes(value.length); }
+          for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; came(); if (onBytes) onBytes(value.length); }
           const body = new Uint8Array(n); let o = 0; for (const p of parts) { body.set(p, o); o += p.length; }
           clearTimeout(timer);
-          return new Response(body, { status: r.status, headers: r.headers });
+          return new Response(n ? body : null, { status: r.status, headers: r.headers });   // (a 204 takes no body, not even an empty one)
         }
-        if (r.ok) { const body = await r.arrayBuffer(); clearTimeout(timer); return new Response(body, { status: r.status, headers: r.headers }); }
+        if (r.ok) { const body = await r.arrayBuffer(); clearTimeout(timer); return new Response(body.byteLength ? body : null, { status: r.status, headers: r.headers }); }
         clearTimeout(timer);
-        if ((r.status >= 500 || r.status === 429) && k < tries - 1) { await sleep(1500 * 2 ** k); continue; }
+        if ((r.status >= 500 || r.status === 429) && k < tries - 1) { await pause(1500 * 2 ** k, stop); continue; }
         return r;
-      } catch (e) { clearTimeout(timer); if (k >= tries - 1 || (outer && outer.aborted)) throw e; await sleep(1500 * 2 ** k); }
+      } catch (e) { clearTimeout(timer); if (k >= tries - 1 || stop.aborted) throw e; await pause(1500 * 2 ** k, stop); }
     }
   }
 
@@ -186,21 +234,55 @@
   // again. A moment more than 45 days old is settled data: its answers are kept in this browser for a week (400 MB at
   // most, the oldest dropped first), keyed by the request. Nothing is kept for recent moments, whose files still change.
   const KEEP_MS = 7 * 864e5, KEEP_MAX = 400e6, KEEP_ITEM = 60e6;
-  let keptBytes = 0;
+  const KEPT_BY = 2000;                                     // a browser whose own store does not answer by then: from the archive
+  let keptBytes = 0, deaf = false;                          // deaf: the store did not answer, and is not asked again in this visit
+  // Where the browser keeps nothing (a moment of the last 45 days, a private window, a full disk), the page holds what came whole for as long as it is
+  // open. A window that is asked for again asks for what it lacks, and a refusal takes away nothing that was drawn. Past HELD_MAX the oldest go first.
+  const HELD_MAX = 200e6, held = new Map();                 // request → bytes
+  let heldBytes = 0;
+  function hold(key, b) {
+    if (NOW || /MMS\d_FPI[^&]*-DIST&/.test(key)) return;    // (the present's answers grow: records(). MMS's distributions have a store of their own)
+    if (held.has(key)) heldBytes -= held.get(key).length;
+    held.delete(key); held.set(key, b); heldBytes += b.length;
+    for (const [k, v] of held) { if (heldBytes <= HELD_MAX) break; held.delete(k); heldBytes -= v.length; }
+  }
+  const unhold = (key, b) => { if (held.get(key) === b) { held.delete(key); heldBytes -= b.length; } };
   const store = (async () => {
-    try { return AT < Date.now() - 45 * 864e5 && window.caches ? await caches.open("helios-live-v1") : null; } catch (e) { return null; }
+    try { return AT < Date.now() - 45 * 864e5 && window.caches ? await inTime(caches.open("helios-live-v1"), KEPT_BY) : null; } catch (e) { return null; }
   })();
   /** The bytes behind `key` (a request URL): this browser's copy when it has a fresh one, else make()'s — kept when
    *  keep(bytes) says they are an answer and not a server's apology. `again`: asked for whatever this browser has.
-   *  onCopy(ms) hears when a copy that is used was fetched. */
-  async function kept(key, make, keep = (b) => b.length > 0, again = false, onCopy = null) {
-    const c = await store;
-    if (c && !again) try {
-      const hit = await c.match(key);
-      if (hit && Date.now() - +hit.headers.get("x-kept") < KEEP_MS) { const b = new Uint8Array(await hit.arrayBuffer()); keptBytes += b.length; emit(); if (onCopy) onCopy(+hit.headers.get("x-kept")); return b; }
-    } catch (e) { /* fetched instead */ }
-    const b = await make();
-    if (c && b && b.length <= KEEP_ITEM && keep(b)) c.put(key, new Response(b, { headers: { "x-kept": String(Date.now()), "x-len": String(b.length) } })).catch(() => {});
+   *  onCopy(ms) hears when a copy that is used was fetched.
+   *  `end`(bytes) → { u8, short }, for an answer in records (toEnd): the bytes with what was missing at their end, and `short` where some still is.
+   *  A short answer is used and not kept. A copy without the x-whole mark is from before answers were looked at for their end, and may have broken
+   *  off: it is looked at now, and thrown away if it cannot be made whole. */
+  async function kept(key, make, keep = (b) => b.length > 0, again = false, onCopy = null, end = null) {
+    const c = await store, LATE = {}, own = !again && !onCopy && held.get(key);   // (onCopy: a feed whose reader looks after its age)
+    if (own) { hold(key, own); return own; }
+    let b = null, at = 0;
+    if (c && !again && !deaf) try {
+      let hit = await inTime(c.match(key), KEPT_BY, LATE);
+      if (hit === LATE) { deaf = true; hit = null; }
+      const when = hit ? +hit.headers.get("x-kept") : 0;
+      if (hit && Date.now() - when < KEEP_MS) {
+        b = new Uint8Array(await hit.arrayBuffer());
+        if (onCopy) onCopy(when);
+        const whole = hit.headers.get("x-whole") || (!end && await keep(b));
+        if (whole || end) { keptBytes += b.length; emit(); }
+        if (whole) return b;
+        if (end) at = when; else { b = null; c.delete(key).catch(() => {}); }
+      }
+    } catch (e) { b = null; at = 0; /* fetched instead */ }
+    const copy = !!b;
+    if (!copy) { b = await make(); at = Date.now(); }
+    let short = false;
+    if (end && b) { const r = await end(b); b = r.u8; short = !!r.short; }
+    const whole = b && !short && (c || !onCopy) && await keep(b);
+    if (c && !deaf && whole && b.length <= KEEP_ITEM) {
+      if (!onCopy) hold(key, b);                             // (until it is written: a store can be full, or never say)
+      c.put(key, new Response(b, { headers: { "x-kept": String(at), "x-len": String(b.length), "x-whole": "1" } })).then(() => { if (!onCopy) unhold(key, b); }, () => {});
+    }
+    else if (whole) hold(key, b); else if (c && copy) c.delete(key).catch(() => {});
     return b;
   }
   store.then((c) => {                                       // housekeeping, once the page is idle
@@ -226,6 +308,250 @@
     return out;
   }
 
+  // ───────────────────────── an answer that broke off ─────────────────────────
+  // CDAWeb can end an answer early and still send it as a whole one: status 200, no error, and in its CSV and binary answers neither a length nor a
+  // mark at the end that would tell. (Seen in December 2026 for 2024-05-11 14:41: 2,032 kB in place of 2,501 kB. MMS1 had 1,005 of its 1,290
+  // positions, the formation stopped halfway, and nothing said so. The next load was whole.) So the end of each is looked at as it comes:
+  //   - It stops inside a record. Every CSV row ends with a line end, and a binary record has one length: this answer broke off.
+  //   - Its last record is as near the end asked for as the records are to each other: it is whole.
+  //   - It stops at a record's end, before that. A gap in the data looks the same, so what follows the last record is asked for, and only that.
+  //     Nothing there: the data end there. Something there: it is joined on, and its end is looked at in turn.
+  // On 22 windows from 2004 to 2026 (342 such requests, 2026-12-25) this asked 3 times more. An answer still short after MORE_ASKS further requests is
+  // drawn as far as it goes. It is not kept, and the window, the view and a saved file say what is missing (shortNote).
+  const MORE_ASKS = 4, NEAR_ROWS = 60, STEPS_LEFT = 1.1;
+  const cuts = new Map();                                   // request → { id, from, to (ms), a, b (ms), sure, lost, view, host, win (a window's own) } or { say, view }
+  const voids = new Map();                                  // data set and parameters → [[from, to, how long ago `from` was]] (ms): asked for on this visit, and empty
+  // request → { u8, sure, last }: what came of it, to its last record (ms). Asked again, it goes on from there, so that a refusal takes nothing away. At the
+  // present also { u8, last, whole }: the answer of last time, which is asked for in full again as the data grow
+  const parts = new Map();
+  const NOTHING = /1201|no data/i;                          // HAPI's "no data in the interval"
+  /** Whether bytes that are no records are whole: a status that reads, or a blank (true); one cut inside, or no byte at all (false). null: records. */
+  function statusEnds(u8) {
+    if (!u8.length) return false;
+    const s = textOf(u8.subarray(0, 600)).trimStart();
+    if (!s || s[0] === ",") return true;
+    if (s[0] !== "{") return null;
+    try { JSON.parse(textOf(u8)); return true; } catch (e) { return false; }
+  }
+  /** Where the records of a CSV answer end: { end: past the last whole row, t: the times (ms) of its last rows, the last first, at: their places }.
+   *  seek(u8, ms): the place of the first row at ms or later, or −1. */
+  const CSV = {
+    ends(u8) {
+      const end = u8.lastIndexOf(10) + 1, t = [], at = [];
+      for (let e = end; e > 0 && t.length <= NEAR_ROWS;) {
+        const s = e > 1 ? u8.lastIndexOf(10, e - 2) + 1 : 0, ms = CSV.time(u8, s, e);
+        if (isFinite(ms)) { t.push(ms); at.push(s); }
+        e = s;
+      }
+      return { end, t, at };
+    },
+    time: (u8, s, e) => hapiTime(textOf(u8.subarray(s, Math.min(e, s + 40))).split(",")[0]),
+    seek(u8, ms) {
+      for (let s = 0; s < u8.length;) { const n = u8.indexOf(10, s); if (n < 0) return -1; if (CSV.time(u8, s, n) >= ms) return s; s = n + 1; }
+      return -1;
+    },
+  };
+  /** The same for HAPI's binary answers, whose records are a time (through its "Z") and `size` bytes. */
+  const binary = (size) => ({
+    ends(u8) {
+      const tl = u8.subarray(0, 40).indexOf(90) + 1, rec = tl + size, end = tl ? Math.floor(u8.length / rec) * rec : 0, t = [], at = [];
+      for (let s = end - rec; s >= 0 && t.length <= NEAR_ROWS; s -= rec) {
+        if (u8[s + tl - 1] !== 90) throw new Error(`the records are not the ${rec} bytes the layout gives`);
+        t.push(binTime(u8, s, tl)); at.push(s);
+      }
+      return { end, t, at };
+    },
+    seek(u8, ms) {
+      const tl = u8.subarray(0, 40).indexOf(90) + 1, rec = tl + size;
+      for (let s = 0; tl && s + rec <= u8.length; s += rec) if (binTime(u8, s, tl) >= ms) return s;
+      return -1;
+    },
+  });
+  /** Whether the last record (t: the last ones' times, the last first) is as near `b` as the records are to each other. */
+  function atEnd(t, b) {
+    const d = [];
+    for (let i = 1; i < t.length; i++) if (t[i - 1] > t[i]) d.push(t[i - 1] - t[i]);
+    d.sort((p, q2) => p - q2);
+    return t[0] >= b || b - t[0] <= STEPS_LEFT * d[d.length >> 1];
+  }
+  /** Sets down what did not come of a request (o, as toEnd's): all from `from` (ms) on. The time that is still to come is not missing. */
+  function missing(o, from, sure, lost = false) {
+    const [a, b] = [o.a, o.b].map(ms => Math.floor(ms / 1000) * 1000);
+    const cut = { id: o.id.replace(/@\d+$/, ""), host: o.host, from, to: Math.min(b, Date.now()), a, b, sure, lost, view: !!(o.P && o.P.view) };
+    cuts.set(o.url, cut); emit();
+    if (o.P && o.P.cut) o.P.cut(cut);
+    return cut;
+  }
+  /** An answer in records, to the end of what the archive has. o: { id, host, url, key (data set and parameters), a, b (ms, as asked), format (CSV or
+   *  binary(n)), follow(ms) → the address of the same request from that time on, blank: the archive says "no data" without a byte, P }. Returns
+   *  { u8, short }: null for a whole answer, else [its cut]. */
+  async function toEnd(u8, o, broke = false) {
+    const a = Math.floor(o.a / 1000) * 1000, b = Math.floor(o.b / 1000) * 1000, sig = o.P && o.P.signal;   // the address has whole seconds
+    const whole = () => ({ u8, short: null }), ends = (x) => (o.blank && !x.length) || statusEnds(x);
+    const view = !!(o.P && o.P.view), [wait, tries] = o.wait > 60000 ? [20e3, 2] : [10e3, 1];   // (what there is waits for it: once, for 10 s. A distribution takes CDAWeb long to cut)
+    for (let n = 0; ; n++) {                                // (broke: half a record was seen after the last one, so there is more)
+      const st = ends(u8);
+      if (st) return whole();
+      const E = st === null ? o.format.ends(u8) : { end: 0, t: [], at: [] }, last = E.t[0];
+      if (E.end < u8.length || st === false) { broke = true; u8 = u8.subarray(0, E.end); }   // half a record is no record: 12.34 can end as 12.3
+      if (!broke) {
+        // (one record from before is how CDAWeb answers an empty interval. LASP sends a heading and a blank line, whose time reads as long ago. A heading
+        // alone may be a cut answer: it is asked for once more)
+        if (E.t.length ? atEnd(E.t, b) || (E.t.length === 1 && last < a) : n) return whole();
+        // (this visit has asked for what follows this moment, or an earlier one, and there was nothing. The present's data have grown since: there it
+        // counts where they are no further behind the clock than they were)
+        if ((voids.get(o.key) || []).some(([v0, v1, ago]) => v0 <= last && v1 >= b && (!NOW || last === v0 || Date.now() - last <= ago + 60e3))) return whole();
+      }
+      // (an answer without one record is an archive in trouble: the view leaves it for its next round, a minute on, and a window asks once more)
+      const most = E.t.length ? MORE_ASKS : view ? 0 : 1;
+      let more = null, said = false;
+      if (n < MORE_ASKS && E.t.length && o.P && o.P.part) o.P.part(u8);   // the view draws what there is meanwhile
+      if (n < most) try {
+        more = await slot(async () => {
+          const r = await get(E.t.length ? o.follow(last) : o.url, sig ? { signal: sig } : undefined, wait, o.P && o.P.add, tries), body = await bodyOf(r);
+          if (!r.ok && !NOTHING.test(textOf(body.subarray(0, 600)))) throw new Error(`HTTP ${r.status}`);
+          bytes += body.length; emit();
+          return body;
+        }, true, view);
+        said = true;
+      } catch (e) { if (sig && sig.aborted) throw e; console.warn(`${o.id}: what follows ${iso(last ?? a)} did not come`, e.message || e); }
+      const end = said && ends(more), refused = end && !NOTHING.test(textOf(more.subarray(0, 600))) && textOf(more.subarray(0, 600)).trim();
+      if (!said || refused) {
+        return { u8, short: [missing(o, last ?? a, broke)] };
+      }
+      if (!E.t.length) { u8 = more; broke = false; continue; }   // not one whole record had come: the whole request again
+      const M = end === null ? o.format.ends(more) : { end: 0, t: [] }, from = M.t.length ? o.format.seek(more, last) : -1;
+      if (from >= 0 && M.t[0] > last) {                       // the records from the last one's time on, in place of those the head has there
+        let k = 0; while (E.t[k + 1] === last) k++;
+        const head = u8.subarray(0, E.at[k]), tail = more.subarray(from);
+        u8 = new Uint8Array(head.length + tail.length); u8.set(head); u8.set(tail, head.length);
+        broke = false;
+      } else if (!broke && (end || (end === null && M.end === more.length))) {   // both end alike: the data end there
+        if (!voids.has(o.key)) voids.set(o.key, []);
+        voids.get(o.key).push([last, b, Date.now() - last]);
+        return whole();
+      } else if (M.t[0] === last && M.end < more.length) broke = true;
+      // (otherwise this one broke off before it said anything new: asked for again)
+    }
+  }
+  /** One request for records: this browser's copy or the archive's answer, to its end. o as toEnd's, and: wait (ms), first (to the front of the
+   *  queue), keep, bad(response) → null, or it throws. Returns { u8 (null: the archive has nothing under this address), short }. */
+  async function records(o) {
+    let short = null, u8, came = false;                     // came: the archive answered, or this visit has some of it
+    const part = parts.get(o.url), last = part && part.whole ? part : null, on = last ? null : part, view = !!(o.P && o.P.view), off = () => o.P && o.P.signal && o.P.signal.aborted;
+    try { u8 = await kept(o.url, on ? async () => on.u8 : () => slot(async () => {
+      const r = await get(o.url, o.P && o.P.signal ? { signal: o.P.signal } : undefined, o.wait || 45000, o.P && o.P.add);   // P: progress, and a cancel
+      if (!r.ok) {
+        if (o.bad) return o.bad(r);
+        if (r.status === 404) return null;
+        throw turnedDown(o.id, r.status, r.status === 400 ? await r.text().catch(() => "") : "");
+      }
+      const body = await bodyOf(r); bytes += body.length; emit();
+      if (isError(body)) throw new Error(`${o.id}: an error in place of data: ${textOf(body.subarray(0, 200)).replace(/\s+/g, " ")}`);
+      came = true;
+      return body;
+    }, o.first, view), o.keep || hapiKeep, false, null, async (b) => {
+      const r = await toEnd(b, o, !!on && b === on.u8 && on.sure); short = r.short;
+      if (short && last && last.last > short[0].from) { short[0].from = last.last; return { u8: last.u8, short }; }   // (it went further last time)
+      const t = NOW && !short && !((o.blank && !r.u8.length) || statusEnds(r.u8)) ? o.format.ends(r.u8).t[0] : undefined;
+      if (short && (r.u8.length || !(o.blank || view))) parts.set(o.url, { u8: r.u8, sure: short[0].sure, last: short[0].from });
+      else if (t !== undefined) parts.set(o.url, { u8: r.u8, last: t, whole: true }); else parts.delete(o.url);
+      return r;
+    });
+      if (!short && cuts.has(o.url)) { cuts.delete(o.url); emit(); }   // (it has come since)
+    } catch (e) {
+      if (came || on || off() || e instanceof MovedPart || e.told) throw e;
+      if (!last) { if (!view) e.cuts = [missing(o, o.a, true, true)]; throw e; }   // (the view has words of its own for what it does without)
+      console.warn(`${o.id}: as it came last time`, e.message || e);   // the present, refused: drawn as far as it went, which the window says
+      u8 = last.u8; short = [missing(o, last.last, true, true)];
+    }
+    return { u8, short };
+  }
+  /** An archive that turns a request down says why, in HAPI's words: a time outside the data set, a name it has not. That is an answer (`told`), and
+   *  nothing is missing. */
+  const turnedDown = (id, status, text) => Object.assign(new Error(`${id}: HTTP ${status}`), { told: status === 404 || /\b14\d\d\b/.test(text) });
+  /** A web page, or a HAPI status that is neither "no data" nor such a word, in place of the records. */
+  const isError = (u8) => { const head = textOf(u8.subarray(0, 600)); return u8[0] === 60 || (u8[0] === 123 && statusEnds(u8) === true && !NOTHING.test(head) && !/"code":\s*14\d\d/.test(head)); };
+  /** For a reader that goes on without a set that was refused: `none` in its place, with what is missing (`short`). */
+  const orNone = (none) => (e) => (e && e.cuts ? withShort(Array.isArray(none) ? [] : { ...none }, e.cuts) : none);
+  /** Where another data set is drawn in place of one that did not come, the note says so after it. */
+  const inPlace = (r, said) => { if (r && r.short) for (const c of r.short) c.instead = said; };
+  const stood = new Map();                                  // the stand-ins drawn on this visit: id → their last record (s after T0)
+  /** What is drawn of a data set: `own`, read from its answer r, or another()'s where that has nothing (said: the note's words for it). An answer that
+   *  broke off is drawn as far as it goes. It does not take the place of a stand-in that went further when the window was asked for before. */
+  async function orElse(r, own, said, another, id = said) {
+    const end = (x) => { const t = x && (x.t || x); return t && t.length ? [].concat(t[t.length - 1])[0] : -Infinity; }, was = stood.get(id) ?? -Infinity;
+    if (end(own) > -Infinity && !(r.short && end(own) < was)) { if (!r.short) stood.delete(id); return own; }
+    const other = await another();
+    if (!(end(other) > end(own))) return own;
+    stood.set(id, end(other)); inPlace(r, said);
+    return other;
+  }
+  /** make()'s bytes, for an answer that says itself whether it is whole (JSON, gzip, a CDF): asked for once more where whole(bytes) says no, and an
+   *  error where it says no again. null passes. */
+  class BrokenOff extends Error {}
+  async function wholeOf(what, make, whole) {
+    for (let k = 0; ; k++) {
+      const b = await make();
+      if (!b || await whole(b)) return b;
+      if (k) throw new BrokenOff(`${what}: the answer broke off`);
+    }
+  }
+  const read_ = new WeakMap();                              // (what an answer reads as: asked for by its check, its keeper and its reader)
+  const jsonOf = (b) => { if (!read_.has(b)) read_.set(b, JSON.parse(textOf(b))); return read_.get(b); };
+  const reads = (b) => { try { jsonOf(b); return true; } catch (e) { return false; } };
+  /** Nothing is drawn from this short answer: what it lacks is not missing anywhere. */
+  const HRO_INSTEAD = "OMNI_HRO_1MIN is drawn in place of OMNI_HRO2_1MIN.";   // said after what is missing (a cut's `instead`)
+  function letGo(short) { for (const [k, c] of cuts) if (short.includes(c)) cuts.delete(k); emit(); }
+  /** For a tool that needs all of what it asks for (LMN, the formation, a distribution): a short answer is an error to it. */
+  const allOf = (p) => p.then((r) => {
+    if (!r || !r.short) return r;
+    letGo(r.short);
+    throw Object.assign(new BrokenOff(`${r.short[0].host}'s answer for ${r.short[0].id} broke off`), { refused: r.short[0].lost });
+  }, (e) => { if (e && e.cuts) letGo(e.cuts); throw e; });
+  /** A part of a window whose request failed for good, for a reader that goes on without it: said with the short ones. */
+  function lost(id, a, b, e, host = "CDAWeb") {
+    console.warn(id, e.message || e);
+    cuts.set(`${id}|${a}`, { id, host, from: a, to: Math.min(b, Date.now()), a, b, sure: true, lost: true, view: false }); emit();
+    return null;
+  }
+
+  // ── what is said of them ──
+  /** Which data sets a data window draws: its spacecraft's. (OMNI's window and the indices' read the same ones, over hours and over days.) */
+  const L_OF = (k) => k.slice(-1).toUpperCase();
+  const DRAWS = [[/^[1-4]$/, (k) => `MMS${k}_`], [/^th[a-e]$/, (k) => `TH${L_OF(k)}_`], [/^c[1-4]$/, (k) => `C${L_OF(k)}_`], [/^rbsp[ab]$/, (k) => `RBSP-?${L_OF(k)}_`],
+    [/^ts[12]$/, (k) => `TS${L_OF(k)}_`], [/^g\d\d$/, (k) => `noaa_goes${k.slice(1)}_|${k === "g18" ? "goess" : "goesp"}_`], [/^(omni|idx)$/, () => "OMNI"], [/^ace$/, () => "AC_"], [/^wind$/, () => "WI_"],
+    [/^dscovr$/, () => "DSCOVR_|[fm]1m_dscovr"], [/^solar1$/, () => ".*solar1"], [/^imap$/, () => "IMAP_"], [/^maven$/, () => "MVN_"], [/^sta$/, () => "STA_"], [/^arase$/, () => "ERG_"],
+    [/^geotail$/, () => "GE_"], [/^psp$/, () => "PSP_"], [/^solo$/, () => "SOLO_|solo-"], [/^messenger$/, () => "mes"]];
+  function cutsOf(key) {
+    const all = [...cuts.entries()];
+    if (key === undefined) return all;
+    if (key === "view") return all.filter(([, c]) => c.view);
+    const row = DRAWS.find(([re]) => re.test(String(key))), re = row && new RegExp(`^(${row[1](String(key))})`);
+    return all.filter(([, c]) => !c.view && (c.win ? c.win === key : re && re.test(c.id)) && (key === "omni" ? c.b - c.a < 864e5 : key === "idx" ? c.b - c.a >= 864e5 : true));
+  }
+  /** What did not come of a window's data (key: its craft), of the view's ("view") or of all (no key), in one sentence for each way it can be; "" when
+   *  nothing is missing. from, to (ms): of that span only. */
+  function shortNote(key, from = -Infinity, to = Infinity) {
+    const list = cutsOf(key).map(([, c]) => c).filter(c => c.say || (c.to > c.from && c.to > from && c.from < to)), out = [...new Set(list.map(c => c.say).filter(Boolean))];
+    const day = iso(AT).slice(0, 10), hm = (ms, s) => { const x = iso(ms); return `${x.slice(0, 10) === day ? "" : `${x.slice(0, 10)} `}${x.slice(11, s ? 19 : 16)}`; };
+    const span = (c) => { const s = c.to - c.from < 600e3; return `from ${hm(c.from, s)} to ${hm(c.to, s)}`; };
+    const WAYS = [[(c) => c.lost, (h, id, sp) => `${id} data ${sp} UT did not load: ${h} did not deliver them.`, (h, all) => `Some data did not load because ${h} did not deliver them: ${all}.`],
+                  [(c) => c.sure && !c.lost, (h, id, sp) => `${id} data ${sp} UT did not load: ${h}'s answer broke off.`, (h, all) => `Some data did not load because ${h}'s answers broke off: ${all}.`],
+                  [(c) => !c.sure, (h, id, sp) => `${h} did not say whether ${id} has data ${sp} UT.`, (h, all) => `${h} did not say whether there are data for ${all}.`]];
+    for (const host of new Set(list.filter(c => !c.say).map(c => c.host))) for (const [is, one, more] of WAYS) {
+      const by = new Map();                                  // data set → its spans, in order (the pieces of one request can lack more than one)
+      for (const c of list.filter(c => !c.say && c.host === host && is(c)).sort((p, q2) => p.from - q2.from)) {
+        const spans = by.get(c.id) || [], z = spans[spans.length - 1];   // (two parts of one data set can lack the same hours: one span)
+        if (z && c.from <= z.to) z.to = Math.max(z.to, c.to); else spans.push({ from: c.from, to: c.to });
+        by.set(c.id, spans);
+      }
+      const each = [...by].map(([id, spans]) => [id, spans.map(span).join(" and ")]);
+      if (each.length) out.push(each.length === 1 ? one(host, ...each[0]) : more(host, each.map(([id, sp]) => `${id} ${sp} UT`).join(", ")));
+    }
+    return [...out, ...new Set(list.map(c => c.instead).filter(Boolean))].join(" ");
+  }
+
   // ───────────────────────── HAPI ─────────────────────────
   /** "2015-10-16T11:00:00.024201612Z" → ms; HAPI's times carry up to nine decimals, which Date.parse refuses. */
   function hapiTime(s) {
@@ -235,7 +561,7 @@
   }
   /** One HAPI request as CSV: the rows inside [a, b] (CDAWeb answers an empty interval with the nearest record), their
    *  times in seconds after T0, and each column after Time; fill values (|x| ≥ 1e30) become NaN. */
-  const hapiKeep = (u8) => u8.length > 0 && (u8[0] !== 123 || /1201|no data/i.test(textOf(u8.subarray(0, 600))));   // data, or "no data": not an error
+  const hapiKeep = (u8) => u8.length > 0 && u8[0] !== 44 && (u8[0] !== 123 || /1201|no data/i.test(textOf(u8.subarray(0, 600))));   // data, or "no data": not an error
   // CDAWeb renumbers a dataset's `@N` parts now and then: by 2026-12-08 IMAP_IALIRT_L1_REALTIME's field had gone from @1 to
   // @2 and SWAPI from @2 to @3, and the old ids were answered with HAPI 1407. As Helios's HAPIBatcher.subdataset: a request
   // turned down that way looks for the part holding every variable it asked for (info on @0…@9, one at a time), the part
@@ -284,23 +610,21 @@
     const s = TO_MIDDLE[id] || 0;
     if (!s) return read(a, b);
     const r = await read(a - s * 1000, b - s * 1000);
-    return { ...r, t: r.t.map(t => t + s), moved: [id, s] };
+    return { ...r, t: r.t.map(t => t + s), moved: [id, s] };   // (and r.short, where some of it did not come)
   }
   function hapi(id, params, a, b, first, openEnd, P = null) { return atMiddle(id, a, b, (from, to) => hapiAtTags(id, params, from, to, first, openEnd, P)); }
   async function hapiAtTags(id, params, a, b, first, openEnd, P = null) {
     await relay;
     if (id.includes("@")) id = movedTo.get(partKey(id, params)) || id;
-    const url = `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${iso(a)}&time.max=${iso(b)}`;
-    let u8;
+    const from = (t) => `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${t}&time.max=${iso(b)}`;
+    let got;
     try {
-      u8 = await kept(url, () => slot(async () => {
-        const r = await get(url, P && P.signal ? { signal: P.signal } : undefined, 45000, P && P.add);   // P: progress, and a cancel
-        if ((r.status === 400 || r.status === 404) && id.includes("@") && /\b140[67]\b/.test(await r.text().catch(() => ""))) throw new MovedPart(id);
+      got = await records({ id, host: "CDAWeb", url: from(iso(a)), key: `${id}|${params}`, a, b, format: CSV, follow: (ms) => from(isoMs(ms)), first, P, async bad(r) {
+        const text = r.status === 400 || r.status === 404 ? await r.text().catch(() => "") : "";
+        if (id.includes("@") && /\b140[67]\b/.test(text)) throw new MovedPart(id);
         if (r.status === 404) return null;
-        if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
-        const body = await bodyOf(r); bytes += body.length; emit();
-        return body;
-      }, first), hapiKeep);
+        throw turnedDown(id, r.status, text);
+      } });
     } catch (e) {
       if (!(e instanceof MovedPart)) throw e;
       const part = await partHolding(id, params);
@@ -308,8 +632,10 @@
       movedTo.set(partKey(id, params), part);
       return hapiAtTags(part, params, a, b, first, openEnd, P);
     }
-    return parseCSV(id, u8 ? textOf(u8) : null, a, openEnd ? b - 1e-3 : b);
+    return withShort(parseCSV(id, got.u8 ? textOf(got.u8) : null, a, openEnd ? b - 1e-3 : b), got.short);
   }
+  /** What was read, with the list of what did not come of it (toEnd's), for whoever draws it. */
+  const withShort = (r, short) => (short ? Object.assign(r, { short }) : r);
   function parseCSV(id, text, a, b) {
     if (text === null) return { t: new Float64Array(0), cols: [], n: 0 };
     if (/^\s*[{,]/.test(text)) {                             // a HAPI status in place of data
@@ -337,34 +663,37 @@
    *  Content-Disposition file name, and Chromium then refuses the whole reply (js/jupiter.js). */
   const AMDA_HAPI = "https://amda.irap.omp.eu/service/hapi";
   async function amda(id, param, a, b) {
-    const url = `${AMDA_HAPI}/data?id=${encodeURIComponent(id)}${param ? `&parameters=${param}` : ""}&time.min=${iso(a)}&time.max=${iso(b)}`;
-    const u8 = await kept(url, () => slot(async () => {
-      const r = await get(url, undefined, 60000);
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
-      const body = await bodyOf(r); bytes += body.length; emit();
-      return body;
-    }, false), hapiKeep);
-    return parseCSV(id, u8 ? textOf(u8) : null, a, b);
+    const from = (t) => `${AMDA_HAPI}/data?id=${encodeURIComponent(id)}${param ? `&parameters=${param}` : ""}&time.min=${iso(t)}&time.max=${iso(b)}`;
+    const { u8, short } = await records({ id, host: "CDPP/AMDA", url: from(a), key: `${id}|${param}`, a, b, format: CSV, follow: from, wait: 60000 });
+    return withShort(parseCSV(id, u8 ? textOf(u8) : null, a, b), short);
   }
-  /** A long request cut into pieces fetched side by side, joined in order. */
+  /** A long request cut into pieces fetched side by side, joined in order. One that fails for good, with nothing said of what is missing, ends the others: without it they are of no use. */
   async function hapiChunked(id, params, a, b, k, first, P = null) {
     // whole-second edges, each piece ending where the next begins (HAPI's time.max is exclusive and to the second here)
     const edge = (i) => (i === 0 ? Math.floor(a / 1000) * 1000 : i === k ? Math.ceil(b / 1000) * 1000 : Math.round((a + i * (b - a) / k) / 1000) * 1000);
-    const parts = await Promise.all(Array.from({ length: k }, (_, i) => hapi(id, params, edge(i), edge(i + 1), first, i < k - 1, P)));
+    const ac = new AbortController(), stop = () => ac.abort(), sig = P && P.signal, Q = { ...P, signal: ac.signal };
+    if (sig) { if (sig.aborted) stop(); else sig.addEventListener("abort", stop); }
+    let dead = null;                                         // the first piece that failed for good
+    const parts = await Promise.all(Array.from({ length: k }, (_, i) => hapi(id, params, edge(i), edge(i + 1), first, i < k - 1, Q)
+      .catch((e) => { if (!e.cuts && !dead) { dead = e; stop(); } return { t: [], cols: [], n: 0, short: e.cuts, e }; })));
+    if (sig) sig.removeEventListener("abort", stop);
+    const bad = parts.filter(p => p.e);                      // a piece that was refused is missing from the rest, as one that broke off
+    if (dead || bad.length === k) throw Object.assign(dead || bad[0].e, { cuts: bad.flatMap(p => p.short || []) });
     const n = parts.reduce((s, p) => s + p.n, 0), nc = Math.max(0, ...parts.map(p => p.cols.length)), t = new Float64Array(n);
     const cols = Array.from({ length: nc }, () => new Float64Array(n).fill(NaN));   // (a piece without a column is missing there, not 0)
     let o = 0;
     for (const p of parts) { t.set(p.t, o); p.cols.forEach((c, j) => cols[j].set(c, o)); o += p.n; }
-    return { t, cols, n };
+    const short = parts.flatMap(p => p.short || []);
+    return withShort({ t, cols, n }, short.length ? short : null);
   }
+  const describes = (b) => reads(b) && Array.isArray((jsonOf(b) || {}).parameters);   // (an archive's error can come with status 200)
   /** A dataset's HAPI info for the named parameters (comma-separated): their bins, and the dataset's start and stop. */
   async function hapiInfo(id, params, first) {
     await relay;
     const url = `${HAPI}/info?id=${encodeURIComponent(id)}&parameters=${params}`;
-    const u8 = await kept(url, () => slot(async () => { const r = await get(url); return r.ok ? bodyOf(r) : null; }, first), (b2) => b2.length > 20 && b2[0] === 123);
-    if (!u8) return null;
-    try { return JSON.parse(textOf(u8)); } catch (e) { return null; }
+    const u8 = await kept(url, () => wholeOf(`${id}'s description`, () => slot(async () => { const r = await get(url); return r.ok ? bodyOf(r) : null; }, first), describes), describes)
+      .catch((e) => { if (e instanceof BrokenOff) return null; throw e; });
+    return u8 ? jsonOf(u8) : null;
   }
   /** One parameter's bins (HAPI info), for spectra the server labels itself. */
   async function hapiBins(id, param, first) {
@@ -389,15 +718,10 @@
    *  over every record in [a, b] as it is read (TRACERS's flux, a thousand values a record, reduced on the way). */
   async function hapiBin(id, params, layout, a, b, each = null) {
     await relay;
-    const url = `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${iso(a)}&time.max=${iso(Math.ceil(b / 1000) * 1000 + 1000)}&format=binary`;
-    const u8 = await kept(url, () => slot(async () => {
-      const r = await get(url, undefined, 90000);
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
-      const body = await bodyOf(r); bytes += body.length; emit();
-      return body;
-    }, true), (x) => x.length > 0 && x[0] !== 44 && (x[0] !== 123 || /1201|no data/i.test(textOf(x.subarray(0, 600)))));
-    const none = { t: new Float64Array(0), cols: [], n: 0 };
+    const size = layout.reduce((n, [k, m]) => n + m * (k === "i" ? 4 : 8), 0), to = Math.ceil(b / 1000) * 1000 + 1000;
+    const from = (t) => `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${t}&time.max=${iso(to)}&format=binary`;
+    const { u8, short } = await records({ id, host: "CDAWeb", url: from(iso(a)), key: `${id}|${params}`, a, b: to, format: binary(size), follow: (ms) => from(isoMs(ms)), wait: 90000, first: true });
+    const none = withShort({ t: new Float64Array(0), cols: [], n: 0 }, short);
     if (!u8 || !u8.length) return none;
     if (u8[0] === 123 || u8[0] === 44) {                       // "{": a HAPI status; ",": the parameters out of order
       const m = /"message":\s*"([^"]+)"/.exec(textOf(u8.subarray(0, 2000)));
@@ -412,13 +736,13 @@
     if (u8.length % rec) throw new Error(`${id}: the records are not the ${rec} bytes the layout gives`);
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), T = [], O = [];
     for (let o = 0; o < u8.length; o += rec) { const ms = binTime(u8, o, tl); if (ms >= a && ms <= b) { T.push(ms); O.push(o + tl); } }
-    if (each) { for (let k = 0; k < T.length; k++) each(T[k], dv, O[k]); return { t: new Float64Array(0), cols: [], n: T.length }; }
+    if (each) { for (let k = 0; k < T.length; k++) each(T[k], dv, O[k]); return withShort({ t: new Float64Array(0), cols: [], n: T.length }, short); }
     const cols = offs.map(() => new Float64Array(T.length));
     for (let k = 0; k < T.length; k++) for (let c = 0; c < offs.length; c++) {
       const x = ints[c] ? dv.getInt32(O[k] + offs[c], true) : dv.getFloat64(O[k] + offs[c], true);
       cols[c][k] = !isFinite(x) || Math.abs(x) >= 1e30 ? NaN : x;
     }
-    return { t: Float64Array.from(T, sec), cols, n: T.length };
+    return withShort({ t: Float64Array.from(T, sec), cols, n: T.length }, short);
   }
   const stack = (cols, j, k) => {                          // columns j … j+k−1 as one row-major array; a column not served is missing, not 0
     const n = cols[j] ? cols[j].length : 0, out = new Float32Array(n * k).fill(NaN);
@@ -645,9 +969,9 @@
       const files = [];
       for (const day of days) {
         const [y, m, d] = day.split("-"), dir = `${CDA}/mms${n}/fpi/fast/l2/${sp}-moms/${y}/${m}/`;
-        const r = await slot(() => get(dir, undefined, 20000), true);
-        if (!r.ok) continue;
-        const html = await r.text(), best = {};
+        const page = await wholeOf(dir, () => slot(async () => { const r = await get(dir, undefined, 20000); if (!r.ok && r.status !== 404) throw new Error(`${dir}: HTTP ${r.status}`); return r.ok ? bodyOf(r) : null; }, true), (u8) => /<\/html>\s*$/i.test(textOf(u8.subarray(-200))));
+        if (!page) continue;
+        const html = textOf(page), best = {};
         for (const f of html.match(new RegExp(`mms${n}_fpi_fast_l2_${sp}-moms_${y}${m}${d}\\d{6}_v[\\d.]+\\.cdf`, "g")) || []) {
           const start = f.match(/_(\d{14})_/)[1], v = f.match(/_v([\d.]+)\.cdf/)[1].split(".").map(Number);
           if (!best[start] || v.join(".").localeCompare(best[start].v.join("."), undefined, { numeric: true }) > 0) best[start] = { f, v };
@@ -668,8 +992,13 @@
           T.push(sec(ep.data[r])); idx.push(keys.get(k));
         }
       }
+      if (cuts.delete(`tables ${key}`)) emit();
       return T.length ? { t: T, idx, tables } : null;
-    })().catch((e) => { console.warn("FPI energy tables", e); return null; });
+    })().catch((e) => {                                       // drawn at the date's energies, which the window says; the next ask tries again
+      console.warn("FPI energy tables", e); fpiTablesMemo.delete(key);
+      cuts.set(`tables ${key}`, { id: `MMS${n}_FPI`, from: a, to: b, a, b, view: false, say: `The energy table of MMS${n}'s FPI ${sp === "dis" ? "ions" : "electrons"} did not load. Their energies are those assumed for this date.` }); emit();
+      return { short: true };
+    });
     fpiTablesMemo.set(key, p);
     return p;
   }
@@ -733,14 +1062,14 @@
     const runs = async (ds, join) => {
       const url = `${CDAS}/${ds}/orig_data/${cdasStamp(a)},${cdasStamp(b)}`;
       try {
-        const u8 = await kept(url, () => slot(async () => {
+        const u8 = await kept(url, () => wholeOf(`${ds} files`, () => slot(async () => {
           const r = await gated(() => get(url, { headers: { Accept: "application/json" } }, 30000));
           if (r.status === 404) return new TextEncoder().encode("{}");   // no files in the interval
           if (!r.ok) throw new Error(`${ds} files: HTTP ${r.status}`);
           return bodyOf(r);
-        }, true), (x) => x.length > 1 && x[0] === 123);
+        }, true), reads), (x) => x.length > 1 && x[0] === 123 && reads(x));
         const out = [];
-        const files = (JSON.parse(textOf(u8)).FileDescription || []).map(f => [Date.parse(f.StartTime), Date.parse(f.EndTime)]).filter(f => isFinite(f[0]) && isFinite(f[1])).sort((p, q) => p[0] - q[0]);
+        const files = (jsonOf(u8).FileDescription || []).map(f => [Date.parse(f.StartTime), Date.parse(f.EndTime)]).filter(f => isFinite(f[0]) && isFinite(f[1])).sort((p, q) => p[0] - q[0]);
         for (const [f0, f1] of files) {
           const s0 = Math.max(f0, a), s1 = Math.min(f1, b);
           if (!(s1 > s0)) continue;
@@ -771,18 +1100,21 @@
                                ...(st ? [`${sc}_${sp}_bulkv_spintone_gse_brst`] : []), `${sc}_${sp}_temppara_brst`, `${sc}_${sp}_tempperp_brst`];
     // a moment MEC has not reached (positions from SSCWeb): MMS's L2 files are very likely not out either, so HAPI is
     // asked directly — it says so at once, where the subset service takes seconds to
-    // (MMS1's MEC alone settles it when it has a row for the moment. The view's MMS2–4 positions are not waited for.)
+    // (MMS1's MEC alone settles it when it has a row for the moment. The view's MMS2–4 positions are not waited for. MEC refused says nothing of the
+    // files, and those of a moment of three months ago are out)
     const m1 = mec() && mec1P ? await mec1P : null;
-    const recent = m1 && !m1.empty ? false : !!(await mec().then(g => g[0].computed, () => false));
+    const recent = (m1 && !m1.empty) || failed(MEC1) || Date.now() - AT > 90 * 864e5 ? false : !!(await mec().then(g => g[0].computed, () => false));
     // CDAWeb's CDF subsets (gzip inside, one request each, the energy table of every record in the same file): a
     // quarter of the bytes of HAPI's CSV and its full float32 digits. HAPI stays as the way back where a subset fails.
     // the survey products first in line: the window opens on them, and the subset service takes requests one by one
-    const survey = Promise.all([
+    // (a set that was refused is missing beside the others, and so are all of them: the window opens with its note and the note's button)
+    const some = (ps) => { const errs = []; return Promise.all(ps.map(p => p.catch((e) => { errs.push(e); return orNone({ t: new Float64Array(0), cols: [], n: 0 })(e); }))).then((rs) => { if (errs.length === ps.length && !errs.some(e => e.cuts)) throw errs[0]; return rs; }); };
+    const survey = some([
       track(`MMS${n} FGM`, viaCDF(`MMS${n}_FGM_SRVY_L2`, [`${sc}_fgm_b_gse_srvy_l2`, `${sc}_fgm_flag_srvy_l2`], a, b, (P) => hapiChunked(`MMS${n}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2`, `${sc}_fgm_flag_srvy_l2`], a, b, 8, true, P), [], recent).then(fgmClean)),
       track(`MMS${n} FPI ions`, viaCDF(`MMS${n}_FPI_FAST_L2_DIS-MOMS`, moms("dis", false), a, b, (P) => hapi(`MMS${n}_FPI_FAST_L2_DIS-MOMS`, moms("dis", false), a, b, true, false, P), [`${sc}_dis_energy_fast`], recent)),
       track(`MMS${n} FPI electrons`, viaCDF(`MMS${n}_FPI_FAST_L2_DES-MOMS`, moms("des", true), a, b, (P) => hapi(`MMS${n}_FPI_FAST_L2_DES-MOMS`, moms("des", true), a, b, true, false, P), [`${sc}_des_energy_fast`], recent)),
     ]);
-    const burst = Promise.all([
+    const burst = some([
       track(`MMS${n} burst FGM`, viaCDF(`MMS${n}_FGM_BRST_L2`, [`${sc}_fgm_b_gse_brst_l2`, `${sc}_fgm_flag_brst_l2`], ba, bb, (P) => hapiChunked(`MMS${n}_FGM_BRST_L2@0`, [`${sc}_fgm_b_gse_brst_l2`, `${sc}_fgm_flag_brst_l2`], ba, bb, 6, false, P), [], recent).then(fgmClean)),
       track(`MMS${n} burst FPI ions`, viaCDF(`MMS${n}_FPI_BRST_L2_DIS-MOMS`, bmoms("dis", false), ba, bb, (P) => hapi(`MMS${n}_FPI_BRST_L2_DIS-MOMS`, bmoms("dis", false), ba, bb, false, false, P), [`${sc}_dis_energy_brst`], recent)),
       track(`MMS${n} burst FPI electrons`, viaCDF(`MMS${n}_FPI_BRST_L2_DES-MOMS`, bmoms("des", true), ba, bb, (P) => hapiChunked(`MMS${n}_FPI_BRST_L2_DES-MOMS`, bmoms("des", true), ba, bb, 3, false, P), [`${sc}_des_energy_brst`], recent)),
@@ -829,7 +1161,7 @@
     let tbI = inFile(di, `${sc}_dis_energy_fast`), tbE = inFile(de, `${sc}_des_energy_fast`);
     if ((!tbI && di.n) || (!tbE && de.n)) {                  // (nothing to label where there are no records)
       const [fi, fe] = await track(`MMS${n} FPI energy tables (L2 files)`, Promise.all([tbI || (di.n ? fpiTables(n, "dis", a, b) : null), tbE || (de.n ? fpiTables(n, "des", a, b) : null)]));
-      tbI = fi; tbE = fe;
+      tbI = fi && fi.idx ? fi : null; tbE = fe && fe.idx ? fe : null;
     }
     sv.dis.sp = "dis"; sv.des.sp = "des";
     applyTables(sv.dis, tbI); applyTables(sv.des, tbE);
@@ -851,6 +1183,7 @@
   }
 
   // ───────────────────────── THEMIS ─────────────────────────
+  const flagWas = new Map();                                // spacecraft → the flag of ESA's energy sweep, as it came last on this visit
   async function themis(key) {
     const L = key.slice(2).toUpperCase(), l = L.toLowerCase(), [a, b] = window_, P = { B: "ARTEMIS-P1", C: "ARTEMIS-P2" }[L] || `THEMIS-${L}`;
     // As Helios's fetchThemis: moments from MOM (spin cadence; non-Q values), field-aligned temperatures from its t3_mag,
@@ -861,21 +1194,24 @@
     const esa = (s) => [`th${l}_pe${s}_density`, `th${l}_pe${s}_avgtemp`, `th${l}_pe${s}_en_eflux`, `th${l}_pe${s}_magt3`, `th${l}_pe${s}_velocity_gse`];
     const none = { t: new Float64Array(0), cols: [], n: 0 };
     const lost = { ...none, lost: true, empty: true, note: "no answer" };   // which is not the archive's word that it has none
-    let unheard = false;                                        // a request for plasma data had no answer
-    const missed = () => { unheard = true; return lost; };
-    const flagOf = (id) => hapi(`TH${L}_L2_${id}`, [`th${l}_eesa_solarwind_flag`], a, b, true).catch(() => lost);
-    const asked = flagOf("ESA@6").then(async (r) => { if (r.n) return r; const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
+    let unheard = false, broken = false;                        // a request for plasma data had no answer, or one that broke off
+    const away = (r) => r.lost || !!r.short;                    // (then what is not there is no word of the archive's)
+    const gone = (e) => (e && e.cuts ? withShort({ ...lost }, e.cuts) : lost), missed = (e) => { unheard = true; return gone(e); }, seen = (r) => { broken = broken || !!r.short; return r; };
+    const flagOf = (id) => allOf(hapi(`TH${L}_L2_${id}`, [`th${l}_eesa_solarwind_flag`], a, b, true)).catch((e) => (e instanceof BrokenOff && !e.refused ? { ...lost, broke: true, note: "broke off" } : lost));   // (half a flag is none: the copy may be whole)
+    const had = flagWas.get(key);                              // (for a past moment it does not change, and is not asked for again)
+    const asked = had && !NOW ? Promise.resolve(had) : flagOf("ESA@6").then(async (r) => { if (r.n) return r; const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
+    asked.then((r) => { if (r.n) flagWas.set(key, r); });
     const others = Promise.all([
-      track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(() => lost)),
-      track(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).catch(missed)),
-      track(`${P} ESA electron spectra`, hapi(`TH${L}_L2_ESA@3`, esa("er"), a, b, true).catch(missed)),
-      track(`${P} ion moments (MOM)`, hapi(`TH${L}_L2_MOM@0`, mom("i"), a, b, true).catch(missed)),
-      track(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).catch(missed)),
+      track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(gone)),
+      track(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).then(seen, missed)),
+      track(`${P} ESA electron spectra`, hapi(`TH${L}_L2_ESA@3`, esa("er"), a, b, true).then(seen, missed)),
+      track(`${P} ion moments (MOM)`, hapi(`TH${L}_L2_MOM@0`, mom("i"), a, b, true).then(seen, missed)),
+      track(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).then(seen, missed)),
       hapi(`TH${L}_L2_FIT@1`, [`th${l}_efs_dot0_gse`], a, b, true).catch(() => null),
     ]);
     // the flag: asked first, and waited for no longer than SILENT once the others are in
     const flagged = track(`${P} ESA energy sweep`, Promise.race([asked, others.then(() => sleep(SILENT)).then(() => lost)]));
-    const [fg, ir, er, mi, me, efi] = await others, flag = await flagged;
+    const [fg, ir, er, mi, me, efi] = await others, came = await flagged, flag = came.lost && had ? { ...had, lost: true, broke: came.broke } : came;   // (the present's: as far as it went last)
     const sv = {}, notes = [];
     const bm = stack(fg.cols, 0, 4), b4 = new Float32Array(fg.n * 4);
     for (let i = 0; i < fg.n; i++) { b4[i * 4] = bm[i * 4 + 1]; b4[i * 4 + 1] = bm[i * 4 + 2]; b4[i * 4 + 2] = bm[i * 4 + 3]; b4[i * 4 + 3] = bm[i * 4]; }
@@ -955,19 +1291,27 @@
     const fallbackSpec = async (sp) => {
       const ion = sp === "dis", red = inside(ion ? ir : er) && spectra(ion ? ir : er, 2, ion ? { magnetosphere: { 32: ION32, 31: ION32, 24: ION24, 23: ION24 }, "solar-wind": { 16: ION_SOLAR, 15: ION_SOLAR }, "low-energy": { 32: ION32_LOW, 31: ION32_LOW, 24: ION24_LOW, 23: ION24_LOW } }
         : { magnetosphere: { 32: ELEC32, 31: ELEC32 }, "solar-wind": { 32: ELEC_SOLAR, 31: ELEC_SOLAR }, "low-energy": { 32: ELEC_LOW, 31: ELEC_LOW.slice(1) } }, sp, { desc: true, sweeps: true });
-      if (red) return [red, "ESA reduced mode"];
+      const as = (S, src) => S && { t: S.t, S, src, seen: { ...seenOf[sp] } };   // (seen: another set can be looked at, and not drawn)
       const noFlag = () => flag.lost && seenOf[sp].blank > 0;       // GMOM needs the flag too, and full mode in its place would pass the loss over
-      if (noFlag()) return [null, null];
-      const gm = await hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).catch(missed);
-      const g = inside(gm) ? spectra(gm, 0, ion ? { magnetosphere: { 40: GMOM_I40, 48: GMOM_I48 }, "solar-wind": { 32: GMOM_I32_SOLAR }, "low-energy": { 40: GMOM_I40_LOW, 48: GMOM_I48_LOW } }
-        : { magnetosphere: { 46: GMOM_E46 }, "solar-wind": { 46: GMOM_E46_SOLAR } }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900, sweeps: true, shift: spin / 2 }) : null;
-      if (g) return [g, "GMOM (its ESA range)"];
-      if (noFlag()) return [null, null];
-      // full mode: a sample every 32nd or 128th spin (up to 430 s apart), each drawn until the next, so the next one after the window too
-      const FAR = 480e3, fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).catch(missed);
-      const f = inside(fu) ? spectra(fu, 0, ion ? { magnetosphere: { 32: ION32 }, "solar-wind": { 16: ION_SOLAR }, "low-energy": { 32: ION32_LOW } } : { 15: ESAF_E15 }, sp, { nc: fu.cols.length, desc: true, sweeps: ion, far: FAR / 1000 }) : null;
-      if (f && !ion) Object.assign(seenOf.des, zero());         // (its 15 channels are the magnetosphere's sweep)
-      return f ? [f, "ESA full mode"] : [null, null];
+      const fromGMOM = async () => {
+        if (noFlag()) return null;
+        const gm = await hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).then(seen, missed);
+        const g = inside(gm) ? spectra(gm, 0, ion ? { magnetosphere: { 40: GMOM_I40, 48: GMOM_I48 }, "solar-wind": { 32: GMOM_I32_SOLAR }, "low-energy": { 40: GMOM_I40_LOW, 48: GMOM_I48_LOW } }
+          : { magnetosphere: { 46: GMOM_E46 }, "solar-wind": { 46: GMOM_E46_SOLAR } }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900, sweeps: true, shift: spin / 2 }) : null;
+        return orElse(gm, as(g, "GMOM (its ESA range)"), "", fromFull, `${key} ${sp} GMOM`);
+      };
+      const fromFull = async () => {
+        if (noFlag()) return null;
+        // full mode: a sample every 32nd or 128th spin (up to 430 s apart), each drawn until the next, so the next one after the window too
+        const FAR = 480e3, fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).then(seen, missed);
+        const f = inside(fu) ? spectra(fu, 0, ion ? { magnetosphere: { 32: ION32 }, "solar-wind": { 16: ION_SOLAR }, "low-energy": { 32: ION32_LOW } } : { 15: ESAF_E15 }, sp, { nc: fu.cols.length, desc: true, sweeps: ion, far: FAR / 1000 }) : null;
+        if (f && !ion) Object.assign(seenOf.des, zero());       // (its 15 channels are the magnetosphere's sweep)
+        return as(f, "ESA full mode");
+      };
+      const drawn = await orElse(ion ? ir : er, as(red, "ESA reduced mode"), "", fromGMOM, `${key} ${sp}`);
+      if (!drawn) return [null, null];
+      Object.assign(seenOf[sp], drawn.seen);
+      return [drawn.S, drawn.src];
     };
     // the moments: MOM, screened; where CDAWeb's MOM is degenerate (< 5 % of a 3-s cadence — Helios then reads the
     // Berkeley archive, which a browser cannot), ESA reduced mode. T: MOM t3_mag → ESA full magt3 → ESA full t3 (scalar).
@@ -975,8 +1319,9 @@
     const moments = async (m, r, ion) => {
       const drop = ion ? 8 | 64 : 1 | 4 | 64, sp = ion ? "i" : "e", who = ion ? "ion" : "electron";
       const live = m && m.n ? Array.from({ length: m.n }, (_, i) => i).filter(i => isFinite(m.cols[1][i])) : [];
+      const own = degenerate(live.length) ? null : { t: live.map(i => m.t[i]) };
       let out, onMOM = false;
-      if (!degenerate(live.length)) {
+      if (await orElse(m, own, `The ${who} moments are from ESA's reduced mode, in place of MOM's.`, async () => r, `${key} ${sp} moments`) === own && own) {
         const keep = live.filter(i => { const q = m.cols[0][i]; return !(isFinite(q) && q >= 0 && q < 1e6) || (Math.round(q) & drop) === 0; });
         const flagged = live.length - keep.length, cold = live.filter(i => Math.round(m.cols[0][i]) & 32).length, photo = live.filter(i => Math.round(m.cols[0][i]) & 16).length;
         const pct = (k) => { const p = 100 * k / Math.max(1, live.length); return p < 1 ? "<1 %" : `${p.toFixed(0)} %`; };
@@ -990,7 +1335,7 @@
         onMOM = t3.some(x => x.every(isFinite));
         if (onMOM) out.t3 = t3;
       } else {
-        if (r.n) notes.push(`CDAWeb's MOM had no usable ${who} moments in this window; they are ESA reduced-mode moments here (Helios reads the THEMIS archive at UC Berkeley instead).`);
+        if (r.n) notes.push(away(m) ? `CDAWeb did not send MOM's ${who} moments; they are ESA reduced-mode moments here.` : `CDAWeb's MOM had no usable ${who} moments in this window; they are ESA reduced-mode moments here (Helios reads the THEMIS archive at UC Berkeley instead).`);
         out = { t: [f64(r.t), 1], n: [f32(r.cols[0]), 1], v: [stack(r.cols, 37, 3), 3] };
         const t3 = Array.from({ length: r.n }, (_, i) => [r.cols[34][i], r.cols[35][i], r.cols[36][i]]);
         if (t3.some(x => x.every(isFinite))) out.t3 = t3;
@@ -999,10 +1344,10 @@
       const fa = (T, tt) => { const k = T.length, tpar = new Float32Array(k), tperp = new Float32Array(k); T.forEach((x, i) => { tpar[i] = x[2]; tperp[i] = 0.5 * (x[0] + x[1]); }); return { tt: f64(tt), tpar, tperp }; };
       let tf = out.t3 ? fa(out.t3, out.t[0]) : null, scalar = null;
       if (!tf) {                                              // ESA full mode: magt3, then the diagonalized t3 as a scalar
-        const e = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${sp}f_t3`, `th${l}_pe${sp}f_magt3`], a, b, true).catch(() => none);
+        const e = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${sp}f_t3`, `th${l}_pe${sp}f_magt3`], a, b, true).then(seen, missed);
         const mg = [], eg = [];
         for (let i = 0; i < e.n; i++) { const M = [e.cols[3][i], e.cols[4][i], e.cols[5][i]], G = [e.cols[0][i], e.cols[1][i], e.cols[2][i]]; if (M.every(isFinite)) mg.push([e.t[i], M]); if (G.every(isFinite)) eg.push([e.t[i], G]); }
-        if (mg.length) { tf = fa(mg.map(x => x[1]), mg.map(x => x[0])); notes.push(`T${ion ? "ᵢ" : "ₑ"}: ESA full-mode field-aligned temperatures (MOM has none here).`); }
+        if (mg.length) { tf = fa(mg.map(x => x[1]), mg.map(x => x[0])); notes.push(`T${ion ? "ᵢ" : "ₑ"}: ESA full-mode field-aligned temperatures (MOM ${away(m) ? "did not come" : "has none here"}).`); }
         else if (eg.length) { scalar = { t: f32(eg.map(x => x[0])), v: Float32Array.from(eg, x => (x[1][0] + x[1][1] + x[1][2]) / 3) }; notes.push(`T${ion ? "ᵢ" : "ₑ"}: ESA t3's eigenvalues as a scalar (trace/3), not ∥/⊥ — they are not field-aligned.`); }
       }
       // T on its own clock when it is not MOM's (the panels read tpar/tperp against S.t)
@@ -1022,8 +1367,8 @@
     const withN = ({ etabN, t, tabled, unsure, sweeps, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, tabled, unsure, sweeps, fillGaps: true, mid: spin, starts: /^GMOM/.test(src) });
     if (is) sv.isp = withN(is, isrc);
     if (es) sv.esp = withN(es, esrc);
-    if (isrc && isrc !== "ESA reduced mode") notes.push(`Ion spectrogram from ${isrc}: ESA reduced mode has none here.`);
-    if (esrc && esrc !== "ESA reduced mode") notes.push(`Electron spectrogram from ${esrc}: ESA reduced mode has none here.`);
+    if (isrc && isrc !== "ESA reduced mode") inPlace(ir, `The ion spectrogram is from ${isrc}, in place of ESA's reduced mode.`), notes.push(`Ion spectrogram from ${isrc}: ESA reduced mode ${away(ir) ? "did not come" : "has none here"}.`);
+    if (esrc && esrc !== "ESA reduced mode") inPlace(er, `The electron spectrogram is from ${esrc}, in place of ESA's reduced mode.`), notes.push(`Electron spectrogram from ${esrc}: ESA reduced mode ${away(er) ? "did not come" : "has none here"}.`);
     sv.des.j = current(sv.dis.t, sv.dis.v, sv.des.t, sv.des.n, sv.des.v); sv.des.cols.j = 3;
     if (efi && efi.n) sv.efi = set({ t: [f64(efi.t), 1], e: [stack(efi.cols, 0, 3), 3] });
     // temperatures on a clock of their own, or a scalar, read from their own sets
@@ -1037,15 +1382,17 @@
     const label = { B: "ARTEMIS-P1", C: "ARTEMIS-P2" }[L] || `THEMIS-${L}`;
     const both = [["ion", seenOf.dis, mi, sv.isp], ["electron", seenOf.des, me, sv.esp]], left = both.filter(([, s]) => s.blank), taken = both.filter(([, s, , drawn]) => drawn && s.noQuality);
     const noPlasma = !sv.isp && !sv.esp && !sv.dis.t.length && !sv.des.t.length && !left.length;
-    const names = (q) => q.map(([w]) => w).join(" and "), out = left.filter(([, s]) => s.blank === s.all), asIf = taken.filter(([, , m]) => m.lost), untold = taken.filter(([, , m]) => !m.lost);
-    const banner = noPlasma && unheard ? `No ${label} plasma data came for this window. CDAWeb did not answer every request.`
+    const names = (q) => q.map(([w]) => w).join(" and "), out = left.filter(([, s]) => s.blank === s.all), asIf = taken.filter(([, , m]) => m.lost), cutOff = taken.filter(([, , m]) => !m.lost && m.short), untold = taken.filter(([, , m]) => !m.lost && !m.short);
+    const some = (q) => q.map(([w, s]) => `${s.noQuality === s.all ? "the" : `${s.noQuality} of ${s.all}`} ${w}`).join(" and ");
+    const banner = noPlasma && (unheard || broken) ? `No ${label} plasma data came for this window.`   // (what did not come, and why: shortNote)
       : noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.`
-      : [left.length && flag.lost && "CDAWeb did not answer the request for the flag of ESA's energy sweep.",
+      : [left.length && (flag.broke ? "CDAWeb's answer with the flag of ESA's energy sweep broke off." : flag.lost && "CDAWeb did not answer the request for the flag of ESA's energy sweep."),
         out.length && `The ${names(out)} ${out.length > 1 ? "spectrograms are" : "spectrogram is"} left out.`,
         ...left.filter(q => !out.includes(q)).map(([w, s]) => `${s.blank} of ${s.all} ${w} samples ${s.blank > 1 ? "are" : "is"} not drawn.`),
         left.length && `The energies of ${left.reduce((n, [, s]) => n + s.blank, 0) > 1 ? "these samples" : "this sample"} are not known.`,
         asIf.length && `CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The ${asIf.some(q => left.includes(q)) ? "other " : ""}${names(asIf)} samples are drawn as if that sweep was not used.`,
-        untold.length && `The archive does not say whether ${untold.map(([w, s]) => `${s.noQuality === s.all ? "the" : `${s.noQuality} of ${s.all}`} ${w}`).join(" and ")} samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.`].filter(Boolean).join(" ") || null;
+        cutOff.length && `MOM's data quality did not come for ${some(cutOff)} samples. The quality marks ESA's low-energy sweep. These samples are drawn as if that sweep was not used.`,
+        untold.length && `The archive does not say whether ${some(untold)} samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.`].filter(Boolean).join(" ") || null;
     const again = noPlasma ? unheard : !!(left.length && flag.lost || asIf.length);   // the banner's button asks again (hso.js)
     return { sv, bu: null, kind: "tha", label, relabel, banner, again, empty: !fg.n && !ir.n && !sv.isp,
              notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode. Their energies are those of the sweep that ESA used: the magnetosphere's, the solar wind's or the low-energy one." + (notes.length ? " " + notes.join(" ") : "") };
@@ -1100,9 +1447,9 @@
     const peace = track(`Cluster-${N} PEACE spectrogram (ESA CSA)`, peaceSpectra(C, a, b)).catch(() => null);
     const cisP = ["N_p", "N_O1", "N_He1", "N_He2", "N_HIA", "V_p_xyz_gse", "V_HIA_xyz_gse", "T_p_par", "T_p_perp", "T_HIA_par", "T_HIA_perp"].map(q => `${q}__${C}_PP_CIS`);
     const [fg, cis, pea, sp, bins] = await Promise.all([
-      track(`Cluster-${N} FGM`, hapi(`${C}_CP_FGM_SPIN`, [`B_vec_xyz_gse__${C}_CP_FGM_SPIN`, `B_mag__${C}_CP_FGM_SPIN`], a, b, true).catch(() => none)),
-      N === 2 ? none : track(`Cluster-${N} CIS`, hapi(`${C}_PP_CIS`, cisP, a, b, true).catch(() => none)),
-      track(`Cluster-${N} PEACE`, hapi(`${C}_PP_PEA`, [`N_e_den__${C}_PP_PEA`, `V_e_xyz_gse__${C}_PP_PEA`, `T_e_par__${C}_PP_PEA`, `T_e_perp__${C}_PP_PEA`], a, b, true).catch(() => none)),
+      track(`Cluster-${N} FGM`, hapi(`${C}_CP_FGM_SPIN`, [`B_vec_xyz_gse__${C}_CP_FGM_SPIN`, `B_mag__${C}_CP_FGM_SPIN`], a, b, true)).catch(() => none),
+      N === 2 ? none : track(`Cluster-${N} CIS`, hapi(`${C}_PP_CIS`, cisP, a, b, true)).catch(orNone(none)),
+      track(`Cluster-${N} PEACE`, hapi(`${C}_PP_PEA`, [`N_e_den__${C}_PP_PEA`, `V_e_xyz_gse__${C}_PP_PEA`, `T_e_par__${C}_PP_PEA`, `T_e_perp__${C}_PP_PEA`], a, b, true)).catch(() => none),
       specId ? hapi(specId[0], [specId[1]], a, b, true).catch(() => none) : none,
       specId ? hapiBins(specId[0], specId[1], true).catch(() => null) : null,
     ]);
@@ -1150,6 +1497,7 @@
       }
     }
     if (peaR.n) { const m = moments(peaR, [0, 1, 4, 5], 10000); if (m) sv.des = m; }
+    if (sp.n && !bins) lost(specId[0], a, b, new Error("its energies did not come"));
     if (sp.n && bins) {                                      // served high → low; ascending here
       const nc = bins.length, flux = new Float32Array(sp.n * nc);
       for (let i = 0; i < sp.n; i++) for (let c = 0; c < nc; c++) flux[i * nc + c] = sp.cols[nc - 1 - c] ? unfill(sp.cols[nc - 1 - c][i]) : NaN;
@@ -1163,7 +1511,7 @@
     const relabel = { ionSpec: { spec: "isp", label: N === 4 ? "CODIF H^{+}" : "HIA ions", title: N === 4 ? "CODIF H⁺ spectrogram" : "HIA ion spectrogram" } };
     return { sv, bu: null, kind: "c4", label: `Cluster-${N}`, relabel, later, empty: !fg.n,
              banner: N === 2 ? "Cluster-2 carries no working CIS instrument: there are no ion density, velocity, temperature or ion-spectrogram panels for this spacecraft, at any epoch. The field and PEACE electron panels are unaffected." : null,
-             notes: `Cluster via CDAWeb HAPI, live, as Helios reads it: FGM spin; CIS prime-parameter moments from ${sensor || "no CIS sensor"}` +
+             notes: `Cluster via CDAWeb HAPI, live, as Helios reads it: FGM spin; CIS prime-parameter moments ${sensor || !cis.short ? `from ${sensor || "no CIS sensor"}` : "(they did not come)"}` +
                     `${N === 2 ? " (Cluster-2 has no working CIS)" : ""} and CIS composition; PEACE prime-parameter moments; the ${N === 4 ? "CODIF H⁺" : "HIA"} ion spectrogram; ` +
                     "PEACE's pitch-angle DEFlux from ESA's Cluster Science Archive. Records outside physical bounds, isolated density dropouts and CIS glitch cells are dropped, as in Helios." +
                     (peaFromCSA ? " PEACE moments from CSA (CP_PEA_MOMENTS); CDAWeb's PP PEACE ends 2023-12." : "") };
@@ -1180,8 +1528,11 @@
     // HRO2 has no PC index (the Na/Np ratio sits in its place) and CDAWeb refuses a request that names a parameter the
     // dataset lacks: HRO2 is asked without it, and the PC index of an HRO2 minute is HRO's own (OmniPanel.omniPCN)
     const kPC = P.indexOf("PC_N_INDEX"), P2 = P.filter((_, k) => k !== kPC);
-    const [r2, r1] = await track("OMNI window", Promise.all([hapi("OMNI_HRO2_1MIN", P2, a - 3600e3, b + 3600e3, true).catch(() => null),
-                                                             hapi("OMNI_HRO_1MIN", P, a - 3600e3, b + 3600e3, true)]));
+    let no = null, both; const nil = { t: new Float64Array(0), cols: [], n: 0 };
+    const [r2, r1] = await track("OMNI window", Promise.all([hapi("OMNI_HRO2_1MIN", P2, a - 3600e3, b + 3600e3, true).catch(orNone(nil)),
+                                                             hapi("OMNI_HRO_1MIN", P, a - 3600e3, b + 3600e3, true).catch((e) => { if (!e.told) no = e; return orNone(nil)(e); })])
+      .then((r) => { both = r; if (no && !r[0].n) throw no; return r; })).catch(() => both);   // (neither: failed in the list, and an empty window with a note)
+    if (r1.n) inPlace(r2, HRO_INSTEAD);
     // HRO2 where it has the minute, HRO filling its ends (OmniPanel)
     let r = r1;
     if (r2 && r2.n) {
@@ -1207,7 +1558,7 @@
     const one = (a_) => [a_, 1];
     const sv = { omni: set({ t: one(f32(r.t)), bt: one(c[0]), bx: one(c[1]), by: one(c[2]), bz: one(c[3]), v: one(c[4]), np: one(c[5]), tp: one(tp),
                              pdyn: one(c[7]), ey: one(c[8]), beta: one(c[9]), ma: one(c[10]), mms: one(c[11]), ae: one(c[12]), symh: one(c[13]), pcn: one(c[14]), r0: one(r0) }) };
-    return { sv, bu: null, kind: "omni", label: "OMNI", empty: !r.n,
+    return { sv, bu: null, kind: "omni", label: "OMNI", empty: !r.n, banner: no && !r.n ? "No OMNI data came for this window." : null,
              notes: "OMNI 1-minute (NASA SPDF, via CDAWeb HAPI): IMF and plasma from the L1 monitors, time-shifted to the bow shock's nose; R₀ from Shue et al. (1998)." };
   }
   /** The Earth click's "Geomagnetic indices" window (Helios's GeoIndicesPanelView over fetchOmniIndices): ±3 days of
@@ -1217,12 +1568,14 @@
   async function indicesWindow() {
     const a = AT - IDX_HALF * 1000, b = AT + IDX_HALF * 1000, nil = { t: new Float64Array(0), cols: [], n: 0 };
     const omni = async (P) => {                              // HRO2, then HRO where HRO2 has nothing in the span
-      for (const id of ["OMNI_HRO2_1MIN", "OMNI_HRO_1MIN"]) { const r = await hapi(id, P, a, b, true).catch(() => null); if (r && r.n) return r; }
-      return nil;
+      const r2 = await hapi("OMNI_HRO2_1MIN", P, a, b, true).catch(orNone(nil)); let r1 = null;
+      const r = await orElse(r2, r2, HRO_INSTEAD, async () => (r1 = await hapi("OMNI_HRO_1MIN", P, a, b, true).catch(orNone(nil))), `indices ${P}`);
+      const short = [...(r2.short || []), ...((r1 && r1.short) || [])];
+      return short.length ? withShort({ ...r }, short) : r;
     };
     const [ix, mach, k2] = await track("Geomagnetic indices (OMNI)", Promise.all([
       omni(["AE_INDEX", "AL_INDEX", "AU_INDEX", "SYM_H"]), omni(["IMF", "PLS", "Mach_num", "Mgs_mach_num"]),
-      hapi("OMNI2_H0_MRG1HR", ["KP1800", "DST1800"], a, b, true).catch(() => nil)]));
+      hapi("OMNI2_H0_MRG1HR", ["KP1800", "DST1800"], a, b, true).catch(orNone(nil))]));
     const keep = (r, j, ok) => { const t = [], v = []; for (let i = 0; i < r.n; i++) { const x = r.cols[j][i]; if (ok(x)) { t.push(r.t[i]); v.push(x); } } return set({ t: [f64(t), 1], v: [f32(v), 1] }); };
     const nT = (x) => isFinite(x) && Math.abs(x) < 30000, sv = {};
     if (ix.n) { sv.giAe = keep(ix, 0, nT); sv.giAl = keep(ix, 1, nT); sv.giAu = keep(ix, 2, nT); sv.giSymh = keep(ix, 3, nT); }
@@ -1255,64 +1608,58 @@
   /** NCEI's HAPI (Helios's "spot:" route), parsed as CDAWeb's. */
   function ncei(id, params, a, b) { return atMiddle(id, a, b, (from, to) => nceiAtTags(id, params, from, to)); }
   function nceiAtTags(id, params, a, b) {
-    const url = `${NCEI}?id=${id}&parameters=${params.join(",")}&time.min=${iso(a)}&time.max=${iso(b)}`;
-    return kept(url, () => slot(async () => {
-      const r = await get(url, undefined, 45000);
-      if (!r.ok) throw new Error(`NCEI ${id}: HTTP ${r.status}`);
-      const body = await bodyOf(r); bytes += body.length; emit();
-      return body;
-    }, true), hapiKeep).then(u8 => parseCSV(id, textOf(u8), a, b));   // (NCEI answers like CDAWeb's HAPI)
+    const from = (t) => `${NCEI}?id=${id}&parameters=${params.join(",")}&time.min=${iso(t)}&time.max=${iso(b)}`;
+    // (blank: where it has nothing, it answers with status 200 and no byte. It gives each answer's length, so a browser notices one that broke off there)
+    return records({ id, host: "NOAA/NCEI", url: from(a), key: `${id}|${params}`, a, b, format: CSV, blank: true, follow: from, first: true, async bad(r) { throw turnedDown(`NCEI ${id}`, r.status, r.status === 400 ? await r.text().catch(() => "") : ""); } })
+      .then(({ u8, short }) => withShort(parseCSV(id, textOf(u8), a, b), short));   // (NCEI answers like CDAWeb's HAPI)
   }
   /** One L1 monitor, as Helios's fetchAce / fetchWind / fetchDscovr: science products first, browse products where
    *  they stop. Rows: B (GSE), Nₚ, V (GSE), |V|, Tₚ. */
   async function l1Window(key) {
     const [a, b] = window_, name = { ace: "ACE", wind: "Wind", dscovr: "DSCOVR" }[key];
-    let B = null, rows = [], spot = false, moved = null;    // rows: [t, n, vx, vy, vz, speed, T eV]; moved: theirs (atMiddle)
+    let no = null; const or_ = (nil) => (e) => { if (!e.told) no = e; return orNone(nil)(e); };   // no: a set was refused
+    let B = null, rows = [], spot = false;                  // rows: [t, n, vx, vy, vz, speed, T eV]; their .moved: atMiddle's
+    const rowsOf = (r, f) => Object.assign(Array.from({ length: r.n }, (_, i) => f(i)).filter(Boolean), { moved: r.moved });
     const vec = (r, j = 0) => r.n ? { t: r.t, x: fillNaN(r.cols[j], 1e30), y: fillNaN(r.cols[j + 1], 1e30), z: fillNaN(r.cols[j + 2], 1e30), moved: r.moved } : null;
     if (key === "ace") {
-      const nil = { t: [], cols: [], n: 0 }, [m, sw] = await Promise.all([hapi("AC_H0_MFI", ["BGSEc"], a, b, true).catch(() => nil), hapi("AC_H0_SWE", ["Np", "Vp", "Tpr", "V_GSE"], a, b, true).catch(() => nil)]);
-      B = vec(m) || vec(await hapi("AC_K0_MFI", ["BGSEc"], a, b, true));
-      if (sw.n) for (let i = 0; i < sw.n; i++) rows.push([sw.t[i], sw.cols[0][i], sw.cols[3][i], sw.cols[4][i], sw.cols[5][i], sw.cols[1][i], sw.cols[2][i] * KELVIN_EV]);
-      else {                                                 // its fill is -999.9 and -1000: only what is above 0 counts, as in Helios
-        const k = await hapi("AC_K0_SWE", ["Np", "Vp", "Tpr"], a, b, true), ok = (x) => (x > 0 ? x : NaN);
-        for (let i = 0; i < k.n; i++) rows.push([k.t[i], ok(k.cols[0][i]), NaN, NaN, NaN, ok(k.cols[1][i]), ok(k.cols[2][i]) * KELVIN_EV]);
-        moved = k.moved;
-      }
+      const nil = { t: [], cols: [], n: 0 }, [m, sw] = await Promise.all([hapi("AC_H0_MFI", ["BGSEc"], a, b, true).catch(or_(nil)), hapi("AC_H0_SWE", ["Np", "Vp", "Tpr", "V_GSE"], a, b, true).catch(or_(nil))]);
+      B = await orElse(m, vec(m), "AC_K0_MFI is drawn in place of AC_H0_MFI.", async () => vec(await hapi("AC_K0_MFI", ["BGSEc"], a, b, true).catch(or_(nil))));
+      rows = await orElse(sw, rowsOf(sw, i => [sw.t[i], sw.cols[0][i], sw.cols[3][i], sw.cols[4][i], sw.cols[5][i], sw.cols[1][i], sw.cols[2][i] * KELVIN_EV]), "AC_K0_SWE is drawn in place of AC_H0_SWE.", async () => {
+        const k = await hapi("AC_K0_SWE", ["Np", "Vp", "Tpr"], a, b, true).catch(or_(nil)), ok = (x) => (x > 0 ? x : NaN);   // its fill is -999.9 and -1000: only what is above 0 counts, as in Helios
+        return rowsOf(k, i => [k.t[i], ok(k.cols[0][i]), NaN, NaN, NaN, ok(k.cols[1][i]), ok(k.cols[2][i]) * KELVIN_EV]);
+      });
     } else if (key === "wind") {
-      const nil = { t: [], cols: [], n: 0 }, [m, sw] = await Promise.all([hapi("WI_H0_MFI@0", ["BGSE"], a, b, true).catch(() => nil),
-        hapi("WI_H1_SWE", ["fit_flag", "Proton_V_nonlin", "Proton_VX_nonlin", "Proton_VY_nonlin", "Proton_VZ_nonlin", "Proton_W_nonlin", "Proton_Np_nonlin"], a, b, true).catch(() => nil)]);
-      B = vec(m) || vec(await hapi("WI_K0_MFI", ["BGSEc"], a, b, true));
+      const nil = { t: [], cols: [], n: 0 }, [m, sw] = await Promise.all([hapi("WI_H0_MFI@0", ["BGSE"], a, b, true).catch(or_(nil)),
+        hapi("WI_H1_SWE", ["fit_flag", "Proton_V_nonlin", "Proton_VX_nonlin", "Proton_VY_nonlin", "Proton_VZ_nonlin", "Proton_W_nonlin", "Proton_Np_nonlin"], a, b, true).catch(or_(nil))]);
+      B = await orElse(m, vec(m), "WI_K0_MFI is drawn in place of WI_H0_MFI.", async () => vec(await hapi("WI_K0_MFI", ["BGSEc"], a, b, true).catch(or_(nil))));
       const ok = (x) => (x < 99990 ? x : NaN);
-      for (let i = 0; i < sw.n; i++) if (sw.cols[0][i] >= 1) rows.push([sw.t[i], ok(sw.cols[6][i]), ok(sw.cols[2][i]), ok(sw.cols[3][i]), ok(sw.cols[4][i]), ok(sw.cols[1][i]), thermalEV(ok(sw.cols[5][i]))]);
-      moved = sw.moved;
-      if (!rows.length) {
-        const k = await hapi("WI_K0_SWE", ["V_GSE", "THERMAL_SPD", "Np"], a, b, true); moved = k.moved;
-        for (let i = 0; i < k.n; i++) rows.push([k.t[i], k.cols[4][i], k.cols[0][i], k.cols[1][i], k.cols[2][i], Math.hypot(k.cols[0][i], k.cols[1][i], k.cols[2][i]), thermalEV(k.cols[3][i])]);
-      }
+      rows = await orElse(sw, rowsOf(sw, i => sw.cols[0][i] >= 1 && [sw.t[i], ok(sw.cols[6][i]), ok(sw.cols[2][i]), ok(sw.cols[3][i]), ok(sw.cols[4][i]), ok(sw.cols[1][i]), thermalEV(ok(sw.cols[5][i]))]), "WI_K0_SWE is drawn in place of WI_H1_SWE.", async () => {
+        const k = await hapi("WI_K0_SWE", ["V_GSE", "THERMAL_SPD", "Np"], a, b, true).catch(or_(nil));
+        return rowsOf(k, i => [k.t[i], k.cols[4][i], k.cols[0][i], k.cols[1][i], k.cols[2][i], Math.hypot(k.cols[0][i], k.cols[1][i], k.cols[2][i]), thermalEV(k.cols[3][i])]);
+      });
     } else {
-      const nil = { t: [], cols: [], n: 0 }, [m, fc] = await Promise.all([hapi("DSCOVR_H0_MAG", ["B1GSE"], a, b, true).catch(() => nil), hapi("DSCOVR_H1_FC", ["V_GSE", "THERMAL_SPD", "Np", "THERMAL_TEMP"], a, b, true).catch(() => nil)]);
-      B = vec(m); moved = fc.moved;
-      for (let i = 0; i < fc.n; i++) {
+      const nil = { t: [], cols: [], n: 0 }, [m, fc] = await Promise.all([hapi("DSCOVR_H0_MAG", ["B1GSE"], a, b, true).catch(or_(nil)), hapi("DSCOVR_H1_FC", ["V_GSE", "THERMAL_SPD", "Np", "THERMAL_TEMP"], a, b, true).catch(or_(nil))]);
+      const B0 = vec(m), P0 = rowsOf(fc, (i) => {
         const tK = fc.cols[5][i];
-        rows.push([fc.t[i], fc.cols[4][i], fc.cols[0][i], fc.cols[1][i], fc.cols[2][i], Math.hypot(fc.cols[0][i], fc.cols[1][i], fc.cols[2][i]), tK > 0 ? tK * KELVIN_EV : thermalEV(fc.cols[3][i])]);
-      }
+        return [fc.t[i], fc.cols[4][i], fc.cols[0][i], fc.cols[1][i], fc.cols[2][i], Math.hypot(fc.cols[0][i], fc.cols[1][i], fc.cols[2][i]), tK > 0 ? tK * KELVIN_EV : thermalEV(fc.cols[3][i])];
+      });
       // NCEI's Space Weather Portal (Helios's spot: m1m / f1m_dscovr) where CDAWeb has none: its Faraday cup runs past 2019-06
       // (read 2026-12-20: NCEI's 1-min products end 2026-06-29, CDAWeb's MAG 2026-10-23); columns in the dataset's order; quality 2 (error) dropped
       const ok = (x) => isFinite(x) && Math.abs(x) < 1e20;
-      if (!B || !B.t.length) {
-        const r = await ncei("m1m_dscovr", ["bx_gse", "by_gse", "bz_gse", "overall_quality"], a, b).catch(() => nil), keep = [];
+      B = await orElse(m, B0, "m1m_dscovr is drawn in place of DSCOVR_H0_MAG.", async () => {
+        const r = await ncei("m1m_dscovr", ["bx_gse", "by_gse", "bz_gse", "overall_quality"], a, b).catch(or_(nil)), keep = [];
         for (let i = 0; i < r.n; i++) if (r.cols[3][i] < 2 && [0, 1, 2].every(c => ok(r.cols[c][i]))) keep.push(i);
-        if (keep.length) { B = { t: Float64Array.from(keep, i => r.t[i]), x: f32(keep.map(i => r.cols[0][i])), y: f32(keep.map(i => r.cols[1][i])), z: f32(keep.map(i => r.cols[2][i])), moved: r.moved }; spot = true; }
-      }
-      if (!rows.length) {
-        const r = await ncei("f1m_dscovr", ["overall_quality", "proton_density", "proton_speed", "proton_temperature", "proton_vx_gse", "proton_vy_gse", "proton_vz_gse"], a, b).catch(() => nil);
-        for (let i = 0; i < r.n; i++) {
-          if (!(r.cols[0][i] < 2)) continue;
+        return { t: Float64Array.from(keep, i => r.t[i]), x: f32(keep.map(i => r.cols[0][i])), y: f32(keep.map(i => r.cols[1][i])), z: f32(keep.map(i => r.cols[2][i])), moved: r.moved };
+      });
+      rows = await orElse(fc, P0, "f1m_dscovr is drawn in place of DSCOVR_H1_FC.", async () => {
+        const r = await ncei("f1m_dscovr", ["overall_quality", "proton_density", "proton_speed", "proton_temperature", "proton_vx_gse", "proton_vy_gse", "proton_vz_gse"], a, b).catch(or_(nil));
+        return rowsOf(r, (i) => {
+          if (!(r.cols[0][i] < 2)) return null;
           const n = r.cols[1][i], v = r.cols[2][i], tK = r.cols[3][i], vv = [4, 5, 6].map(c => r.cols[c][i]);
-          rows.push([r.t[i], ok(n) && n > 0 ? n : NaN, ...(vv.every(ok) ? vv : [NaN, NaN, NaN]), ok(v) && v > 0 ? v : NaN, ok(tK) && tK > 0 ? tK * KELVIN_EV : NaN]);
-        }
-        if (rows.length) { spot = true; moved = r.moved; }
-      }
+          return [r.t[i], ok(n) && n > 0 ? n : NaN, ...(vv.every(ok) ? vv : [NaN, NaN, NaN]), ok(v) && v > 0 ? v : NaN, ok(tK) && tK > 0 ? tK * KELVIN_EV : NaN];
+        });
+      });
+      spot = B !== B0 || rows !== P0;
     }
     const sv = {};
     if (B) {
@@ -1323,44 +1670,52 @@
     if (rows.length) {
       const n = rows.length, col = (k) => Float32Array.from(rows, r => (isFinite(r[k]) && Math.abs(r[k]) < 1e30 && r[k] > -1e30 ? r[k] : NaN)), v = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { const x = rows[i][2 + c]; v[i * 3 + c] = isFinite(x) && Math.abs(x) < 1e30 ? x : NaN; }
-      sv.dis = set({ t: [col(0), 1], n: [col(1), 1], v: [v, 3], speed: [col(5), 1], tp: [col(6), 1] }); sv.dis.moved = moved;
+      sv.dis = set({ t: [col(0), 1], n: [col(1), 1], v: [v, 3], speed: [col(5), 1], tp: [col(6), 1] }); sv.dis.moved = rows.moved;
     }
-    track(`${name} (L1)`, Promise.resolve(sv.fgm || sv.dis ? {} : { empty: true }));
-    return { sv, bu: null, kind: "l1", label: name, empty: !sv.fgm && !sv.dis,
-             notes: `${name} at L1 via CDAWeb HAPI, live, at the spacecraft's own time (not shifted to Earth). ${key === "dscovr" ? (spot ? "Partly from NOAA/NCEI's Space Weather Portal (1-min MAG and Faraday cup), where CDAWeb has none. CDAWeb's Faraday-cup plasma stops 2019-06-27. Quality-flagged samples are dropped." : "CDAWeb's 1-s MAG and, for 2016-06 to 2019-06, its Faraday-cup plasma; NCEI's 1-min products where those stop.") : key === "ace" ? "SWE H0 plasma ends 2024-07-09; the K0 browse products cover 2017-07 onward." : "SWE H1 non-linear proton fits, K0 where they stop."}` };
+    const empty = !sv.fgm && !sv.dis;
+    if (no && empty) track(`${name} (L1)`, Promise.reject(no)).catch(() => {});   // (failed in the list, and an empty window with a note)
+    else track(`${name} (L1)`, Promise.resolve({ empty, short: !!shortNote(key) }));
+    return { sv, bu: null, kind: "l1", label: name, empty, banner: no && empty ? `No ${name} data came for this window.` : null,
+             notes: `${name} at L1 via CDAWeb HAPI, live, at the spacecraft's own time (not shifted to Earth). ${key === "dscovr" ? (spot ? `Partly from NOAA/NCEI's Space Weather Portal (1-min MAG and Faraday cup)${shortNote(key) ? "" : ", where CDAWeb has none"}. CDAWeb's Faraday-cup plasma stops 2019-06-27. Quality-flagged samples are dropped.` : "CDAWeb's 1-s MAG and, for 2016-06 to 2019-06, its Faraday-cup plasma; NCEI's 1-min products where those stop.") : key === "ace" ? "SWE H0 plasma ends 2024-07-09; the K0 browse products cover 2017-07 onward." : "SWE H1 non-linear proton fits, K0 where they stop."}` };
   }
 
   // ───────────────────────── SOLAR-1 and IMAP, the newest L1 monitors ─────────────────────────
   const SOLAR1_SINCE = Date.UTC(2026, 0, 8), IMAP_SINCE = Date.UTC(2025, 8, 26);   // SSCWeb's first positions for each
   const SWPC_J = "https://services.swpc.noaa.gov";
-  /** One of NOAA SWPC's JSON files (the polite client's queue; nothing cached across visits: the file moves by the minute). */
-  const swpcJSON = (path) => slot(async () => {
-    const r = await get(`${SWPC_J}/${path}`);
-    if (!r.ok) return [];
-    const body = await bodyOf(r); bytes += body.length; emit();
-    const j = JSON.parse(textOf(body));
-    return Array.isArray(j) ? j : [];
-  });
+  /** One of NOAA SWPC's JSON files for the window `win`, read by read(list) → its rows, the time (s after T0) first or as `t`. Nothing is kept across
+   *  visits: the file moves by the minute. Where SWPC refuses it, it is read as it last came on this one, and the window says what is missing since then. */
+  const swpcLast = new Map();
+  async function swpcFile(path, id, win, a, b, read) {
+    let failed = null;
+    try {
+      swpcLast.set(path, await slot(async () => {
+        const r = await get(`${SWPC_J}/${path}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const body = await bodyOf(r); bytes += body.length; emit();
+        const j = JSON.parse(textOf(body));
+        return Array.isArray(j) ? j : [];
+      }));
+    } catch (e) { failed = e; }
+    const rows = read(swpcLast.get(path) || []);
+    if (!failed) { cuts.delete(`${win}|${path}`); return rows; }
+    const last = rows.reduce((t, r) => Math.max(t, r.t ?? r[0]), -Infinity), from = rows.length ? T0 + last * 1000 : a;
+    const cut = { id, host: "NOAA SWPC", win, from, to: Math.min(b, Date.now()), a, b, sure: true, lost: true, view: false };
+    cuts.set(`${win}|${path}`, cut); emit();
+    if (!rows.length) throw Object.assign(failed, { cuts: [cut] });
+    return withShort(rows, [cut]);
+  }
   /** NOAA's real-time 1-minute L1 feed (json/rtsw, the last ~24 h, each row tagged with its monitor — SOLAR1, IMAP or
    *  ACE): one monitor's field and plasma in GSE over [a, b] ms, rows SWPC flags and −9999 fills left out.
-   *  Returns { B: [[t, bx, by, bz]], P: [[t, n, vx, vy, vz, |V|, T eV]] }. */
+   *  Returns { B: [[t, bx, by, bz]], P: [[t, n, vx, vy, vz, |V|, T eV]] }, and `short` where one of the two did not come. */
   async function rtswFor(source, a, b) {
-    const [mag, wind] = await Promise.all([swpcJSON("json/rtsw/rtsw_mag_1m.json"), swpcJSON("json/rtsw/rtsw_wind_1m.json")]);
     const at = (o) => (o && o.source === source && (o.overall_quality ?? 0) === 0 && typeof o.time_tag === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/.test(o.time_tag) ? Date.parse(o.time_tag + "Z") : NaN);
     const v = (x, lo, hi) => (typeof x === "number" && isFinite(x) && x > -9990 && x >= lo && x <= hi ? x : NaN);
-    const B = [], P = [];
-    for (const o of mag) {
-      const t = at(o), xyz = [v(o && o.bx_gse, -500, 500), v(o && o.by_gse, -500, 500), v(o && o.bz_gse, -500, 500)];
-      if (t >= a && t <= b && xyz.every(isFinite)) B.push([sec(t), ...xyz]);
-    }
-    for (const o of wind) {
-      const t = at(o);
-      if (!(t >= a && t <= b)) continue;
-      const tK = v(o.proton_temperature, 1, 1e8);
-      P.push([sec(t), v(o.proton_density, 0, 500), v(o.proton_vx_gse, -3000, 3000), v(o.proton_vy_gse, -3000, 3000), v(o.proton_vz_gse, -3000, 3000), v(o.proton_speed, 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]);
-    }
-    B.sort((p, q) => p[0] - q[0]); P.sort((p, q) => p[0] - q[0]);
-    return { B, P };
+    const read = (row) => (list) => { const out = []; for (const o of list) { const t = at(o), r = t >= a && t <= b && row(o); if (r) out.push([sec(t), ...r]); } return out.sort((p, q) => p[0] - q[0]); };
+    const field = (o) => { const xyz = [v(o.bx_gse, -500, 500), v(o.by_gse, -500, 500), v(o.bz_gse, -500, 500)]; return xyz.every(isFinite) && xyz; };
+    const plasma = (o) => { const tK = v(o.proton_temperature, 1, 1e8); return [v(o.proton_density, 0, 500), v(o.proton_vx_gse, -3000, 3000), v(o.proton_vy_gse, -3000, 3000), v(o.proton_vz_gse, -3000, 3000), v(o.proton_speed, 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]; };
+    const [B, P] = await Promise.all([["mag", field], ["wind", plasma]].map(([k, row]) => swpcFile(`json/rtsw/rtsw_${k}_1m.json`, `rtsw_${k}_1m`, source.toLowerCase(), a, b, read(row)).catch((e) => Object.assign([], { short: true, e }))));
+    if (B.e && P.e) throw B.e;
+    return { B, P, short: B.short || P.short };
   }
   /** An L1 window from field rows [t, bx, by, bz] and plasma rows [t, n, v1, v2, v3, |V|, T eV], as l1Window builds one. */
   function l1Sets(Bv, P) {
@@ -1389,23 +1744,24 @@
       if (Bv.length || P.length) note = "NOAA SWPC's real-time 1-minute feed (the last day), SOLAR-1's own rows: field and velocity in GSE.";
     }
     if (!Bv.length) {
-      for (const id of ["sci_mag-l3_solar1", "mag-l3_solar1"]) {           // science quality first, operational second
-        const r = await track("SOLAR-1 MAG (NOAA/NCEI)", ncei(id, ["b_gse_min_x", "b_gse_min_y", "b_gse_min_z"], a, b)).catch(() => nil);
-        for (let i = 0; i < r.n; i++) { const xyz = [0, 1, 2].map(c => r.cols[c][i]); if (xyz.every(x => isFinite(x) && Math.abs(x) < 1e4)) Bv.push([r.t[i], ...xyz]); }
-        if (Bv.length) break;
-      }
+      const mag = async (id) => {
+        const r = await track("SOLAR-1 MAG (NOAA/NCEI)", ncei(id, ["b_gse_min_x", "b_gse_min_y", "b_gse_min_z"], a, b)).catch(orNone(nil)), out = [];
+        for (let i = 0; i < r.n; i++) { const xyz = [0, 1, 2].map(c => r.cols[c][i]); if (xyz.every(x => isFinite(x) && Math.abs(x) < 1e4)) out.push([r.t[i], ...xyz]); }
+        return Object.assign(out, { short: r.short });
+      };
+      const sci = await mag("sci_mag-l3_solar1");              // science quality first, operational second
+      Bv = await orElse(sci, sci, "mag-l3_solar1 is drawn in place of sci_mag-l3_solar1.", () => mag("mag-l3_solar1"));
       if (Bv.length) note = `MAG L3 1-minute field (GSE) from NOAA/NCEI's Space Weather Portal, the mission archive (from mid-January 2026, with gaps before April). SWiPS plasma is not archived yet${P.length ? "" : ", so density, velocity and temperature appear only for the last day, from NOAA's real-time feed"}.`;
     }
     if (!Bv.length && !P.length && b > Date.now() - 7 * 864e5) {
       // columns: time, speed, density, temperature, bx, by, bz, bt, vx, vy, vz (GSM), propagated time
-      const list = await track("SWPC's propagated solar wind", swpcJSON("products/geospace/propagated-solar-wind.json")).catch(() => []);
       const v = (x, lo, hi) => { const y = +x; return isFinite(y) && y > -9990 && y >= lo && y <= hi ? y : NaN; };
-      for (const r of list.slice(1)) {
-        const t = Array.isArray(r) && typeof r[0] === "string" && /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(r[0]) ? Date.parse(r[0].replace(" ", "T").replace(/(\.\d+)?Z?$/, "Z")) : NaN;
-        if (!(t >= a && t <= b)) continue;
+      const time = (r) => (Array.isArray(r) && typeof r[0] === "string" && /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(r[0]) ? Date.parse(r[0].replace(" ", "T").replace(/(\.\d+)?Z?$/, "Z")) : NaN);
+      const list = await track("SWPC's propagated solar wind", swpcFile("products/geospace/propagated-solar-wind.json", "propagated-solar-wind", "solar1", a, b, (l) => l.slice(1).map(r => [time(r), r]).filter(([t]) => t >= a && t <= b).map(([t, r]) => [sec(t), r]))).catch(() => []);
+      for (const [t, r] of list) {
         const xyz = [v(r[4], -500, 500), v(r[5], -500, 500), v(r[6], -500, 500)], tK = v(r[3], 1, 1e8);
-        if (xyz.every(isFinite)) Bv.push([sec(t), ...xyz]);
-        P.push([sec(t), v(r[2], 0, 500), v(r[8], -3000, 3000), v(r[9], -3000, 3000), v(r[10], -3000, 3000), v(r[1], 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]);
+        if (xyz.every(isFinite)) Bv.push([t, ...xyz]);
+        P.push([t, v(r[2], 0, 500), v(r[8], -3000, 3000), v(r[9], -3000, 3000), v(r[10], -3000, 3000), v(r[1], 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]);
       }
       if (Bv.length || P.length) {
         relabel.b = { title: "B — magnetic field (GSM)" }; relabel.vi = vRows("GSM", ["X", "Y", "Z"]);
@@ -1416,7 +1772,7 @@
     return { sv, bu: null, kind: "l1", label: "SOLAR-1", relabel, empty: !sv.fgm && !sv.dis,
              banner: !sv.fgm && !sv.dis ? "No SOLAR-1 data for this moment: NOAA/NCEI's archive starts 2026-01-16, with gaps before April, and NOAA's live feeds reach back a day (1-minute) and a week (propagated)."
                : !sv.dis ? "Field only: SOLAR-1's plasma (SWiPS) is not archived yet. NOAA's real-time feed carries it for the last day." : null,
-             notes: `SOLAR-1 (formerly SWFO-L1, NOAA) at L1, at the spacecraft's own time (not shifted to Earth). ${note || "No SOLAR-1 data for this interval: NOAA/NCEI's archive starts 2026-01-16, with gaps before April, NOAA's live feeds reach back a day (1-minute) and a week (propagated), and CDAWeb carries only its position."}` };
+             notes: `SOLAR-1 (formerly SWFO-L1, NOAA) at L1, at the spacecraft's own time (not shifted to Earth). ${note || (shortNote("solar1") ? "No SOLAR-1 data came for this interval." : "") || "No SOLAR-1 data for this interval: NOAA/NCEI's archive starts 2026-01-16, with gaps before April, NOAA's live feeds reach back a day (1-minute) and a week (propagated), and CDAWeb carries only its position."}` };
   }
   // The Sun's rotation pole (IAU: RA 286.13°, Dec 63.87°, J2000) and Earth's distance from the Sun, km (Astronomical
   // Almanac, low precision).
@@ -1452,8 +1808,8 @@
     const [a, b] = window_, nil = { t: [], cols: [], n: 0 }, relabel = {}, used = [];
     let Bv = [], P = [], provisional = 0, gseV = false, ialirtPlasma = false, noaaPlasma = false;
     const [m, sw] = await Promise.all([
-      track("IMAP MAG L2", hapi("IMAP_MAG_L2_NORM-GSE", ["b_gse", "quality_flags"], a, b, true)).catch(() => nil),
-      track("IMAP SWAPI L3a protons", hapi("IMAP_SWAPI_L3A_PROTON-SW", ["proton_sw_speed_sun", "proton_sw_temperature", "proton_sw_density", "proton_sw_velocity_rtn_sun", "swp_flags"], a, b, true)).catch(() => nil),
+      track("IMAP MAG L2", hapi("IMAP_MAG_L2_NORM-GSE", ["b_gse", "quality_flags"], a, b, true)).catch(orNone(nil)),
+      track("IMAP SWAPI L3a protons", hapi("IMAP_SWAPI_L3A_PROTON-SW", ["proton_sw_speed_sun", "proton_sw_temperature", "proton_sw_density", "proton_sw_velocity_rtn_sun", "swp_flags"], a, b, true)).catch(orNone(nil)),
     ]);
     const ok = (x, lo, hi) => (isFinite(x) && x >= lo && x <= hi ? x : NaN);
     for (let i = 0; i < m.n; i++) { if (m.cols[3][i] !== 0) continue; const xyz = [0, 1, 2].map(c => m.cols[c][i]); if (xyz.every(x => isFinite(x) && Math.abs(x) < 1e4)) Bv.push([m.t[i], ...xyz]); }
@@ -1472,19 +1828,21 @@
       }
       P.push([sw.t[i], ok(sw.cols[2][i], 0, 500), g[0], g[1], g[2], ok(sw.cols[0][i], 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]);
     }
-    if (Bv.length) used.push("MAG L2 (GSE)");
-    if (P.length) used.push("SWAPI L3a proton fits (1 min)");
-    if (!Bv.length || !P.length) {
-      const [im, ip] = await Promise.all([
-        // the parts as renumbered by 2026-12-08 (Helios's IMAPData.ialirtMag / ialirtSwapi); a later renumbering is found by hapi()
-        Bv.length ? nil : track("IMAP I-ALiRT field", hapi("IMAP_IALIRT_L1_REALTIME@2", ["mag_B_GSE"], a, b, true)).catch(() => nil),
-        P.length ? nil : track("IMAP I-ALiRT SWAPI", hapi("IMAP_IALIRT_L1_REALTIME@3", ["swapi_pseudo_proton_density", "swapi_pseudo_proton_speed", "swapi_pseudo_proton_temperature"], a, b, true)).catch(() => nil),
-      ]);
-      for (let i = 0; i < im.n; i++) { const xyz = [0, 1, 2].map(c => im.cols[c][i]); if (xyz.every(x => isFinite(x) && Math.abs(x) < 1e4)) Bv.push([im.t[i], ...xyz]); }
-      for (let i = 0; i < ip.n; i++) { const tK = ok(ip.cols[2][i], 1, 1e8); P.push([ip.t[i], ok(ip.cols[0][i], 0, 500), NaN, NaN, NaN, ok(ip.cols[1][i], 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]); }
-      if (im.n) used.push("I-ALiRT field (GSE)");
-      if (ip.n) { ialirtPlasma = true; used.push("I-ALiRT SWAPI pseudo-moments (density, speed, temperature)"); }
-    }
+    // the parts as renumbered by 2026-12-08 (Helios's IMAPData.ialirtMag / ialirtSwapi); a later renumbering is found by hapi()
+    const [B0, P0] = [Bv, P];
+    [Bv, P] = await Promise.all([
+      orElse(m, B0, "The I-ALiRT field is drawn in place of IMAP_MAG_L2_NORM-GSE.", async () => {
+        const im = await track("IMAP I-ALiRT field", hapi("IMAP_IALIRT_L1_REALTIME@2", ["mag_B_GSE"], a, b, true)).catch(() => nil);
+        return Array.from(im.t, (t, i) => [t, ...[0, 1, 2].map(c => im.cols[c][i])]).filter(r => r.every(x => isFinite(x)) && r.slice(1).every(x => Math.abs(x) < 1e4));
+      }),
+      orElse(sw, P0, "I-ALiRT's SWAPI values are drawn in place of IMAP_SWAPI_L3A_PROTON-SW.", async () => {
+        const ip = await track("IMAP I-ALiRT SWAPI", hapi("IMAP_IALIRT_L1_REALTIME@3", ["swapi_pseudo_proton_density", "swapi_pseudo_proton_speed", "swapi_pseudo_proton_temperature"], a, b, true)).catch(() => nil);
+        return Array.from(ip.t, (t, i) => { const tK = ok(ip.cols[2][i], 1, 1e8); return [t, ok(ip.cols[0][i], 0, 500), NaN, NaN, NaN, ok(ip.cols[1][i], 50, 3000), isFinite(tK) ? tK * KELVIN_EV : NaN]; });
+      })]);
+    if (Bv.length && Bv === B0) used.push("MAG L2 (GSE)");
+    if (P.length && P === P0) used.push("SWAPI L3a proton fits (1 min)");
+    if (Bv !== B0) used.push("I-ALiRT field (GSE)");
+    if (P !== P0) { ialirtPlasma = true; gseV = false; provisional = 0; used.push("I-ALiRT SWAPI pseudo-moments (density, speed, temperature)"); }
     if ((!Bv.length || !P.length) && b > Date.now() - 26 * 3600e3) {
       const r = await track("IMAP, NOAA's real-time feed", rtswFor("IMAP", a, b)).catch(() => ({ B: [], P: [] }));
       if (!Bv.length && r.B.length) { Bv = r.B; used.push("NOAA's real-time field (GSE)"); }
@@ -1495,7 +1853,7 @@
     return { sv, bu: null, kind: "l1", label: "IMAP", relabel, empty: !sv.fgm && !sv.dis,
              banner: !sv.fgm && !sv.dis ? "No IMAP data for this moment yet: CDAWeb's science files run to the end of July 2026 so far, its copy of IMAP's I-ALiRT real-time stream lags a few days, and NOAA's live feed reaches back a day."
                : noaaPlasma ? "No density: NOAA's real-time density for IMAP reads about nine times SOLAR-1's, so it is not drawn." : null,
-             notes: `IMAP (NASA) at L1, at the spacecraft's own time (not shifted to Earth). ${used.length ? `From ${used.join("; ")}, via ${used.some(u => /NOAA/.test(u)) ? "CDAWeb HAPI and NOAA SWPC" : "CDAWeb HAPI"}.` : "No IMAP data for this interval: CDAWeb's science files run to the end of July 2026 so far, its copy of the I-ALiRT real-time stream lags a few days, and NOAA's live feed reaches back a day."}${gseV ? ` SWAPI publishes its velocity in RTN. It is drawn here on GSE axes (R from the Sun to IMAP${orbit ? ", from SSCWeb's position" : ", taken along the Sun–Earth line"}; T along the Sun's rotation pole × R; N = R × T), and in the Sun's frame, like the other monitors' velocities: Earth's 30 km/s orbital motion is removed, which the spacecraft-frame values would carry as about +30 km/s in Y. The speed is the Sun-frame one too.` : ""}${provisional ? ` ${provisional} of the fits used a preliminary field or a predicted ephemeris.` : ""}${sw.n ? " Fits flagged bad or failed are left out." : ""}${ialirtPlasma ? " The real-time plasma values are SWAPI's pseudo-moments from IMAP's I-ALiRT stream, not the calibrated science fits (against those, on 2026-07-15, density and temperature read about 20% high and the speed within 1%); the stream has no velocity vector." : ""}${noaaPlasma ? " NOAA's rows for IMAP carry no velocity vector, and their density is not drawn: over 24 hours on 2026-11-16 it read about nine times SOLAR-1's in the same feed, while its speed read × 1.02 and its temperature × 0.77." : ""}` };
+             notes: `IMAP (NASA) at L1, at the spacecraft's own time (not shifted to Earth). ${used.length ? `From ${used.join("; ")}, via ${used.some(u => /NOAA/.test(u)) ? "CDAWeb HAPI and NOAA SWPC" : "CDAWeb HAPI"}.` : shortNote("imap") ? "No IMAP data came for this interval." : "No IMAP data for this interval: CDAWeb's science files run to the end of July 2026 so far, its copy of the I-ALiRT real-time stream lags a few days, and NOAA's live feed reaches back a day."}${gseV ? ` SWAPI publishes its velocity in RTN. It is drawn here on GSE axes (R from the Sun to IMAP${orbit ? ", from SSCWeb's position" : ", taken along the Sun–Earth line"}; T along the Sun's rotation pole × R; N = R × T), and in the Sun's frame, like the other monitors' velocities: Earth's 30 km/s orbital motion is removed, which the spacecraft-frame values would carry as about +30 km/s in Y. The speed is the Sun-frame one too.` : ""}${provisional ? ` ${provisional} of the fits used a preliminary field or a predicted ephemeris.` : ""}${sw.n ? " Fits flagged bad or failed are left out." : ""}${ialirtPlasma ? " The real-time plasma values are SWAPI's pseudo-moments from IMAP's I-ALiRT stream, not the calibrated science fits (against those, on 2026-07-15, density and temperature read about 20% high and the speed within 1%); the stream has no velocity vector." : ""}${noaaPlasma ? " NOAA's rows for IMAP carry no velocity vector, and their density is not drawn: over 24 hours on 2026-11-16 it read about nine times SOLAR-1's in the same feed, while its speed read × 1.02 and its temperature × 0.77." : ""}` };
   }
 
   // ───────────────────────── MAVEN at Mars, and STEREO-A ahead of Earth (Helios's fetchMAVEN and fetchStereo) ─────────────────────────
@@ -1540,10 +1898,10 @@
                notes: `${MAVEN_ENDED} Its data on CDAWeb: MAG (MSO), SWIA moments, the SWEA electron spectrum and the in-situ key parameters.` };
     }
     const [mag, swi, swe, kp, eBins] = await Promise.all([
-      track("MAVEN MAG (MSO, 1 s)", hapi("MVN_MAG_L2-SUNSTATE-1SEC", ["OB_B", "POSN"], a, b, true)).catch(() => nil),
+      track("MAVEN MAG (MSO, 1 s)", hapi("MVN_MAG_L2-SUNSTATE-1SEC", ["OB_B", "POSN"], a, b, true)).catch(orNone(nil)),
       track("MAVEN SWIA moments", hapi("MVN_SWI_L2_ONBOARDSVYMOM", ["density", "velocity_mso", "temperature_mso", "quality_flag", "decom_flag"], a, b, true)).catch(() => nil),
       track("MAVEN SWEA spectra", hapi("MVN_SWE_L2_SVYSPEC", ["diff_en_fluxes"], a, b, true)).catch(() => nil),
-      track("MAVEN key parameters (LPW, STATIC, NGIMS, SEP)", hapi("MVN_INSITU_KP-4SEC", MAVEN_KP, a, b, true)).catch(() => nil),
+      track("MAVEN key parameters (LPW, STATIC, NGIMS, SEP)", hapi("MVN_INSITU_KP-4SEC", MAVEN_KP, a, b, true)).catch(orNone(nil)),
       hapiBins("MVN_SWE_L2_SVYSPEC", "diff_en_fluxes", true).catch(() => null),
     ]);
     const sv = {};
@@ -1576,13 +1934,9 @@
     // altitude: SPICE's above the areoid where the KP file has it, else |r| − 3389.5 km from MAG's MSO position (Helios)
     let areoid = false;
     {
-      const t = [], km = [];
-      for (let i = 0; i < kp.n; i++) { const x = kc(23)[i]; if (fin(x)) { t.push(kp.t[i]); km.push(x); } }
-      if (t.length) { areoid = true; sv.alt = set({ t: [f64(t), 1], km: [f32(km), 1] }); }
-      else if (mag.n) {
-        for (let i = 0; i < mag.n; i += 4) { const p = [3, 4, 5].map(k => mag.cols[k][i]); if (p.every(fin)) { t.push(mag.t[i]); km.push(Math.hypot(...p) - MARS_R_KM); } }
-        if (t.length) sv.alt = set({ t: [f64(t), 1], km: [f32(km), 1] });
-      }
+      const own = Array.from(kp.t, (t, i) => [t, kc(23)[i]]).filter(r => fin(r[1]));
+      const alt = await orElse(kp, own, "", async () => Array.from(mag.t, (t, i) => [t, i % 4 ? NaN : Math.hypot(...[3, 4, 5].map(k => mag.cols[k][i])) - MARS_R_KM]).filter(r => fin(r[1])), "MAVEN altitude");
+      if (alt.length) { areoid = alt === own; sv.alt = set({ t: [f64(alt.map(r => r[0])), 1], km: [f32(alt.map(r => r[1])), 1] }); }
     }
     if (kp.n) {
       const any = (k) => kc(k).some(x => isFinite(x));
@@ -1610,12 +1964,12 @@
       swi.n ? `Ion density, velocity (MSO) and temperature from SWIA's onboard moments, 4 s, which count every ion as a proton. They are kept where the team's quality and decommutation flags are at least 0.5${swiDropped ? `: ${swiDropped} of ${swi.n} were dropped in this window` : ""}. Each is drawn at the middle of its 4-s accumulation. They are not meaningful inside the pileup boundary, where planetary O⁺ and O₂⁺ dominate. The temperature runs high in the solar wind and the sheath, because alphas are counted as protons.` : "",
       sv.swea ? "Electron energy spectrum from SWEA, 2 s, in the spacecraft frame. Below the spacecraft potential (a few volts to +10 V in sunlight outside the ionosphere) the flux is the spacecraft's own photoelectrons." : "",
       sv.lpw ? "Electron density from LPW (in-situ key parameters, 4 s below 500 km and 8 s above), near periapsis only." : "",
-      sv.alt ? (areoid ? "Altitude above the areoid, from SPICE (in-situ key parameters)." : "Altitude as |r| − 3389.5 km from MAG's MSO position: the key parameters have no altitude in this window.") : "",
+      sv.alt ? (areoid ? "Altitude above the areoid, from SPICE (in-situ key parameters)." : `Altitude as |r| − 3389.5 km from MAG's MSO position: the key parameters ${kp.short ? "did not come" : "have no altitude in this window"}.`) : "",
       sv.kp ? "The Plot selection adds more in-situ key parameters: STATIC ion densities and temperatures, SWEA and LPW electron values, the SWIA dynamic pressure, SEP fluxes, NGIMS neutrals and the spacecraft potential." : "",
-      !mag.n && !empty ? "No MAG data in this window (MVN_MAG_L2-SUNSTATE-1SEC has gaps, for example 2024-05-10 to 12)." : ""].filter(Boolean).join(" ");
+      !mag.n && !mag.short && !empty ? "No MAG data in this window (MVN_MAG_L2-SUNSTATE-1SEC has gaps, for example 2024-05-10 to 12)." : ""].filter(Boolean).join(" ");
     const banner = empty ? "No MAVEN data for this window on CDAWeb (MAG, SWIA, SWEA and the in-situ key parameters)."
       : swi.n && swiDropped > swi.n / 2 ? `SWIA moments are kept only where the team's quality flags pass: ${swiDropped} of ${swi.n} failed in this window.`
-      : !mag.n ? "No MAG data in this window." : null;
+      : !mag.n && !mag.short ? "No MAG data in this window." : null;
     return { sv, bu: null, kind: "maven", label, relabel, empty, banner, notes };
   }
   const Sc_ = (ds, name, c, color, label) => ({ ds, name, c, color, label });
@@ -1633,6 +1987,7 @@
     const radio = async (band) => {
       const id = `STA_L3_WAV_${band}`, info = await hapiInfo(id, "PSD_SFU", true).catch(() => null);
       const p = info && (info.parameters || []).find(x => x.name === "PSD_SFU"), hz = p && p.bins && p.bins[0].centers;
+      if (!info) lost(id, a, b, new Error("its frequencies did not come"));
       if (!Array.isArray(hz) || !hz.length) return { info, set: null };
       const r = await track(`STEREO-A S/WAVES ${band}`, hapi(id, ["PSD_SFU"], a, b, true)).catch(() => nil), nc = hz.length;
       if (!r.n) return { info, set: null };
@@ -1642,7 +1997,7 @@
       return { info, set: set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nc, "radio"), nc], etab: [Float32Array.from(kHz), nc], eidx: [new Uint8Array(r.n), 1] }) };
     };
     const [m, het, hetInfo, hfr, lfr] = await Promise.all([
-      track("STEREO-A field and plasma (IMPACT, PLASTIC)", hapi("STA_L2_MAGPLASMA_1M", merged, a, b, true)).catch(() => nil),
+      track("STEREO-A field and plasma (IMPACT, PLASTIC)", hapi("STA_L2_MAGPLASMA_1M", merged, a, b, true)).catch(orNone(nil)),
       track("STEREO-A HET", hapi("STA_L1_HET", ["Electron_Flux", "Proton_Flux"], a, b, true)).catch(() => nil),
       hapiInfo("STA_L1_HET", "Electron_Flux,Proton_Flux", true).catch(() => null),
       radio("HFR"), radio("LFR"),
@@ -1675,6 +2030,7 @@
     }
     // HET: 3 electron and 11 proton channels, labeled by the bins HAPI serves; zero and fill dropped (Helios)
     const binsOf = (name) => { const p = hetInfo && (hetInfo.parameters || []).find(x => x.name === name); return (p && p.bins && p.bins[0].centers) || []; };
+    if (het.n && !hetInfo) lost("STA_L1_HET", a, b, new Error("its energies did not come"));
     const eE = binsOf("Electron_Flux"), pE = binsOf("Proton_Flux"), hetLines = [];
     if (het.n && eE.length + pE.length) {
       const k = eE.length + pE.length, f = new Float32Array(het.n * k);
@@ -1696,7 +2052,7 @@
     const ago = (d) => d && Date.parse(d + "T23:59:59Z") < a;
     let banner = null;
     if (empty) banner = `No STEREO-A data for this moment yet. CDAWeb's files run to ${[mergedStop && `${mergedStop} (field and plasma)`, hfrStop && `${hfrStop} (S/WAVES radio)`, hetStop && `${hetStop} (HET particles)`].filter(Boolean).join(", ") || "an earlier date"} so far.`;
-    else if (!sv.fgm && !sv.dis) banner = ago(mergedStop) ? `No field or plasma for this moment yet: CDAWeb's merged IMPACT and PLASTIC file runs to ${mergedStop} so far.` : "No field or plasma in this window (CDAWeb STA_L2_MAGPLASMA_1M).";
+    else if (!sv.fgm && !sv.dis && !m.short) banner = ago(mergedStop) ? `No field or plasma for this moment yet: CDAWeb's merged IMPACT and PLASTIC file runs to ${mergedStop} so far.` : "No field or plasma in this window (CDAWeb STA_L2_MAGPLASMA_1M).";
     const notes = ["STEREO-A in its orbit about the Sun, near 1 AU (the Sun rung shows where), at the spacecraft's own time (not shifted to Earth), via CDAWeb HAPI.",
       sv.fgm ? "Magnetic field in RTN coordinates, 1 minute (IMPACT MAG, merged with PLASTIC in STA_L2_MAGPLASMA_1M). RTN: R from the Sun, T along the Sun's rotation, N completing the set." : "",
       sv.dis ? `Proton density, speed and temperature from PLASTIC, 1 minute. The temperature is converted from kelvin to eV.${vecs ? " The velocity is the speed along its RTN direction cosines." : speeds ? " The file carries no flow direction for this window (none from 2020 on), so only the speed is drawn." : ""}` : "",
@@ -1743,8 +2099,8 @@
     const [m, ion, ele, uh] = await Promise.all([
       track(`${label} EMFISIS field (GSE, 4 s)`, hapiBin(`RBSP-${L}_MAGNETOMETER_4SEC-GSE_EMFISIS-L3`, ["Mag", "Magnitude", "magInvalid"], [["d", 3], ["d", 1], ["i", 1]], a, b)).catch(() => nil),
       // dataset order (HAPI error 1411 otherwise): @0 parameters 1, 4, 10, 17, 20, 23; @1 parameters 1, 2, 4, 5, 6, 7
-      track(`${label} HOPE ion moments`, hapi(`${hope}@0`, ["Tpar_p_30", "Tperp_p_30", "Ion_density", "p_T_flag", "p_Tperp_flag", "p_Dens_flag"], a, b, true)).catch(() => nil),
-      track(`${label} HOPE electron moments`, hapi(`${hope}@1`, ["Tpar_e_200", "Tperp_e_200", "Dens_e_200", "e_T_flag", "e_Tperp_flag", "e_Dens_flag"], a, b, true)).catch(() => nil),
+      track(`${label} HOPE ion moments`, hapi(`${hope}@0`, ["Tpar_p_30", "Tperp_p_30", "Ion_density", "p_T_flag", "p_Tperp_flag", "p_Dens_flag"], a, b, true)).catch(orNone(nil)),
+      track(`${label} HOPE electron moments`, hapi(`${hope}@1`, ["Tpar_e_200", "Tperp_e_200", "Dens_e_200", "e_T_flag", "e_Tperp_flag", "e_Dens_flag"], a, b, true)).catch(orNone(nil)),
       track(`${label} EMFISIS upper-hybrid density`, hapiBin(`RBSP-${L}_DENSITY_EMFISIS-L4`, ["density"], [["d", 1]], a, b)).catch(() => nil),
     ]);
     const sv = {};
@@ -1770,7 +2126,7 @@
     }
     const empty = !Object.keys(sv).length, dropped = hi.dropped + he.dropped;
     const banner = empty ? `No ${label} data for this window on CDAWeb (EMFISIS and HOPE).`
-      : !sv.dis && !sv.des ? "No HOPE moments in this window. The L3 product leaves them out where the distribution is too poorly sampled to integrate, which is common near perigee. The field and the upper-hybrid density are unaffected." : null;
+      : !sv.dis && !sv.des && !ion.short && !ele.short ? "No HOPE moments in this window. The L3 product leaves them out where the distribution is too poorly sampled to integrate, which is common near perigee. The field and the upper-hybrid density are unaffected." : null;
     const notes = [`${label} (Van Allen Probes) in the inner magnetosphere, via CDAWeb HAPI.`,
       sv.fgm ? `Magnetic field in GSE, 4 s (EMFISIS L3), read in HAPI's binary format. Samples the team flags invalid, and its −100000 nT fill, are left out${invalid ? ` (${invalid} in this window)` : ""}.` : "",
       sv.dis || sv.des ? "Densities and temperatures from ECT/HOPE (L3 moments). They are partial moments, above HOPE's published low-energy cutoffs." : "",
@@ -1965,16 +2321,16 @@
       track(label, Promise.resolve({ empty: true }));
       return { sv: {}, bu: null, kind: "geotail", label, empty: true, ended, banner: "Geotail's science ends on 2022-06-27.", notes: ended };
     }
-    let lostDef = false, lostKey = false;
+    let lostDef = false, lostKey = false; const own = [];    // own: what did not come of these two, which the banner says itself
     const [mg, cpi, lep, epi, h0] = await Promise.all([
       track("Geotail MGF field (key parameters)", hapi("GE_K0_MGF", ["IB_vector"], a, b, true)).catch(() => nil),
       // dataset order: SW_P_Den, SW_P_AVGE, SW_V[3], HP_P_Den, HP_P_AVGE, HP_V[2]
-      track("Geotail CPI plasma", hapi("GE_K0_CPI", ["SW_P_Den", "SW_P_AVGE", "SW_V", "HP_P_Den", "HP_P_AVGE", "HP_V"], a, b, true)).catch(() => { lostKey = true; return nil; }),
+      track("Geotail CPI plasma", hapi("GE_K0_CPI", ["SW_P_Den", "SW_P_AVGE", "SW_V", "HP_P_Den", "HP_P_AVGE", "HP_V"], a, b, true)).catch((e) => { lostKey = true; own.push(...(e.cuts || [])); return nil; }),
       // N0, V0[3], EA_E[32×4], EA_I[32×4], DQF, energy_e[32], energy_p[32]: columns 0, 1–3, 4–131, 132–259, 260, 261–292, 293–324
       track("Geotail LEP", hapi("GE_K0_LEP", ["N0", "V0", "EA_E", "EA_I", "DQF", "energy_e", "energy_p"], a, b, true)).catch(() => nil),
       track("Geotail EPIC", hapi("GE_K0_EPI", ["IDiffI_I", "EIntI_I"], a, b, true)).catch(() => nil),
       // SW_Vc[3], SW_T, SW_P_Den; a record is up to 110 s long and stamped at its start, so the one under way as the window opens too
-      a < GE_DEFINITIVE_END ? track("Geotail CPI plasma (definitive)", hapi("GE_H0_CPI", ["SW_Vc", "SW_T", "SW_P_Den"], a - 55e3, b, true)).catch(() => { lostDef = true; return nil; }) : nil,
+      a < GE_DEFINITIVE_END ? track("Geotail CPI plasma (definitive)", hapi("GE_H0_CPI", ["SW_Vc", "SW_T", "SW_P_Den"], a - 55e3, b, true)).catch((e) => { lostDef = true; own.push(...(e.cuts || [])); return nil; }) : nil,
     ]);
     const sv = {}, relabel = {}, pos = (x) => isFinite(x) && x > 0;
     if (mg.n) {                                               // 0.1-nT counts: the INT2 fill screened before the scaling
@@ -2078,20 +2434,22 @@
     if (sv.cpiT) relabel.geT = named("Tᵢ, scalar  (", tFrom);
     if (speeds.length) relabel.geSpeed = named("Flow speed  |V|  (", speeds);
     const empty = !Object.keys(sv).length;
-    const cpiDead = cpi.n && !hpN.length && !swN.length && !V.length && !hpVn && !N.length;
+    const cpiDead = cpi.n && !cpi.short && !hpN.length && !swN.length && !V.length && !hpVn && !N.length;
     const some = nFrom.includes(GE_DEF) || vFrom.includes(GE_DEF);
     const none = inView(ions.covered).length ? "no velocity" : "nothing";
-    const noDef = "CDAWeb did not send CPI's definitive file (GE_H0_CPI).", reads = !keyed ? null : (lostDef ? noDef : b > GE_DEFINITIVE_END ? "CPI's definitive file (GE_H0_CPI) ends on 2020-08-29."
-      : `CPI's definitive file (GE_H0_CPI) has ${some ? "gaps" : none} in this window.`) + ` ${some ? "Where it has no record, density" : "Density"} and velocity are from the key parameters. In the solar wind they can read low. The temperature can read far too high there.`;
+    const noDef = "CDAWeb did not send CPI's definitive file (GE_H0_CPI).", reads = !keyed ? null : [lostDef ? noDef : b > GE_DEFINITIVE_END ? "CPI's definitive file (GE_H0_CPI) ends on 2020-08-29."
+      : !h0.short && `CPI's definitive file (GE_H0_CPI) has ${some ? "gaps" : none} in this window.`,   // (where it broke off, the note says that after this)
+      `${!some ? "Density" : h0.short ? "Where CPI's definitive file (GE_H0_CPI) did not come, density" : "Where it has no record, density"} and velocity are from the key parameters. In the solar wind they can read low. The temperature can read far too high there.`].filter(Boolean).join(" ");
+    if (!empty) letGo(own);
     const banner = empty ? (lostDef || lostKey ? ["No Geotail data came for this window.", lostDef && noDef, blind].filter(Boolean).join(" ") : "No Geotail data for this window on CDAWeb (MGF, CPI, LEP and EPIC).")
       : cpiDead ? `CPI was not operating in this window: every sample is 0, its no-measurement marker. That is a gap, not the end of CPI, which reports plasma through 2022-06-27.${sv.lepE || sv.lepI ? " LEP's count spectra cover this window: add them under Plot selection." : ""}`
-      : !sv.dis && !sv.lep && (sv.lepE || sv.lepI) ? "No plasma moments in this window. LEP's count spectra cover it: add them under Plot selection."
+      : !sv.dis && !sv.lep && (sv.lepE || sv.lepI) ? [lostDef || lostKey || cpi.short ? "No plasma moments came for this window." : "No plasma moments in this window.", lostDef && noDef, blind, "LEP's count spectra cover it: add them under Plot selection."].filter(Boolean).join(" ")
       : [many && denial, slow, wild, heated, blind, reads].filter(Boolean).join(" ") || null;
     const notes = ["Geotail, via CDAWeb HAPI.",
       sv.fgm ? "Magnetic field in GSE, 64 s (MGF key parameters). The file holds 0.1-nT counts; they are scaled here, after its integer fill is dropped. The 3-s field ends in 2006." : "",
       // (Helios's words)
       !V.length ? (hpN.length ? "Density is CPI's hot-plasma analyzer. The velocity panel is always the solar-wind analyzer, because the hot-plasma one publishes only two components." : swN.length ? "Density is CPI's solar-wind analyzer." : "")
-        : !some ? `Velocity is CPI's solar-wind analyzer. Density is the same analyzer's where it has a velocity, as in the solar wind and the magnetosheath, and the hot-plasma analyzer's elsewhere. In the solar wind the first catches part of the beam in some records, and its density and speed read low there. CPI's definitive file ${lostDef ? "did not come" : b > GE_DEFINITIVE_END ? "ends on 2020-08-29" : `has ${none} in this window`}.`
+        : !some ? `Velocity is CPI's solar-wind analyzer. Density is the same analyzer's where it has a velocity, as in the solar wind and the magnetosheath, and the hot-plasma analyzer's elsewhere. In the solar wind the first catches part of the beam in some records, and its density and speed read low there. CPI's definitive file ${lostDef || h0.short ? "did not come" : b > GE_DEFINITIVE_END ? "ends on 2020-08-29" : `has ${none} in this window`}.`
         : nFrom.length + vFrom.length < 3 ? "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI)."
         : "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI), where that has a velocity. Elsewhere they are the key parameters', with the hot-plasma analyzer's density where there is no velocity.",
       lowSlow, denial, slow, wild, heated, warm, blind,
@@ -2103,7 +2461,7 @@
       sv.lepE || sv.lepI ? "Plot selection adds LEP's electron and ion count spectra, summed over four look directions, each record on its own energy table." : "",
       sv.epi ? "Plot selection adds EPIC/ICS ions (67 keV–1.1 MeV) and the electrons above 38 keV." : "",
       "Geotail's science ends on 2022-06-27."].filter(Boolean).join(" ");
-    return { sv, bu: null, kind: "geotail", label, relabel, empty, banner, notes };
+    return { sv, bu: null, kind: "geotail", label, relabel, empty, banner, again: lostDef || lostKey, notes };
   }
 
   // ───────────────────────── TRACERS (Helios's fetchTRACERS) ─────────────────────────
@@ -2133,13 +2491,13 @@
   /** CDAWeb's TRACERS holdings, { id: [start, end] ms }, from its REST catalog (one small request a visit). */
   function tracersCoverage() {
     const url = `${CDAS}?observatoryGroup=TRACERS`;
-    return (tsCovP = tsCovP || kept(url, () => slot(async () => {
+    return (tsCovP = tsCovP || kept(url, () => wholeOf("TRACERS catalog", () => slot(async () => {
       const r = await get(url, { headers: { Accept: "application/json" } }, 30000);
       if (!r.ok) throw new Error(`TRACERS catalog: HTTP ${r.status}`);
       return bodyOf(r);
-    }, true), (x) => x.length > 20 && x[0] === 123).then((u8) => {
+    }, true), reads), (x) => x.length > 20 && x[0] === 123 && reads(x)).then((u8) => {
       const out = {};
-      for (const d of JSON.parse(textOf(u8)).DatasetDescription || []) {
+      for (const d of jsonOf(u8).DatasetDescription || []) {
         const ti = d.TimeInterval || {}, s = Date.parse(ti.Start), e = Date.parse(ti.End);
         if (typeof d.Id === "string" && isFinite(s) && isFinite(e)) out[d.Id] = [s, e];
       }
@@ -2197,8 +2555,8 @@
       }
       return out;
     } catch (e) { console.warn("CDAS", id, e.message || e); }
-    await hapiBin(id, [v], [["d", nE * nA]], a, b, (ms, dv, o) => out.push([sec(ms), red((e, k) => dv.getFloat64(o + 8 * (e * nA + k), true))]));
-    return out;
+    const { short } = await hapiBin(id, [v], [["d", nE * nA]], a, b, (ms, dv, o) => out.push([sec(ms), red((e, k) => dv.getFloat64(o + 8 * (e * nA + k), true))]));
+    return withShort(out, short);
   }
   /** j∥ (µA/m², upward positive) from TRACERS-2's FVC ΔB, as Helios's tracersFAC: the field-velocity frame has Z along
    *  IGRF's B and Y = Z × v, so a current sheet crossed along X gives μ₀ j∥ = (1/v) dΔB_Y/dt. ΔB_Y is smoothed over 1 s
@@ -2238,24 +2596,33 @@
     const inCov = (id) => !cov[id] || (cov[id][0] <= b && cov[id][1] >= a);
     const l2 = `${SAT}_L2_ACE_DEF`, l3 = `${SAT}_L3_ACE_PITCH-ANGLE-DIST`, aci = `${SAT}_L2_ACI_IPD`, magID = "TS2_L2_MAG_BDC-16SPS";
     // the electrons: their times first (a Time-only list, ~30 bytes a record), so the flux asked for fits the budget
-    const timesOf = (id) => track(`${label} electron record times`, hapi(id, ["Time"], a, b, true)).then(r => r.t).catch(() => new Float64Array(0));
-    let useL3 = false, times = new Float64Array(0);
-    if (cov[l3] ? inCov(l3) : !Object.keys(cov).length) { times = await timesOf(l3); useL3 = times.length > 0; }
-    if (!times.length && inCov(l2)) times = await timesOf(l2);
-    const plan = tracersPlan(times, sec(AT)), eID = useL3 ? l3 : l2, eVar = useL3 ? `${sat}_l3_ace_pitch_def` : `${sat}_l2_ace_def`;
-    const info = plan.spans.length ? await hapiInfo(eID, eVar, true).catch(() => null) : null;
-    const ip = info && (info.parameters || []).find(p => p.name === eVar), bins = ip && ip.bins;
-    const served = bins && bins[0] && Array.isArray(bins[0].centers) && bins[0].centers.length === 49 ? bins[0].centers : TS_ACE_E[N].slice().reverse();
-    const nA = useL3 ? 18 : 21, pa = useL3 ? (bins && bins[1] && bins[1].centers && bins[1].centers.length === 18 ? bins[1].centers : Array.from({ length: 18 }, (_, k) => 5 + 10 * k)) : null;
-    const w = pa ? pa.map(x => Math.sin(x * DEG)) : new Array(nA).fill(1);   // L3: the pitch-angle bins' solid angle
-    const eRed = (get) => {                                    // the omni spectrum, ascending (the product is served high → low)
-      const out = new Float32Array(49).fill(NaN);
-      for (let e = 0; e < 49; e++) {
-        let s = 0, ws = 0;
-        for (let k = 0; k < nA; k++) { const x = get(e, k); if (x >= 0 && x < 1e20) { s += x * w[k]; ws += w[k]; } }
-        if (ws > 0) out[48 - e] = s / ws;
-      }
-      return out;
+    let noTrack = false;                                    // SSCWeb did not answer with the position that the current needs
+    let no3 = null;                                         // what did not come of L3: L2 is asked for where its list has nothing
+    const nilR = { t: new Float64Array(0), cols: [], n: 0 };
+    const product = async (id) => {
+      const L3 = id === l3, v = L3 ? `${sat}_l3_ace_pitch_def` : `${sat}_l2_ace_def`;
+      const list = await track(`${label} electron record times`, hapi(id, ["Time"], a, b, true).then(r => (no3 ? withShort({ ...r }, no3) : r))).catch(orNone(nilR)), plan = tracersPlan(list.t, sec(AT));
+      const info = plan.spans.length ? await hapiInfo(id, v, true).catch(() => null) : null, ip = info && (info.parameters || []).find(p => p.name === v), bins = ip && ip.bins;
+      const served = bins && bins[0] && Array.isArray(bins[0].centers) && bins[0].centers.length === 49 ? bins[0].centers : TS_ACE_E[N].slice().reverse();
+      const nA = L3 ? 18 : 21, pa = L3 ? (bins && bins[1] && bins[1].centers && bins[1].centers.length === 18 ? bins[1].centers : Array.from({ length: 18 }, (_, k) => 5 + 10 * k)) : null;
+      const w = pa ? pa.map(x => Math.sin(x * DEG)) : new Array(nA).fill(1);   // L3: the pitch-angle bins' solid angle
+      const eRed = (get) => {                                  // the omni spectrum, ascending (the product is served high → low)
+        const out = new Float32Array(49).fill(NaN);
+        for (let e = 0; e < 49; e++) {
+          let s = 0, ws = 0;
+          for (let k = 0; k < nA; k++) { const x = get(e, k); if (x >= 0 && x < 1e20) { s += x * w[k]; ws += w[k]; } }
+          if (ws > 0) out[48 - e] = s / ws;
+        }
+        return out;
+      };
+      const parts = !plan.spans.length ? [] : await track(`${label} ACE electrons${L3 ? " (L3)" : ""}`, Promise.all(plan.spans.map(([s0, s1]) => tsFlux(id, v, 49, nA, s0 - 1, s1 + 1, eRed).catch((e) => { if (e.cuts && plan.spans.length > 1) return orNone([])(e); throw e; })))).catch(orNone([]));
+      const rows = [].concat(...parts), short = [list, parts, ...parts].flatMap(x => x.short || []);
+      if (L3 && short.length) no3 = short;
+      return { L3, listed: list.t.length, left: plan.left, served, rows, t: rows.map(r => r[0]), short: short.length ? short : null };
+    };
+    const electrons = async () => {
+      const e3 = (cov[l3] ? inCov(l3) : !Object.keys(cov).length) ? await product(l3) : null, id = `${label} electrons`;
+      return orElse(e3, e3, `${l2} is drawn in place of ${l3}.`, () => (inCov(l2) && !(e3 && e3.listed && !stood.has(id)) ? product(l2) : null), id);
     };
     const ionE = TS_ACI_E[N], ionKeep = ionE.map((e, j) => j).filter(j => ionE[j] >= TS_ION_FLOOR);
     const iRed = (get) => Float32Array.from(ionKeep, (e) => {   // ACI is served low → high, anode fastest
@@ -2263,15 +2630,15 @@
       for (let k = 0; k < 16; k++) { const x = get(e, k); if (x >= 0 && x < 1e30) { s += x; m++; } }
       return m ? s / m : NaN;
     });
-    const MAGv = ["ts2_l2_mag_16sps_fac_deltab", "ts2_l2_mag_16sps_fvc_deltab"], nilR = { t: new Float64Array(0), cols: [], n: 0 };
-    const [eParts, ions, mag, track_] = await Promise.all([
-      track(`${label} ACE electrons${useL3 ? " (L3)" : ""}`, Promise.all(plan.spans.map(([s0, s1]) => tsFlux(eID, eVar, 49, nA, s0 - 1, s1 + 1, eRed)))).catch(() => []),
+    const MAGv = ["ts2_l2_mag_16sps_fac_deltab", "ts2_l2_mag_16sps_fvc_deltab"];
+    const [E, ions, mag, track_] = await Promise.all([
+      electrons(),
       inCov(aci) ? track(`${label} ACI ions`, tsFlux(aci, `${sat}_l2_aci_tscs_def`, 47, 16, a, b, iRed)).catch(() => []) : [],
       N === 2 && inCov(magID) ? track("TRACERS-2 magnetometer (ΔB FAC, FVC)", (async () => {
         try { return await cdasRows(magID, MAGv, a, b); } catch (e) { console.warn("CDAS", magID, e.message || e); }
         return hapiBin(`${magID}@0`, MAGv, [["d", 3], ["d", 3]], a, b);
       })()).catch(() => nilR) : nilR,
-      N === 2 ? ssc(["tracers2"], a - 120e3, b + 120e3).then(o => o.tracers2 || null).catch(() => null) : null,
+      N === 2 ? ssc(["tracers2"], a - 120e3, b + 120e3).then(o => o.tracers2 || null).catch(() => { noTrack = true; return null; }) : null,
     ]);
     const sv = {}, spec = (rows, energies, sp) => {
       rows.sort((p, q) => p[0] - q[0]);
@@ -2280,10 +2647,11 @@
       if (!flux.some(isFinite)) return null;
       return set({ t: [Float64Array.from(rows, r => r[0]), 1], spec: [spec8(flux, n, nc, sp), nc], etab: [Float32Array.from(energies), nc], eidx: [new Uint8Array(n), 1] });
     };
-    const eRows = [].concat(...eParts);
-    if (eRows.length) { const S = spec(eRows, served.slice().reverse(), "des"); if (S) { S.fillGaps = true; sv.esp = S; } }
+    if (E && E.rows.length) { const S = spec(E.rows, E.served.slice().reverse(), "des"); if (S) { S.fillGaps = true; sv.esp = S; } }
     if (ions.length) { const S = spec(ions, ionKeep.map(j => ionE[j]), "dis"); if (S) { S.fillGaps = true; sv.isp = S; } }
     let jNote = "";
+    if (cuts.delete("TS2 track") || (mag.n && noTrack)) emit();
+    if (mag.n && noTrack) cuts.set("TS2 track", { id: "TS2_TRACK", from: a, to: b, a, b, view: false, say: "SSCWeb did not send TRACERS-2's position. The current j∥ is not drawn without it." });
     if (mag.n) {
       sv.tsb = set({ t: [f64(mag.t), 1], fac: [stack(mag.cols, 0, 3), 3] });
       // the hemisphere: the sign of SSCWeb's position along the dipole axis (SM z); the speed: the median along the track
@@ -2310,13 +2678,13 @@
     if (empty) {
       const archived = cov[l2] && cov[l2][0] <= b && cov[l2][1] >= a;
       banner = archived ? `${label} recorded nothing in these four hours. Away from its regions of interest it often stops sampling.`
-        : `No ${label} data for this moment on CDAWeb. ${[range(l2) && `Its electrons run ${range(l2)}`, range(aci) && `its ions ${range(aci)}`, N === 2 && range(magID) && `its magnetometer ${range(magID)}`].filter(Boolean).join(", ")}.`;
-    } else if (plan.left.length) {
-      const passes = plan.left.map(([s0, s1]) => (fmt(s0) === fmt(s1) ? fmt(s0) : `${fmt(s0)}–${fmt(s1)}`)).join(", ");
+        : `No ${label} data for this moment on CDAWeb.${Object.keys(cov).length ? " " : ""}${[range(l2) && `Its electrons run ${range(l2)}`, range(aci) && `its ions ${range(aci)}`, N === 2 && range(magID) && `its magnetometer ${range(magID)}`].filter(Boolean).join(", ")}${Object.keys(cov).length ? "." : ""}`;
+    } else if (E && E.left.length) {
+      const passes = E.left.map(([s0, s1]) => (fmt(s0) === fmt(s1) ? fmt(s0) : `${fmt(s0)}–${fmt(s1)}`)).join(", ");
       banner = `Electrons: not loaded for ${passes} UT, to keep the download small. These are 20-per-second passes. To see one, open Helios Live at a time inside it.`;
     }
     const notes = [`${label} in its ~590 km polar orbit, via CDAWeb: CDF subsets, or HAPI's binary format where a subset fails. HAPI's text output prints TRACERS's values through broken CDF formats.`,
-      sv.esp ? (useL3 ? "Electrons (ACE): the L3 pitch-angle product, averaged over pitch angle with each bin's solid angle as weight." : "Electrons (ACE): L2, averaged over its 21 look directions. The L3 pitch-angle product does not cover this window.") : "",
+      sv.esp ? (E.L3 ? "Electrons (ACE): the L3 pitch-angle product, averaged over pitch angle with each bin's solid angle as weight." : `Electrons (ACE): L2, averaged over its 21 look directions. The L3 pitch-angle product ${no3 ? "did not come" : "does not cover this window"}.`) : "",
       sv.isp ? "Ions (ACI): CDAWeb's v1, averaged over its 16 look directions, from 40 eV up. The channels below carry a hot, spin-modulated floor." : "",
       `CDAWeb's ions end on ${(cov[aci] ? iso(cov[aci][1]) : N === 1 ? "2025-12-31" : "2026-02-27").slice(0, 10)}. Helios reads later ions, and the ions' pitch angles, from the University of Iowa's TRACERS portal. That portal does not accept requests from a web page.`,
       sv.tsb ? "ΔB FAC: TRACERS-2's UCLA fluxgate (preliminary), the IGRF field removed, in field-aligned axes, 16 samples a second." : "",
@@ -2492,7 +2860,7 @@
       return { sv: {}, bu: null, kind: "messenger", label, empty: true, ended, banner: ended.split(". ")[0] + ".", notes: ended };
     }
     const [mag, pos, ntp, spec] = await Promise.all([
-      track("MESSENGER MAG (MSO, 1 s)", amda("mes-mag-orb01", "mes_b_orbmso1s", a, b)).catch(() => nil),
+      track("MESSENGER MAG (MSO, 1 s)", amda("mes-mag-orb01", "mes_b_orbmso1s", a, b)).catch(orNone(nil)),
       track("MESSENGER position (MSO)", amda("mes-orb-orb", "mes_xyz_orbmso", a, b)).catch(() => nil),
       track("MESSENGER FIPS proton moments", amda("mess-fips-ntp", "", a, b)).catch(() => nil),
       track("MESSENGER FIPS H⁺ spectra", amda("mess-fips-espec", "mes_fips_spec_h", a, b)).catch(() => nil),
@@ -2528,7 +2896,7 @@
       if (t.length) sv.alt = set({ t: [f64(t), 1], km: [f32(km), 1] });
     }
     const empty = !Object.keys(sv).length;
-    const banner = empty ? "No MESSENGER data for this window on AMDA (MAG, FIPS and the trajectory)." : !mag.n ? "No MAG data in this window: the PDS record has gaps where MAG was off." : null;
+    const banner = empty ? "No MESSENGER data for this window on AMDA (MAG, FIPS and the trajectory)." : !mag.n && !mag.short ? "No MAG data in this window: the PDS record has gaps where MAG was off." : null;
     const notes = ["MESSENGER in orbit about Mercury, at the spacecraft's own time, from the NASA PDS (MAG doi:10.17189/1522383; FIPS derived products doi:10.17189/1523000) through CDPP/AMDA.",
       sv.fgm ? "Magnetic field in MSO coordinates, the MAG team's 1-s average (MAG RDR). MSO: +X toward the Sun, +Z north of Mercury's orbit. MSM is MSO moved 479 km north." : "",
       sv.fips ? "FIPS H⁺ spectrum: differential flux per keV, 46 eV to 13.6 keV per charge, one scan every 10 s or so in the magnetosphere and every 60 s outside. Blank is no counts." : "",
@@ -2601,43 +2969,27 @@
   const LATIS = "https://lasp.colorado.edu/space-weather-portal/latis/dap";
   /** One LaTiS dataset over [a, b] as rows of numbers (time first, s after T0); fill (≤ −99999) as NaN. */
   function latis(ds, a, b) {
-    const t0 = iso(a).slice(0, 19), t1 = iso(b).slice(0, 19);
-    const url = `${LATIS}/${ds}.csv?time%3E=${t0}&time%3C=${t1}&format_time(yyyy-MM-dd%27T%27HH:mm:ss%27Z%27)`;
-    return kept(url, () => slot(async () => {
-      const r = await get(url);
-      if (!r.ok) return null;
-      const body = await bodyOf(r); bytes += body.length; emit();
-      return body;
-    }, true), (u8) => u8.length > 40 && u8[0] !== 123 && u8[0] !== 60).then((u8) => {   // rows, not a JSON or HTML error
+    const t1 = iso(b).slice(0, 19), from = (t) => `${LATIS}/${ds}.csv?time%3E=${iso(t).slice(0, 19)}&time%3C=${t1}&format_time(yyyy-MM-dd%27T%27HH:mm:ss%27Z%27)`;
+    return records({ id: ds, host: "LASP", url: from(a), key: ds, a, b, format: CSV, follow: from, first: true,
+                     keep: (u8) => u8.length > 40 && u8[0] !== 123 && u8[0] !== 60 }).then(({ u8, short }) => {   // rows, not a JSON or HTML error
       if (!u8) return [];
       const text = textOf(u8);
-      return text.split("\n").slice(1).filter(Boolean).map(ln => {
+      return withShort(text.split("\n").slice(1).filter(Boolean).map(ln => {
         const f = ln.split(",");
         return [sec(Date.parse(f[0])), ...f.slice(1).map(x => { const v = parseFloat(x); return isFinite(v) && v > -99999 && Math.abs(v) < 1e30 ? v : NaN; })];
-      }).filter(r => isFinite(r[0]));
+      }).filter(r => isFinite(r[0])), short);
     });
   }
   // SWPC's own GOES JSON (services.swpc.noaa.gov, the last 7 days, 5-min differential and 1-min X-ray records): the
   // smallest product that reaches back to `a`. Each record names the satellite that served it.
-  const SWPC_GOES = "https://services.swpc.noaa.gov/json/goes";
-  async function swpcGoes(feed, product, a, b) {
+  async function swpcGoes(feed, product, a, b, win) {
     const back = Date.now() - a, len = back <= 6 * 3600e3 ? "6-hour" : back <= 864e5 ? "1-day" : back <= 3 * 864e5 ? "3-day" : "7-day";
-    const url = `${SWPC_GOES}/${feed}/${product}-${len}.json`;
-    const list = await slot(async () => {
-      const r = await get(url);
-      if (!r.ok) return [];
-      const body = await bodyOf(r); bytes += body.length; emit();
-      const j = JSON.parse(textOf(body));
-      return Array.isArray(j) ? j : [];
-    });
-    const out = [];
-    for (const o of list) {
+    return swpcFile(`json/goes/${feed}/${product}-${len}.json`, `GOES ${feed} ${product}`, win, a, b, (list) => { const out = []; for (const o of list) {
       if (!o || typeof o.time_tag !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?$/.test(o.time_tag)) continue;
       const ms = Date.parse(o.time_tag.endsWith("Z") ? o.time_tag : o.time_tag + "Z"), f = o.flux == null || o.flux === "" ? NaN : +o.flux, sat = +o.satellite;
       if (!(ms >= a && ms <= b) || !((/keV/.test(o.energy) ? f >= 0 : f > 0) && f < 1e12) || typeof o.energy !== "string" || !/^[\d.\- ]+(keV|nm)$/.test(o.energy)) continue;
       out.push({ t: sec(ms), e: o.energy, f, sat: Number.isInteger(sat) && sat > 0 && sat < 40 ? sat : null });
-    }
-    return out;
+    } return out; });
   }
   /** SWPC records → one record set of every energy band (ascending), and the satellite that served most of them. */
   function swpcBands(recs) {
@@ -2654,21 +3006,25 @@
    *  particle fluxes from that feed (they exist only per feed); the named satellite's XRS; and, where the window reaches
    *  the last 8 days, SWPC's differential proton and electron fluxes (no archive serves them). Where the named
    *  satellite's L2 X-ray file has not arrived yet (it lags the present), SWPC's real-time X-rays from that satellite. */
+  // LaTiS answers a request for the L2 field with an error where it has none, as where it is out of order (HTTP 500, seen 2026-12-26 for
+  // 2018, 2024 and the present). After its last month an error is no lack of data: the feed is what there is.
+  const GOES_L2_END = Date.UTC(2025, 4, 1);
   async function goesWindow(key) {
     const sat = key.slice(1), [a, b] = window_, feed = sat === "18" ? "goess" : "goesp", feedName = feed === "goess" ? "SWPC secondary feed" : "SWPC primary feed";
     const pf = feed === "goess" ? "secondary" : "primary", recent = b > Date.now() - 8 * 864e5;
     const [own, part, xrs, dpro, dele] = await Promise.all([
-      sat === "19" ? Promise.resolve([]) : track(`GOES-${sat} magnetometer (NOAA L2)`, latis(`noaa_goes${sat}_magn_1m`, a, b)),
-      track(`GOES ${pf} feed particles`, latis(`${feed}_part_flux_P5M`, a, b)),
-      track(`GOES-${sat} X-rays (XRS)`, latis(`noaa_goes${sat}_xrs_1m`, a, b)),
-      recent ? track(`GOES ${pf} differential protons (SWPC)`, swpcGoes(pf, "differential-protons", a, b)).catch(() => []) : [],
-      recent ? track(`GOES ${pf} differential electrons (SWPC)`, swpcGoes(pf, "differential-electrons", a, b)).catch(() => []) : [],
+      sat === "19" ? Promise.resolve([]) : track(`GOES-${sat} magnetometer (NOAA L2)`, latis(`noaa_goes${sat}_magn_1m`, a, b).catch((e) => {
+        if (a < GOES_L2_END) throw e;
+        letGo(e.cuts || []); return Object.assign([], { empty: true });
+      })).catch(orNone([])),
+      track(`GOES ${pf} feed particles`, latis(`${feed}_part_flux_P5M`, a, b)).catch(() => []),
+      track(`GOES-${sat} X-rays (XRS)`, latis(`noaa_goes${sat}_xrs_1m`, a, b)).catch(orNone([])),
+      recent ? track(`GOES ${pf} differential protons (SWPC)`, swpcGoes(pf, "differential-protons", a, b, key)).catch(() => []) : [],
+      recent ? track(`GOES ${pf} differential electrons (SWPC)`, swpcGoes(pf, "differential-electrons", a, b, key)).catch(() => []) : [],
     ]);
-    let rows = own.filter(r => [1, 2, 3].every(c => Math.abs(r[c]) < 9000)), fromFeed = false;
-    if (!rows.length) {
-      rows = (await track(`GOES ${feed === "goess" ? "secondary" : "primary"} feed magnetometer`, latis(`${feed}_mag_p1m`, a, b))).map(r => [r[0], r[1], r[2], r[3], NaN, NaN, NaN, r[4]]);
-      fromFeed = rows.length > 0;
-    }
+    const mine = own.filter(r => [1, 2, 3].every(c => Math.abs(r[c]) < 9000));
+    const rows = await orElse(own, mine, `${feed}_mag_p1m is drawn in place of noaa_goes${sat}_magn_1m.`, async () =>
+      (await track(`GOES ${feed === "goess" ? "secondary" : "primary"} feed magnetometer`, latis(`${feed}_mag_p1m`, a, b)).catch(() => [])).map(r => [r[0], r[1], r[2], r[3], NaN, NaN, NaN, r[4]])), fromFeed = rows !== mine;
     const sv = {};
     if (rows.length) {
       const n = rows.length, b4 = new Float32Array(n * 4);
@@ -2687,26 +3043,29 @@
     const PL = { 1: ">1", 2: ">5", 3: ">10", 4: ">30", 5: ">50", 10: ">60", 6: ">100", 11: ">500" }, EL = { 7: ">0.8", 8: ">2", 9: ">4" };
     if (P) sv.gpro = P.set;
     if (E) sv.gele = E.set;
+    let ownX = null;
     if (xrs.length) {
       const n = xrs.length, f = new Float32Array(n * 2);
       // long (1–8 Å) and short (0.5–4 Å): the quality-masked columns, or the raw value where its flag is 0 (Helios)
       const pick = (raw, flag, masked) => (masked > 0 ? masked : flag === 0 && raw > 0 ? raw : NaN);
       xrs.forEach((r, i) => { f[i * 2] = pick(r[2], r[4], r[6]); f[i * 2 + 1] = pick(r[1], r[3], r[5]); });
-      sv.gxrs = set({ t: [Float32Array.from(xrs, r => r[0]), 1], f: [f, 2] });
+      ownX = set({ t: [Float32Array.from(xrs, r => r[0]), 1], f: [f, 2] });
     }
     // no L2 X-rays (the file lags the present): SWPC's real-time X-rays, from whichever of its feeds is this satellite
-    let xFeed = null;
-    if (!sv.gxrs && recent) {
+    let xFeed = null, other = [];                            // (other: the feed asked first, where it did not come: this satellite is on one of the two)
+    const X = !recent ? ownX : await orElse(xrs, ownX, `NOAA SWPC's real-time X-rays are drawn in place of noaa_goes${sat}_xrs_1m.`, async () => {
       for (const f2 of ["primary", "secondary"]) {
-        const recs = (await track(`GOES ${f2} X-rays (SWPC)`, swpcGoes(f2, "xrays", a, b)).catch(() => [])).filter(r => String(r.sat) === sat);
+        const recs = (await track(`GOES ${f2} X-rays (SWPC)`, swpcGoes(f2, "xrays", a, b, key)).catch((e) => { other.push(...(e.cuts || [])); return []; })).filter(r => String(r.sat) === sat);
         if (!recs.length) continue;
         const byT = new Map();
         for (const r of recs) { const k = r.e === "0.1-0.8nm" ? 0 : r.e === "0.05-0.4nm" ? 1 : -1; if (k < 0) continue; (byT.get(r.t) || byT.set(r.t, [NaN, NaN]).get(r.t))[k] = r.f; }
         const ts = [...byT.keys()].sort((p, q) => p - q), f = new Float32Array(ts.length * 2);
         ts.forEach((t, i) => { const v = byT.get(t); f[i * 2] = v[0]; f[i * 2 + 1] = v[1]; });
-        if (ts.length) { sv.gxrs = set({ t: [Float32Array.from(ts), 1], f: [f, 2] }); xFeed = f2; break; }
+        if (ts.length) { xFeed = f2; letGo(other); return set({ t: [Float32Array.from(ts), 1], f: [f, 2] }); }
       }
-    }
+    });
+    if (X) sv.gxrs = X;
+    if (X === ownX) xFeed = null;
     const DP = swpcBands(dpro), DE = swpcBands(dele);
     if (DP) sv.gdpro = DP.set;
     if (DE) sv.gdele = DE.set;
@@ -2845,10 +3204,14 @@
   /** The .cef files in a product delivery (a .tgz). */
   async function csaFiles(dataset, a, b) {
     const url = `${CSA}?RETRIEVAL_TYPE=product&DATASET_ID=${dataset}&START_DATE=${iso(a)}&END_DATE=${iso(b)}&DELIVERY_FORMAT=CEF&DELIVERY_INTERVAL=ALL`;
-    const gz = await kept(url, () => slot(async () => { const r = await get(url, undefined, 90000); if (!r.ok) throw new Error(`CSA ${r.status}`); const body = await bodyOf(r); bytes += body.length; emit(); return body; }, true),
-                          (u8) => u8.length > 2 && u8[0] === 0x1f);
+    // (a gzip stream that broke off does not inflate: it is asked for once more, and a kept one that does not is thrown away)
+    let tar = null, of = null;
+    const inflates = (u8) => u8[0] !== 0x1f || of === u8 || gunzip(u8).then((t) => { tar = t; of = u8; return true; }, () => false);
+    const gz = await kept(url, () => wholeOf(`CSA ${dataset}`, () => slot(async () => { const r = await get(url, undefined, 90000); if (!r.ok) throw Object.assign(new Error(`CSA ${r.status}`), { told: r.status === 404 }); const body = await bodyOf(r); bytes += body.length; emit(); return body; }, true), inflates),
+                          (u8) => u8.length > 2 && u8[0] === 0x1f && inflates(u8)).catch((e) => { if (!e.told) lost(dataset, a, b, e, "ESA"); throw e; });
+    cuts.delete(`${dataset}|${a}`);
     if (gz[0] !== 0x1f) return [];                           // not gzip: no data for the interval
-    const tar = await gunzip(gz);
+    if (of !== gz) tar = await gunzip(gz);
     const files = [], dec = new TextDecoder(), str = (x, y) => dec.decode(tar.subarray(x, y)).replace(/\0[\s\S]*$/, "");
     let longName = null;
     for (let o = 0; o + 512 <= tar.length;) {                // ustar: a 512-byte header, the file, padding to 512
@@ -3002,17 +3365,19 @@
 
   // ───────────────────────── SSCWeb ─────────────────────────
   const stamp = (ms) => iso(ms).replace(/[-:]/g, "");
-  /** Positions (GSE, R_E) of several observatories over [a, b]: { id: { t (s after T0), p } }. P: { signal }, as in hapi(). */
+  /** Positions (GSE, R_E) of several observatories over [a, b]: { id: { t (s after T0), p } }. P: { signal, add(n bytes) }, as in hapi(). */
   async function ssc(ids, a, b, P = null) {
     await relay;
     const url = `${SSC}/locations/${ids.join(",")}/${stamp(a)},${stamp(b)}/gse/`;
-    const text = textOf(await kept(url, async () => {
-      const r = await get(url, { headers: { Accept: "application/json" }, ...(P && P.signal ? { signal: P.signal } : {}) });
+    // (SSCWeb's answers come gzipped and in chunks, without a length: a browser takes one that breaks off for a whole one, as CDAWeb's. JSON says it.)
+    const got = await kept(url, () => wholeOf("SSCWeb", async () => {
+      const r = await get(url, { headers: { Accept: "application/json" }, ...(P && P.signal ? { signal: P.signal } : {}) }, 45000, P && P.add);
       if (!r.ok) throw new Error(`SSCWeb: HTTP ${r.status}`);
       const body = await bodyOf(r); bytes += body.length; emit();
+      if (!body.length || body[0] === 60) throw new Error("SSCWeb: no answer, or a page in its place");   // (not asked for again at once, as one that broke off is)
       return body;
-    }, (u8) => { try { return u8.length > 400 && u8[0] === 91 && !!JSON.parse(textOf(u8)); } catch (e) { return false; } }));   // a JSON array with data in it, and all of it: a browser takes an answer that breaks off for a whole one
-    const res = JSON.parse(text)[1].Result[1], out = {};
+    }, reads), (u8) => u8.length > 400 && u8[0] === 91 && reads(u8));   // a JSON array with data in it
+    const res = jsonOf(got)[1].Result[1], out = {};
     for (const it of (res.Data && res.Data[1]) || []) {
       const s = it[1], c = s.Coordinates[1][0][1], X = c.X[1], Y = c.Y[1], Z = c.Z[1], T = s.Time[1], o = out[s.Id] = { t: [], p: [] };
       T.forEach((x, i) => {                                  // (a missing value is -1e31 there, and none of these craft goes 1e7 km from the Earth)
@@ -3026,8 +3391,8 @@
   // THEMIS A/D/E on Nov 10), so a recent moment drew none of them (user report: ARTEMIS missing on 2026-11-12). As
   // Helios's FleetClient: the definitive file where it spans the window, SSCWeb's predicted one where it does not.
   const SSC_PRED = { themisa: "themisapred", themisd: "themisdpred", themise: "themisepred", artemisp1: "artemisp1pred", artemisp2: "artemisp2pred" };
-  async function sscBest(ids, a, b) {
-    const got = await ssc(ids.concat(ids.filter(id => SSC_PRED[id]).map(id => SSC_PRED[id])), a, b), out = {};
+  async function sscBest(ids, a, b, P = null) {
+    const got = await ssc(ids.concat(ids.filter(id => SSC_PRED[id]).map(id => SSC_PRED[id])), a, b, P), out = {};
     const spans = (o) => o && o.t.length && o.t[0] <= sec(a) + 900 && o.t[o.t.length - 1] >= sec(b) - 900;
     for (const id of ids) {
       const d = got[id], pr = SSC_PRED[id] && got[SSC_PRED[id]];
@@ -3073,29 +3438,42 @@
   }
 
   // ───────────────────────── the scene ─────────────────────────
-  const SSC_WAIT = 8e3;                                     // how long the view waits for SSCWeb's MMS where MEC has the moment itself (a silent SSCWeb held it for 190 s)
-  let mecP = null, mec1P = null;                           // (mec1P: MMS1's own MEC, the first of mec()'s four)
-  /** MMS1's MEC for ±43 h (the track, the frames, Kp and the dipole tilt) and MMS2–4's positions for the formation. */
+  let mecP = null, mec1P = null, mecS = null;              // (mec1P: MMS1's own MEC, the first of mec()'s four; mecS: SSCWeb's, where they were asked for)
+  let mecHas = null, mecSoon = null;                        // what MEC has of the moment while SSCWeb is asked for the whole time bar, and who is to be told of it
+  const mecRest = {}, MEC1 = "MMS ephemeris (MEC)", MEC234 = "MMS2–4 positions (MEC)", MMS_SSC = "MMS positions (SSCWeb) and computed frames";   // (mecRest: MMS2–4's by number)
+  /** MMS1's MEC for ±43 h (the track, the frames, Kp and the dipole tilt) and MMS2–4's positions for the formation. Asked again (mecP = null), what came whole is kept. */
   function mec() {
     if (mecP) return mecP;
     const a = AT - 43 * 3600e3, b = AT + 43 * 3600e3, k0 = T0 + KEEP[0] * 1000, k1 = T0 + KEEP[1] * 1000;
-    const none = { t: new Float64Array(0), cols: [], n: 0, empty: true };
+    const none = { t: new Float64Array(0), cols: [], n: 0, empty: true }, lost = { t: none.t, cols: [], n: 0, lost: true };
+    const fromSSC = () => (mecS = mecS || mecFromSSC(a, b, k0, k1).then((x) => { if (x[0].lost) mecS = null; return x; }));   // (a failure is not remembered)
     // before MMS (Helios's pre-MMS epochs, 2026-10-15): nothing is asked of MMS's archives; the frames are worked out
     // here, and the view opens with the other missions and the planets
     if (AT < MMS_SINCE) return (mecP = Promise.resolve(framesOnly(a, b)));
-    if (NOW) return (mecP = mecFromSSC(a, b, k0, k1));      // the present: MEC's files are weeks away, so not asked
-    mec1P = track("MMS ephemeris (MEC)", opening((P) => hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
+    if (NOW) return (mecP = fromSSC());                     // the present: MEC's files are weeks away, so not asked
+    if (!mec1P || failed(MEC1)) mec1P = track(MEC1, opening((P) => hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
       "mms1_mec_quat_eci_to_geo", "mms1_mec_quat_eci_to_sm", "mms1_mec_r_gse", "mms1_mec_quat_eci_to_gse"], a, b, 4, undefined, P))
-      .then(r => (r.n ? placed(mecCols(whole(r, 17)), [0, 1, 2, ...Array.from({ length: 12 }, (_, i) => 5 + i)]) : none))
+      .then(r => (r.n ? placed(mecCols(whole(r, 17)), [0, 1, 2, ...Array.from({ length: 12 }, (_, i) => 5 + i)]) : withShort({ ...none }, r.short)))
       .then(r => (rowAt(r.t, HALF, 90) < 0 ? Object.assign(r, { empty: true }) : r))).catch(() => none);   // (rows, but none for this moment: "no data")
-    const rest = [2, 3, 4].map(n => opening((P) => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], k0, k1, undefined, undefined, P)).then(r => placed(whole(r, 3), [0, 1, 2])));
-    track("MMS2–4 positions (MEC)", Promise.all(rest).then(rs => ({ empty: rs.some(r => rowAt(r.t, HALF, 90) < 0) }))).catch(() => {});
-    return (mecP = Promise.all([mec1P, ...rest.map(p => p.catch(() => null))]).then(async (got) => {
-      if (holdsBar(got[0].t)) return got;
-      const has = rowAt(got[0].t, HALF, 90) >= 0, ac = new AbortController(), timer = has ? setTimeout(() => ac.abort(), SSC_WAIT) : 0;
-      const own = await mecFromSSC(a, b, k0, k1, { signal: ac.signal });
-      clearTimeout(timer);
-      return own[0].noMMS && has ? got : own;               // (SSCWeb has none either, or did not answer: what there is of MEC)
+    const rest = [2, 3, 4].map((n) => {
+      const p = mecRest[n] = mecRest[n] || opening((P) => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], k0, k1, undefined, undefined, P)).then(r => placed(whole(r, 3), [0, 1, 2]));
+      p.then((r) => { if (r.short) delete mecRest[n]; }, () => { delete mecRest[n]; });
+      return p;
+    });
+    if (tasks.get(MEC234) !== "ok") track(MEC234, Promise.all(rest).then(rs => ({ empty: rs.some(r => rowAt(r.t, HALF, 90) < 0), short: lacks(rs) }))).catch(() => {});
+    return (mecP = Promise.all([mec1P, ...rest.map(p => p.catch(() => lost))]).then(async (got) => {
+      const short = got.flatMap(r => (r && r.short) || []);
+      if (holdsBar(got[0].t) && !short.length) { cuts.delete("mec"); if (failed(MMS_SSC)) tasks.delete(MMS_SSC); emit(); return got; }
+      if (rowAt(got[0].t, HALF, 90) >= 0) { mecHas = got; if (mecSoon) mecSoon(); }
+      const own = await fromSSC();
+      // SSCWeb has none either: what there is of MEC. Where MEC did not come, that is no word on whether there was an MMS: its positions are missing.
+      if (own[0].noMMS) return mecHas || (failed(MEC1) ? [{ ...own[0], lost: true }, ...own.slice(1)] : own);
+      if (!short.length) return own;
+      // MEC's answer stayed short. The orbit and the formation would stop where it does: they come from SSCWeb, or from what there is of MEC.
+      const ids = [...new Set(short.map(c => c.id))], why = short.some(c => c.sure) ? `CDAWeb's ${ids.length > 1 ? "answers" : "answer"} for ${ids.join(", ")} broke off` : `CDAWeb did not say whether there are more of ${ids.join(", ")}`;
+      letGo(short);
+      cuts.set("mec", { say: `The positions of MMS are SSCWeb's, because ${why}.`, view: true }); emit();
+      return own;
     }));
   }
   /** An answer with every column that was asked for. A row that is cut short is no answer. */
@@ -3155,8 +3533,8 @@
     const S = Math.sqrt(1 + M[8] - M[0] - M[4]) * 2; return [(M[2] + M[6]) / S, (M[5] + M[7]) / S, S / 4, (M[3] - M[1]) / S];
   }
   /** No MMS at this moment (before its launch, or no positions anywhere): MEC's columns with the positions and Kp left
-   *  empty and the frames worked out here every 5 minutes over ±43 h. `noMMS` tells the scene to draw no MMS. */
-  function framesOnly(a, b) {
+   *  empty and the frames worked out here every 5 minutes over ±43 h. `noMMS` tells the scene to draw no MMS; `lost`: because SSCWeb did not answer. */
+  function framesOnly(a, b, lost = false) {
     const t = [];                                           // every minute, so the scene's 5-minute frame grid finds one within 30 s
     for (let ms = Math.ceil(a / 60e3) * 60e3; ms <= b; ms += 60e3) t.push((ms - T0) / 1000);
     const n = t.length, cols = Array.from({ length: 17 }, () => new Float64Array(n).fill(NaN));
@@ -3165,13 +3543,13 @@
       cols[4][i] = F.tilt;
       Q.forEach((q4, k) => { for (let c = 0; c < 4; c++) cols[5 + 4 * k + c][i] = q4[c]; });
     });
-    return [{ t: Float64Array.from(t), cols, n, computed: true, noMMS: true }, null, null, null];
+    return [{ t: Float64Array.from(t), cols, n, computed: true, noMMS: true, ...(lost ? { lost } : {}) }, null, null, null];
   }
-  async function mecFromSSC(a, b, k0, k1, P = null) {
-    const pos = await track(NOW ? "MMS positions (SSCWeb, predicted) and computed frames" : "MMS positions (SSCWeb) and computed frames",
-      ssc(["mms1", "mms2", "mms3", "mms4"], a, b, P).then(o => (covers(o.mms1) ? o : { empty: true }))).catch(() => ({}));
+  async function mecFromSSC(a, b, k0, k1) {
+    const pos = await track(NOW ? "MMS positions (SSCWeb, predicted) and computed frames" : MMS_SSC,
+      opening((P) => ssc(["mms1", "mms2", "mms3", "mms4"], a, b, P), "ssc").then(o => (covers(o.mms1) ? o : { empty: true }))).catch(() => ({ lost: true }));
     const o1 = pos.mms1;
-    if (!o1) return framesOnly(a, b);                       // no MMS positions anywhere: the view opens without MMS
+    if (!o1) return framesOnly(a, b, !!pos.lost);           // no MMS positions anywhere: the view is without MMS
     const n = o1.t.length, cols = Array.from({ length: 17 }, () => new Float64Array(n));
     for (let i = 0; i < n; i++) {
       const F = framesAt(T0 + o1.t[i] * 1000), Q = [quatOf(F.gse), quatOf(F.geo), quatOf(F.sm)];
@@ -3193,41 +3571,100 @@
   }
   function nearest(t, x) { let b = 0; for (let i = 1; i < t.length; i++) if (Math.abs(t[i] - x) < Math.abs(t[b] - x)) b = i; return b; }
 
-  /** What the present needs from NOAA to open: `p`, or `none` once NOAA has refused it or has been silent for PRESENT. hso-now.js goes on asking and
+  /** What the present takes from NOAA as it opens: `p`, or `none` once NOAA has refused it or has not answered within PRESENT. hso-now.js goes on asking and
    *  draws the boundaries, the oval and the lines again when the wind or Kp is in. (2026-12-22: with every request to NOAA refused, the present did not open at all.) */
-  const PRESENT = 10e3, NOW_WIND = "Real-time solar wind (NOAA SWPC RTSW)";
+  const PRESENT = OPEN_BY, NOW_WIND = "Real-time solar wind (NOAA SWPC RTSW)";
   const within = (p, none) => Promise.race([p, sleep(PRESENT).then(() => none)]).catch(() => none);
+  /** How many answers the view still waits for, by what they bring to it. */
+  const WAITS = { mms: 0, craft: 0, wind: 0, kp: 0, mec: 0, sun: 0, better: 0 };   // (mec: MEC's Kp. better: MEC's positions of MMS, while SSCWeb's are drawn)
+  /** MMS1's orbit for its marker, a point a minute, and the wind for the boundaries: the view holds these two, and they are filled in place. */
+  const ORBIT = { t: f32([]), r: f32([]), cols: { t: 1, r: 3 } };
+  const WIND = { t: f32([]), cols: {} };
+
+  let windGot = null;                                       // OMNI's answer as js/omni.js has it: usable, empty or failed; null while it is not in
+  /** OMNI's 1-minute wind over [a, b) in ms, of HRO alone, for the boundaries: windGot is its answer, checked. A refused one, or one that cannot be read, is
+   *  a failure and rejects; "no data" is none, whichever status it comes with. One that broke off is drawn as far as it goes, and `short` says what is
+   *  missing (shortNote). `had`: what an earlier answer brought, which stays until there is more. */
+  async function omniWind(a, b, had = null) {
+    const { id } = Omni.HRO, params = ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"];
+    const from = (t) => `${HAPI}/data?id=${id}&parameters=${params.join(",")}&time.min=${t}&time.max=${iso(b)}`, read = (u8) => Omni.read(textOf(u8), params, a, b);
+    const last = (x) => x.rows[x.rows.length - 1][0], more = (x) => x.state === "usable" && (!had || last(x) >= last(had));
+    const part = (u8) => { const x = read(u8); if (more(x)) { windGot = Omni.goingOn(x); windCame(); } };   // (an answer that broke off: drawn as far as it goes while the rest is asked for)
+    const ask = (P) => relay.then(() => records({ id, host: "CDAWeb", url: from(iso(a)), key: `${id}|${params}`, a, b, format: CSV, blank: true, follow: (ms) => from(isoMs(ms)), P: { ...P, part },
+      keep: (x) => hapiKeep(x) && read(x).state !== "failed",
+      async bad(r) {
+        const body = await bodyOf(r), said = Omni.status(textOf(body));
+        if (said.state === "empty") return body;
+        throw new Error(`${id}: HTTP ${r.status}${/^HAPI/.test(said.why) ? ` (${said.why})` : ""}`);
+      } }));
+    try {
+      const { u8, short } = await opening(ask);
+      const got = read(u8);
+      windGot = !short ? got : Omni.cutShort(!had || more(got) ? got : had, "the answer was cut short");
+      if (windGot.state === "failed") throw new Error(`${id}: ${windGot.why}`);
+      return { empty: windGot.state === "empty", short };
+    } catch (e) {
+      windGot = had ? Omni.cutShort(had, "the answer was cut short") : Omni.failed(e.message || String(e));
+      throw e;
+    }
+  }
+  /** What became of the request, for the view's words (Omni.verdict's two sources: HRO2 is not asked for here, and nothing is said of it). */
+  const windVerdict = () => Omni.verdict(windGot && windGot.state === "usable" ? Omni.empty() : windGot, windGot);
+
+  /** The view's wind from windGot. (The present's is already in the shape, its times the arrivals at the nose.) */
+  const fillWind = () => { if (!NOW) Object.assign(WIND, Omni.forView(Omni.join(null, windGot), T0)); return WIND; };
+  const windCame = () => { fillWind(); window.dispatchEvent(new Event("hso-wind")); };
+  let windP = null;
+  const WIND_TASK = "OMNI solar wind";
+  /** The wind for the boundaries, asked once: OMNI's, at the present NOAA's. It fills WIND as it comes, and never rejects:
+   *  an archive that does not answer is no reason to keep the view shut, and the view and the data list say what is missing (S.lacks). `again`: once more, for what is missing of it. */
+  function askWind(again = false) {
+    if (windP && !again) return windP;
+    WAITS.wind++;
+    const had = again && windGot && windGot.state === "usable" ? windGot : null;
+    if (again) { windGot = had && Omni.goingOn(had); windCame(); }
+    windP = (NOW ? track(NOW_WIND, window.HSO_NOW.wind()).then((w) => { Object.assign(WIND, w); }) : track(WIND_TASK, omniWind(T0 - 3600e3, T0 + (SPAN + 3600) * 1000, had)))
+      .catch(() => {}).then(() => { WAITS.wind--; windCame(); });
+    return windP;
+  }
+  const KP_TASK = "Kp (OMNI2) and AL (OMNI)";
+  const DRIVER = {};                                        // what sizes the oval, as far as it has come (auroralDriver)
+  let driverP = null, redraw = null;                        // redraw: the scene again from what is in hand, once the view is up
+  /** Kp and AL, asked once; each of the three answers is in DRIVER as it comes. (The present's Kp is on the data list by itself: here it would be ticked as loaded when it was not.) */
+  function askDriver() {
+    if (driverP) return driverP;
+    const p = auroralDriver((x) => { Object.assign(DRIVER, x); if (redraw) redraw(); }, DRIVER);
+    return (driverP = NOW ? p : track(KP_TASK, p));
+  }
 
   async function context() {
-    const [[m1], omni] = await Promise.all([mec(), NOW ? within(track(NOW_WIND, window.HSO_NOW.wind()), { t: new Float32Array(0), cols: {} })
-      : track("OMNI solar wind", opening((P) => hapi("OMNI_HRO_1MIN",
-      ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"], T0 - 3600e3, T0 + (SPAN + 3600) * 1000, undefined, undefined, P)))
-        // CDAWeb not answering is no reason to keep the view shut: it opens as it does for a moment OMNI does not cover, and the
-        // data list names the request that failed (2026-12-21: no past moment opened while CDAWeb was down)
-        .catch(() => ({ t: new Float64Array(0), cols: [], n: 0 }))]);
+    const wind = askWind(), [first] = await Promise.all([byThen(mec()), byThen(wind)]);
+    const [m1] = first === LATE ? framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3) : first;
     if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC nor SSCWeb has any. MMS launched in March 2015.");
-    // MMS1's orbit, a point a minute across the overview, for the view's MMS1 marker (none before MMS)
-    const ot = [], or = [];
-    for (let i = 0; i < m1.n; i++) {
-      if (m1.noMMS) break;
-      if (m1.t[i] < -3600 || m1.t[i] > SPAN + 3600 || (ot.length && m1.t[i] - ot[ot.length - 1] < 59)) continue;
-      ot.push(m1.t[i]); or.push(m1.cols[0][i] / RE_KM, m1.cols[1][i] / RE_KM, m1.cols[2][i] / RE_KM);
-    }
-    const fill = { b: 9999.9, bx: 9999.9, by: 9999.9, bz: 9999.9, v: 99999.0, n: 999.9, p: 99.9 };
-    let omniSet = { t: f32(omni.t), cols: { t: 1 } };
-    if (NOW) omniSet = omni;                                 // already in the shape, its times the arrivals at the nose
-    else Object.keys(fill).forEach((k, j) => { omniSet[k] = f32(omni.cols[j]).map(x => (x >= fill[k] ? NaN : x)); omniSet.cols[k] = 1; });
-    const i0 = nearest(m1.t, HALF);
+    if (!m1.noMMS) Object.assign(ORBIT, orbitOf(m1));
+    const of = (m1) => {
+      const i0 = nearest(m1.t, HALF);
+      return { kp: m1.cols[3][i0], dipoleTilt: m1.cols[4][i0], rCrossing: m1.noMMS || rowAt(m1.t, HALF, 90) < 0 ? null : [0, 1, 2].map(c => m1.cols[c][i0] / RE_KM) };
+    };
     const m = {
-      event: { name: `${NOW ? "Now" : "Live"} · ${iso(AT)}`, t0: iso(T0), span: [0, SPAN], crossing: HALF, focus: [HALF - 300, HALF + 300],
-               kp: m1.cols[3][i0], dipoleTilt: m1.cols[4][i0], rCrossing: m1.noMMS || rowAt(m1.t, HALF, 90) < 0 ? null : [0, 1, 2].map(c => m1.cols[c][i0] / RE_KM), live: true, now: NOW,
-               ...(m1.noMMS ? { noMMS: true } : {}) },
+      event: { name: `${NOW ? "Now" : "Live"} · ${iso(AT)}`, t0: iso(T0), span: [0, SPAN], crossing: HALF, focus: [HALF - 300, HALF + 300], ...of(m1), live: true, now: NOW,
+               ...(m1.noMMS && !m1.lost && first !== LATE ? { noMMS: true } : {}) },   // (noMMS: there was no MMS then. Positions that are late or did not come are no reason to keep its windows shut)
       craft: { 1: {}, 2: {}, 3: {}, 4: {} },
       spectra: { dis: { log10: SPEC_RANGE.dis, units: "keV/(cm² s sr keV)" }, des: { log10: SPEC_RANGE.des, units: "keV/(cm² s sr keV)" } },
       units: { b: "nT", n: "cm⁻³", v: "km/s", t: "eV", e: "eV", j: "µA/m²", p: "nPa", r: "R_E (6371.2 km), GSE" },
       sources: NOW ? ["NOAA SWPC RTSW (real time)", "SSCWeb (live)"] : ["CDAWeb HAPI (live)", "SSCWeb (live)"],
     };
-    return { m, ctx: { orbit: { t: f32(ot), r: f32(or), cols: { t: 1, r: 3 } }, omni: omniSet } };
+    if (first === LATE) mec().then(([x]) => { Object.assign(m.event, of(x)); });
+    return { m, ctx: { orbit: ORBIT, omni: fillWind() } };
+  }
+  /** MMS1's orbit from MEC's columns (or SSCWeb's in their shape), a point a minute across the overview. */
+  function orbitOf(m1) {
+    const ot = [], or = [];
+    for (let i = 0; i < m1.n; i++) {
+      if (m1.t[i] < -3600 || m1.t[i] > SPAN + 3600 || (ot.length && m1.t[i] - ot[ot.length - 1] < 59)) continue;
+      ot.push(m1.t[i]); or.push(m1.cols[0][i] / RE_KM, m1.cols[1][i] / RE_KM, m1.cols[2][i] / RE_KM);
+    }
+    return { t: f32(ot), r: f32(or) };
   }
 
   /** The MMS loop (prepare_hso_scene: computeLoopPoints): one orbital period between like extrema of |r|. */
@@ -3255,7 +3692,7 @@
   function alMinutes(r) {
     const out = new Map();
     for (let i = 0; i < r.n; i++) { const v = r.cols[0][i]; if (isFinite(v) && Math.abs(v) < 99990) out.set(minuteOf(Math.round(T0 + r.t[i] * 1000)), v); }
-    return out;
+    return withShort(out, r.short);
   }
   /** AL [nT] at minute m: the mean over the hour around it, from 30 minutes before through 29 after; null with fewer than
    *  AL_LEAST of its minutes. */
@@ -3297,22 +3734,46 @@
   }
   /** ovalInput's rows for the whole timeline: OMNI2's Kp for the blocks it touches and two hours either side (an hourly row
    *  is stamped HH:30 and sent only when its whole hour is asked for), and OMNI's one-minute AL_INDEX, HRO2's and HRO's,
-   *  with half an hour more at each end. The present has NOAA's Kp (hso-now.js) and no AL. */
-  async function auroralDriver() {
+   *  with half an hour more at each end. The present has NOAA's Kp (hso-now.js) and no AL. `heard`: told of each of the three as it comes; `had`: those in
+   *  hand already, which are not asked for again unless they are short. */
+  async function auroralDriver(heard = () => {}, had = {}) {
     if (NOW) {
       await within(track("Kp (NOAA SWPC)", window.HSO_NOW.kp()), null);
       return { now: window.HSO_NOW.kpNow() };                // from what has come by now, also if one of its two files has not
     }
     const end = T0 + SPAN * 1000, block = (ms, d) => (Math.floor(ms / KP_BLOCK) + d) * KP_BLOCK;
-    const index = (id) => opening((P) => hapi(id, ["AL_INDEX"], (minuteOf(T0) - 30) * MINUTE, (minuteOf(end) + 30) * MINUTE, true, undefined, P)).then(alMinutes).catch(() => null);
-    const [k, hro2, hro] = await Promise.all([opening((P) => hapi("OMNI2_H0_MRG1HR", ["KP1800"], block(T0, 0) - 7200e3, block(end, 1) + 7200e3, true, undefined, P)).catch(() => null),
-                                              index("OMNI_HRO2_1MIN"), index("OMNI_HRO_1MIN")]);
-    return { k, hro2, hro };
+    const as = (key, ask) => (had[key] && !had[key].short ? Promise.resolve(had[key]) : opening(ask).then(key === "k" ? (v) => v : alMinutes).then((v) => { heard({ [key]: v }); return v; }, () => had[key] || null));
+    const index = (key, id) => as(key, (P) => hapi(id, ["AL_INDEX"], (minuteOf(T0) - 30) * MINUTE, (minuteOf(end) + 30) * MINUTE, true, undefined, P));
+    const [k, hro2, hro] = await Promise.all([as("k", (P) => hapi("OMNI2_H0_MRG1HR", ["KP1800"], block(T0, 0) - 7200e3, block(end, 1) + 7200e3, true, undefined, P)),
+                                              index("hro2", "OMNI_HRO2_1MIN"), index("hro", "OMNI_HRO_1MIN")]);
+    // none of the three has a value: "no data" on the data list where all of them answered, else "failed" (it was ticked as loaded, and the view says that it has none)
+    const none = !(k && k.cols.length && k.cols[0].some(c => c >= 0 && c < 99)) && !(hro2 && hro2.size) && !(hro && hro.size);
+    if (none && !(k && hro2 && hro)) throw new Error("no Kp or AL: CDAWeb did not answer");
+    return { k, hro2, hro, short: lacks([k, hro2, hro]) || !k || ((!hro2 || !hro) && !(hro2 && hro2.size) && !(hro && hro.size)), empty: none };   // (one of the two is missing, and was refused: "incomplete")
+  }
+  /** The stars of assets/data/hso/stars.bin (in GSE at the demo's moment) in GSE at this one: J2000 between the two. null where these are no stars. */
+  function starsAt(buf) {
+    if (!buf || !buf.byteLength || buf.byteLength % 10) return null;
+    const demoMs = Date.UTC(2015, 9, 16, 13, 7, 2), R = mul(j2000ToGSEApprox(AT), T_(j2000ToGSEApprox(demoMs)));
+    const sv = new DataView(buf), out = new DataView(new ArrayBuffer(buf.byteLength));
+    for (let o = 0; o < buf.byteLength; o += 10) {
+      const v = [sv.getInt16(o, true) / 32767, sv.getInt16(o + 2, true) / 32767, sv.getInt16(o + 4, true) / 32767], u = app(R, v);
+      if (Math.abs(Math.hypot(...v) - 1) > 0.01) return null;   // (a direction has length 1; a page sent in the file's place has not)
+      for (let c = 0; c < 3; c++) out.setInt16(o + c * 2, Math.round(Math.max(-1, Math.min(1, u[c])) * 32767), true);
+      for (let c = 6; c < 10; c++) out.setUint8(o + c, sv.getUint8(o + c));
+    }
+    return out.buffer;
   }
   async function scene() {
     // The all-sky stations by UTC day. The listings of the day loaded are asked for now, and the view is told as they come.
     // The scene does not wait for them (it did, and with UCalgary silent the page opened over a minute late).
-    const stationsP = fetch("assets/data/live/asi-sites.json").then(r => r.json()).then((table) => {
+    // The list of their sites is a file of the page's own. Without it there are no stations, and the view says so.
+    let stations = stationDays([], () => {}), sites = "loading";
+    const SITES_TASK = "Sky cameras (list)";
+    const askSites = () => {
+    const siteList = ownFile("assets/data/live/asi-sites.json", (r) => r.json().then(x => (Array.isArray(x) && x.length && x.every(s => s && typeof s.code === "string" && isFinite(s.lat) && isFinite(s.lon) && Array.isArray(s.cams)) ? x : null)));
+    const stationsP = siteList.then((table) => {
+      if (!table) throw new Error("the list of sky cameras did not load");
       // an address that opens the LEO view: the lists of its sky pictures come first (they came last, and the first picture 8 s after the view)
       if (/rung=leo/.test(location.hash) && window.LeoSkyData) {
         const ym = new Date(AT).toISOString().slice(0, 7).replace("-", "");
@@ -3323,39 +3784,115 @@
         if (was === "error" ? Object.values(d.listed).some(Boolean) : was === "none" && d.list.some(s => Object.keys(s.keo).length)) { tasks.set(KEO_TASK, "ok"); emit(); }
         window.dispatchEvent(new Event("hso-stations"));
       });
+      stations = st; sites = "";
+      window.dispatchEvent(new Event("hso-stations"));
       return st;
     });
-    track(KEO_TASK, stationsP.then(st => st.first(AT))).catch(() => {});
-    // (the present's Kp is on the data list by itself, above: here it would be ticked as loaded when it was not)
-    const driverP = (NOW ? auroralDriver() : track("Kp (OMNI2) and AL (OMNI)", auroralDriver())).catch(() => ({}));
+    track(KEO_TASK, stationsP.then(st => st.first(AT))).catch(async () => {
+      if (await siteList) return;
+      sites = "failed"; tasks.delete(KEO_TASK);                // (it was never asked for)
+      tasks.set(SITES_TASK, "error"); taskSeq.set(SITES_TASK, ++taskN); emit();
+      window.dispatchEvent(new Event("hso-stations")); look();
+    });
+    return siteList;
+    };
+    const siteList = askSites();
+    // the stars: the demo's list is in GSE at its own moment; turned back to J2000 and on to GSE at this one
+    const starsP = ownFile("assets/data/hso/stars.bin", (r) => r.arrayBuffer()).then(starsAt);
+    // Asked in the order the view needs them: the wind, Kp and AL, MMS, the other craft, those near the Sun. What is in hand of the craft, and what each
+    // answer adds to it: until the view is up they are only gathered.
+    const have = { mms: null, craft: {}, sun: {} };
+    let put = null;                                         // set once the view is up: the scene again from what is in hand
+    const joins = (part, p, take) => { WAITS[part]++; return p.then(take, () => {}).then(() => { WAITS[part]--; if (put) put(); look(); }); };
+    askWind().then(() => look());
+    let kpRows = null;                                      // MEC's own rows, whose Kp stands in where OMNI2 has none (also where the positions are SSCWeb's)
+    const askKp = () => joins("kp", askDriver(), (d) => { Object.assign(DRIVER, d); });
+    const askMMS = (part = "mms") => {
+      const p = joins(part, mec(), (got) => { have.mms = got; });
+      if (mec1P) { WAITS.mec++; mec1P.then((r) => { WAITS.mec--; if (r.n) kpRows = r; if (put) put(); }); }
+      return p;
+    };
+    mecSoon = () => { if (have.mms || !mecHas) return; have.mms = mecHas; if (put) put(); };   // (a silent SSCWeb: MMS is drawn from MEC as far as that goes)
+    mecSoon();
+    const kpP = askKp(), mmsP = askMMS();
+    const FLEETS = {
+      "Fleet: THEMIS, SDO, Van Allen Probes, Arase, TRACERS": (P) => sscBest(["themisa", "themisd", "themise", "sdo", "rbspa", "rbspb",
+        ...(AT >= Date.UTC(2017, 0, 1) ? ["arase"] : []), ...(AT >= Date.UTC(2025, 6, 23) ? ["tracers1", "tracers2"] : [])], AT - 13 * 3600e3, AT + 13 * 3600e3, P),
+      // the Moon and ARTEMIS to 31 h ahead: ARTEMIS's loop is drawn over the 30 h from the moment, about the Moon
+      "Fleet: the Moon and ARTEMIS": (P) => sscBest(["moon", ...(AT >= Date.UTC(2011, 6, 1) ? ["artemisp1", "artemisp2"] : [])], AT - 13 * 3600e3, AT + 31 * 3600e3, P),
+      "Fleet: Cluster": (P) => ssc(["cluster1", "cluster2", "cluster3", "cluster4"], AT - 27 * 3600e3, AT + 27 * 3600e3, P),
+      "Fleet: Geotail and the L1 monitors": (P) => ssc(["geotail", "ace", "dscovr", "wind", ...(AT >= SOLAR1_SINCE ? ["solar1"] : []), ...(AT >= IMAP_SINCE ? ["imap"] : [])], AT - 62 * 3600e3, AT + 62 * 3600e3, P),
+    };
+    const askFleets = (which = () => true) => Object.keys(FLEETS).filter(which).map(k => track(k, opening((P) => FLEETS[k](P), "ssc")));
+    // GOES one by one, for SSCWeb refuses a list with a craft in it that it does not know; asked once it has answered something
+    const GOES_SINCE = { goes16: Date.UTC(2017, 0, 1), goes17: Date.UTC(2018, 2, 1), goes18: Date.UTC(2022, 2, 1), goes19: Date.UTC(2024, 5, 1) }, GOES_TASK = "Fleet: GOES-16 to 19";
+    const goesOf = new Set();                               // those it has answered for, be it with a refusal (HTTP 4xx, but for "too many requests")
+    const askGoes = (after) => {
+      after.catch(() => {});
+      const each = Object.keys(GOES_SINCE).filter(id => AT >= GOES_SINCE[id] && !goesOf.has(id)).map(id => after.then(() => opening((P) => ssc([id], AT - 13 * 3600e3, AT + 13 * 3600e3, P), "ssc"))
+        .then((d) => { goesOf.add(id); return d; }, (e) => { if (/HTTP 4(?!29)\d\d/.test(e && e.message)) { goesOf.add(id); return {}; } throw e; }));
+      if (each.length) track(GOES_TASK, Promise.allSettled(each).then((xs) => {
+        const bad = xs.filter(x => x.status === "rejected");
+        if (bad.length === xs.length) throw bad[0].reason;
+        return bad.length ? { short: true } : {};
+      })).catch(() => {});
+      return each;
+    };
+    const fleetsP = askFleets(), craft = (p) => joins("craft", p, (d) => { Object.assign(have.craft, d); }), craftP = [...fleetsP, ...askGoes(Promise.any(fleetsP))].map(craft);
     // STEREO-A on the Sun rung: CDAWeb's hourly heliocentric position (COHOWeb's HELIO1HR: distance and Solar Ecliptic
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
-    const staP = track("STEREO-A position (CDAWeb HELIO1HR)", opening((P) => hapi("STA_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3, undefined, undefined, P))).catch(() => null);
+    const sunTask = (name) => `${name} position (CDAWeb HELIO1HR)`;
+    const near = (name, id, h) => track(sunTask(name), opening((P) => hapi(`${id}_HELIO1HR_POSITION`, ["RAD_AU", "SE_LAT", "SE_LON"], AT - h * 3600e3, AT + h * 3600e3, undefined, undefined, P)));
+    const SUN = { sta: () => near("STEREO-A", "STA", 2) };
     // STEREO-B the same way, while it flew (launch 2006-10-26; contact lost 2014-10-01): its COR1 and COR2 discs hang
     // on its own line of sight, so they need where it was.
-    const stbP = AT >= Date.UTC(2006, 9, 26) && AT <= Date.UTC(2014, 9, 1)
-      ? track("STEREO-B position (CDAWeb HELIO1HR)", opening((P) => hapi("STB_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 2 * 3600e3, AT + 2 * 3600e3, undefined, undefined, P))).catch(() => null) : Promise.resolve(null);
+    if (AT >= Date.UTC(2006, 9, 26) && AT <= Date.UTC(2014, 9, 1)) SUN.stb = () => near("STEREO-B", "STB", 2);
     // Parker Solar Probe the same way (PSP_HELIO1HR_POSITION, predicted to 2029-01 as of 2026-11-27): ±50 hours, for the
     // position at the moment and the velocity its osculating orbit needs (pspOrbit)
     // Solar Orbiter the same way (SOLO_HELIO1HR_POSITION), from its launch
-    const soloP = AT >= SOLO_LAUNCH ? track("Solar Orbiter position (CDAWeb HELIO1HR)", opening((P) => hapi("SOLO_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3, undefined, undefined, P))).catch(() => null) : Promise.resolve(null);
-    const pspP = AT >= PSP_LAUNCH ? track("Parker Solar Probe position (CDAWeb HELIO1HR)", opening((P) => hapi("PSP_HELIO1HR_POSITION", ["RAD_AU", "SE_LAT", "SE_LON"], AT - 50 * 3600e3, AT + 50 * 3600e3, undefined, undefined, P))).catch(() => null) : Promise.resolve(null);
-    const [[m1, ...others], stations, starsBuf, fleetA, fleetB, fleetC, fleetD] = await Promise.all([
-      mec(),
-      stationsP,
-      fetch("assets/data/hso/stars.bin").then(r => r.arrayBuffer()),
-      track("Fleet: THEMIS, SDO, Van Allen Probes, Arase, TRACERS", sscBest(["themisa", "themisd", "themise", "sdo", "rbspa", "rbspb",
-        ...(AT >= Date.UTC(2017, 0, 1) ? ["arase"] : []), ...(AT >= Date.UTC(2025, 6, 23) ? ["tracers1", "tracers2"] : [])], AT - 13 * 3600e3, AT + 13 * 3600e3)).catch(() => ({})),
-      // the Moon and ARTEMIS to 31 h ahead: ARTEMIS's loop is drawn over the 30 h from the moment, about the Moon
-      track("Fleet: the Moon and ARTEMIS", sscBest(["moon", ...(AT >= Date.UTC(2011, 6, 1) ? ["artemisp1", "artemisp2"] : [])], AT - 13 * 3600e3, AT + 31 * 3600e3)).catch(() => ({})),
-      track("Fleet: Cluster", ssc(["cluster1", "cluster2", "cluster3", "cluster4"], AT - 27 * 3600e3, AT + 27 * 3600e3)).catch(() => ({})),
-      track("Fleet: Geotail and the L1 monitors", ssc(["geotail", "ace", "dscovr", "wind", ...(AT >= SOLAR1_SINCE ? ["solar1"] : []), ...(AT >= IMAP_SINCE ? ["imap"] : [])], AT - 62 * 3600e3, AT + 62 * 3600e3)).catch(() => ({})),
-    ]);
-    const GOES_SINCE = { goes16: Date.UTC(2017, 0, 1), goes17: Date.UTC(2018, 2, 1), goes18: Date.UTC(2022, 2, 1), goes19: Date.UTC(2024, 5, 1) };
-    const goes = await track("Fleet: GOES-16 to 19", Promise.all(Object.entries(GOES_SINCE).filter(([, t]) => AT >= t)
-      .map(([id]) => ssc([id], AT - 13 * 3600e3, AT + 13 * 3600e3).catch(() => ({}))))).then(xs => Object.assign({}, ...xs)).catch(() => ({}));
-    const fleetData = Object.assign({}, fleetA, fleetB, fleetC, fleetD, goes);
+    if (AT >= SOLO_LAUNCH) SUN.solo = () => near("Solar Orbiter", "SOLO", 50);
+    if (AT >= PSP_LAUNCH) SUN.psp = () => near("Parker Solar Probe", "PSP", 50);
+    const SUN_NAME = { sta: "STEREO-A", stb: "STEREO-B", solo: "Solar Orbiter", psp: "Parker Solar Probe" };
+    const sunGone = (k) => failed(sunTask(SUN_NAME[k])) && !solar.fleet.some(f => f.name === (k === "psp" ? "Parker SP" : SUN_NAME[k]));   // (not drawn, and not for want of data)
+    const sunCraft = (which = () => true) => Object.keys(SUN).filter(which).map(k => joins("sun", SUN[k](), (r) => { have.sun[k] = r; }));
+    // ── what failed is asked for once more: by the page itself, one time for each, AGAIN after it failed; and whenever the visitor asks (S.askAgain, "Ask again" on
+    // the view). What came is not asked for, nor what the archive said it has no data of. Not while the page is hidden: then when it is looked at again. ──
+    const AGAIN = 60e3, second = new Set();                 // second: what has had its second round
+    let round = 0;
+    function lost() {
+      const out = Object.keys(FLEETS).filter(failed), mms = have.mms || [];
+      if (!NOW && !WAITS.wind && failed(WIND_TASK)) out.push("wind");
+      if (!NOW && !WAITS.kp && ["k", "hro2", "hro"].some(k => !DRIVER[k] || DRIVER[k].short)) out.push("kp");
+      if (AT >= MMS_SINCE && !WAITS.mms && !WAITS.better && (mms.some(x => x && x.lost) || failed(MEC1) || failed(MEC234))) out.push("mms");
+      if (failed(GOES_TASK)) out.push(GOES_TASK);
+      out.push(...Object.keys(SUN).filter(k => failed(sunTask(SUN_NAME[k]))));
+      if (sites === "failed") out.push("sites");
+      return out;
+    }
+    function ask(which) {
+      const has = (k) => which.includes(k), fleets = askFleets(has);
+      which.forEach(k => second.add(k)); patience = STALLED;
+      if (has("wind")) askWind(true).then(() => look());
+      if (has("kp")) { driverP = null; askKp(); }
+      if (has("mms")) { mecP = null; askMMS(have.mms && !have.mms.some(x => x && x.lost) ? "better" : "mms"); }   // ("better": SSCWeb's stand in for MEC's, and nothing is missing)
+      fleets.forEach(craft);
+      if (has(GOES_TASK)) askGoes(fleets.length ? Promise.any(fleets) : Promise.resolve()).forEach(craft);
+      sunCraft(has);
+      if (has("sites")) { sites = "loading"; tasks.delete(SITES_TASK); askSites(); }
+      if (put) put();
+    }
+    function look() {                                       // (a moment later: the data list is brought up to date after the answer itself)
+      setTimeout(() => { if (!round && lost().some(k => !second.has(k))) round = setTimeout(again, AGAIN); }, 0);
+    }
+    function again() {
+      if (document.visibilityState === "hidden") { document.addEventListener("visibilitychange", again, { once: true }); return; }
+      round = 0; ask(lost().filter(k => !second.has(k)));
+    }
+    const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), byThen(Promise.all([askWind(), kpP, mmsP, ...craftP, ...sunCraft()]))]);
+    if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, FRAME_BY);
+    // The craft of the scene from the positions in hand.
+    const craftOf = (m1, others, fleetData) => {
     // MMS1's track every 4 minutes over ±43 h, one period of it drawn; MMS2–4 beside it in km
     const T = [], P = [];
     for (let i = 0; i < m1.n; i++) {
@@ -3373,23 +3910,6 @@
       formT.push(t);
       op.forEach((o, k) => { const p = posAt(o, t); rel[k + 2].push(r3([0, 1, 2].map(c => p[c] - p1[c]), 2)); });
     }
-    // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X and the ecliptic
-    // pole on +Z (transposed()), and worked out here where MEC has no row at that second: the Earth turns on without MMS (it
-    // turns 0.25° in a minute, and MEC's rows are 30 s apart; the ones worked out are within 0.01° of its turn)
-    const framesOf = (m1) => {
-    const own = !m1.computed, i0 = nearest(m1.t, HALF), q = (c, i) => rot(m1.cols[c][i], m1.cols[c + 1][i], m1.cols[c + 2][i], m1.cols[c + 3][i]);
-    const M0 = q(5, i0), flip = transposed(M0, AT);
-    const eciTo = (c, i) => (flip ? T_(q(c, i)) : q(c, i));
-    const J2G = !own || rowAt(m1.t, HALF, 60) < 0 ? framesAt(AT).gse : eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
-    for (let t = KEEP[0]; t <= KEEP[1]; t += 300) {
-      const i = own ? rowAt(m1.t, t, 1) : -1, F = i < 0 ? framesAt(T0 + t * 1000) : null, G = F ? F.gse : eciTo(5, i);   // (computed ones for this very second, not for the row beside it)
-      frames.t.push(t);
-      frames.geo.push(mul(G, T_(F ? F.geo : eciTo(9, i))).map(x => +x.toFixed(6)));
-      frames.sm.push(mul(G, T_(F ? F.sm : eciTo(13, i))).map(x => +x.toFixed(6)));
-    }
-    return { J2G, frames };
-    };
-    const { J2G, frames } = framesOf(m1);
     // THEMIS and the SSCWeb fleet as the demo's scene carries them
     const th = [], missing = [];                            // missing: asked of SSCWeb, but no position for the present
     for (const [id, L] of [["themisa", "A"], ["themisd", "D"], ["themise", "E"]]) {
@@ -3438,6 +3958,28 @@
       }
       fleet.push({ id: name, cat, pos: r3(pos), orbit, anchor, timeline: timeline(o) });
     }
+    return { mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, missing };
+    };
+    // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X and the ecliptic
+    // pole on +Z (transposed()), and worked out here where MEC has no row at that second: the Earth turns on without MMS (it
+    // turns 0.25° in a minute, and MEC's rows are 30 s apart; the ones worked out are within 0.01° of its turn)
+    const framesOf = (m1) => {
+    const own = !m1.computed, i0 = nearest(m1.t, HALF), q = (c, i) => rot(m1.cols[c][i], m1.cols[c + 1][i], m1.cols[c + 2][i], m1.cols[c + 3][i]);
+    const M0 = q(5, i0), flip = transposed(M0, AT);
+    const eciTo = (c, i) => (flip ? T_(q(c, i)) : q(c, i));
+    const J2G = !own || rowAt(m1.t, HALF, 60) < 0 ? framesAt(AT).gse : eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
+    for (let t = KEEP[0]; t <= KEEP[1]; t += 300) {
+      const i = own ? rowAt(m1.t, t, 1) : -1, F = i < 0 ? framesAt(T0 + t * 1000) : null, G = F ? F.gse : eciTo(5, i);   // (computed ones for this very second, not for the row beside it)
+      frames.t.push(t);
+      frames.geo.push(mul(G, T_(F ? F.geo : eciTo(9, i))).map(x => +x.toFixed(6)));
+      frames.sm.push(mul(G, T_(F ? F.sm : eciTo(13, i))).map(x => +x.toFixed(6)));
+    }
+    return { J2G, frames };
+    };
+    const [m1, ...others] = have.mms || framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3);
+    let framed = m1;                                        // whose frames the scene has, and whose orbit the marker
+    if (!m1.noMMS) Object.assign(ORBIT, orbitOf(m1));       // (context() has done it only where it was in by then)
+    const { J2G, frames } = framesOf(m1);                   // (the planets' directions and the stars stay in this J2G when MEC's comes later: they differ by hundredths of a degree)
     // the planets in the sky and the inner solar system, in GSE's axes at the moment
     const AU_KM = 149597870.7, RE_AU = AU_KM / RE_KM, earth = planet("earth", AT);
     const planets = [["Mercury", "☿", "#9AA6B8"], ["Venus", "♀", "#E8C97A"], ["Mars", "♂", "#E07A55"]].map(([name, glyph, tint]) => {
@@ -3452,9 +3994,11 @@
     // Helios's heliocentric fleet (HelioFleetClient), as far as a page can reach it. MAVEN rides Mars, as Helios draws it
     // when Horizons does not answer (its 4.5-hour orbit is under a pixel at this scale), from its 2014-09-22 orbit insertion
     // until its 2025-12-06 loss of signal.
-    if (AT >= Date.UTC(2014, 8, 22, 2, 24) && AT <= MAVEN_DRAWN_UNTIL) solar.fleet.push({ name: "MAVEN", pos: r3(helio("mars", AT), 0), au: +(Math.hypot(...planet("mars", AT))).toFixed(3), loop: [] });
-    for (const [name, P] of [["STEREO-A", staP], ["STEREO-B", stbP]]) {
-      const sta = await P;
+    const maven = [];
+    if (AT >= Date.UTC(2014, 8, 22, 2, 24) && AT <= MAVEN_DRAWN_UNTIL) maven.push({ name: "MAVEN", pos: r3(helio("mars", AT), 0), au: +(Math.hypot(...planet("mars", AT))).toFixed(3), loop: [] });
+    const heliocentric = () => {
+    const out = maven.slice();
+    for (const [name, sta] of [["STEREO-A", have.sun.sta], ["STEREO-B", have.sun.stb]]) {
       if (!sta || !sta.n) continue;
       let k = -1;
       for (let i = 0; i < sta.n; i++) if ([0, 1, 2].every(c => isFinite(sta.cols[c][i])) && (k < 0 || Math.abs(sta.t[i] - HALF) < Math.abs(sta.t[k] - HALF))) k = i;
@@ -3465,45 +4009,58 @@
       const lon = (sta.cols[2][k] - 5029.0966 * Tc / 3600) * DEG, eps = 23.43928 * DEG;
       const x = r * Math.cos(lat) * Math.cos(lon), y = r * Math.cos(lat) * Math.sin(lon), z = r * Math.sin(lat);
       const eq = [x, Math.cos(eps) * y - Math.sin(eps) * z, Math.sin(eps) * y + Math.cos(eps) * z];
-      solar.fleet.push({ name, pos: r3(app(J2G, eq.map(v => v * RE_AU)), 0), au: +r.toFixed(3), loop: [] });
+      out.push({ name, pos: r3(app(J2G, eq.map(v => v * RE_AU)), 0), au: +r.toFixed(3), loop: [] });
     }
-    const psp = pspOrbit(await pspP);
-    if (psp) {
+    // Parker Solar Probe, and Solar Orbiter the same way: position and osculating orbit (a Venus or Earth flyby bends the
+    // real orbit away from the drawn one within days of it)
+    for (const [name, rows] of [["Parker SP", have.sun.psp], ["Solar Orbiter", have.sun.solo]]) {
+      const x = pspOrbit(rows);
+      if (!x) continue;
       const view = (ecl) => r3(app(J2G, eclToEq(ecl).map(v => v * RE_AU)), 0);   // J2000 ecliptic AU → GSE axes, R_E
-      solar.fleet.push({ name: "Parker SP", pos: view(psp.pos), au: +Math.hypot(...psp.pos).toFixed(3), loop: psp.loop.map(view) });
+      out.push({ name, pos: view(x.pos), au: +Math.hypot(...x.pos).toFixed(3), loop: x.loop.map(view) });
     }
-    // Solar Orbiter: its position and osculating orbit, as Parker Solar Probe's (a Venus or Earth flyby bends the real
-    // orbit away from the drawn one within days of it)
-    const solo = pspOrbit(await soloP);
-    if (solo) {
-      const view = (ecl) => r3(app(J2G, eclToEq(ecl).map(v => v * RE_AU)), 0);
-      solar.fleet.push({ name: "Solar Orbiter", pos: view(solo.pos), au: +Math.hypot(...solo.pos).toFixed(3), loop: solo.loop.map(view) });
-    }
-    // the stars: the demo's list is in GSE at its own moment; turned back to J2000 and on to GSE at this one
-    const demoMs = Date.UTC(2015, 9, 16, 13, 7, 2), R = mul(j2000ToGSEApprox(AT), T_(j2000ToGSEApprox(demoMs)));
-    const sv = new DataView(starsBuf), out = new DataView(new ArrayBuffer(starsBuf.byteLength));
-    for (let o = 0; o + 10 <= starsBuf.byteLength; o += 10) {
-      const u = app(R, [sv.getInt16(o, true) / 32767, sv.getInt16(o + 2, true) / 32767, sv.getInt16(o + 4, true) / 32767]);
-      for (let c = 0; c < 3; c++) out.setInt16(o + c * 2, Math.round(Math.max(-1, Math.min(1, u[c])) * 32767), true);
-      for (let c = 6; c < 10; c++) out.setUint8(o + c, sv.getUint8(o + c));
-    }
-    const driver = await driverP, kpRows = mec1P ? await mec1P : m1;   // (MEC's own rows, also where the positions are SSCWeb's)
-    const mecKp = (ms) => { const i = rowAt(kpRows.t, (ms - T0) / 1000, 5400), v = i < 0 ? NaN : kpRows.cols[3][i]; return isFinite(v) && v >= 0 && v <= 9 ? +v.toFixed(2) : null; };   // Kp 0 is a value, not a gap
+    return out;
+    };
+    solar.fleet = heliocentric();
+    const mecKp = (ms) => { const i = kpRows ? rowAt(kpRows.t, (ms - T0) / 1000, 5400) : -1, v = i < 0 ? NaN : kpRows.cols[3][i]; return isFinite(v) && v >= 0 && v <= 9 ? +v.toFixed(2) : null; };   // Kp 0 is a value, not a gap
     // The present has one Kp for every minute of the time bar: the one S holds, which hso-now.js (handOn) changes as NOAA's files come and grow old.
     // (`present`: what it is as the scene opens. Until this one the oval kept that for as long as the page stood open.)
-    const present = NOW && { al: null, kp: driver.now ? +driver.now.kp.toFixed(2) : 2, kpFrom: driver.now ? "NOAA" : "assumed" };
-    const ovalAt = NOW ? () => ({ al: null, kp: S.kp, from: null, kpFrom: S.kpSrc }) : ovalInput(driver, mecKp), loaded = present || ovalAt(AT);
+    const now = NOW && (DRIVER.now || window.HSO_NOW.kpNow()), present = NOW && { al: null, kp: now ? +now.kp.toFixed(2) : 2, kpFrom: now ? "NOAA" : "assumed" };
+    let oval = NOW ? () => ({ al: null, kp: S.kp, from: null, kpFrom: S.kpSrc }) : ovalInput(DRIVER, mecKp);
+    const ovalAt = (ms) => oval(ms), loaded = present || ovalAt(AT), first = craftOf(m1, others, have.craft);
     const S = {
-      epoch: HALF, mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, frames, planets, solar,
+      epoch: HALF, mms: first.mms, themis: first.themis, fleet: first.fleet, frames, planets, solar,
       /** The LEO view's stations of a UTC day (stationDays, stationsOfDay); "hso-stations" is dispatched when they change. */
-      stationsOn: stations.on,
+      stationsOn: (ms) => stations.on(ms),
       // the day loaded's, for the keogram window (js/hso.js): its listings as they are when it opens
       asiDay: dayStart(AT), get asi() { return stations.held(AT).list; }, get keoLists() { return stations.held(AT).keoLists; },
       /** What sizes the oval at a minute (ovalInput). kp, al and kpSrc are the moment loaded's, at the present those of now; T89 is traced with that Kp. */
-      ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: driver.now ? driver.now.src : null, nowMissing: missing } : {}),
+      ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: now ? now.src : null, nowMissing: WAITS.craft ? [] : first.missing } : {}),
+      /** What the view still waits for (how many answers, by what they bring), and what was asked for and did not come, for its own words (hsoview.js). mms: no
+       *  positions of MMS at all; part: MMS2–4's; craft: some of the others'; kp: Kp or AL; sun: a craft near the Sun; cameras: "loading" or "failed" while there is no list of their sites. */
+      waits: WAITS,
+      lacks: () => ({ mms: !WAITS.mms && !!have.mms && !!have.mms[0].lost, part: !WAITS.mms && !!have.mms && have.mms.some(x => x && x.lost && !x.noMMS), craft: !WAITS.craft && [...tasks].some(([k, v]) => /^Fleet:/.test(k) && (v === "error" || v === "short")),
+        kp: !WAITS.kp && failed(KP_TASK), sun: !WAITS.sun && Object.keys(SUN).some(sunGone), cameras: sites, ...(NOW ? {} : { wind: windVerdict() }) }),
+      /** Why there is no Kp: "wait" while OMNI2 or MEC is still asked, "error" where OMNI2 did not come or broke off, "none" where it has none. */
+      kpWhy: () => { const own = DRIVER.k && !DRIVER.k.short; return WAITS.mec || (WAITS.kp && !own) ? "wait" : own ? "none" : "error"; },
+      askAgain: () => { for (const drop of hanging) drop(); setTimeout(() => ask(lost()), 0); },
       sources: NOW ? "Now: SSCWeb (predicted orbits), NOAA SWPC, JPL approximate planetary elements, Yale BSC" : "Live: MMS MEC and the positions of STEREO-A and Parker Solar Probe via CDAWeb HAPI, SSCWeb, JPL approximate planetary elements, Yale BSC",
     };
-    return [S, out.buffer];
+    if (!stars) S.starsLate = starsP;                      // they join the open view (hsoview.js, setStars)
+    put = redraw = () => {
+      const [x, ...rest] = have.mms || [m1], c = craftOf(x, rest, have.craft);
+      if (framed !== x) { framed = x; if (!x.noMMS) Object.assign(ORBIT, orbitOf(x)); if (!x.computed) S.frames = framesOf(x).frames; }
+      Object.assign(S, { mms: c.mms, themis: c.themis, fleet: c.fleet }, NOW ? { nowMissing: WAITS.craft ? [] : c.missing } : {});
+      solar.fleet = heliocentric();
+      if (!NOW) {                                           // (the present's Kp is hso-now.js's, handOn)
+        oval = ovalInput(DRIVER, mecKp);
+        const was = [S.kp, S.kpSrc].join(), at = oval(AT);
+        Object.assign(S, { kp: at.kp, al: at.al, kpSrc: at.kpFrom });
+        if ([S.kp, S.kpSrc].join() !== was) window.dispatchEvent(new Event("hso-kp"));
+      }
+      window.dispatchEvent(new Event("hso-fleet"));
+    };
+    return [S, stars];
   }
 
   // ───────────────────────── FPI burst distributions (DES and DIS), on demand ─────────────────────────
@@ -3512,14 +4069,9 @@
   /** HAPI's binary format: each record an ASCII time (its length found from the first 'Z'), then little-endian doubles. */
   async function hapiBinary(id, params, a, b, nd) {
     await relay;
-    const url = `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${iso(a)}&time.max=${iso(b)}&format=binary`;
-    const u8 = await kept(url, () => slot(async () => {
-      const r = await get(url, undefined, 90000);            // CDAWeb can take a minute to cut a fresh distribution file
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
-      const body = await bodyOf(r); bytes += body.length; emit();
-      return body;
-    }, true), hapiKeep);
+    const from = (t) => `${HAPI}/data?id=${encodeURIComponent(id)}&parameters=${params.join(",")}&time.min=${t}&time.max=${iso(b)}&format=binary`;
+    const { u8 } = await allOf(records({ id, host: "CDAWeb", url: from(iso(a)), key: `${id}|${params}`, a, b, format: binary(8 * nd), follow: (ms) => from(isoMs(ms)),
+                                         wait: 90000, first: true }));   // CDAWeb can take a minute to cut a fresh distribution file
     if (!u8) return [];
     const buf = u8.buffer.byteLength === u8.length ? u8.buffer : u8.slice().buffer;
     if (!u8.length || u8[0] === 123 || u8[0] === 44) return [];            // "{" or ",": a status, no records
@@ -3548,9 +4100,9 @@
         const a = T0 + (t - P.pad) * 1000, b = T0 + (t + P.pad) * 1000;
         this.pending = track(`MMS${n} ${sp === "dis" ? "ion" : "electron"} distributions ${new Date(T0 + t * 1000).toISOString().slice(11, 19)}`, Promise.all([
           hapiBinary(`MMS${n}_FPI_BRST_L2_${sp.toUpperCase()}-DIST`, [`${sc}_${sp}_dist_brst`, `${sc}_${sp}_phi_brst`, `${sc}_${sp}_energy_brst`], a, b, 16384 + 64),
-          hapi(`MMS${n}_FPI_BRST_L2_${sp.toUpperCase()}-MOMS`, [`${sc}_${sp}_bulkv_dbcs_brst`], a - 100, b + 100, true),
-          hapi(`MMS${n}_FGM_BRST_L2@0`, [`${sc}_fgm_b_dmpa_brst_l2`], a - 100, b + 100, true),
-          this.mecOK ? null : hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`${sc}_mec_quat_eci_to_dbcs`, `${sc}_mec_quat_eci_to_gse`], a - 60e3, b + 60e3, true).catch(() => null),
+          allOf(hapi(`MMS${n}_FPI_BRST_L2_${sp.toUpperCase()}-MOMS`, [`${sc}_${sp}_bulkv_dbcs_brst`], a - 100, b + 100, true)),
+          allOf(hapi(`MMS${n}_FGM_BRST_L2@0`, [`${sc}_fgm_b_dmpa_brst_l2`], a - 100, b + 100, true)),
+          this.mecOK ? null : allOf(hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`${sc}_mec_quat_eci_to_dbcs`, `${sc}_mec_quat_eci_to_gse`], a - 60e3, b + 60e3, true)).catch(() => null),
         ])).then(([dist, mom, fgm, mecq]) => {
           if (mecq && mecq.n) {                              // DBCS → GSE = (ECI → GSE)(ECI → DBCS)ᵀ, turned as transposed() says
             const i = nearest(mecq.t, t), q = (c) => rot(mecq.cols[c][i], mecq.cols[c + 1][i], mecq.cols[c + 2][i], mecq.cols[c + 3][i]);
@@ -3612,10 +4164,20 @@
     cdasGate.n++;
     try { return await fn(); } finally { cdasGate.n--; const next = cdasGate.q.shift(); if (next) next(); }
   }
+  /** Whether a CDF (version 3, not compressed as a whole) is as long as its own header says; true of what has no such header. */
+  function cdfEnds(u8) {
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (u8.length < 28 || dv.getUint32(0) !== 0xcdf30001 || dv.getUint32(4) !== 0x0000ffff) return u8.length >= 28;
+    const gdr = Number(dv.getBigUint64(20));                   // the global record; its end-of-file field is 36 bytes in
+    return gdr + 44 <= u8.length && u8.length >= Number(dv.getBigUint64(gdr + 36));
+  }
   /** (on: { start, answer } — told when the request leaves and when the service has answered it, for viaCDF's hedge) */
   async function cdas(id, vars, a, b, P = null, signal = undefined, on = null) {
     const url = `${CDAS}/${id}/data/${cdasStamp(a)},${cdasStamp(b)}/${vars.join(",")}?format=cdf`;
-    const u8 = await kept(url, () => slot(async () => {
+    // (the service says each file's length, and so does the file itself: one that is not that long is cut anew)
+    let len = 0;
+    if (noFiles.has(url)) return null;
+    const u8 = await kept(url, () => wholeOf(id, () => slot(async () => {
       // no-store: the answer names a temporary file, so a copy of it in the browser's HTTP cache would point at nothing later
       const r = await gated(() => { if (on) on.start(); return get(url, { headers: { Accept: "application/json" }, cache: "no-store", signal }, 120000); });
       if (on) on.answer();
@@ -3624,14 +4186,17 @@
       const j = await r.json(), f = j.FileDescription && j.FileDescription[0];
       if (!f) return new Uint8Array(0);                      // no data in the interval
       if (!/^https:\/\/cdaweb\.gsfc\.nasa\.gov\//.test(f.Name)) throw new Error(`${id}: a file outside CDAWeb`);
-      if (P) P.expect(f.Length || 0);                         // CDAWeb says each subset's size: the bar knows its end
+      len = +f.Length || 0;
+      if (P) P.expect(len);                                    // CDAWeb says each subset's size: the bar knows its end
       const fr = await get(f.Name, { signal }, 120000, P && P.add);
       if (!fr.ok) throw new Error(`CDF ${fr.status}`);
       const body = await bodyOf(fr); bytes += body.length; emit();
       return body;
-    }, true), (b2) => b2.length > 8);
+    }, true), (b2) => !b2.length || (b2.length >= len && cdfEnds(b2))), (b2) => b2.length > 8 && cdfEnds(b2));
+    if (!u8.length && !NOW) noFiles.add(url);                // (asked again, it is not asked twice: a refusal then would unsay it)
     return u8 && u8.length > 8 ? cdfFile(null, true, P, u8) : null;
   }
+  const noFiles = new Set();
   /** A CDAS subset in hapi()'s shape — { t (s after T0), cols, n }: the variables' elements as columns in the order
    *  asked, fill as NaN, the rows inside [a, b] — with `extra` support variables (FPI's energy table per record, which
    *  come in the same file) as { name: Float64Array[n × elems] }. Full float32 values, where HAPI's CSV prints six digits. */
@@ -3661,7 +4226,6 @@
    *  data" in a tenth of a second. */
   async function viaCDF(id, vars, a, b, viaHAPI, extra, hapiFirst = false) {
     if (hapiFirst) return viaHAPI();
-    const EMPTY = { t: new Float64Array(0), cols: [], n: 0, extra: {} };
     const ac = new AbortController(), hc = new AbortController();
     let timer, begun, heard;
     const started = new Promise(res => { begun = res; }), answered = new Promise(res => { heard = res; });
@@ -3670,13 +4234,17 @@
     const inTime = await Promise.race([answered.then(() => true), cd.then(() => true), started.then(() => new Promise(res => { timer = setTimeout(res, HEDGE, false); }))]);
     clearTimeout(timer);
     if (inTime) { const x = await cd; return x ? x.r : viaHAPI(); }
-    const hp = Promise.resolve().then(() => viaHAPI({ signal: hc.signal })).then(r => ({ r }), () => null);
+    let no = null, whole = false;                           // HAPI's refusal; whether the file has come, which lacks nothing
+    const its = [], cut = (c) => { if (whole) letGo([c]); else its.push(c); };   // what is missing of HAPI's answer so far, piece by piece
+    const hp = Promise.resolve().then(() => viaHAPI({ signal: hc.signal, cut })).then(r => ({ r }), (e) => { no = e; return null; });
     const win = await Promise.race([cd.then(x => x && { r: x.r, cdf: true }), hp]) || await Promise.all([cd, hp]).then(([x, y]) => (x ? { r: x.r, cdf: true } : y));
-    if (!win) return EMPTY;
-    if (win.cdf) hc.abort(); else { ac.abort(); if (win.r.n) console.info(`${id}: from HAPI (the CDF subset was slow)`); }   // the loser is dropped
+    if (!win) throw no;
+    // HAPI's answer stayed short: the file, however slow, is waited for a while longer
+    if (!win.cdf && win.r.short) { const x = await Promise.race([cd, sleep(SHORT_WAIT).then(() => null)]); if (x && x.r.n) { letGo(its); return x.r; } }
+    if (win.cdf) { whole = true; hc.abort(); letGo(its); } else { ac.abort(); if (win.r.n) console.info(`${id}: from HAPI (the CDF subset was slow)`); }   // the loser is dropped
     return win.r;
   }
-  const HEDGE = 3000;
+  const HEDGE = 3000, SHORT_WAIT = 30e3;
   /** The sky-mean differential energy flux per half-spin, eV/(cm² s sr eV): per sweep the mean over the anodes with a
    *  value (negatives as 0), × E; the mean of those over the sweeps of a half-spin, which closes where start_azimuth = 0.
    *  A column is stamped with its half-spin's first sweep; only half-spins starting in [a, b) are kept (chunks never
@@ -3709,10 +4277,11 @@
   async function hpcaSpectra(n, P, only) {
     const sc = `mms${n}`, SP = HPCA_SP.filter(([k]) => k === only), parts = [];
     for (let h = AT - HPCA_HALF * 1000; h < AT + HPCA_HALF * 1000; h += 3600e3) parts.push(h);
+    let gone = false;                                        // a part was refused: then what is empty is not the archive's word
     const vars = [`${sc}_hpca_start_azimuth`, ...SP.map(([, v]) => `${sc}_hpca_${v}_flux`)];
     const got = await Promise.all(parts.map(async (h) => {
       const end = Math.min(h + 3600e3, AT + HPCA_HALF * 1000);
-      const cdf = await cdas(`MMS${n}_HPCA_SRVY_L2_ION`, vars, h - 80e3, end + 80e3, P).catch((e) => { console.warn(e); return null; });
+      const cdf = await cdas(`MMS${n}_HPCA_SRVY_L2_ION`, vars, h - 80e3, end + 80e3, P).catch((e) => { gone = true; return lost(`MMS${n}_HPCA_SRVY_L2_ION`, h, end, e); });
       if (!cdf) return null;
       const [ep, az, rm, ...fl] = await Promise.all([cdf.variable("Epoch"), cdf.variable(vars[0]), cdf.rowMajor(), ...vars.slice(1).map(v => cdf.variable(v))]);
       return fl.map(f => hpcaSpin(ep, az, f, h, end, rm));
@@ -3725,7 +4294,7 @@
       f.forEach((row, i) => row.forEach((v, e) => { flux[i * 63 + e] = v >= 0 ? v : NaN; }));   // no counts, 0, is drawn white as before
       sets[key] = set({ t: [Float32Array.from(t, sec), 1], spec: [spec8(flux, m, 63, "hpca", true), 63], etab: [Float32Array.from(HPCA_E), 63], eidx: [new Uint8Array(m), 1] });
     });
-    return { sets, empty: !got.some(Boolean) };
+    return { sets, empty: !got.some(Boolean), short: gone, note: gone ? "no answer" : "" };
   }
   /** HPCA's survey moments (MOMENTS): each species' density, bulk velocity (GSE) and scalar temperature. */
   async function hpcaMoments(n, P) {
@@ -3752,7 +4321,7 @@
     const sp = new Float32Array(r.n * 4);                    // |V| per species, Helios's bulk-speed panel
     HPCA_SP.forEach(([key], k) => { const v = out[`v${key.slice(2)}`][0]; for (let i = 0; i < r.n; i++) sp[i * 4 + k] = Math.hypot(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]); });
     out.speed = [sp, 4];
-    return { sets: { hpm: set(out) }, empty: !r.n, frame: M ? "GSE" : "DBCS" };
+    return { sets: { hpm: set(out) }, empty: !r.n, short: r.short, frame: M ? "GSE" : "DBCS" };
   }
 
   // ───────────────────────── HPCA distributions (Helios's assembleHPCAFromHAPI + HPCAPitchAngle) ─────────────────────────
@@ -3798,7 +4367,7 @@
     if (hpcaMemo.has(key)) return hpcaMemo.get(key);
     const sc = `mms${n}`, at = T0 + t * 1000;
     const p = track(`MMS${n} HPCA ${{ H: "H⁺", He: "He⁺", O: "O⁺" }[sp]} distribution ${new Date(at).toISOString().slice(11, 19)}`, (async () => {
-      const r = await hapi(`MMS${n}_HPCA_SRVY_L2_ION`, [`${sc}_hpca_start_azimuth`, `${sc}_hpca_${HPCA_VAR[sp]}_phase_space_density`], at - 30e3, at + 30e3, true);
+      const r = await allOf(hapi(`MMS${n}_HPCA_SRVY_L2_ION`, [`${sc}_hpca_start_azimuth`, `${sc}_hpca_${HPCA_VAR[sp]}_phase_space_density`], at - 30e3, at + 30e3, true));
       if (!r.n) return { error: "No HPCA survey distribution within 30 s of this time." };
       // pyspedas's pick: the half-spin whose center (sector-0 sweep + 9.375 s) is nearest
       let i0 = -1, best = Infinity;
@@ -3812,9 +4381,9 @@
       }
       const t0 = r.t[i0], ms0 = T0 + t0 * 1000;
       const [mec, mom, fg] = await Promise.all([
-        hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`${sc}_mec_quat_eci_to_bcs`, `${sc}_mec_quat_eci_to_gse`], ms0 - 210e3, ms0 + 210e3, true),
-        hapi(`MMS${n}_HPCA_SRVY_L2_MOMENTS`, [`${sc}_hpca_${HPCA_VAR[sp]}_ion_bulk_velocity`], ms0 - 30e3, ms0 + 40e3, true).catch(() => null),
-        hapi(`MMS${n}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2_clean`], ms0 - 2e3, ms0 + 12e3, true).catch(() => null),
+        allOf(hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`${sc}_mec_quat_eci_to_bcs`, `${sc}_mec_quat_eci_to_gse`], ms0 - 210e3, ms0 + 210e3, true)),
+        allOf(hapi(`MMS${n}_HPCA_SRVY_L2_MOMENTS`, [`${sc}_hpca_${HPCA_VAR[sp]}_ion_bulk_velocity`], ms0 - 30e3, ms0 + 40e3, true)).catch(() => null),
+        allOf(hapi(`MMS${n}_FGM_SRVY_L2@0`, [`${sc}_fgm_b_gse_srvy_l2_clean`], ms0 - 2e3, ms0 + 12e3, true)).catch(() => null),
       ]);
       // the spin phase: MEC's 30-s samples unwrapped with the nominal rate, interpolated to the sector-0 sweep
       const ts = [], ps = [];
@@ -3845,7 +4414,10 @@
       let b = null;
       if (fg && fg.n) { const s = [0, 0, 0]; let m = 0; for (let i = 0; i < fg.n; i++) if (fg.t[i] >= t0 && fg.t[i] <= t0 + 10 && [0, 1, 2].every(c => isFinite(fg.cols[c][i]))) { for (let c = 0; c < 3; c++) s[c] += fg.cols[c][i]; m++; } if (m) b = s.map(x => x / m); }
       return { t0, psd, phi, colat: HPCA_AZ.colat, energy: HPCA_E, bulk, b, sp, axes };
-    })().catch((e) => ({ error: `CDAWeb did not answer: ${e.message || e}` })));
+    })().catch((e) => {
+      if (e instanceof BrokenOff) { hpcaMemo.delete(key); return { error: `${e.message}.` }; }   // (asked for again at the next cut here)
+      return { error: `CDAWeb did not answer: ${e.message || e}` };
+    }));
     hpcaMemo.set(key, p);
     return p;
   }
@@ -3854,8 +4426,9 @@
   async function edp(n, P) {
     const sc = `mms${n}`, [a, b] = window_, ba = AT - 60e3, bb = AT + 60e3;
     // CDAWeb's REST subsets as CDF: the fast survey's 32 S/s over the four hours is ~9 MB this way, ~40 MB as HAPI CSV
+    let gone = false;
     const read = async (id, ep, vars, a_, b_) => {
-      const cdf = await cdas(id, vars, a_, b_, P).catch((e) => { console.warn(e); return null; });
+      const cdf = await cdas(id, vars, a_, b_, P).catch((e) => { gone = true; return lost(id, a_, b_, e); });
       if (!cdf) return null;
       const got = await Promise.all([ep, ...vars].map(v => cdf.variable(v).catch(() => null)));
       return got[0] && got[1] ? got : null;
@@ -3875,15 +4448,16 @@
       sets.efi = sets.efi15;
     }
     if (pot) { const [ep, v] = pot; sets.pot = set({ t: [f64(secs(ep)), 1], v: [f32(comp(v, 0)), 1] }); }
-    return { sets, burst: null, empty: !fast };
+    return { sets, burst: null, empty: !fast, short: gone, note: gone ? "no answer" : "" };
   }
   /** DSP's fast-survey E-field power spectral density (omni) over frequency. */
   async function dsp(n, P) {
     const sc = `mms${n}`, [a, b] = window_;
     const [r, f] = await Promise.all([hapi(`MMS${n}_DSP_FAST_L2_EPSD`, [`${sc}_dsp_epsd_omni`], a, b, true, false, P), hapiBins(`MMS${n}_DSP_FAST_L2_EPSD`, `${sc}_dsp_epsd_omni`, true)]);
     const nf = r.cols.length, flux = stack(r.cols, 0, nf);
+    if (r.n && !f) { lost(`MMS${n}_DSP_FAST_L2_EPSD`, a, b, new Error("its frequencies did not come")); throw new Error("DSP: no frequencies"); }
     const freq = (f || []).slice(0, nf).map(x => Math.max(x, 1));
-    return { sets: { epsd: set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nf, "epsd", true), nf], etab: [Float32Array.from(freq), nf], eidx: [new Uint8Array(r.n), 1] }) }, empty: !r.n };
+    return { sets: { epsd: set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nf, "epsd", true), nf], etab: [Float32Array.from(freq), nf], eidx: [new Uint8Array(r.n), 1] }) }, empty: !r.n, short: r.short };
   }
   const LAZY = { hpH: ["HPCA H⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpH")], hpHepp: ["HPCA He⁺⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpHepp")],
                  hpHep: ["HPCA He⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpHep")], hpO: ["HPCA O⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpO")], hpcaMom: ["HPCA moments", hpcaMoments], edp: ["EDP electric field", edp], dsp: ["DSP E-field spectra", dsp] };
@@ -3901,6 +4475,11 @@
 
   // ───────────────────────── the source hso.js reads ─────────────────────────
   const craftCache = {};
+  /** A window that stayed empty where some of its data did not come: that is not the archive's word that it has none. */
+  function blameless(key, r) {
+    if (r.empty && !r.ended && /^(No |CDAWeb has no |TRACERS-\d recorded nothing )/.test(r.banner || "") && shortNote(key)) r.banner = `No ${r.label} data came for this window.`;
+    return r;
+  }
   window.HSO_SOURCE = {
     live: true, at: AT, t0: T0, half: HALF,
     /** ?t=now: the present; nowT() is the clock's time on the view's axis (s after T0). */
@@ -3914,13 +4493,23 @@
       tasks.set(label, status); taskNote.set(label, note); emit();
     },
     load: () => context(),
-    craft: (n) => (craftCache[n] = craftCache[n] || mms(n)),
+    craft: (n) => (craftCache[n] = craftCache[n] || mms(n).catch((e) => { delete craftCache[n]; throw e; })),
     /** Whether an MMS probe's data began before its window opened (an address that opens it: see below). */
     early: (n) => !!early[n],
-    /** Drops a window's fetched data, so the next ask fetches again (the present's GOES windows, every few minutes). */
-    forget: (key) => { delete craftCache[key]; },
+    /** Drops a window's fetched data, so the next ask fetches again (the present's GOES windows, every few minutes; a window
+     *  whose data stayed short, opened again). Returns what puts back the word of what is missing, for data that stay on screen because none came. */
+    forget: (key) => {
+      delete craftCache[key];
+      for (const k of Object.keys(lazyMemo)) if (k.startsWith(`${key}|`)) { delete lazyMemo[k]; delete progress[k]; }
+      const gone = cutsOf(key);
+      for (const [k] of gone) cuts.delete(k);
+      emit();
+      return () => { for (const [k] of cutsOf(key)) cuts.delete(k); for (const [k, c] of gone) cuts.set(k, c); emit(); };
+    },
+    /** What did not come of a window's data, of the view's ("view") or of all: a sentence, or "" (shortNote). */
+    short: shortNote,
     mission: (key) => (craftCache[key] = craftCache[key] || (/^th/.test(key) ? themis(key) : key === "omni" ? omniWindow() : key === "idx" ? indicesWindow() : /^(ace|wind|dscovr)$/.test(key) ? l1Window(key) : key === "solar1" ? solar1Window() : key === "imap" ? imapWindow() : key === "maven" ? mavenWindow() : key === "sta" ? stereoWindow() : /^g\d\d$/.test(key) ? goesWindow(key)
-      : /^rbsp[ab]$/.test(key) ? rbspWindow(key) : key === "arase" ? araseWindow() : key === "geotail" ? geotailWindow() : /^ts[12]$/.test(key) ? tracersWindow(key) : key === "psp" ? pspWindow() : key === "solo" ? soloWindow() : key === "messenger" ? messengerWindow() : cluster(key))
+      : /^rbsp[ab]$/.test(key) ? rbspWindow(key) : key === "arase" ? araseWindow() : key === "geotail" ? geotailWindow() : /^ts[12]$/.test(key) ? tracersWindow(key) : key === "psp" ? pspWindow() : key === "solo" ? soloWindow() : key === "messenger" ? messengerWindow() : cluster(key)).then(r => blameless(key, r))
       .catch((e) => { delete craftCache[key]; throw e; })),
     scene,
     vdf: (n, sp) => vdfStore(n, sp),
@@ -3934,10 +4523,10 @@
     /** For the LMN workbench and the Formation view (lmn-panel.js, formation.js): one HAPI request through this page's
      *  queue, relay and cache — times in ms, rows back in s after T0 — and MMS1–4's MEC positions as the page holds
      *  them ({ n: { t, r: [[x, y, z] km GSE] } }; SSCWeb's where MEC has not reached the moment). */
-    hapi: (id, params, a, b, label) => track(label || id, hapi(id, params, a, b, true)),
+    hapi: (id, params, a, b, label) => track(label || id, allOf(hapi(id, params, a, b, true))),
     fgmClean,                                               // the LMN and formation tools read the other probes' FGM the same way
     /** The same through CDPP/AMDA's HAPI server: one parameter, or "" for every column (the Mercury rung's MESSENGER). */
-    amda: (id, param, a, b, label) => track(label || id, amda(id, param, a, b)),
+    amda: (id, param, a, b, label) => track(label || id, allOf(amda(id, param, a, b))),
     /** The Mars rung's rovers and HiRISE (js/mars.js and hso.js's Mars windows): one JSON answer from mars.nasa.gov or
      *  the PDS Orbital Data Explorer through this page's queue, kept between visits for a settled moment as the archives'
      *  answers are, where `worth(answer)` says it holds something (a list that is still empty is asked for next time).
@@ -3947,8 +4536,8 @@
      *  fetched before worth(answer) is asked. */
     json: (url, label, { again = false, worth = () => true, cache = "default", tries = 4, heard = null } = {}) => {
       if (!/^https:\/\/(mars\.nasa\.gov|oderest\.rsl\.wustl\.edu)\//.test(url)) return Promise.reject(new Error("not a Mars feed"));
-      let data, read = false;
-      const parsed = (b) => { if (!read) { data = JSON.parse(textOf(b)); read = true; } return data; };
+      let data, read = null;
+      const parsed = (b) => { if (read !== b) { data = JSON.parse(textOf(b)); read = b; } return data; };
       return track(label || url, kept(url, () => slot(async () => {
         const r = await get(url, { credentials: "omit", cache }, 60000, null, tries);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -3966,6 +4555,7 @@
   if (!NOW && AT >= MMS_SINCE) {
     const app = document.body && document.body.classList.contains("helios-app");
     const keys = [...(app ? (q.get("open") || "").split(",").slice(0, 6) : []), q.get("solo") || ""].filter(k => /^[1-4]$/.test(k));
+    if (app && keys.length) { askWind(); askDriver().catch(() => {}); }   // (and the view's wind, Kp and AL before them)
     for (const k of new Set(keys)) { early[k] = true; window.HSO_SOURCE.craft(+k).catch(() => {}); }
   }
 })();

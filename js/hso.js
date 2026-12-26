@@ -299,8 +299,8 @@
   function fetchCard(box, name, mineToo = null) {
     if (!SRC || SRC.taskSeq == null) { box.textContent = `Loading ${name}…`; return () => {}; }
     const seq0 = SRC.taskSeq, esc_ = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>' };
-    const said = { loading: "fetching", ok: "done", none: "no data", error: "failed" };
+    const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>', short: '<i class="ld-short" aria-hidden="true">!</i>' };
+    const said = { loading: "fetching", ok: "done", none: "no data", error: "failed", short: "incomplete" };
     const draw = (all) => {
       const mine = all.filter(([k, , q]) => q > seq0 || (mineToo && mineToo.test(k))), done = mine.filter(([, v]) => v !== "loading").length;
       box.innerHTML = `<span class="ld-card light"><b class="ld-h">Fetching ${esc_(name)}</b>`
@@ -2641,8 +2641,8 @@
       if (Object.keys(Cd.lazyBusy).some(g => Cd.lazyBusy[g] && !(Cd.lazyDone && Cd.lazyDone[g]))) barRedraw();
     }, 120);
     if (LIVE) window.addEventListener("hso-burst", (e) => {     // live: the burst data arrived after the window drew
-      if (W.n !== e.detail) return;
       const d = D.craft[W.n];
+      if (W.n !== e.detail || !d) return;                    // (its data are being fetched again)
       Object.assign(W.view, { bu: d.bu, segs: d.segs, erange: d.erange });
       W.redraw(); redrawCuts();
     });
@@ -2892,15 +2892,15 @@
             }
           }
           Cd.lazyDone[g] = true;
-          if (W.n === n) { Object.assign(W.view, { sv: Cd.sv, bu: Cd.bu, segs: Cd.segs, erange: Cd.erange, lazyDone: Cd.lazyDone }); renderSide(); W.redraw(); }
+          if (W.n === n && D.craft[n] === Cd) { Object.assign(W.view, { sv: Cd.sv, bu: Cd.bu, segs: Cd.segs, erange: Cd.erange, lazyDone: Cd.lazyDone }); renderSide(); W.redraw(); }
         });
       }
     }
     // a late record set (loadMission): the default rows it carries come back to the figure, in their default places
     window.addEventListener("hso-late", (e) => {
       if (e.detail !== W.n || !W.dropped) return;
-      const now = D.craft[W.n];                              // asked for again in another window of this craft: this one shows it too
-      if (now && now.sv !== W.view.sv) { Object.assign(W.view, { sv: now.sv, bu: now.bu, segs: now.segs, erange: now.erange, kind: now.kind, relabel: now.relabel || null }); noteBar(); }
+      const d = D.craft[W.n];                               // (fetched again for another window on this craft: that data here too)
+      if (d && d.sv !== W.view.sv) { Object.assign(W.view, { sv: d.sv, bu: d.bu, segs: d.segs, erange: d.erange, kind: d.kind, relabel: d.relabel || null, lazyDone: d.lazyDone || null }); W.note(); }
       const back = [...W.dropped].filter(q => has(W.view, C.mission, q));
       if (back.length) {
         const def = MISSIONS[C.mission].stack;
@@ -2944,29 +2944,44 @@
         ? `<button role="option" data-n="${k}" style="--c:${CRAFT[k].col}" aria-selected="${String(k) === String(W.n)}"><i class="sw"></i>${CRAFT[k].name}</button>`
         : `<button role="option" disabled title="In the app; the demo carries ${CRAFT[fam.find(x => CRAFT[x])].name}" style="--c:#555"><i class="sw"></i>${k}</button>`).join("");
     }
-    /** A craft-level note, as Helios's (Cluster-2's dead CIS). Its × hides it until its text changes (Helios's dismissedNote). Where a request had no
-     *  answer (data.again), a button asks for this window's data again; the rows that come with it join the figure (hso-late). */
-    function noteBar() {
-      const data = D.craft[W.n] || {}, ban = $(".fw-banner", el), note = data.banner || "", ask = $(".fw-ask", ban);
-      $(".fw-bt", ban).textContent = note;
-      ban.hidden = !note || W.dismissedNote === note;
+    /** What is to be said over the figure: the craft's own note (Cluster-2's dead CIS), as Helios's, and what of its data did not come. Its × hides
+     *  it until its text changes (Helios's dismissedNote). Where a request had no answer (data.again) or a short one, a button asks for this window's data again;
+     *  the rows that come with it join the figure (hso-late). */
+    const asking = new Set();                                // the craft whose data the button is asking for: another one's button is its own
+    W.note = () => {
+      const d = D.craft[W.n], ban = $(".fw-banner", el), ask = $(".fw-ask", ban), gone = LIVE && SRC.short ? SRC.short(W.n) : "", busy = asking.has(W.n);
+      ask.disabled = busy; ask.textContent = busy ? "Asking…" : "Ask again";
+      if (!d || d.sv !== W.view.sv) return;                  // its data are being fetched again: what is said of those drawn stays
+      const note = [d.banner, gone].filter(Boolean).join(" "), hide = !note || W.dismissedNote === note;
+      ask.hidden = !(busy || d.again || gone);
+      if (ban.hidden === hide && $(".fw-bt", ban).textContent === note) return;
+      $(".fw-bt", ban).textContent = note; ban.hidden = hide;
       $(".fw-bx", ban).onclick = () => { W.dismissedNote = note; ban.hidden = true; relayout(); };
-      ask.hidden = !data.again; ask.disabled = false; ask.textContent = "Ask again";
-      ask.onclick = async () => {
-        const k = W.n;
-        ask.disabled = true; ask.textContent = "Asking…";
-        await W.reload(); noteBar();
-        window.dispatchEvent(new CustomEvent("hso-late", { detail: k }));
-      };
-    }
+      relayout();
+    };
+    $(".fw-ask", el).onclick = async () => {
+      const k = W.n;
+      asking.add(k); W.note();
+      await W.reload(true);
+      asking.delete(k); W.note();
+      window.dispatchEvent(new CustomEvent("hso-late", { detail: k }));
+    };
+    if (LIVE) window.addEventListener("hso-live", () => W.note());   // burst data and the groups fetched later come after the window has opened
     W.setCraft = async (k) => {
-      if (k === W.n) return;
+      // data that stayed short are not kept: they are asked for again, also where the window has this craft already, and so is a flag that did not come
+      const old = D.craft[k], again = !!(old && LIVE && (old.again || (SRC.short && SRC.short(k))));
+      if (k === W.n && !again) return;
       const Cr = CRAFT[k], busy = $(".panel-loading", el);
+      let back = null;
+      if (again) { back = SRC.forget(k); delete D.craft[k]; W.dismissedNote = null; }
       let stopCard = null;
       // (an MMS probe whose data began before the window opened, at the address's asking: its own fetches listed too)
       if (!D.craft[k]) { busy.hidden = false; stopCard = fetchCard(busy, Cr.name, Cr.mission === "mms" && SRC && SRC.early && SRC.early(k) ? new RegExp(`^MMS${k} `) : null); }
       try { if (Cr.mission === "mms") await loadCraft(D, k); else await loadMission(D, k); }
-      catch (e) { if (stopCard) stopCard(); busy.textContent = `${Cr.name}'s data could not be loaded.`; busy.hidden = false; return; }
+      catch (e) {
+        if (!again) { if (stopCard) stopCard(); busy.textContent = `${Cr.name}'s data could not be loaded.`; busy.hidden = false; return; }
+        D.craft[k] = old; back();                            // what there was stays, and what is said of it
+      }
       if (stopCard) stopCard();
       const data = D.craft[k];
       // a mission that has ended (MAVEN after 2025-12-06): its window says so in place of empty panels
@@ -2985,7 +3000,8 @@
       Object.assign(W.lmn, { frame: null, draft: false, error: null });
       if (W.lmn.range) W.lmn.range = null;
       el.setAttribute("aria-label", `${Cr.name} data`);
-      noteBar();
+      W.note();
+      if (again) window.dispatchEvent(new CustomEvent("hso-late", { detail: k }));
       const pb = $(".fw-pb", el);
       pb.style.setProperty("--c", Cr.col); $("span", pb).textContent = Cr.name;
       pickerMenu();
@@ -3487,6 +3503,8 @@
     // ── Save the figure as a PNG (Helios's saveFigure): the figure as it is drawn, on white with the craft's name over it,
     //    1000 points wide and as tall as its subplots need, its type 1.5× the screen's, at two pixels a point; the VDF
     //    cuts' columns beside it while they are open. Named as Helios names it: "MMS1 2015-10-16 1237-1337 UT.png". ──
+    /** What did not come of the data in the window's range, for its saved files. */
+    const notCome = () => { const d = D.craft[W.n]; return LIVE && SRC.short ? [d && d.again && d.banner, SRC.short(W.n, T0 + A.a * 1000, T0 + A.b * 1000)].filter(Boolean).join(" ") : ""; };
     function figureCanvas() {
       W.drawNow();                                         // the figure's settings as they are now
       const n = Math.max(W.panel.rows, 3), TYPE = 1.5, w = Math.round(1000 / TYPE), h = Math.round(clamp(130 + 110 * n, 460, 1600) / TYPE);
@@ -3500,10 +3518,18 @@
         // the open cuts' columns: 250 points each, as on screen
         const open = W.vdf.on ? [...cols.querySelectorAll(".vd-col")].filter(b => { const cv = $(".vd-cv", b); return cv && !cv.hidden && cv.width > 0; }) : [];
         const CW = 500, HEAD = 96, colH = Math.max(0, ...open.map(b => { const cv = $(".vd-cv", b); return HEAD + Math.round(CW * cv.height / cv.width) + 16; }));
-        const out = document.createElement("canvas");
-        out.width = c1.width + CW * open.length; out.height = Math.max(c1.height, colH);
+        const out = document.createElement("canvas"), high = Math.max(c1.height, colH);
+        out.width = c1.width + CW * open.length; out.height = high;
         const x = out.getContext("2d");
+        // what did not come is written under the figure: a stretch without data looks like a gap in them
+        const lines = [""], SAY = { size: 22, color: "rgba(0,0,0,0.72)" };
+        for (const w1 of notCome().split(" ").filter(Boolean)) {
+          const l = lines[lines.length - 1], t = l ? `${l} ${w1}` : w1;
+          if (l && rich(x, t, 0, 0, { ...SAY, measure: true }) > out.width - 60) lines.push(w1); else lines[lines.length - 1] = t;
+        }
+        if (lines[0]) out.height = high + 24 + 32 * lines.length;
         x.fillStyle = "#fff"; x.fillRect(0, 0, out.width, out.height);
+        if (lines[0]) lines.forEach((l, i) => rich(x, l, 30, high + 20 + 32 * i, SAY));
         x.drawImage(c1, 0, 0); x.drawImage(c2, 0, 0);
         x.imageSmoothingQuality = "high";
         open.forEach((b, i) => {
@@ -3515,7 +3541,7 @@
           rich(x, $(".vd-rec", b).textContent, mid, 62, { size: 15, align: "center", color: "rgba(0,0,0,0.62)" });
           rich(x, $(".vd-note", b).textContent, mid, 82, { size: 15, align: "center", color: "rgba(0,0,0,0.62)" });
           x.drawImage(cv, x0, HEAD, CW, Math.round(CW * cv.height / cv.width));
-          x.fillStyle = "rgba(0,0,0,0.1)"; x.fillRect(x0, 0, 2, out.height);   // the column's edge, down the whole picture
+          x.fillStyle = "rgba(0,0,0,0.1)"; x.fillRect(x0, 0, 2, high);   // the column's edge, down the whole picture
         });
         return out;
       } finally { box.remove(); }
@@ -3572,8 +3598,9 @@
       if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;
-      const note = (D.craft[W.n] || {}).banner;
-      if (note) readme += `The window's note: ${note}\n`;
+      const gone = notCome(), note = (D.craft[W.n] || {}).banner;
+      if (note && !gone.includes(note)) readme += `The window's note: ${note}\n`;
+      if (gone) readme += `${gone}\n`;
       if (T.tier === "reduced") readme += "At this time range the window draws B box-averaged to 0.15 s and the burst electron moments averaged onto the ion records, as Helios does; the files hold those averages.\n";
       if (T.tier === "survey") readme += "At this time range the window draws survey data only, with B box-averaged to 4.5 s, as Helios does; the files hold those averages.\n";
       if (T.rows.some(r => r.fpiJ)) readme += J_NOTE + "\n";
@@ -3644,17 +3671,18 @@
     $(".fw-sb", el).addEventListener("click", () => { W.sideOpen = !W.sideOpen; renderSide(); relayout(); });
     W.openTools = (tab) => { W.sideOpen = true; if (tab) W.tab = tab; renderSide(); relayout(); };
     new ResizeObserver(() => W.redraw()).observe($(".fw-main", el));
-    /** Fetch this window's data again and draw it (real time: GOES every two minutes); a range the viewer has not
-     *  trimmed moves with the present. */
-    W.reload = async () => {
+    /** Fetch this window's data again and draw it (real time: GOES every two minutes; `asked`: by the note's button, and MMS's too); a range the viewer
+     *  has not trimmed moves with the present. */
+    W.reload = async (asked = false) => {
       const k = W.n;
-      if (k == null || !LIVE || CRAFT[k].mission === "mms") return;
-      const old = D.craft[k];
-      SRC.forget(k); delete D.craft[k];
-      try { await loadMission(D, k); } catch (e) { D.craft[k] = old; return; }
+      if (k == null || !LIVE || (CRAFT[k].mission === "mms" && !asked)) return;
+      const old = D.craft[k], back = SRC.forget(k);
+      delete D.craft[k];
+      try { await (CRAFT[k].mission === "mms" ? loadCraft : loadMission)(D, k); } catch (e) { D.craft[k] = old; back(); return; }
       if (W.n !== k) return;
       const data = D.craft[k], [h0, h1] = A.home || [];
-      Object.assign(W.view, { sv: data.sv, bu: data.bu, segs: data.segs, erange: data.erange, kind: data.kind, relabel: data.relabel || null });
+      Object.assign(W.view, { sv: data.sv, bu: data.bu, segs: data.segs, erange: data.erange, kind: data.kind, relabel: data.relabel || null, lazyDone: data.lazyDone || null });
+      W.note();
       const [a, b] = host.span();
       if (!host.app && A.a === h0 && A.b === h1) { A.home = [a, b]; A.setFocus(a, b); } else W.redraw();
     };
@@ -4863,10 +4891,10 @@
     const modelCap = () => {
       box.querySelector(".hv-cap").textContent = st.model === "off" ? "Nothing is traced."
         : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes."
-        : scene.kpAssumed ? `IGRF-14 with T89 (Tsyganenko 1989) at an assumed Kp ${scene.kp.toFixed(1)}. NOAA has no current one.`
-        : `IGRF-14 with T89 (Tsyganenko 1989) at the moment's Kp, ${scene.kp.toFixed(1)}.`;
+        : `IGRF-14 with T89 (Tsyganenko 1989) ${scene.kpTime === null ? (scene.kpAssumed ? `at an assumed Kp ${scene.kp.toFixed(1)}. NOAA has no current one.` : `at the moment's Kp, ${scene.kp.toFixed(1)}.`)
+          : scene.kpAssumed ? `at an assumed Kp of ${scene.kp.toFixed(1)}. ${scene.kpWhy}` : `for Kp ${scene.kp.toFixed(1)} at ${scene.kpTime}.`}`;
     };
-    window.addEventListener("hso-kp", modelCap);
+    for (const e of ["hso-kp", "hso-fleet"]) window.addEventListener(e, modelCap);   // ("hso-fleet": also when the Kp of a past moment did not come)
     let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
@@ -5445,10 +5473,9 @@
     if (D.m.event.noMMS) {                                 // before MMS: no MMS to click or compare; the other missions answer
       const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none";
     }
-    if (NOWM) {                                            // the Now panel (hso-now.js) reads the view and steers its clock
-      const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none";   // no MMS windows in real time
-      window.HSO_STAGE = { scene, S, get scrubbed() { return scrubbed; }, home: () => { stop(); setTime(home(), false); } };
-    }
+    if (NOWM) { const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none"; }   // no MMS windows in real time
+    // the drawn view: the Now panel (hso-now.js) reads it and steers its clock; of a past moment it is there for the checks (tools/)
+    if (LIVE && APP) window.HSO_STAGE = { scene, S, get scrubbed() { return scrubbed; }, home: () => { stop(); setTime(home(), false); } };
     root.classList.add("ready");
   }
 

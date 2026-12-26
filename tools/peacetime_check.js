@@ -31,7 +31,7 @@ function page(T0, gz) {
   const c = {
     console, TextDecoder, TextEncoder, Blob, DecompressionStream, T0, LIVE: true, bytes: 0, emit() {}, kept: (_, get) => get(), slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => gz,
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)), LUT: Uint8Array.from({ length: 768 }, (_, i) => Math.floor(i / 3)), ImageData: class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } },
-    LMN: ["L", "M", "N"], cfg: { mission: "c4" }, C: { mission: "c4" }, CRAFT: { 1: { name: "Cluster" } }, D: { craft: {} }, D0: { n: 1, craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", img: null,
+    LMN: ["L", "M", "N"], cfg: { mission: "c4" }, C: { mission: "c4" }, CRAFT: { 1: { name: "Cluster" } }, D: { craft: {} }, D0: { n: 1, craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", notCome: () => "", img: null,
   };
   c.scratch = { getContext: () => ({ putImageData: (im) => { c.img = im; } }) };
   c.W = { n: 1, drawNow() {}, awaited: () => [], view: { sv: {} }, panel: { warnings: () => [], momentless: () => ({}) } };
