@@ -130,7 +130,7 @@ const alone = (S) => { S.themis = []; S.fleet = []; };      // MMS and nothing e
   eq([first.length, of(asked(p)).length, of(asked(q)).length], [0, 1, 1], "the 12:10 sample of the track, outside at 12:12:15 and inside at 12:13:15, is asked for then");
 }
 // MMS held at 10 R_E on the Sun–Earth line; the wind at one and the same minute goes from 8 nPa (the magnetopause at 7.9 R_E) to 1 nPa (10.9)
-const NOSE = { orbit: { t: Float32Array.from([-7200, 21600]), r: Float32Array.from([10, 0, 0, 10, 0, 0]) }, scene: alone };
+const NOSE = { orbit: { t: Float32Array.from({ length: 481 }, (_, i) => -7200 + 60 * i), r: Float32Array.from({ length: 3 * 481 }, (_, i) => (i % 3 ? 0 : 10)) }, scene: alone };
 for (const [rung, what, seen] of [["mag", "its line is drawn", (p) => mmsLine(p.paint())], ["leo", "the track's sample is asked for", (p) => { p.paint(); return asked(p).includes(`${T0}|10,0,0`); }]]) {
   const p = on(rung, "t89", { ...NOSE, wind: () => steady(8) }), dense = seen(p.at(0));
   p.v.setWind(steady(1)); const thin = seen(p);

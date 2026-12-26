@@ -367,9 +367,12 @@
     const trackT = S.mms.t, trackP = S.mms.p, loopPts = trackP.slice(S.mms.loop[0], S.mms.loop[1] + 1);
     const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
     for (const p of trackP) { box.minX = Math.min(box.minX, p[0]); box.maxX = Math.max(box.maxX, p[0]); box.minY = Math.min(box.minY, p[1]); box.maxY = Math.max(box.maxY, p[1]); }
-    const O = o.orbit, orbitAt = (t) => {
+    /** Whether one of the times is within s seconds of t. */
+    const holds = (ts, t, s) => ts.some(x => Math.abs(x - t) <= s);
+    const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position)
       const n = O.t.length;
       let i = 1;
+      if (!holds(O.t, t, 150)) return null;
       while (i < n - 1 && O.t[i] < t) i++;
       const f = clamp((t - O.t[i - 1]) / (O.t[i] - O.t[i - 1]), 0, 1);
       return [0, 1, 2].map(k => O.r[(i - 1) * 3 + k] + (O.r[i * 3 + k] - O.r[(i - 1) * 3 + k]) * f);
@@ -1044,8 +1047,9 @@
     }
 
     function drawMMS(ctx, avoid) {
-      if (!shows("mms")) return [];
-      const q = P.pt(orbitAt(time));
+      const p = shows("mms") ? orbitAt(time) : null;
+      if (!p) return [];
+      const q = P.pt(p);
       circle(ctx, q[0], q[1], 4.5, rgba(DS.screenAlt));
       circle(ctx, q[0], q[1], 3, "#F0F3FA");
       text(ctx, "MMS", q[0] + 9, q[1] - 7, `700 10px ${MONO}`, "#E8ECF3", "left");
@@ -3397,7 +3401,7 @@
     /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t, all) {
-      const out = (all && hasMMS) || shows("mms") ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: orbitAt(t) }] : [];
+      const mms = (all && hasMMS) || shows("mms") ? orbitAt(t) : null, out = mms ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: mms }] : [];
       if (all || shows("themis")) for (const x of S.themis) out.push({ id: `th${x.id}`, m: "themis", label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
       for (const f of S.fleet) {
         const fm = FAMILY[f.cat];
@@ -3922,8 +3926,9 @@
       ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
       ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
     }
-    function formationAt(t) {
+    function formationAt(t) {                               // (null where one of the four has no position)
       const F = S.mms.formation, rel = { 1: [0, 0, 0] };
+      if (!holds(F.t, t, 300)) return null;
       for (const n of [2, 3, 4]) rel[n] = lerpTrack(F.t, F.rel[n], t);
       const cen = [0, 1, 2].map(i => (rel[1][i] + rel[2][i] + rel[3][i] + rel[4][i]) / 4);
       const v = [1, 2, 3, 4].map(n => [n, [0, 1, 2].map(i => rel[n][i] - cen[i])]);
@@ -3935,15 +3940,15 @@
       return { v, maxR: Math.max(...v.map(x => len3(x[1])), 1e-4), tqf: mean > 0 ? clamp(vol / (mean ** 3 / (6 * Math.SQRT2)), 0, 1) : 0, sep: mean };
     }
     function drawInsets(ctx, w) {
-      const W = P.W, H = P.H, mms = shows("mms"), F = mms ? formationAt(time) : null;
+      const W = P.W, H = P.H, F = shows("mms") ? formationAt(time) : null;
       // the TQF and the mean separation, bottom right
-      if (mms) {
+      if (F) {
         text(ctx, `${F.sep.toFixed(0)} km sep`, W - 12, H - 18, `11px ${MONO}`, rgba(DS.textSecondary2), "right");
         text(ctx, `TQF ${F.tqf.toFixed(2)}`, W - 12, H - 34, `600 13px ${MONO}`, rgba(DS.green), "right");
       }
       formDots = [];
       if (W < 520 || H < 420) return;
-      if (!mms) { imfDial(ctx, w, W - 12 - 44, H - 46 - 56); return; }
+      if (!F) { imfDial(ctx, w, W - 12 - 44, H - 46 - 56); return; }
       // the formation, magnified, in the figure's own orientation
       const label = `Formation · ${F.maxR.toFixed(0)} km`;
       ctx.font = `8px ${MONO}`;
@@ -4112,7 +4117,8 @@
 
       const flAll = fleetNow(), fl = flAll.filter(x => showsFleet(x.f)), thNow = S.themis.map(x => P.pt(posAt(x, time)));
       for (const x of flAll) saw(fleetMission(x.f));
-      if (hasMMS && onCanvas(P.pt(orbitAt(time)))) saw("mms");
+      const mmsNow = hasMMS ? orbitAt(time) : null;
+      if (mmsNow && onCanvas(P.pt(mmsNow))) saw("mms");
       if (thNow.some(onCanvas)) saw("themis");
       const mmsMarks = drawMMS(ctx, fl.map(x => x.q).concat(thNow));
       const thMarks = drawThemis(ctx, fl.map(x => x.q).concat(mmsMarks));
@@ -4322,7 +4328,7 @@
     const magOf = (p) => { const q = toSM(p), r = len3(q); return { mlat: Math.asin(clamp(q[2] / r, -1, 1)) / DEG, mlt: ((Math.atan2(q[1], q[0]) / Math.PI * 12 + 12) % 24 + 24) % 24, r }; };
     /** Where a craft named on the view is now, and its field-line seed. */
     function craftAt(name) {
-      if (name === "MMS" || /^MMS[1-4]$/.test(name)) return !hasMMS ? null : { label: name === "MMS" ? "MMS1–4" : name, p: orbitAt(time), seed: "mms" };
+      if (name === "MMS" || /^MMS[1-4]$/.test(name)) { const p = hasMMS ? orbitAt(time) : null; return p && { label: name === "MMS" ? "MMS1–4" : name, p, seed: "mms" }; }
       const th = /^THEMIS-([A-Z])$/.exec(name);
       if (th) { const x = S.themis.find(t => t.id === th[1]); return x ? { label: name, p: posAt(x, time), seed: `th${x.id}` } : null; }
       const f = S.fleet.find(f => f.id === name);

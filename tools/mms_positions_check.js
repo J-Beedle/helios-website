@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+/* Where MMS and the frames of a past moment come from (js/hso-live.js: mec(), mecFromSSC(), scene()), and what the view draws of them (js/hsoview.js):
+ *   - a MEC row whose position or orientation is a fill is no row, for each of the four craft. MEC goes on for a day behind the end of an orbit with
+ *     -1.0E31 for the position (MMS1 from 2026-11-08 00:13:30, as read on 2026-12-26), and one such row left the Magnetosphere view black;
+ *   - MMS's positions are MEC's where MMS1's rows hold the whole time bar, else SSCWeb's. SSCWeb without any: what there is of MEC;
+ *   - the Earth turns on where MEC has no row: its frames are worked out for that minute;
+ *   - no formation where one of the four has no position, and no MMS where MMS has none;
+ *   - the data list: refused or short is "error", nothing for the moment is "none".
+ * The page's own scripts run here on made-up answers from the archives: nothing leaves this machine. The canvas refuses a gradient at a coordinate that
+ * is not a number, as a browser's does.
+ * Run: node tools/mms_positions_check.js [another site folder]      (exit status 1 on any failure; a few seconds)
+ */
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const TOP = path.resolve(process.argv[2] || path.join(__dirname, ".."));
+let fails = 0, passes = 0;
+function ok(cond, what) { if (cond) passes++; else { fails++; console.log(`  FAIL ${what}`); } }
+function eq(v, ref, what) { const a = JSON.stringify(v), b = JSON.stringify(ref); ok(a === b, `${what}: ${a}, expected ${b}`); }
+const MIN = 60e3, HOUR = 3600e3, RE = 6371.2, RAD = Math.PI / 180, iso = (ms) => new Date(ms).toISOString();
+const SCRIPTS = ["igrf14", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "hsoview", "hso-live"]
+  .map(n => new vm.Script(`(function (Math) {${fs.readFileSync(path.join(TOP, `js/${n}.js`), "utf8")}\n})(Math);`, { filename: `js/${n}.js` }));
+
+// ───────────────────────── the made-up archives ─────────────────────────
+const AT = Date.UTC(2026, 10, 9, 12), T0 = AT - 2 * HOUR, DATE = "2026-11-09T12:00:00Z";
+/** MMS's place (km, GSE) at ms: a circle of 20 R_E, once in 80 h. MMS2–4 stand 10 km off, each along its own axis. SSCWeb's MMS is `far` km further out. */
+const place = (sc, ms, far = 0) => { const w = (ms - AT) / (80 * HOUR) * 2 * Math.PI, r = 20 * RE + far, p = [r * Math.cos(w), r * Math.sin(w), 0]; if (sc > 1) p[sc - 2] += 10; return p; };
+const FAR = 0.5 * RE, sourceAt = (S, t) => { const i = S.mms.t.findIndex(x => Math.abs(x - t) <= 130); if (i < 0) return null; const r = Math.hypot(...S.mms.p[i]); return Math.abs(r - 20) < 0.01 ? "MEC" : Math.abs(r - 20.5) < 0.01 ? "SSCWeb" : `${r} R_E`; };
+/** The Earth's turn (rad) at ms, and MEC's three quaternions of a day: J2000 to GEO (the turn alone), to SM (any will do) and to GSE (the Sun on X). */
+const turn = (ms) => 2 * Math.PI * (0.7790572732640 + 1.00273781191135448 * (ms / 864e5 - 10957.5));
+const times = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const about = (axis, w) => [axis === 0 ? Math.sin(w / 2) : 0, 0, axis === 2 ? Math.sin(w / 2) : 0, Math.cos(w / 2)];
+function quats(ms) {
+  const d = ms / 864e5 - 10957.5, g = (357.528 + 0.9856003 * d) * RAD, L = (280.46 + 0.9856474 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+  const gse = times(about(0, 23.439 * RAD), about(2, L));   // the axes of GSE in J2000: tilted by the obliquity, then turned to the Sun
+  return { geo: about(2, turn(ms)), sm: gse, gse };
+}
+/** MEC's rows every minute over [a, b): `fill(ms)`: the position is -1.0E31 there; `rows(ms)`: whether there is a row; cols: how many columns a row has. */
+function mecRows(sc, a, b, { rows = () => true, fill = () => false, cols = 17 } = {}) {
+  const out = [];
+  for (let t = Math.ceil(a / MIN) * MIN; t < b; t += MIN) {
+    if (!rows(t)) continue;
+    const r = fill(t) ? ["-1.0E31", "-1.0E31", "-1.0E31"] : place(sc, t).map(x => x.toFixed(3)), q = sc === 1 && quats(t), n = (v) => v.map(x => x.toFixed(9));
+    out.push([iso(t), ...(sc === 1 ? [10, 5, ...n(q.geo), ...n(q.sm), ...r, ...n(q.gse)].slice(0, cols) : r.slice(0, cols))].join(","));
+  }
+  return out.length ? `${out.join("\n")}\n` : '{\n"HAPI": "2.0",\n"status": {"code": 1201, "message": "OK - no data for time range"}\n}\n';
+}
+/** SSCWeb's answer: `sats(id, ms)`: [x, y, z] in km, or null. */
+function sscAnswer(ids, a, b, sats) {
+  const data = [];
+  for (const id of ids) {
+    const T = [], X = [], Y = [], Z = [];
+    for (let t = a + 30e3; t <= b; t += MIN) { const p = sats(id, t); if (p) { T.push(["g", iso(t).replace("Z", "+00:00")]); X.push(p[0]); Y.push(p[1]); Z.push(p[2]); } }
+    if (T.length) data.push(["s", { Id: id, Coordinates: ["l", [["c", { CoordinateSystem: "GSE", X: ["l", X], Y: ["l", Y], Z: ["l", Z] }]]], Time: ["l", T] }]);
+  }
+  return JSON.stringify(["r", { Result: ["r", { StatusCode: "SUCCESS", Data: ["l", data] }] }, " ".repeat(400)]);
+}
+const MMS = (id, ms) => (/^mms/.test(id) ? place(+id[3], ms, FAR) : null);
+
+// ───────────────────────── the page ─────────────────────────
+/** A page element. Its canvas keeps the words written, and refuses a gradient that a browser refuses. */
+function element() {
+  const texts = [], grad = (...v) => { if (!v.every(Number.isFinite)) throw new TypeError("The provided double value is non-finite."); return { addColorStop() {} }; };
+  const ctx = new Proxy({ measureText: (s) => ({ width: 5 * String(s).length }), fillText: (s) => { texts.push(String(s)); }, createRadialGradient: grad, createLinearGradient: grad,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }), getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }) }, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  return { style: {}, dataset: {}, clientWidth: 900, clientHeight: 700, offsetWidth: 200, offsetHeight: 100, texts, classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, addEventListener() {}, getContext: () => ctx,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 700 }), querySelector: () => null, querySelectorAll: () => [], appendChild() {}, append() {}, after() {}, setAttribute() {}, setPointerCapture() {}, contains: () => false };
+}
+/** The page opened on AT. mec: what mecRows takes, for each craft (1–4) or `all`; or an HTTP status. ssc: SSCWeb's positions (sscAnswer), or a status. piece(k): the options of the k-th piece of MMS1's. */
+async function open({ mec = {}, ssc = MMS, piece = null } = {}) {
+  const asks = [], frames = [], errors = [];
+  let pieces = 0;
+  const answer = (url) => {
+    if (/asi-sites\.json$/.test(url)) return "[]";
+    if (/stars\.bin$/.test(url)) return "0123456789";
+    if (/^assets\//.test(url)) return "{}";
+    const m = /MMS(\d)_MEC_SRVY/.exec(url), s = /locations\/([^/]+)\/([^,]+),([^/]+)\//.exec(url), when = (x) => Date.parse(x.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, "$1-$2-$3T$4:$5:$6Z"));
+    if (m) {
+      const q = new URL(url).searchParams, o = m[1] === "1" && piece ? piece(pieces++) : mec[m[1]] ?? mec.all ?? {};
+      asks.push(`mec${m[1]}`);
+      return typeof o === "number" ? o : mecRows(+m[1], Date.parse(q.get("time.min")), Date.parse(q.get("time.max")), o);
+    }
+    if (s) { asks.push(`ssc:${s[1].split(",")[0]}`); return typeof ssc === "number" ? ssc : ssc === "empty" ? sscAnswer([], 0, 0) : sscAnswer(s[1].split(","), when(s[2]), when(s[3]), ssc); }
+    if (/id=OMNI_HRO_1MIN&parameters=F,/.test(url)) return Array.from({ length: 360 }, (_, i) => `${iso(AT + (i - 180) * MIN)},5,2,3,-3,400,5,1.6\n`).join("");
+    return 404;
+  };
+  const win = {
+    location: { search: `?t=${DATE}`, hash: "", href: "" }, document: { body: { dataset: {}, classList: { contains: () => false } }, createElement: element, addEventListener() {}, visibilityState: "visible" },
+    addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, requestAnimationFrame: (f) => { frames.push(f); }, performance: { now: () => 0 }, screen: { width: 1440, height: 900 }, navigator: { deviceMemory: 8 }, devicePixelRatio: 1,
+    fetch: async (url) => { const a = answer(String(url)); return typeof a === "number" ? new Response("", { status: a }) : new Response(a); }, setTimeout: (f, ms) => setTimeout(f, Math.min(ms || 0, 1)), clearTimeout, setInterval: () => 0, clearInterval() {},
+    localStorage: { getItem: () => null, setItem() {} }, Image: class {}, ResizeObserver: class { observe() {} }, console: { log() {}, info() {}, warn() {} }, Date: class extends Date { constructor(...a) { if (a.length) super(...a); else super(Date.UTC(2026, 11, 26, 12)); } static now() { return Date.UTC(2026, 11, 26, 12); } },
+    ...Object.fromEntries(["Event", "CustomEvent", "URL", "URLSearchParams", "Response", "Blob", "AbortController", "AbortSignal", "DOMException", "TextDecoder", "TextEncoder"].map(k => [k, globalThis[k]])),
+  };
+  win.window = win.globalThis = win;
+  vm.createContext(win);
+  for (const s of SCRIPTS) s.runInContext(win);
+  const D = await win.HSO_SOURCE.load(), [S, stars] = await win.HSO_SOURCE.scene();
+  win.LeoSky.create = () => ({ note: () => null, conditionOf: () => null, stats: () => ({}), update: (u) => ({ mosaic: { cams: [], summary: {} }, cams: [], line: u.line, captions: { sky: "" }, tables: null }) });
+  win.LeoSkyGL = { create: () => ({ draw: () => null }) };
+  let v = null; const cv = element(), root = Object.assign(element(), { querySelector: (s) => (s === "canvas" ? cv : /hso-card|hso-toast/.test(s) ? element() : null) });
+  /** The words on the view `rung` at t (s after the start of the time bar), or the error it stops with. */
+  const words = (t = 7200, rung = "mag") => {
+    try {
+      v = v || win.HSOView({ root, S, stars, orbit: D.ctx.orbit, omni: D.ctx.omni, sun: null, epochMs: (s) => T0 + s * 1000, clock: () => "", stamp: () => "", onStation() {} });
+      if (rung !== v.rung) v.setRung(rung);
+      cv.texts.length = 0; v.setTime(t); v.redraw();
+      for (let k = 0; k < 3 && frames.length; k++) for (const f of frames.splice(0)) f(0);
+      return cv.texts.slice();
+    } catch (e) { errors.push(String(e.message)); return [`error: ${e.message}`]; }
+  };
+  const list = Object.fromEntries(win.HSO_SOURCE.tasks().map(x => [x[0], x[1]]));
+  return { S, D, words, errors, list, asks, mec1: list["MMS ephemeris (MEC)"], rest: list["MMS2–4 positions (MEC)"], ssc: list["MMS positions (SSCWeb) and computed frames"] };
+}
+/** The frames there are (121: every five minutes), and how far (deg) the nearest one's Earth is from the Earth's own turn, at its worst. */
+function earth(S) {
+  let worst = 0;
+  for (let t = -10800; S.frames.t.length && t <= 25200; t += 300) {
+    const M = S.frames.geo[S.frames.t.reduce((b, x, i, a) => (Math.abs(x - t) < Math.abs(a[b] - t) ? i : b), 0)], q = quats(T0 + t * 1000).gse, w = turn(T0 + t * 1000), X = [Math.cos(w), Math.sin(w), 0], u = [-q[0], -q[1], -q[2], q[3]], g = times(times(u, [...X, 0]), q);   // GEO X in GSE, two ways
+    worst = Math.max(worst, Math.acos(Math.min(1, g[0] * M[0] + g[1] * M[3] + g[2] * M[6])) / RAD);
+  }
+  return [S.frames.t.length, worst < 0.5 ? "right" : `${worst.toFixed(1)}° off`];
+}
+const drawn = (w) => ({ sky: w.some(x => /BOW SHOCK/.test(x)), mms: w.includes("MMS"), formation: w.some(x => /km sep/.test(x)), dial: w.some(x => /^θc/.test(x)), error: w.find(x => /^error/.test(x)) || null });
+const ALL = { sky: true, mms: true, formation: true, dial: true, error: null }, NONE = { ...ALL, mms: false, formation: false }, ALONE = { ...ALL, formation: false };
+async function part(what, f) { console.log(what); try { await f(); } catch (e) { ok(false, `${what}: threw ${e && e.message}`); } }
+
+(async () => {
+  await part("MEC holds it all", async () => {
+    const p = await open();
+    eq([drawn(p.words()), sourceAt(p.S, 7200), earth(p.S), p.S.mms.formation.t.length], [ALL, "MEC", [121, "right"], 151], "drawn, MEC's, with the formation");
+    eq([p.mec1, p.rest, p.ssc, p.asks.includes("ssc:mms1")], ["ok", "ok", undefined, false], "the data list, and SSCWeb not asked for MMS");
+  });
+  await part("MEC's positions end after the time bar (the orientation goes on)", async () => {
+    const p = await open({ mec: { all: { fill: (t) => t >= AT + 20 * HOUR } } });
+    eq([drawn(p.words()), drawn(p.words(14000)), sourceAt(p.S, 7200), earth(p.S)], [ALL, ALL, "MEC", [121, "right"]], "MMS and the formation are MEC's");
+    ok(p.S.mms.p.every(q => q.every(Number.isFinite)) && sourceAt(p.S, 7200 + 19 * 3600) === "MEC" && sourceAt(p.S, 7200 + 21 * 3600) === null, "the orbit's line ends where the positions do");
+    eq([p.mec1, p.rest, p.asks.includes("ssc:mms1")], ["ok", "ok", false], "the data list, and SSCWeb not asked for MMS");
+  });
+  await part("MEC's positions end before the moment", async () => {
+    const p = await open({ mec: { all: { fill: (t) => t >= AT - 36 * HOUR, rows: (t) => t < AT - 12 * HOUR } } });
+    eq([drawn(p.words()), sourceAt(p.S, 7200), earth(p.S)], [ALL, "SSCWeb", [121, "right"]], "MMS is SSCWeb's");
+    eq([p.mec1, p.rest, p.ssc], ["none", "none", "ok"], "the data list");
+    for (const r of ["leo", "l1", "moon"]) eq(p.words(7200, r).filter(x => /^error/.test(x)), [], `the ${r} view draws`);
+    const q = await open({ mec: { all: { fill: (t) => t >= AT - 36 * HOUR, rows: (t) => t < AT - 12 * HOUR } }, ssc: "empty" });
+    eq([drawn(q.words()), q.S.mms.none, earth(q.S), q.ssc], [NONE, true, [121, "right"], "none"], "SSCWeb has none either: the view without MMS");
+  });
+  await part("MEC's positions end within the time bar", async () => {
+    const all = { fill: (t) => t >= AT + 10 * MIN }, p = await open({ mec: { all } });
+    eq([drawn(p.words()), drawn(p.words(14000)), sourceAt(p.S, 7200)], [ALL, ALL, "SSCWeb"], "MMS is SSCWeb's");
+    eq([p.S.ovalAt(AT).kpFrom, p.S.ovalAt(AT + 2 * HOUR).kpFrom], ["MEC", "assumed"], "Kp is MEC's still, for 90 minutes");
+    const q = await open({ mec: { all: { rows: (t) => t < AT + 10 * MIN } }, ssc: 503 });
+    eq([sourceAt(q.S, 7200), drawn(q.words()), drawn(q.words(14000)), earth(q.S), q.ssc], ["MEC", ALL, NONE, [121, "right"], "error"], "SSCWeb refuses: MEC's to its end and no MMS after it, and the Earth turns on");
+    eq([q.S.ovalAt(AT).kpFrom, q.S.ovalAt(AT + 2 * HOUR).kpFrom], ["MEC", "assumed"], "and there too");
+  });
+  await part("MEC lacks hours about the start of the time bar", async () => {
+    const all = { rows: (t) => t < AT - 5 * HOUR || t > AT - 1.5 * HOUR }, p = await open({ mec: { all } }), q = await open({ mec: { all }, ssc: 503 });
+    eq([earth(p.S), sourceAt(p.S, 0), drawn(p.words(0))], [[121, "right"], "SSCWeb", ALL], "MMS is SSCWeb's");
+    eq([earth(q.S), drawn(q.words(0)), drawn(q.words())], [[121, "right"], NONE, ALL], "SSCWeb refuses: no MMS in those hours, and the Earth turns");
+  });
+  await part("one of MMS2–4 is missing", async () => {
+    for (const [what, m3] of [["refused", 503], ["without a row", { rows: () => false }], ["all fills", { fill: () => true }]]) {
+      const p = await open({ mec: { 3: m3 } });
+      eq([drawn(p.words()), sourceAt(p.S, 7200), p.S.mms.formation.t.length, p.mec1, p.rest], [ALONE, "MEC", 0, "ok", m3 === 503 ? "error" : "none"], `MMS3 ${what}: MMS and the IMF dial, no formation`);
+      ok(!p.asks.includes("ssc:mms1"), `MMS3 ${what}: SSCWeb is not asked for it`);
+    }
+    const p = await open({ mec: { 3: { rows: (t) => t < AT + 30 * MIN } } });
+    eq([drawn(p.words()), drawn(p.words(14000))], [ALL, ALONE], "MMS3 ends within the time bar: the formation ends there");
+  });
+  await part("MEC refused, short, or one old row", async () => {
+    const no = await open({ mec: { 1: 503 } }), short = await open({ mec: { 1: { cols: 16 } } }), old = await open({ mec: { 1: { rows: (t) => t === AT - 40 * HOUR } } });
+    for (const [what, p, says] of [["refused", no, "error"], ["a column short", short, "error"], ["one row 40 h before", old, "none"]]) eq([drawn(p.words()), sourceAt(p.S, 7200), earth(p.S), p.mec1, p.ssc], [ALL, "SSCWeb", [121, "right"], says, "ok"], what);
+    const one = await open({ piece: (k) => (k === 0 ? { cols: 5 } : {}) });
+    eq([drawn(one.words()), sourceAt(one.S, 7200), sourceAt(one.S, 7200 - 42 * 3600)], [ALL, "MEC", null], "one of its four pieces short, far from the moment: that part of the line is missing");
+    const alone = await open({ mec: { 1: { rows: (t) => t === AT } }, ssc: 503 });
+    eq([drawn(alone.words()), earth(alone.S)], [NONE, [121, "right"]], "one row, at the moment, and SSCWeb refused");
+  });
+  await part("SSCWeb's own holes", async () => {
+    const mec = { all: 503 }, bad = [[-1e31, -1e31, -1e31], [1e5, null, 0], [1e5, 0, 9e9]];
+    const p = await open({ mec, ssc: (id, t) => { const k = Math.round((t - AT) / MIN); return k % 5 === 0 ? bad[Math.abs(k / 5) % 3] : MMS(id, t); } });
+    eq([drawn(p.words()), sourceAt(p.S, 7200)], [ALL, "SSCWeb"], "a row without three coordinates is no row");
+    ok(p.S.mms.p.every(q => q.every(Number.isFinite) && Math.abs(Math.hypot(...q) - 20.5) < 0.01), "every point of the orbit is MMS's");
+    const late = await open({ mec, ssc: (id, t) => (t > AT + 19 * HOUR && t < AT + 29 * HOUR ? MMS(id, t) : null) });
+    eq([drawn(late.words()), late.S.mms.none, earth(late.S), late.ssc], [NONE, true, [121, "right"], "none"], "positions that do not hold the moment are none");
+    const th = await open({ ssc: (id, t) => (id === "themisa" ? (t < AT - HOUR ? [60000, 0, 0] : null) : id === "themisd" ? [60000, 10000, 0] : null) });
+    eq(th.S.themis.map(x => x.id), ["D"], "THEMIS-A's end an hour before: only THEMIS-D stands on the view");
+  });
+  console.log(`${passes} checks passed, ${fails} failed`);
+  process.exit(fails ? 1 : 0);
+})();

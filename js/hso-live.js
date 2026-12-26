@@ -342,7 +342,7 @@
     const edge = (i) => (i === 0 ? Math.floor(a / 1000) * 1000 : i === k ? Math.ceil(b / 1000) * 1000 : Math.round((a + i * (b - a) / k) / 1000) * 1000);
     const parts = await Promise.all(Array.from({ length: k }, (_, i) => hapi(id, params, edge(i), edge(i + 1), first, i < k - 1, P)));
     const n = parts.reduce((s, p) => s + p.n, 0), nc = Math.max(0, ...parts.map(p => p.cols.length)), t = new Float64Array(n);
-    const cols = Array.from({ length: nc }, () => new Float64Array(n));
+    const cols = Array.from({ length: nc }, () => new Float64Array(n).fill(NaN));   // (a piece without a column is missing there, not 0)
     let o = 0;
     for (const p of parts) { t.set(p.t, o); p.cols.forEach((c, j) => cols[j].set(c, o)); o += p.n; }
     return { t, cols, n };
@@ -760,10 +760,9 @@
                                ...(st ? [`${sc}_${sp}_bulkv_spintone_gse_brst`] : []), `${sc}_${sp}_temppara_brst`, `${sc}_${sp}_tempperp_brst`];
     // a moment MEC has not reached (positions from SSCWeb): MMS's L2 files are very likely not out either, so HAPI is
     // asked directly — it says so at once, where the subset service takes seconds to
-    // (MMS1's MEC alone settles it when it has records: mec() then gives them, and they are not computed. The view's
-    // MMS2–4 positions are not waited for.)
-    const m1 = mec() && mec1P ? await mec1P.catch(() => null) : null;
-    const recent = m1 && m1.n ? false : !!(await mec().then(g => g[0].computed, () => false));
+    // (MMS1's MEC alone settles it when it has a row for the moment. The view's MMS2–4 positions are not waited for.)
+    const m1 = mec() && mec1P ? await mec1P : null;
+    const recent = m1 && !m1.empty ? false : !!(await mec().then(g => g[0].computed, () => false));
     // CDAWeb's CDF subsets (gzip inside, one request each, the energy table of every record in the same file): a
     // quarter of the bytes of HAPI's CSV and its full float32 digits. HAPI stays as the way back where a subset fails.
     // the survey products first in line: the window opens on them, and the subset service takes requests one by one
@@ -2996,8 +2995,11 @@
     }, (u8) => u8.length > 400 && u8[0] === 91));           // a JSON array with data in it
     const res = JSON.parse(text)[1].Result[1], out = {};
     for (const it of (res.Data && res.Data[1]) || []) {
-      const s = it[1], c = s.Coordinates[1][0][1], X = c.X[1], Y = c.Y[1], Z = c.Z[1], T = s.Time[1];
-      out[s.Id] = { t: T.map(x => sec(Date.parse(x[1]))), p: X.map((x, i) => [x / RE_KM, Y[i] / RE_KM, Z[i] / RE_KM]) };
+      const s = it[1], c = s.Coordinates[1][0][1], X = c.X[1], Y = c.Y[1], Z = c.Z[1], T = s.Time[1], o = out[s.Id] = { t: [], p: [] };
+      T.forEach((x, i) => {                                  // (a missing value is -1e31 there, and none of these craft goes 1e7 km from the Earth)
+        const p = [X[i], Y[i], Z[i]];
+        if (p.every(v => Number.isFinite(v) && Math.abs(v) < 1e7)) { o.t.push(sec(Date.parse(x[1]))); o.p.push(p.map(v => v / RE_KM)); }
+      });
     }
     return out;
   }
@@ -3026,6 +3028,8 @@
     const f = (t - o.t[lo]) / (o.t[hi] - o.t[lo]);
     return [0, 1, 2].map(i => o.p[lo][i] + (o.p[hi][i] - o.p[lo][i]) * f);
   }
+  /** Whether an ephemeris holds the moment loaded. */
+  const covers = (o) => !!o && o.t.length > 0 && o.t[0] <= HALF && o.t[o.t.length - 1] >= HALF;
   /** Every k-th sample, at most m of them, over [a, b] seconds. */
   function thin(o, a, b, m) {
     const idx = []; for (let i = 0; i < o.t.length; i++) if (o.t[i] >= a && o.t[i] <= b) idx.push(i);
@@ -3055,20 +3059,36 @@
   function mec() {
     if (mecP) return mecP;
     const a = AT - 43 * 3600e3, b = AT + 43 * 3600e3, k0 = T0 + KEEP[0] * 1000, k1 = T0 + KEEP[1] * 1000;
-    const none = { t: new Float64Array(0), cols: [], n: 0 };
+    const none = { t: new Float64Array(0), cols: [], n: 0, empty: true };
     // before MMS (Helios's pre-MMS epochs, 2026-10-15): nothing is asked of MMS's archives; the frames are worked out
     // here, and the view opens with the other missions and the planets
     if (AT < MMS_SINCE) return (mecP = Promise.resolve(framesOnly(a, b)));
     if (NOW) return (mecP = mecFromSSC(a, b, k0, k1));      // the present: MEC's files are weeks away, so not asked
-    mecP = Promise.all([
-      mec1P = track("MMS ephemeris (MEC)", opening((P) => hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
-        "mms1_mec_quat_eci_to_geo", "mms1_mec_quat_eci_to_sm", "mms1_mec_r_gse", "mms1_mec_quat_eci_to_gse"], a, b, 4, undefined, P))
-        .then(r => (r.n ? mecCols(r) : Object.assign(none, { empty: true })), () => Object.assign(none, { empty: true }))),
-      ...[2, 3, 4].map(n => opening((P) => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], k0, k1, undefined, undefined, P)).catch(() => null)),
-    ]).then((got) => (got[0].n ? got : mecFromSSC(a, b, k0, k1)));
-    return mecP;
+    mec1P = track("MMS ephemeris (MEC)", opening((P) => hapiChunked("MMS1_MEC_SRVY_L2_EPHT89D", ["mms1_mec_dipole_tilt", "mms1_mec_kp",
+      "mms1_mec_quat_eci_to_geo", "mms1_mec_quat_eci_to_sm", "mms1_mec_r_gse", "mms1_mec_quat_eci_to_gse"], a, b, 4, undefined, P))
+      .then(r => (r.n ? placed(mecCols(whole(r, 17)), [0, 1, 2, ...Array.from({ length: 12 }, (_, i) => 5 + i)]) : none))
+      .then(r => (rowAt(r.t, HALF, 90) < 0 ? Object.assign(r, { empty: true }) : r))).catch(() => none);   // (rows, but none for this moment: "no data")
+    const rest = [2, 3, 4].map(n => opening((P) => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], k0, k1, undefined, undefined, P)).then(r => placed(whole(r, 3), [0, 1, 2])));
+    track("MMS2–4 positions (MEC)", Promise.all(rest).then(rs => ({ empty: rs.some(r => rowAt(r.t, HALF, 90) < 0) }))).catch(() => {});
+    return (mecP = Promise.all([mec1P, ...rest.map(p => p.catch(() => null))]).then(async (got) => {
+      if (holdsBar(got[0].t)) return got;
+      const own = await mecFromSSC(a, b, k0, k1);
+      return own[0].noMMS && rowAt(got[0].t, HALF, 90) >= 0 ? got : own;   // (SSCWeb has none either: what there is of MEC)
+    }));
   }
-  // ── a moment MEC has not reached (its files follow the day by weeks): the same columns from SSCWeb's positions and
+  /** An answer with every column that was asked for. A row that is cut short is no answer. */
+  function whole(r, n) { if (r.n && r.cols.length < n) throw new Error(`MEC: ${r.cols.length} columns of ${n}`); return r; }
+  /** The rows with a number in each of the columns `c`. Behind the end of an orbit MEC goes on for a day with the orientation alone and -1.0E31 for the
+   *  position (MMS1 from 2026-11-08 00:13:30, as read on 2026-12-26). One such row left the Magnetosphere view black. */
+  function placed(r, c) {
+    const keep = []; for (let i = 0; i < r.n; i++) if (c.every(k => isFinite(r.cols[k][i]))) keep.push(i);
+    return keep.length === r.n ? r : Object.assign({}, r, { t: Float64Array.from(keep, i => r.t[i]), cols: r.cols.map(v => Float64Array.from(keep, i => v[i])), n: keep.length });
+  }
+  /** The row nearest to t (s), or -1 where none is within `s` seconds. */
+  function rowAt(ts, t, s) { const i = ts.length ? nearest(ts, t) : 0; return Math.abs(ts[i] - t) <= s ? i : -1; }
+  /** Whether there is a row within 90 s of each five minutes of the time bar. */
+  function holdsBar(ts) { for (let t = 0; t <= SPAN; t += 300) if (rowAt(ts, t, 90) < 0) return false; return true; }
+  // ── a moment MEC has not reached (its files follow the day by weeks), or did not answer for: the same columns from SSCWeb's positions and
   //    frames worked out here, so the HSO and the other missions' windows open while MMS's own data are still to come ──
   /** Rotations about z and y of the FRAME by a (radians), row-major. */
   const R3 = (a) => [Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 1];
@@ -3126,9 +3146,10 @@
     return [{ t: Float64Array.from(t), cols, n, computed: true, noMMS: true }, null, null, null];
   }
   async function mecFromSSC(a, b, k0, k1) {
-    const pos = await track(NOW ? "MMS positions (SSCWeb, predicted) and computed frames" : "MMS positions (SSCWeb) and computed frames — MEC has not reached this moment", ssc(["mms1", "mms2", "mms3", "mms4"], a, b)).catch(() => ({}));
+    const pos = await track(NOW ? "MMS positions (SSCWeb, predicted) and computed frames" : "MMS positions (SSCWeb) and computed frames",
+      ssc(["mms1", "mms2", "mms3", "mms4"], a, b).then(o => (covers(o.mms1) ? o : { empty: true }))).catch(() => ({}));
     const o1 = pos.mms1;
-    if (!o1 || !o1.t.length) return framesOnly(a, b);     // no MMS positions anywhere: the view opens without MMS
+    if (!o1) return framesOnly(a, b);                       // no MMS positions anywhere: the view opens without MMS
     const n = o1.t.length, cols = Array.from({ length: 17 }, () => new Float64Array(n));
     for (let i = 0; i < n; i++) {
       const F = framesAt(T0 + o1.t[i] * 1000), Q = [quatOf(F.gse), quatOf(F.geo), quatOf(F.sm)];
@@ -3177,7 +3198,7 @@
     const i0 = nearest(m1.t, HALF);
     const m = {
       event: { name: `${NOW ? "Now" : "Live"} · ${iso(AT)}`, t0: iso(T0), span: [0, SPAN], crossing: HALF, focus: [HALF - 300, HALF + 300],
-               kp: m1.cols[3][i0], dipoleTilt: m1.cols[4][i0], rCrossing: m1.noMMS ? null : [0, 1, 2].map(c => m1.cols[c][i0] / RE_KM), live: true, now: NOW,
+               kp: m1.cols[3][i0], dipoleTilt: m1.cols[4][i0], rCrossing: m1.noMMS || rowAt(m1.t, HALF, 90) < 0 ? null : [0, 1, 2].map(c => m1.cols[c][i0] / RE_KM), live: true, now: NOW,
                ...(m1.noMMS ? { noMMS: true } : {}) },
       craft: { 1: {}, 2: {}, 3: {}, 4: {} },
       spectra: { dis: { log10: SPEC_RANGE.dis, units: "keV/(cm² s sr keV)" }, des: { log10: SPEC_RANGE.des, units: "keV/(cm² s sr keV)" } },
@@ -3324,32 +3345,32 @@
     const o1 = { t: Array.from(m1.t), p: Array.from({ length: m1.n }, (_, i) => [m1.cols[0][i], m1.cols[1][i], m1.cols[2][i]]) };
     const op = others.map(o => (o && o.n ? { t: Array.from(o.t), p: Array.from({ length: o.n }, (_, i) => [o.cols[0][i], o.cols[1][i], o.cols[2][i]]) } : null));
     for (const t of T) {
-      if (t < KEEP[0] || t > KEEP[1] || op.some(o => !o)) continue;
+      if (t < KEEP[0] || t > KEEP[1] || [o1, ...op].some(o => !o || rowAt(o.t, t, 90) < 0)) continue;   // (all four, or no formation)
       const p1 = posAt(o1, t);
       formT.push(t);
       op.forEach((o, k) => { const p = posAt(o, t); rel[k + 2].push(r3([0, 1, 2].map(c => p[c] - p1[c]), 2)); });
     }
     // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X and the ecliptic
-    // pole on +Z (transposed())
+    // pole on +Z (transposed()), and worked out here where MEC has no row within a minute: the Earth turns on without MMS
+    const framesOf = (m1) => {
     const i0 = nearest(m1.t, HALF), q = (c, i) => rot(m1.cols[c][i], m1.cols[c + 1][i], m1.cols[c + 2][i], m1.cols[c + 3][i]);
     const M0 = q(5, i0), flip = transposed(M0, AT);
     const eciTo = (c, i) => (flip ? T_(q(c, i)) : q(c, i));
-    const J2G = eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
+    const J2G = rowAt(m1.t, HALF, 60) < 0 ? framesAt(AT).gse : eciTo(5, i0), frames = { t: [], geo: [], sm: [] };
     for (let t = KEEP[0]; t <= KEEP[1]; t += 300) {
-      const i = nearest(m1.t, t);
-      if (Math.abs(m1.t[i] - t) > 60) continue;
-      const G = eciTo(5, i);
+      const i = rowAt(m1.t, t, 60), F = i < 0 ? framesAt(T0 + t * 1000) : null, G = F ? F.gse : eciTo(5, i);
       frames.t.push(t);
-      frames.geo.push(mul(G, T_(eciTo(9, i))).map(x => +x.toFixed(6)));
-      frames.sm.push(mul(G, T_(eciTo(13, i))).map(x => +x.toFixed(6)));
+      frames.geo.push(mul(G, T_(F ? F.geo : eciTo(9, i))).map(x => +x.toFixed(6)));
+      frames.sm.push(mul(G, T_(F ? F.sm : eciTo(13, i))).map(x => +x.toFixed(6)));
     }
+    return { J2G, frames };
+    };
+    const { J2G, frames } = framesOf(m1);
     // THEMIS and the SSCWeb fleet as the demo's scene carries them
     const th = [], missing = [];                            // missing: asked of SSCWeb, but no position for the present
-    const covers = (o) => o && o.t.length && o.t[0] <= HALF && o.t[o.t.length - 1] >= HALF;
     for (const [id, L] of [["themisa", "A"], ["themisd", "D"], ["themise", "E"]]) {
       const o = fleetData[id];
-      if (NOW && !covers(o)) { missing.push(`THEMIS-${L}`); continue; }
-      if (!o || !o.t.length) continue;
+      if (!covers(o)) { if (NOW) missing.push(`THEMIS-${L}`); continue; }
       th.push({ id: L, pos: r3(posAt(o, HALF)), track: thin(o, HALF - 12 * 3600, HALF + 12 * 3600, 150), timeline: timeline(o) });
     }
     const FLEET = [["moon", "Moon", "moon", 0], ["artemisp1", "ARTEMIS-P1", "artemis", 150], ["artemisp2", "ARTEMIS-P2", "artemis", 150],
@@ -3370,7 +3391,7 @@
     for (const [id, name, cat, m] of FLEET) {
       if (FLEET_UNTIL[id] && AT >= FLEET_UNTIL[id]) continue;
       const o = fleetData[id];
-      if (!o || !o.t.length || o.t[0] > HALF || o.t[o.t.length - 1] < HALF) {
+      if (!covers(o)) {
         if (NOW && cat !== "moon") missing.push(name);           // (at the present every craft in the list is asked for)
         continue;
       }
@@ -3442,7 +3463,8 @@
       for (let c = 0; c < 3; c++) out.setInt16(o + c * 2, Math.round(Math.max(-1, Math.min(1, u[c])) * 32767), true);
       for (let c = 6; c < 10; c++) out.setUint8(o + c, sv.getUint8(o + c));
     }
-    const driver = await driverP, mecKp = (ms) => { const v = m1.cols[3][nearest(m1.t, (ms - T0) / 1000)]; return isFinite(v) && v >= 0 && v <= 9 ? +v.toFixed(2) : null; };   // Kp 0 is a value, not a gap
+    const driver = await driverP, kpRows = mec1P ? await mec1P : m1;   // (MEC's own rows, also where the positions are SSCWeb's)
+    const mecKp = (ms) => { const i = rowAt(kpRows.t, (ms - T0) / 1000, 5400), v = i < 0 ? NaN : kpRows.cols[3][i]; return isFinite(v) && v >= 0 && v <= 9 ? +v.toFixed(2) : null; };   // Kp 0 is a value, not a gap
     // The present has one Kp for every minute of the time bar: the one S holds, which hso-now.js (handOn) changes as NOAA's files come and grow old.
     // (`present`: what it is as the scene opens. Until this one the oval kept that for as long as the page stood open.)
     const present = NOW && { al: null, kp: driver.now ? +driver.now.kp.toFixed(2) : 2, kpFrom: driver.now ? "NOAA" : "assumed" };
