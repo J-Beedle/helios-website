@@ -67,8 +67,9 @@
       const sp = kind, P = (m) => [`${sc}_${sp}_numberdensity_${m}`, `${sc}_${sp}_bulkv_gse_${m}`, `${sc}_${sp}_bulkv_spintone_gse_${m}`];
       let r = await H(`MMS${k}_FPI_BRST_L2_${sp.toUpperCase()}-MOMS`, P("brst"), `MMS${k} burst FPI ${sp === "des" ? "electrons" : "ions"} (formation)`), burst = true;
       if (!r.n || r.n < 4) { r = await H(`MMS${k}_FPI_FAST_L2_${sp.toUpperCase()}-MOMS`, P("fast"), `MMS${k} FPI ${sp === "des" ? "electrons" : "ions"} (formation)`); burst = false; }
-      const n = []; for (let i = 0; i < (r.n || 0); i++) if (isFinite(r.cols[0][i])) n.push({ t: r.t[i], v: r.cols[0][i] });
-      return { n, v: rows3(r, 1), spin: rows3(r, 4), burst };
+      // a record FPI computed no moment for holds exact zeros: not a sample, as a fill is not (hso-live.js noMoment)
+      const n = []; for (let i = 0; i < (r.n || 0); i++) if (isFinite(r.cols[0][i]) && r.cols[0][i] !== 0) n.push({ t: r.t[i], v: r.cols[0][i] });
+      return { n, v: rows3(r, 1).filter(p => p.x !== 0 || p.y !== 0 || p.z !== 0), spin: rows3(r, 4), burst };
     }
     /** The window's own probe's B and electrons, from what the page holds (burst where loaded). */
     function own(a, b) {
@@ -82,7 +83,7 @@
         if (S.vst) spin.push({ t, x: S.vst[i * 3], y: S.vst[i * 3 + 1], z: S.vst[i * 3 + 2] });
       }
       const burstB = r.native && B.length > 2 && (B[B.length - 1].t - B[0].t) / B.length < 0.03;
-      return { b: B, burstB, des: { n, v: v.filter(p => isFinite(p.x)), spin, burst: !!(W.view.bu && W.view.bu.des) } };
+      return { b: B, burstB, des: { n, v: v.filter(p => isFinite(p.x)), spin: spin.filter(p => isFinite(p.x)), burst: !!(W.view.bu && W.view.bu.des) } };
     }
     async function load(t) {
       const a = t - HALF, b = t + HALF, gen = ++F.gen;

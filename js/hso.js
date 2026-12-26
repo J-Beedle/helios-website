@@ -119,6 +119,13 @@
     end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
     return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
   }
+  /** Helios's words for FPI's records without a moment: they are gaps in the figure, and would read as lost data. */
+  function gapLine(m) {
+    const part = (k, name) => (m && m[k] && m[k][0] ? [`${m[k][0]} of ${m[k][1]} ${name}`] : []), parts = [...part("des", "electron"), ...part("dis", "ion")];
+    return parts.length ? `FPI's L2 file holds no moment for ${parts.join(" and ")} records here (it writes zeros there). They are gaps in N, V, T and P and in what is derived from them.` : "";
+  }
+  // how this page makes J (hso-live.js current)
+  const J_NOTE = "J (FPI) = n e (Vᵢ − Vₑ) from one spacecraft. In burst, Vᵢ is interpolated from the 150 ms ion records to the 30 ms electron records. At the ends of a burst, and in longer holes of its ion records, the fast-survey ion records are used. There is no J across any other hole in the ion records.";
   /** Values as Helios's tracker writes them. */
   function fmtVal(v) {
     const a = Math.abs(v);
@@ -406,7 +413,10 @@
     // spacings, 60 s); a non-finite sample (fill, a despiked point) is skipped and the line bridged over it
     // (the same rule without an allocation per sample: no spacing under 60 s is a gap, so the median of the last five is
     // only worked out for the rare longer one)
-    let pen = false, prev = -Infinity, nd = 0;
+    let pen = false, prev = -Infinity, nd = 0, nRun = 0, rx = 0, ry = 0, dots = false;
+    // A set that lifts (FPI) has the pen up at a missing record, as Helios's envelopePath: nothing is drawn across it. A
+    // record alone between two missing ones is a dot as wide as the line.
+    const up = () => { if (dots && nRun === 1) { const w = (width || 1.1) / 2; ctx.moveTo(rx - w, ry); ctx.lineTo(rx + w, ry); } pen = false; nRun = 0; };
     const d5 = new Float64Array(5), s5 = new Float64Array(5);
     const isGap = (t) => {
       if (prev === -Infinity) return true;
@@ -421,16 +431,19 @@
     for (const [L, i0, i1] of rr) {
       const f = acc(L);
       if (!f) continue;
+      dots = !!f.lift;
       const t0 = L.t, sh = shift ? shift(L) : 0, t = sh ? { length: t0.length } : t0, j0 = Math.max(0, i0), j1 = Math.min(t0.length, i1);
       if (sh) for (let i = j0; i < j1; i++) t[i] = t0[i] + sh;
       if (j1 - j0 < R.w * px * 3) {
         for (let i = j0; i < j1; i++) {
           const y0 = f(i);
-          if (!isFinite(yOf(y0))) continue;                 // not placeable (fill, ≤ 0 on a log row): bridged
-          if (isGap(t[i])) pen = false;
+          // not placeable (fill, a despiked point, ≤ 0 on a log row): bridged, but for a record that a lifting set misses
+          if (!isFinite(yOf(y0))) { if (pen && f.lift && f.lift(i)) up(); continue; }
+          if (isGap(t[i])) up();
           note(t[i]);
           const X = R.x + (t[i] - a) * kx, Y = yOf(y0);
           if (pen) ctx.lineTo(X, Y); else { ctx.moveTo(X, Y); pen = true; }
+          nRun++; rx = X; ry = Y;
         }
       } else {                                              // more samples than pixels: each column's first, min, max, last
         let c = null, fy = 0, mn = 0, mx = 0, ly = 0;
@@ -439,12 +452,13 @@
           const X = R.x + (c + 0.5) / px;
           if (pen) ctx.lineTo(X, yOf(fy)); else { ctx.moveTo(X, yOf(fy)); pen = true; }
           ctx.lineTo(X, yOf(mn)); ctx.lineTo(X, yOf(mx)); ctx.lineTo(X, yOf(ly));
+          nRun++; rx = X; ry = yOf(ly);
           c = null;
         };
         for (let i = j0; i < j1; i++) {
           const y = f(i), ti = t[i];
-          if (!isFinite(yOf(y))) continue;
-          if (isGap(ti)) { flush(); pen = false; }
+          if (!isFinite(yOf(y))) { if ((pen || c !== null) && f.lift && f.lift(i)) { flush(); up(); } continue; }
+          if (isGap(ti)) { flush(); up(); }
           note(ti);
           const cc = Math.floor((ti - a) * kx * px);
           if (cc !== c) { flush(); c = cc; fy = mn = mx = ly = y; }
@@ -453,7 +467,7 @@
         flush();
       }
     }
-    ctx.stroke(); ctx.restore();
+    up(); ctx.stroke(); ctx.restore();
   }
   /** Sorted, disjoint [a, b] lists: the parts of A inside B, and the parts of A outside it. */
   function ivIntersect(A, B) {
@@ -1115,14 +1129,14 @@
 
   // ───────────────────────── the corrections, as Helios applies them ─────────────────────────
   /** Despike.outlierIndices: a sample more than 10 MAD-σ from the median of the 12 on each side is flagged, and a run
-   *  of more than 3 flagged samples is kept — a jet, not a spike. Returns the flags, 1 = drop. */
+   *  of more than 3 flagged samples is kept — a jet, not a spike. A missing sample is not one of a run. Returns the flags, 1 = drop. */
   function outliers(vals) {
     const n = vals.length, flag = new Uint8Array(n);
     if (n < 25) return flag;
     const w = [];
     for (let i = 0; i < n; i++) {
       const v = vals[i];
-      if (!isFinite(v)) { flag[i] = 1; continue; }
+      if (!isFinite(v)) continue;
       w.length = 0;
       for (let j = Math.max(0, i - 12); j <= Math.min(n - 1, i + 12); j++) if (j !== i && isFinite(vals[j])) w.push(vals[j]);
       if (w.length < 12) continue;
@@ -1142,7 +1156,8 @@
     }
     return flag;
   }
-  /** Boxcar mean over w samples, centered; the edges keep their raw values (Helios's Smooth traces). */
+  /** Boxcar mean over w samples, centered; the edges keep their raw values and a missing sample stays missing (Helios's
+   *  Smooth traces). */
   function boxcar(vals, w) {
     const n = vals.length, out = Float64Array.from(vals), h0 = Math.ceil((w - 1) / 2), h1 = w - 1 - h0;
     let s = 0, c = 0;
@@ -1150,7 +1165,7 @@
     for (let j = 0; j < Math.min(n, w); j++) add(vals[j], 1);
     for (let i = h0; i < n - h1; i++) {
       if (i > h0) { add(vals[i - h0 - 1], -1); add(vals[i + h1], 1); }
-      if (c) out[i] = s / c;
+      if (c && isFinite(vals[i])) out[i] = s / c;
     }
     return out;
   }
@@ -1258,7 +1273,7 @@
   const NOT_AVG = new Set(["t", "spec", "eidx", "specLog", "store", "edges"]);
   /** Every per-record field of S averaged over boxes [lo_k, hi_k) (NaN skipped; empty boxes NaN), stamped at grid. */
   function boxSet(S, grid, lo, hi) {
-    const n = S.t.length, m = grid.length, out = { t: Float64Array.from(grid), cols: {} };
+    const n = S.t.length, m = grid.length, out = { t: Float64Array.from(grid), cols: {}, lift: S.lift };
     const keys = Object.keys(S.cols || {}).filter(k => !NOT_AVG.has(k) && S[k] && S[k].length === n * S.cols[k] && !(S[k] instanceof Uint8Array));
     for (const k of keys) { out[k] = new Float32Array(m * S.cols[k]).fill(NaN); out.cols[k] = S.cols[k]; }
     let j0 = 0;
@@ -1281,12 +1296,13 @@
     const grid = Float64Array.from({ length: m }, (_, k) => t0 + k * step);
     return boxSet(S, grid, grid.map(t => t - step / 2), grid.map(t => t + step / 2));
   }
-  /** onIonGrid: the electron records inside each ion record's accumulation [tᵢ, tᵢ₊₁), on the ion stamps. */
+  /** onIonGrid: the electron records inside each ion record's accumulation [tᵢ, tᵢ₊₁), on the ion stamps. Beside a hole
+   *  in the ions the record is its own length and no more (1.1 of it at most): the electrons of the hole are not its. */
   function onIonGrid(E, I) {
     if (!E || !I || I.t.length < 2) return E;
     // Helios's desRecords: the electron records whose MIDDLE falls in the ion record's accumulation (stamps are starts)
     const g = I.t, h = (E.dt || 0) / 2, lo = Float64Array.from(g, t => t - h);
-    const hi = Float64Array.from(g, (t, k) => (k + 1 < g.length ? Math.min(g[k + 1], t + 3 * I.dt) : t + I.dt) - h);
+    const hi = Float64Array.from(g, (t, k) => (k + 1 < g.length ? Math.min(g[k + 1], t + 1.1 * I.dt) : t + I.dt) - h);
     return boxSet(E, g, lo, hi);
   }
   function tierOf(span) { return span <= 1200 ? "native" : span <= 7200 ? "reduced" : "survey"; }
@@ -1343,6 +1359,7 @@
           else f = component(line, S, line.c);
         }
         if (!f) return null;
+        const raw = f;                                     // before the corrections: a missing record is not a despiked one
         const n = S.t.length, id = `${line.ds}.${line.name || line.label}.${line.c ?? ""}|${cfg.spintone}${line.rot && R ? `|${R.flat().map(x => x.toFixed(5)).join()}` : ""}`;
         if (cfg.outliers && spikes(line, rowKey)) {
           const bad = memo(S, `bad|${line.vec ? `${line.name}|${cfg.spintone}` : id}`, () => {
@@ -1359,6 +1376,7 @@
                                   () => boxcar(Float64Array.from({ length: n }, (_, i) => g(i)), cfg.smoothW));
           f = (i) => arr[i];
         }
+        if (S.lift) { const g = f; f = (i) => g(i); f.lift = (i) => !isFinite(raw(i)); }
         return f;
       };
     }
@@ -1793,6 +1811,16 @@
     over.addEventListener("dblclick", () => app.setFocus(...app.home));
     /** The subplot under a y on the figure (for the editor), with its letter. */
     const rowAt = (y) => { const R = L && L.rows.find(R => y >= R.y && y <= R.y + R.h); return R ? Object.assign({ letter: "abcdefghijklmnopqrst"[R.k] }, R.row) : null; };
+    /** How many FPI records in the span last drawn hold no moment (hso-live.js noMoment): { des: [of them, all], dis }. */
+    function momentless() {
+      const out = {};
+      if (L) for (const ds of ["des", "dis"]) {
+        let k = 0, all = 0;
+        for (const [S, i0, i1] of runs(D0, ds, L.a, L.b, L.D.tier !== "survey")) if (S.none) for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.t[i] >= L.a && S.t[i] <= L.b) { all++; k += S.none[i]; }
+        out[ds] = [k, all];
+      }
+      return out;
+    }
     /** The numbers behind the last draw, row by row (Helios's PlottedSnapshot, for Save Data as CSV): each line's records
      *  in the span, after the window's corrections and LMN frame and at the tier drawn; each spectrogram's records with
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }. */
@@ -1847,11 +1875,11 @@
           }
           return { name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v, from: [...src] };
         });
-        out.push({ title, unit, lines });
+        out.push({ title, unit, lines, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says] };
     }
-    return { draw, overlay, cfg, rowAt, table, get info() { return info; }, get rows() { return L ? L.rows.length : 0; } };
+    return { draw, overlay, cfg, rowAt, table, momentless, get info() { return info; }, get rows() { return L ? L.rows.length : 0; } };
   }
 
   // ───────────────────────── the Now panel's figures (hso-now.js): drawn by the data windows' own renderer ─────────────────────────
@@ -2718,7 +2746,7 @@
       queued = true;
       requestAnimationFrame(() => { queued = false; W.drawNow(); });
     };
-    W.drawNow = () => { if (W.n && !el.hidden) { lastDraw = performance.now(); ensureLazy(); sync(); W.panel.draw(); placeBadges(); } };
+    W.drawNow = () => { if (W.n && !el.hidden) { lastDraw = performance.now(); ensureLazy(); sync(); W.panel.draw(); placeBadges(); gapNote(); } };
     // ── the info badges (Helios's BurstIndicatorLayer): beside the bar's "Burst" label where burst is hatched, and beside
     //    the E subplot. A card opens on hover, focus or a click and says what the figure draws there. ──
     const fwBody = $(".fw-body", el), badges = {};
@@ -2992,7 +3020,8 @@
           const body = keys.map(k => (typeof k === "string" && avail(k)
             ? tk.ck(`data-kind="${k}"`, nameOf(k), C.stack.includes(k))
             : tk.ck("", typeof k === "string" ? kindOf(mission, k).title : k.title, false, "In the app — this demo does not carry its data", true))).join("");
-          h += tk.dis(`g:${title}`, title, W.open.has(`g:${title}`), body);
+          // why FPI's lines stop, under the group's name also while it is folded
+          h += tk.dis(`g:${title}`, title, W.open.has(`g:${title}`), body) + (mms && title === "FPI" ? `<p class="tk-note" data-live="gaps" hidden></p>` : "");
         }
         h += `</section>`;
         const active = [mms && C.spintone, C.outliers, mms && C.smooth].filter(Boolean).length;
@@ -3032,7 +3061,12 @@
           : `Cut down from public Level 2 data for this demo and loaded with the page: ${(D.bytes / 1e6).toFixed(1)} MB so far. Helios fetches any window live and keeps saved events and pinned windows on disk.`));
       return h;
     }
-    function renderSide() { if (!W.sideOpen) return; const top = side.scrollTop; side.innerHTML = sideHTML(); side.scrollTop = top; }
+    function renderSide() { if (!W.sideOpen) return; const top = side.scrollTop; side.innerHTML = sideHTML(); side.scrollTop = top; gapNote(); }
+    /** The tools' note on FPI's records without a moment, for the range on show (Helios's FPIMoments.note). */
+    function gapNote() {
+      const p = side.querySelector("[data-live=gaps]");
+      if (p) { p.textContent = gapLine(W.panel.momentless()); p.hidden = !p.textContent; }
+    }
 
     // ── the LMN frame workbench (MVABSidePanel), with Helios's one-spacecraft method MVA-B ──
     function defaultInterval() {
@@ -3481,6 +3515,9 @@
       for (const s of T.says) readme += `${s}\n`;
       if (T.tier === "reduced") readme += "At this time range the window draws B box-averaged to 0.15 s and the burst electron moments averaged onto the ion records, as Helios does; the files hold those averages.\n";
       if (T.tier === "survey") readme += "At this time range the window draws survey data only, with B box-averaged to 4.5 s, as Helios does; the files hold those averages.\n";
+      if (T.rows.some(r => r.fpiJ)) readme += J_NOTE + "\n";
+      const gaps = gapLine(W.panel.momentless());
+      if (gaps) readme += gaps + "\n";
       readme += "\n";
       const files = [], left = [];
       const safe = (x) => x.replace(/[\/:\\?%*|"<>\n]/g, "-").split(/\s+/).filter(Boolean).join(" ");

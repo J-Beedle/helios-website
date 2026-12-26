@@ -455,8 +455,8 @@
   }
   /** The shared sampler (smoothedSample): the centered running mean (half-width window/2, in time) at the two samples
    *  bracketing t, interpolated linearly; with `center`, a start-stamped series is read at t − Δ/2. null outside or
-   *  across a gap of more than maxGap local cadences. */
-  function smoothedSample(n, time, value, t, window, center, maxGap) {
+   *  across a gap of more than maxGap local cadences. `alone`: read on a sample (to 1 µs) the series needs no neighbor. */
+  function smoothedSample(n, time, value, t, window, center, maxGap, alone = false) {
     if (n < 2) return null;
     const i0 = lowerIndex(n, time, t), lo = Math.max(0, i0 - 10), hi = Math.min(n - 1, i0 + 10), gaps = [];
     for (let i = lo; i < hi; i++) gaps.push(time(i + 1) - time(i));
@@ -467,7 +467,8 @@
     let i = lowerIndex(n, time, ts);
     if (i >= n - 1) i = n - 2;
     const ta = time(i), tb = time(i + 1);
-    if (!(tb > ta) || tb - ta > maxGap * cad) return null;
+    const on = alone && Math.abs(ts - ta) <= 1e-6 ? i : alone && Math.abs(tb - ts) <= 1e-6 ? i + 1 : -1;
+    if (on < 0 && (!(tb > ta) || tb - ta > maxGap * cad)) return null;
     const smoothed = (j) => {
       if (!(window > 0)) return value(j);
       const tj = time(j), half = window / 2, s = [0, 0, 0];
@@ -476,6 +477,7 @@
       for (let k = j + 1; k < n && time(k) - tj <= half + 1e-6; k++) { const v = value(k); if (v) { s[0] += v[0]; s[1] += v[1]; s[2] += v[2]; c++; } }
       return c ? scale(s, 1 / c) : null;
     };
+    if (on >= 0) return smoothed(on);
     const a = smoothed(i), b = smoothed(i + 1);
     if (!a || !b) return null;
     const f = (ts - ta) / (tb - ta);
@@ -483,7 +485,7 @@
   }
   const vecVal = (s) => (i) => { const p = s[i]; return isFinite(p.x) && isFinite(p.y) && isFinite(p.z) ? [p.x, p.y, p.z] : null; };
   const value = (s, t, w, c, g) => (s && s.length >= 2 ? smoothedSample(s.length, (i) => s[i].t, vecVal(s), t, w, c, g) : null);
-  const scalar = (s, t, w, c, g) => { const v = s && s.length >= 2 ? smoothedSample(s.length, (i) => s[i].t, (i) => (isFinite(s[i].v) ? [s[i].v, 0, 0] : null), t, w, c, g) : null; return v ? v[0] : null; };
+  const scalar = (s, t, w, c, g, alone) => { const v = s && s.length >= 2 ? smoothedSample(s.length, (i) => s[i].t, (i) => (isFinite(s[i].v) ? [s[i].v, 0, 0] : null), t, w, c, g, alone) : null; return v ? v[0] : null; };
   /** Plain linear interpolation between bracketing samples; null outside. */
   function linear(s, t) {
     const n = s.length;
@@ -497,7 +499,7 @@
   }
   /** A velocity with its spin tone subtracted sample by sample (left in place where the tone has no coverage), then
    *  smoothed and sampled. */
-  function velocity(v, spin, t, w, c, g) {
+  function velocity(v, spin, t, w, c, g, alone = false) {
     if (!v || v.length < 2) return null;
     return smoothedSample(v.length, (i) => v[i].t, (i) => {
       const p = v[i];
@@ -505,7 +507,7 @@
       const raw = [p.x, p.y, p.z];
       const s = spin && spin.length ? linear(spin, p.t) : null;
       return s ? sub(raw, s) : raw;
-    }, t, w, c, g);
+    }, t, w, c, g, alone);
   }
   /** Position at t: linear between the bracketing MEC samples, or extrapolated up to 60 s past either end. */
   function position(s, t) {
@@ -522,6 +524,10 @@
    *  centers (the one deliberate departure from the reference — CMAD §4.3.1.1), both spin tones subtracted. */
   const PREP = { bWindow: 0.3, jWindow: 0.3, center: true, maxGap: 5, ionSpin: true, electronSpin: true, niDensity: false };
   const prep = (p) => Object.assign({}, PREP, p);
+  /** The most two neighboring ion records may lie apart, in ion records, for the ions to be read between them: no current
+   *  across a hole in the ions (the figure's J, hso-live.js current, has the same rule). */
+  const ION_GAP = 1.5;
+  const ionVelocity = (s, t, p) => velocity(s.vi, p.ionSpin ? s.viSpin : null, t, p.jWindow, p.center, Math.min(p.maxGap, ION_GAP), true);
   /** One probe's plasma current at t [µA/m²] from its moments (each smoothed on its own cadence, spin tones removed,
    *  combined at t — running_avg + resample): e·nₑ(Vᵢ − Vₑ). null after `jEnd` (MMS4's DES failure). Probe series:
    *  { probe, b, r, ne, ni, vi, ve, viSpin, veSpin, jEnd }. */
@@ -529,9 +535,9 @@
     if (s.jEnd != null && t >= s.jEnd) return null;
     if (!s.ne || !s.vi || !s.ve) return null;
     const k = 1.602e-4, w = p.jWindow, c = p.center, g = p.maxGap;
-    const ne = scalar(s.ne, t, w, c, g), vi = velocity(s.vi, p.ionSpin ? s.viSpin : null, t, w, c, g), ve = velocity(s.ve, p.electronSpin ? s.veSpin : null, t, w, c, g);
+    const ne = scalar(s.ne, t, w, c, g), vi = ionVelocity(s, t, p), ve = velocity(s.ve, p.electronSpin ? s.veSpin : null, t, w, c, g);
     if (ne == null || !vi || !ve) return null;
-    if (p.niDensity) { const ni = scalar(s.ni, t, w, c, g); return ni == null ? null : scale(sub(scale(vi, ni), scale(ve, ne)), k); }
+    if (p.niDensity) { const ni = scalar(s.ni, t, w, c, Math.min(g, ION_GAP), true); return ni == null ? null : scale(sub(scale(vi, ni), scale(ve, ne)), k); }
     return scale(sub(vi, ve), k * ne);
   }
   /** The spacecraft samples at t (a probe left out when its B or position cannot be sampled there). */
@@ -614,7 +620,7 @@
   }
   /** The mean DIS velocity of the probes that have one (spin tone removed), at accumulation centers — for display. */
   function meanIonVelocity(t, probes, p0 = { bWindow: null, jWindow: null }) {
-    const p = prep(p0), vs = probes.map(s => (s.vi ? velocity(s.vi, p.ionSpin ? s.viSpin : null, t, p.jWindow, p.center, p.maxGap) : null)).filter(Boolean);
+    const p = prep(p0), vs = probes.map(s => (s.vi ? ionVelocity(s, t, p) : null)).filter(Boolean);
     return vs.length ? { v: scale(vs.reduce(add, [0, 0, 0]), 1 / vs.length), probes: vs.length } : null;
   }
   /** FormationModel.aligned: f with n and l flipped, where needed, to point along ref's N and L (m = n × l). */

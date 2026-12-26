@@ -402,8 +402,8 @@
     }
     return { t: Float64Array.from(T, sec), cols, n: T.length };
   }
-  const stack = (cols, j, k) => {                          // columns j … j+k−1 as one row-major array
-    const n = cols[j] ? cols[j].length : 0, out = new Float32Array(n * k);
+  const stack = (cols, j, k) => {                          // columns j … j+k−1 as one row-major array; a column not served is missing, not 0
+    const n = cols[j] ? cols[j].length : 0, out = new Float32Array(n * k).fill(NaN);
     for (let c = 0; c < k; c++) { const v = cols[j + c]; if (v) for (let i = 0; i < n; i++) out[i * k + c] = v[i]; }
     return out;
   };
@@ -439,21 +439,46 @@
     return out;
   }
   let lastFlux = null, lastStore = null;
-  /** J = e nₑ (Vᵢ − Vₑ) on the electrons' times, µA/m², the ions interpolated to those times (prepare_hso_demo.current). */
-  function current(ti, vi, te, ne, ve) {
-    const n = te.length, out = new Float32Array(n * 3).fill(NaN);
-    if (ti.length < 2 || n < 2) return out;
-    const med = (t) => { const d = []; for (let i = 1; i < t.length; i++) d.push(t[i] - t[i - 1]); d.sort((p, r) => p - r); return d[d.length >> 1]; };
-    const shift = med(te) / 2 - med(ti) / 2;                // 0.03/2 − 0.15/2 = −60 ms in burst, 0 in fast survey
-    let k = 0;
-    for (let i = 0; i < n; i++) {
-      const t = te[i] + shift;
-      while (k < ti.length - 2 && ti[k + 1] < t) k++;
-      if (t < ti[0] || t > ti[ti.length - 1]) continue;
-      const f = (t - ti[k]) / (ti[k + 1] - ti[k]);
-      for (let c = 0; c < 3; c++) out[i * 3 + c] = 1.602176634e-4 * ne[i] * (vi[k * 3 + c] + (vi[(k + 1) * 3 + c] - vi[k * 3 + c]) * f - ve[i * 3 + c]);
+  /** J = e nₑ (Vᵢ − Vₑ) on the electrons' times, µA/m², the ions interpolated to those times (prepare_hso_demo.current).
+   *  No current across a hole in the ions: the two ion records around an electron record may lie 1.5 ion records apart
+   *  and no more. An electron record centered on an ion record (to 1 µs) takes that record and needs no neighbor;
+   *  nothing is extrapolated. `lenI` and `lenE`: the accumulation times, s (0.15 and 0.03 in burst, 4.5 in fast survey);
+   *  without them, the lower median of each instrument's spacings. `lenI` can be one length per record (seamIons): the
+   *  electrons are read on the stamps of the ion record nearest to them, and between a burst and a fast-survey record
+   *  the longer of the two counts (Helios's IonRecords). */
+  function current(ti, vi, te, ne, ve, lenI = 0, lenE = 0) {
+    const n = te.length, m = ti.length, out = new Float32Array(n * 3).fill(NaN), HIT = 1.2e-6;   // 1 µs, and what adding the shift leaves over
+    const med = (t) => { const d = []; for (let i = 1; i < t.length; i++) d.push(t[i] - t[i - 1]); d.sort((p, r) => p - r); return d.length ? d[(d.length - 1) >> 1] : 0; };
+    const each = typeof lenI === "object" ? lenI : null, dI = each ? 0 : lenI || med(ti) || med(te), dE = lenE || med(te) || dI;
+    const len = each ? (q) => each[q] : () => dI;
+    let k = 0, near = 0;
+    for (let i = 0; i < n && m; i++) {
+      while (near < m - 1 && ti[near + 1] - te[i] <= te[i] - ti[near]) near++;
+      const t = te[i] + dE / 2 - len(near) / 2;             // + 0.03/2 − 0.15/2 = −60 ms in burst, 0 in fast survey
+      while (k > 0 && ti[k] > t + HIT) k--;                 // (t steps back where the ions' length changes)
+      while (k < m - 1 && ti[k + 1] <= t + HIT) k++;        // the last ion record at or before t
+      const off = t - ti[k], hit = Math.abs(off) <= HIT;
+      if (!hit && (off < 0 || k === m - 1 || ti[k + 1] - ti[k] > 1.5 * Math.max(len(k), len(k + 1)) + HIT)) continue;
+      const f = hit ? 0 : off / (ti[k + 1] - ti[k]);
+      for (let c = 0; c < 3; c++) {
+        const v0 = vi[k * 3 + c], v = hit ? v0 : v0 + (vi[(k + 1) * 3 + c] - v0) * f;
+        out[i * 3 + c] = 1.602176634e-4 * ne[i] * (v - ve[i * 3 + c]);
+      }
     }
     return out;
+  }
+  /** The ions a burst's electrons are read from: the burst records, and the fast-survey ones where no burst record is
+   *  within 1.5 of its own lengths (Helios's stitch). The first and the last electron records of a burst lie outside its
+   *  ions' stamps, and have a current from the survey record on that side. { t, v, len }, len each record's own, s. */
+  function seamIons(burst, fast) {
+    const B = burst.t, t = [], v = [], len = [], put = (S, i, d) => { t.push(S.t[i]); v.push(S.v[i * 3], S.v[i * 3 + 1], S.v[i * 3 + 2]); len.push(d); };
+    let j = 0;
+    for (let i = 0; i < fast.t.length; i++) {
+      while (j < B.length && B[j] < fast.t[i]) put(burst, j++, 0.15);
+      if (!(j > 0 && fast.t[i] - B[j - 1] <= 0.225) && !(j < B.length && B[j] - fast.t[i] <= 0.225)) put(fast, i, 4.5);
+    }
+    while (j < B.length) put(burst, j++, 0.15);
+    return { t, v, len };
   }
   /** Box-car means over `avg` seconds (the demo's survey B is a 1-s average). */
   function boxcar(t, cols, avg) {
@@ -648,23 +673,36 @@
   const P1_END = Date.UTC(2016, 2, 1);                       // after P1, a burst record's table is the fast table of its moment
 
   // ───────────────────────── MMS ─────────────────────────
+  /** FPI's L2 files write exact zeros in the moments of a record they computed none for (Helios's FPIMoments): a density
+   *  or a temperature of 0, a velocity of (0, 0, 0). Those are missing, each by its own values; a vector with one zero
+   *  component is a moment. The record's spectrum is a measurement and stays. */
+  const noMoment = (a, k = 1) => {
+    for (let i = 0; i < a.length; i += k) { let z = true; for (let c = 0; c < k; c++) if (a[i + c] !== 0) { z = false; break; } if (z) a.fill(NaN, i, i + k); }
+    return a;
+  };
+  /** n, V, (the spin tone,) T∥ and T⊥ from columns j …, the records without a moment missing in all of them; `none`
+   *  marks those records, for the count the window gives. */
+  function fpiMoments(r, j, withST) {
+    const o = withST ? 3 : 0, N = f32(r.cols[j]), none = Uint8Array.from(N, x => (x === 0 ? 1 : 0));
+    const v = noMoment(stack(r.cols, j + 1, 3), 3), vst = withST ? stack(r.cols, j + 4, 3).map((x, i) => (isNaN(v[i]) ? NaN : isFinite(x) ? x : 0)) : null;
+    return { n: [noMoment(N), 1], v: [v, 3], tpar: [noMoment(f32(r.cols[j + 4 + o])), 1], tperp: [noMoment(f32(r.cols[j + 5 + o])), 1], none: [none, 1], ...(vst ? { vst: [vst, 3] } : {}) };
+  }
   function fpiSet(r, sp, withST) {                         // columns: spectrum[32], n, V[3], (spin tone[3],) T∥, T⊥
-    const n = r.n, nc = 32, o = withST ? 3 : 0;
+    const n = r.n, nc = 32;
     const flux = stack(r.cols, 0, nc);
     return gapFilled(set({
-      t: [f64(r.t), 1], n: [f32(r.cols[32]), 1], v: [stack(r.cols, 33, 3), 3], tpar: [f32(r.cols[36 + o]), 1], tperp: [f32(r.cols[37 + o]), 1],
-      ...(withST ? { vst: [stack(r.cols, 36, 3).map(x => (isFinite(x) ? x : 0)), 3] } : {}),
+      t: [f64(r.t), 1], ...fpiMoments(r, 32, withST),
       spec: [spec8(flux, n, nc, sp), nc], etab: [Float32Array.from(fpiAssumed(sp, AT)), nc], eidx: [new Uint8Array(n), 1],
     }));
   }
-  const gapFilled = (S) => { S.fillGaps = true; return S; };
+  // fillGaps: an isolated empty cell of the spectrogram takes its neighbor. lift: a line stops at a missing record (hso.js stroke)
+  const gapFilled = (S) => { S.fillGaps = S.lift = true; return S; };
   /** Burst moments: columns parity, spectrum[32], n, V[3], (spin tone[3],) T∥, T⊥, in HAPI's order. */
   function fpiBurstSet(r, sp, withST) {
-    const n = r.n, o = withST ? 3 : 0, eidx = new Uint8Array(n);
+    const n = r.n, eidx = new Uint8Array(n);
     for (let i = 0; i < n; i++) eidx[i] = r.cols[0][i] === 1 ? 1 : 0;
     return gapFilled(set({
-      t: [f64(r.t), 1], n: [f32(r.cols[33]), 1], v: [stack(r.cols, 34, 3), 3], tpar: [f32(r.cols[37 + o]), 1], tperp: [f32(r.cols[38 + o]), 1],
-      ...(withST ? { vst: [stack(r.cols, 37, 3).map(x => (isFinite(x) ? x : 0)), 3] } : {}),
+      t: [f64(r.t), 1], ...fpiMoments(r, 33, withST),
       spec: [spec8(stack(r.cols, 1, 32), n, 32, sp), 32], etab: [Float32Array.from(AT < Date.UTC(2016, 8, 26) ? FPI_EB[sp].flat() : fpiAssumed(sp, AT).concat(fpiAssumed(sp, AT))), 32], eidx: [eidx, 1],
     }));
   }
@@ -777,7 +815,7 @@
     }
     sv.dis.sp = "dis"; sv.des.sp = "des";
     applyTables(sv.dis, tbI); applyTables(sv.des, tbE);
-    sv.des.j = current(sv.dis.t, sv.dis.v, sv.des.t, sv.des.n, sv.des.v); sv.des.cols.j = 3;
+    sv.des.j = current(sv.dis.t, sv.dis.v, sv.des.t, sv.des.n, sv.des.v, 4.5, 4.5); sv.des.cols.j = 3;
     const bu = burst.then((B3) => {                          // the burst data follow the survey, drawn when they arrive
       if (!B3 || !(B3[0].n || B3[1].n || B3[2].n)) return null;
       const out = { fgm: set({ t: [f64(B3[0].t), 1], b: [stack(B3[0].cols, 0, 4), 4] }), dis: fpiBurstSet(B3[1], "dis", false), des: fpiBurstSet(B3[2], "des", true) };
@@ -787,7 +825,8 @@
       const bI = inFile(B3[1], `${sc}_dis_energy_brst`), bE = inFile(B3[2], `${sc}_des_energy_brst`);
       if (bI) applyTables(out.dis, bI); else if (AT >= P1_END) applyTables(out.dis, tbI, true);
       if (bE) applyTables(out.des, bE); else if (AT >= P1_END) applyTables(out.des, tbE, true);
-      out.des.j = current(out.dis.t, out.dis.v, out.des.t, out.des.n, out.des.v); out.des.cols.j = 3;
+      const ions = seamIons(out.dis, sv.dis);
+      out.des.j = current(ions.t, ions.v, out.des.t, out.des.n, out.des.v, ions.len, 0.03); out.des.cols.j = 3;
       return out;
     });
     return { sv, bu: null, burst: bu, cover, kind: "mms", empty: !fg.n && !di.n };
@@ -3386,6 +3425,7 @@
           const have = new Set(this.t.map(x => x.toFixed(4))), add = dist.filter(d => !have.has(d.t.toFixed(4)));
           if (!add.length) return this.covers(t);
           const all = this.t.map((x, i) => ({ t: x, i, old: true })).concat(add.map((d, i) => ({ t: d.t, i, old: false }))).sort((p, q_) => p.t - q_.t);
+          for (let i = 0; i < mom.n; i++) if ([0, 1, 2].every(c => mom.cols[c][i] === 0)) for (let c = 0; c < 3; c++) mom.cols[c][i] = NaN;   // a record without a moment (noMoment)
           const N = all.length, E = new Float32Array(N * 32), PHI = new Float32Array(N * 32), B = new Float32Array(N * 3), V = new Float32Array(N * 3), D = new Uint8Array(N * 16384);
           const span = P.hi - P.lo;
           all.forEach((r, k) => {
