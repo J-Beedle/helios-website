@@ -1108,7 +1108,7 @@
           const share = sureOf * (kind === "either" ? 1 : 1 - open);
           if (!unit || !dark || !d || !(share > 0) || !(colorNet(n) || ((n === "rego" || scale && scale.age < 100) && night > 0))) return null;
           const most = mostOf(), added = L.shine > 0.002 || L.sun > DUSK_ENDS;
-          const still = S.stillLight(dark, d, colorNet(n) ? S.colorHeld(dark, unit, most, looks, { added: added ? S.skyModel(unit, looks, L) : null, deep: () => (unjudged ? red : moonless > 0 ? moonless * S.redHeld(i.montage, minute, S.cameraSpec(n), i.lookup) : 0), black: cloud[k].known && S.blackSky(n, i.c.site) ? night * moonless : 0 }) : S.arcHeld(dark, most), share, colorNet(n) && moon ? S.rise(0.05, 0.2, L.shine) : 0);
+          const still = S.stillLight(dark, d, colorNet(n) ? S.colorHeld(dark, unit, most, looks, { added: added ? S.skyModel(unit, looks, L) : null, deep: () => (unjudged ? red : moonless > 0 ? moonless * S.redHeld(i.montage, minute, S.cameraSpec(n), i.lookup) : 0), black: cloud[k].known && S.blackSky(n, i.c.site) ? night * moonless : 0 }) : S.arcHeld(dark, most, n === "themis" ? i.lookup : null), share, colorNet(n) && moon ? S.rise(0.05, 0.2, L.shine) : 0);
           // (without a verdict it may be cloud that aurora lights from above; a camera's first minutes are told by the hour before)
           const by = still && unjudged ? S.wideShare(still, () => { const early = i.before && S.imagedMinutes(i.montage).length < 8; return S.starsAbout(early ? i.before : i.montage, early ? 59 : minute, S.cameraSpec(n), i.lookup, hourMs - (early ? HOUR : 0)); }) : 1;
           if (by < 1) for (let j = 0; j < still.light.length; j++) still.light[j] *= by;
@@ -1150,7 +1150,7 @@
           const every = Math.max(full, fog);
           const lit = colorNet(n) && (every > 0 || share > 0 || other > 0) ? S.grayed(calm.image, i.lookup, moon, floors, { every, share, pale: !!town, other, picture }) : calm.image;
           if (lit !== less) levels.forEach((l, ch) => { l.high = S.skyHigh(lit, i.lookup, moon, ch, l.floor, glare, around) ?? 0; });
-          const still = stillOf(d, open, kind);
+          const still = stillOf(d, open, kind); if (still && lit !== calm.image) still.under = less;      // (`grayed` lifts what lies under the curve to it)
           return { still, image: unjudged && every < 1 ? Object.assign(S.makeImage(lit.width, lit.height, lit.rgba), { free: S.auroraSpots(lit, i.lookup, moon, floors, { picture, hue }) }) : lit, levels, glow: Math.max(lamp ? lamp.glow : 0, ((d && d.glow) || 0) * (1 - (still ? still.part : 0))), dusk: dusk.out, hazy: calm.part, white: full,
                    lamp: byTown >= 0.5 ? "town" : cloud[k].known || full >= 0.5 ? null : fog >= 0.5 ? kind || "fog" : null, asked: !!kind && byTown < 0.5 && sure < 0.5, maybe: !!kind && fog >= 0.1 && fog < 0.5 && byTown < 0.5 && full < 0.5, told: cloud[k].known ? null : kind,
                    gain: 1 - (1 - S.CLOUDY_GAIN) * Math.max(L.cloudy, every, byTown) };
