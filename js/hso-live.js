@@ -86,7 +86,7 @@
   const tasks = new Map(), taskSeq = new Map(), taskNote = new Map();
   let taskN = 0;                                            // each fetch's start, in order: a window shows the ones it began
   function track(label, p) {
-    tasks.set(label, "loading"); taskSeq.set(label, ++taskN); emit();
+    tasks.set(label, "loading"); taskNote.delete(label); taskSeq.set(label, ++taskN); emit();
     return p.then((v) => { tasks.set(label, v && v.empty ? "none" : "ok"); taskNote.set(label, v && v.empty && v.note || ""); emit(); return v; },
                   (e) => { tasks.set(label, "error"); emit(); console.warn(label, e); throw e; });
   }
@@ -850,17 +850,22 @@
     const mom = (s) => [`th${l}_pe${s}m_data_quality`, `th${l}_pe${s}m_density`, `th${l}_pe${s}m_velocity_gse`, `th${l}_pe${s}m_t3_mag`];
     const esa = (s) => [`th${l}_pe${s}_density`, `th${l}_pe${s}_avgtemp`, `th${l}_pe${s}_en_eflux`, `th${l}_pe${s}_magt3`, `th${l}_pe${s}_velocity_gse`];
     const none = { t: new Float64Array(0), cols: [], n: 0 };
-    const lost = { ...none, lost: true };                       // no answer, which is not the archive's word that it has none
+    const lost = { ...none, lost: true, empty: true, note: "no answer" };   // which is not the archive's word that it has none
+    let unheard = false;                                        // a request for plasma data had no answer
+    const missed = () => { unheard = true; return lost; };
     const flagOf = (id) => hapi(`TH${L}_L2_${id}`, [`th${l}_eesa_solarwind_flag`], a, b, true).catch(() => lost);
-    const flagged = flagOf("ESA@6").then(async (r) => { if (r.n) return r; const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
-    const [fg, ir, er, mi, me, efi] = await Promise.all([
-      track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(() => none)),
-      track(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).catch(() => none)),
-      track(`${P} ESA electron spectra`, hapi(`TH${L}_L2_ESA@3`, esa("er"), a, b, true).catch(() => none)),
-      track(`${P} ion moments (MOM)`, hapi(`TH${L}_L2_MOM@0`, mom("i"), a, b, true).catch(() => none)),
-      track(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).catch(() => lost)),
+    const asked = flagOf("ESA@6").then(async (r) => { if (r.n) return r; const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
+    const others = Promise.all([
+      track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(() => lost)),
+      track(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).catch(missed)),
+      track(`${P} ESA electron spectra`, hapi(`TH${L}_L2_ESA@3`, esa("er"), a, b, true).catch(missed)),
+      track(`${P} ion moments (MOM)`, hapi(`TH${L}_L2_MOM@0`, mom("i"), a, b, true).catch(missed)),
+      track(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).catch(missed)),
       hapi(`TH${L}_L2_FIT@1`, [`th${l}_efs_dot0_gse`], a, b, true).catch(() => null),
-    ]), flag = await Promise.race([flagged, sleep(SILENT).then(() => lost)]);   // asked first, and waited for no longer than SILENT once the others are in
+    ]);
+    // the flag: asked first, and waited for no longer than SILENT once the others are in
+    const flagged = track(`${P} ESA energy sweep`, Promise.race([asked, others.then(() => sleep(SILENT)).then(() => lost)]));
+    const [fg, ir, er, mi, me, efi] = await others, flag = await flagged;
     const sv = {}, notes = [];
     const bm = stack(fg.cols, 0, 4), b4 = new Float32Array(fg.n * 4);
     for (let i = 0; i < fg.n; i++) { b4[i * 4] = bm[i * 4 + 1]; b4[i * 4 + 1] = bm[i * 4 + 2]; b4[i * 4 + 2] = bm[i * 4 + 3]; b4[i * 4 + 3] = bm[i * 4]; }
@@ -940,12 +945,12 @@
       if (red) return [red, "ESA reduced mode"];
       const noFlag = () => !ion && flag.lost && seenOf.blank > 0;   // GMOM needs the flag too, and full mode in its place would pass the loss over
       if (noFlag()) return [null, null];
-      const gm = await hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).catch(() => none);
+      const gm = await hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).catch(missed);
       const g = inside(gm) ? spectra(gm, 0, ion ? { 40: GMOM_I40, 48: GMOM_I48 } : { magnetosphere: { 46: GMOM_E46 }, "solar-wind": { 46: GMOM_E46_SOLAR } }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900, sweeps: !ion, shift: spin / 2 }) : null;
       if (g) return [g, "GMOM (its ESA range)"];
       if (noFlag()) return [null, null];
       // full mode: a sample every 32nd or 128th spin (up to 430 s apart), each drawn until the next, so the next one after the window too
-      const FAR = 480e3, fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).catch(() => none);
+      const FAR = 480e3, fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).catch(missed);
       const f = inside(fu) ? spectra(fu, 0, ion ? { 32: ION32 } : { 15: ESAF_E15 }, sp, { nc: fu.cols.length, desc: true }) : null;
       if (f && !ion) seenOf.all = seenOf.blank = seenOf.noQuality = 0;   // (its 15 channels are the magnetosphere's sweep)
       return f ? [f, "ESA full mode"] : [null, null];
@@ -1017,11 +1022,12 @@
     if (te) relabel.te = te;
     const label = { B: "ARTEMIS-P1", C: "ARTEMIS-P2" }[L] || `THEMIS-${L}`;
     const noPlasma = !sv.isp && !sv.esp && !sv.dis.t.length && !sv.des.t.length && !seenOf.blank;
-    const banner = noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.`
+    const banner = noPlasma && unheard ? `No ${label} plasma data came for this window. CDAWeb did not answer every request.`
+      : noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.`
       : seenOf.blank ? `${flag.lost ? "CDAWeb did not answer the request for the flag of ESA's energy sweep. " : ""}${seenOf.blank === seenOf.all ? "The electron spectrogram is left out" : `${seenOf.blank} of ${seenOf.all} electron samples are not drawn`}. The energies of these samples are not known.`
       : seenOf.noQuality && me.lost ? "CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The electron samples are drawn as if that sweep was not used."
       : seenOf.noQuality ? `The archive does not say whether ${seenOf.noQuality === seenOf.all ? "the" : `${seenOf.noQuality} of ${seenOf.all}`} electron samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.` : null;
-    const again = !noPlasma && !!(seenOf.blank ? flag.lost : seenOf.noQuality && me.lost);   // the banner's button asks again (hso.js)
+    const again = noPlasma ? unheard : !!(seenOf.blank ? flag.lost : seenOf.noQuality && me.lost);   // the banner's button asks again (hso.js)
     return { sv, bu: null, kind: "tha", label, relabel, banner, again, empty: !fg.n && !ir.n && !sv.isp,
              notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode. The electrons' energies are those of the sweep that ESA used: the magnetosphere's, the solar wind's or the low-energy one." + (notes.length ? " " + notes.join(" ") : "") };
   }

@@ -306,7 +306,7 @@
       box.innerHTML = `<span class="ld-card light"><b class="ld-h">Fetching ${esc_(name)}</b>`
         + `<span class="ld-sub">${mine.length ? `Requesting data from the following sources: ${done} out of ${mine.length} fetched` : "Asking the archives for this window's data."}</span>`
         + `<span class="ld-bar"><u style="width:${mine.length ? (100 * done / mine.length).toFixed(0) : 4}%"></u></span>`
-        + (mine.length ? `<ul>${mine.map(([k, v]) => `<li class="${esc_(v)}">${mark[v] || ""}<span>${esc_(k)}</span><em>${said[v] || ""}</em></li>`).join("")}</ul>` : "")
+        + (mine.length ? `<ul>${mine.map(([k, v, , note]) => `<li class="${esc_(v)}">${mark[v] || ""}<span>${esc_(k)}</span><em>${esc_(note || said[v] || "")}</em></li>`).join("")}</ul>` : "")
         + `<span class="ld-foot">The figure will open once the necessary data is loaded.</span></span>`;
     };
     const on = (e) => draw(e.detail.tasks);

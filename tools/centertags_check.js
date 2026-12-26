@@ -347,6 +347,14 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       const q = await make("tha", { quality: LOST }); same([!!q.D.sv.esp, q.D.banner, q.D.again], [true, "CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The electron samples are drawn as if that sweep was not used.", true], "THEMIS-A without an answer for MOM");
       const d = await make("thd", { quality: LOST }); same([d.D.banner, d.D.again], [null, false], "THEMIS-D without an answer for MOM: nothing is said");
     }
+    // no plasma data at all: the archive's word that it has none, or requests without an answer, and then the button asks again
+    {
+      const CAME = "No ARTEMIS-P1 plasma data came for this window. CDAWeb did not answer every request.", at = (csv) => open(page(T0, csv), "thb"), said = (D) => [D.banner.startsWith("CDAWeb has no ARTEMIS-P1 plasma data in this window (no MOM, ESA or GMOM records).") || D.banner, D.again];
+      same(said(await at(() => null)), [true, false], "an archive without plasma data");
+      same(said(await at(() => LOST)), [CAME, true], "no request answered");
+      for (const id of ["ESA@2", "ESA@3", "MOM@0", "MOM@1", "GMOM@2", "GMOM@3", "ESA@0", "ESA@1"]) same(said(await at((x, p) => (x.endsWith(`_L2_${id}`) && !/_t3$/.test(p[0]) ? LOST : null))), [CAME, true], `${id} not answered, the others without data`);
+      same(said(await at((x) => (/FGM|FIT/.test(x) ? LOST : null))), [true, false], "the field not answered, no plasma data");
+    }
     // THEMIS-A's low-energy sweep is named by MOM's quality alone
     {
       const a = await make("tha", { quality: null }), d = await make("thd", { quality: null });
@@ -414,19 +422,34 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     same([asked.filter(id => id === "THB_L2_ESA@3").length, P.errors], [1, []], "nothing that had come is asked for again, and no errors");
     if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "asked_again.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     await P.close();
+  }, "the loading card": async (open) => {
+    let give = () => {}; const late = new Promise(r => { give = r; });
+    const P = await open("app.html?t=2013-11-05T06:00:00Z&open=thb", { w: 1500, h: 1000, answer: async (url) => {
+      const q = new URL(url).searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
+      if (/solarwind_flag/.test(par[0])) await late;
+      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : /solarwind_flag/.test(par[0]) ? { body: flags(T0, () => 1) } : { body: base(id, par) || NONE };
+    } });
+    const card = 'const p = document.querySelector("[role=dialog] .panel-loading"); return p.hidden ? null : [p.querySelector(".ld-sub").textContent.split(": ")[1], ...[...p.querySelectorAll("li.loading")].map(x => x.textContent)]';
+    await P.until(card.replace("return p.hidden", 'return !/^5 out/.test(p.querySelector(".ld-sub")?.textContent.split(": ")[1] || "") || p.hidden'));
+    same(await P.js(card), ["5 out of 6 fetched", "ARTEMIS-P1 ESA energy sweepfetching"], "the loading card says what the window still waits for");
+    give(); same(await P.until('return document.querySelector("[role=dialog] .panel-loading").hidden'), true, "and the window opens with it"); await P.close();
   }, "two windows of one craft": async (open) => {
     let there = false;
     const P = await open("app.html?t=2013-11-05T06:00:00Z&open=thc,thb", { w: 1700, h: 1000, answer: (url) => {
       const q = new URL(url).searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
-      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : /solarwind_flag/.test(par[0]) ? (there ? { body: flags(T0, () => 1) } : { status: 403, body: "" }) : { body: base(id, par) || NONE };
+      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : /solarwind_flag/.test(par[0]) ? (there ? { body: flags(T0, () => 1), after: 1500 } : { status: 403, body: "" }) : { body: base(id, par) || NONE };
     } });
     const both = 'const w = [...document.querySelectorAll("[role=dialog]")].filter(x => x.querySelector(".fw-ask")), k = w.map(x => x.querySelector(".fw-ask"));';
     await P.until(`${both} return w.length === 2 && w.every(x => x.querySelector(".panel-loading").hidden)`);
     await P.js(`${both} w.map(x => x.querySelector('.fw-pick [data-n="thb"]')).forEach(o => { if (o.getAttribute("aria-selected") !== "true") o.click(); }); return 1`);
     const notes = `${both} return w.map((x, i) => [x.getAttribute("aria-label"), x.querySelector(".fw-banner").hidden, k[i].hidden]);`;
     same(await P.until(`${both} return k.every(x => !x.hidden)`) && await P.js(notes), upTo(2, () => ["ARTEMIS-P1 data", false, false]), "two windows of one craft: the note and the button in both");
-    there = true; await P.js(`${both} k[0].click(); return 1`); await P.until(`${both} return k.every(x => x.hidden)`, 8e3);
+    const listed = 'return [...document.querySelectorAll("#la-tasks li")].map(x => [x.querySelector("span").textContent, x.querySelector("b").textContent]).filter(x => /ARTEMIS-P1 ESA energy sweep/.test(x[0]))';
+    same(await P.js(listed), [["ARTEMIS-P1 ESA energy sweep", "no answer"]], "the data list names the request for the sweep");
+    there = true; await P.js(`${both} k[0].click(); return 1`); await require("./page.js").wait(700);
+    same(await P.js(listed), [["ARTEMIS-P1 ESA energy sweep", "fetching…"]], "asked again: the data list says so"); await P.until(`${both} return k.every(x => x.hidden)`, 8e3);
     same([await P.js(notes), P.errors], [upTo(2, () => ["ARTEMIS-P1 data", true, true]), []], "asked again in one: the note is gone from both");
+    await require("./page.js").wait(300); same(await P.js(listed), [["ARTEMIS-P1 ESA energy sweep", "✓"]], "and the data list says that it came");
     await P.close();
   } }, (name, e) => ok(false, `${name}: ${String(e.message || e).slice(0, 300)}`));
 
