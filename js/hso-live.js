@@ -2038,7 +2038,8 @@
       // switches between 31 eV–39.5 keV and 5.1–43 keV); a record its DQF marks, or with no ascending table, is blank.
       // The tag is the middle of the 64 s that a record counts (the file: "Time, centered"). Measured: at 31 boundaries on six days of 1995 to 2005 the
       // counts follow LEP's 12-s moments best with means over 64 s about 0 s after the tag (ions −0.2 s, electrons 1.9 s; half of them within 5 s). Later
-      // there is only a 64-s field to hold them against: −1 to 19 s on days of 2009, 2017 and 2018. hso.js's cadence() places each record by its length
+      // there is only a 64-s field to hold them against: −1 to 19 s on days of 2009, 2017 and 2018. But the tags lie at the middle of 64-s bins counted from
+      // 00:00 UT in 1995 as in 2020 (32 files). hso.js's cadence() places each record by its length
       for (const [ds, c0, e0] of [["lepE", 4, 261], ["lepI", 132, 293]]) {
         const tables = [], keys = new Map(), eidx = new Uint8Array(n), flux = new Float32Array(n * 32).fill(NaN);
         let used = 0;
@@ -2060,7 +2061,9 @@
     }
     if (epi.n) {                                              // EPIC/ICS ions on Helios's nominal table; e⁻ > 38 keV
       const sp = columnSpec(epi, GE_EPIC_KEV, (j) => j, () => 1, "nflux");
-      if (sp) sv.epi = sp;
+      // the tag is the middle of the 96 s that a record counts (the file: "Time, centered"; "8 counts/96 seconds"). Measured on six days of 1996 to 2020:
+      // its low channels follow LEP's counts and the 3-s field best with means about −8 to 8 s after the tag, and clearly worse at 48 s
+      if (sp) sv.epi = Object.assign(sp, { mid: 96 });
       const t = [], v = [];
       for (let i = 0; i < epi.n; i++) { const x = epi.cols[12] ? epi.cols[12][i] : NaN; if (seen(x)) { t.push(epi.t[i]); v.push(x); } }
       if (v.some(pos)) sv.epiE = set({ t: [f64(t), 1], v: [f32(v), 1] });

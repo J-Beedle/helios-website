@@ -1,15 +1,17 @@
 #!/usr/bin/env node
-/* THEMIS's ESA spectra, MAVEN's SWEA spectra and Geotail's LEP spectra stand where they were measured, as PEACE's do (tools/peacetime_check.js).
+/* THEMIS's ESA spectra, MAVEN's SWEA spectra and Geotail's LEP and EPIC spectra stand where they were measured, as PEACE's do (tools/peacetime_check.js).
  * Their time tags are the center of the sample:
  *  - ESA, ions and electrons, reduced and full mode: the L2 files say "marks center time of data sample" and give
  *    each sample's length, one spin (2.74 to 3.36 s), also in full mode, where only every 32nd or 128th spin is sent;
  *  - SWEA: "Time, center of sample"; one sweep of 2 s ("two-second accumulations per energy spectrum": 1), also where the
  *    spectra come 4 s apart;
  *  - LEP's key parameters: "Time, centered"; the counts of 64 s. Measured against LEP's 12-s moments at 31 boundaries on six days of 1995 to 2005: a
- *    record's middle is −0.2 s (ions) and 1.9 s (electrons) from its tag, half of them within 5 s.
+ *    record's middle is −0.2 s (ions) and 1.9 s (electrons) from its tag, half of them within 5 s;
+ *  - EPIC's key parameters: "Time, centered"; 96 s ("8 counts/96 seconds"). Measured against LEP's counts and the field on six days of 1996 to 2020: a
+ *    record's middle is within about 8 s of its tag.
  * GMOM's file says "center" too, but its tag is the start of the spin (half a spin before ESA's for the same spin): its
  * samples stand from their tags on, as they always did.
- * Until December 2026 the page painted each from its tag on: half a spin, 1 s or 32 s late. Here a made-up step at a known time
+ * Until December 2026 the page painted each from its tag on: half a spin, 1 s, 32 s or 48 s late. Here a made-up step at a known time
  * must stand at that time to within a pixel, at every zoom, in each of the sources a window falls back on; the real tags and
  * lengths below (cut from the archives' files) must come out as the files say; the lines stay at their tags; the CSV keeps
  * the archive's times. A sample that is held over a view counts there, for the row and for its colors, wherever its tag is
@@ -114,7 +116,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 (async () => {
   const T0 = Date.UTC(2013, 10, 5, 4), HOUR = 3600;
   /** The step must stand at STEP to within a pixel, in windows of 10 s to 2 h, wherever it falls in the window. Returns the error at 7 ms a pixel. */
-  function stands(P, D, ds, STEP, what, win = /^lep/.test(ds) ? [-0.5, 6.5] : [4, 8]) {
+  function stands(P, D, ds, STEP, what, win = /^(lep|epi)/.test(ds) ? [-0.5, 6.5] : [4, 8]) {
     let worst = 0;
     for (const long of [10, 60, 600, 2 * HOUR]) for (const W of [333, 700, 1400]) for (const at of [0.31, 0.5, 0.77]) {
       const a = STEP - at * long, c = paint(P, D, ds, a, a + long, W, win), x = c.findIndex(v => v > 128), t = a + x * long / W;
@@ -216,6 +218,11 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     const bad = recs.map((r, i) => (i === 90 ? { ...r, q: 2 } : r)), B = page(T0, lepCSV(T0, bad)), G = await open(B, "geotail"), c = painted(paint(B, G, "lepE", begin(88), begin(94), 6 * 640, [-0.5, 4.5]), begin(88), begin(94));
     same(c.map(r => [r.from, r.to].map(t => Math.round((t - begin(90)) * 10) / 10)), [[-128, 0], [64, 256]], "LEP: a record of poor quality leaves its own 64 s white");
   }
+  // where the tags do not give a record's length, it is 64 s: one record alone, and two with one missing between them
+  for (const tags of [[7000], [7000, 7128], [7000, 8728]]) {
+    const P = page(T0, lepCSV(T0, tags.map(t => ({ t, e: 40, i: 40 })))), D = await open(P, "geotail");
+    for (const ds of ["lepE", "lepI"]) same([Array.from(D.sv[ds].begin), Array.from(D.sv[ds].end)], [tags.map(t => t - 32), tags.map(t => t + 32)], `LEP ${ds}, ${tags.length} record${tags.length > 1 ? `s ${tags[1] - tags[0]} s apart` : ""}: each lasts from 32 s before its tag to 32 s after it`);
+  }
   {
     // real records at the shock of 2005-01-21 (all electron counts of a record, /128): the 3-s field turns between 18:47:52 and 18:47:55, which lies in the
     // record of 18:48:00. It has 0.6 of the step: it was counted from about 18:47:28 to 18:48:32
@@ -224,6 +231,24 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     ok(i === 2 && S.begin[i] === t(18, 47, 28) && S.end[i] === t(18, 48, 32), `LEP, 2005-01-21: the turn of the field at 18:47:53 stands in record ${i}, which has part of the step`);
     const part = (real[2][1] - (real[0][1] + real[1][1]) / 2) / ((real[3][1] + real[4][1]) / 2 - (real[0][1] + real[1][1]) / 2), after = i < 0 ? 0 : (S.end[i] - TURN) / 64;
     ok(Math.abs(part - after) < 0.05, `LEP, 2005-01-21: ${part.toFixed(2)} of the step in a record of which ${after.toFixed(2)} came after the turn`);
+  }
+
+  // ── 3c. Geotail's EPIC ions: the same in records of 96 to 97.9 s; the electrons are a line and stay at their tags ──
+  /** CDAWeb's answer for EPIC's key parameters: records { t: the tag, f: the ion flux of a channel, e: the electron flux }. */
+  const epiCSV = (T0, recs) => (id) => (id === "GE_K0_EPI" ? text(T0, recs.map(r => [r.t, ...new Array(12).fill(r.f), r.e || 5])) : null);
+  for (const LONG of [96, 97.4, 97.9]) {
+    const n = 155, begin = (i) => -140 + LONG * i, k = 71, recs = upTo(n, i => ({ t: begin(i) + LONG / 2, f: i < k ? 10 : 1e4 })), tag = recs.map(r => r.t).filter(t => t >= -60 && t <= 4 * HOUR + 60), what = `EPIC ions, records of ${LONG} s`;
+    const P = page(T0, epiCSV(T0, recs)), D = await open(P, "geotail"), at = (ds) => D.sv[ds].t.length === tag.length && tag.every((t, i) => Math.abs(D.sv[ds].t[i] - t) <= 0.001);
+    const w = stands(P, D, "epi", begin(k), what); console.log(`${what}: the step at ${begin(k).toFixed(1)} s is drawn to ${(w * 1000).toFixed(0)} ms`);
+    ok(at("epi"), `${what}: the times are the archive's`); ok(at("epiE") && !D.sv.epiE.begin, `${what}: EPIC's electron line stands at its tags`);
+    const got = files(P, D, "epi", "EPIC ions", 3000, 6000);
+    ok(got[0].text.includes(`EPIC ion spectrogram: each time is the archive's and marks the middle of a record of ${LONG.toFixed(1)} s.\n`) && got[0].text.includes(`\n${HELD}\n`), `${what}: the README's sentences`);
+    same(got[1].text.trim().split("\n").slice(1).map(l => l.split(",")[0]), tag.filter(t => t >= 3000 && t <= 6000).map(t => new Date(T0 + Math.round(t * 1000)).toISOString()), `${what}: the archive's times in the CSV`);
+    for (const from of [0, 17, 33, 49, 50, 66, 81, 95]) { const Q = page(T0 + from * 1000, epiCSV(T0, recs)), E = await open(Q, "geotail"); ok(!paint(Q, E, "epi", 0, 4 * HOUR, 7200, [-0.5, 6.5]).includes(-1), `${what}, a window that opens ${from} s later: painted to both ends`); }
+  }
+  for (const tags of [[7000], [7000, 7192]]) {
+    const P = page(T0, epiCSV(T0, tags.map(t => ({ t, f: 40 })))), S = (await open(P, "geotail")).sv.epi;
+    same(S.begin && [Array.from(S.begin), Array.from(S.end)], [tags.map(t => t - 48), tags.map(t => t + 48)], `EPIC ions, ${tags.length} record${tags.length > 1 ? "s with one missing between them" : ""}: each lasts from 48 s before its tag to 48 s after it`);
   }
 
   // ── 4. close zoom, the color range, a hole, the last sample, the CSV ──
@@ -494,7 +519,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     }
   }
 
-  ok(fs.readFileSync(path.join(TOP, "app.html"), "utf8").includes("The spectra of Cluster PEACE, THEMIS ESA, MAVEN SWEA and Geotail LEP are stamped at their middle. Each is drawn from half its length before that time."), "About the data names these spectra");
+  ok(fs.readFileSync(path.join(TOP, "app.html"), "utf8").includes("The spectra of Cluster PEACE, THEMIS ESA, MAVEN SWEA and Geotail's LEP and EPIC are stamped at their middle. Each is drawn from half its length before that time."), "About the data names these spectra");
   // ── 9. whole days of tags and lengths from the archives' files, where they are at hand ──
   const dir = process.env.CENTERTAGS_FIXTURES;
   for (const f of dir ? fs.readdirSync(dir).filter(f => /\.json$/.test(f)).sort() : []) {
