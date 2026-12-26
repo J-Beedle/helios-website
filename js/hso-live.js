@@ -273,6 +273,9 @@
   //   From the archive's description alone: STA_L1_HET.
   // GE_H0_CPI's records have two lengths: geotailIons() moves them by half of it. Its velocity follows the field best 26 to 40 s after the tag where the
   // records are 48 s apart (2004-03-11, 2005-02-08, 3-s field) and 39 to 63 s where they are 99 s (2007-03-05, 2008-02-14, 2018-05-06).
+  // AC_H0_SWE stays at its tag. Its file says "Time, beginning of interval" of the 64-s records, but the tag is about their middle: five shocks (1998 to 2023)
+  // allow a middle from 1 s before to 20 s after it, and at 69 turns of the field on four days the velocity changes 3 s before it (half of them 8 s before
+  // to 2 s after). On 2017-03-02 alone it is 11 s before (15 turns).
   // NOAA's real-time feed says nothing and stays as it is, as in Helios.
   const TO_MIDDLE = { WI_H1_SWE: 46, DSCOVR_H1_FC: 30, f1m_dscovr: 30, m1m_dscovr: 30, STA_L1_HET: 30, AC_K0_MFI: 135, AC_K0_SWE: 135, GE_K0_MGF: 23 };
   /** read(from, to), asked for the span whose records have their middles in [a, b], and the records at their middles. `moved` ([id, seconds]) goes with
