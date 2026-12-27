@@ -14,7 +14,7 @@ body.helios-app canvas { touch-action: none; }
 .la-pick { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: 6px; }
 .la-pick select, .la-pick input { height: 28px; padding: 0 8px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 7px; background: rgba(240, 240, 250, 0.06);
   color: #e8e9ed; font: 400 12.5px/1 ui-monospace, "SF Mono", Menlo, monospace; color-scheme: dark; }
-.la-pick select { max-width: 250px; min-width: 0; font-family: inherit; text-overflow: ellipsis; }
+.la-pick select { max-width: 234px; min-width: 0; font-family: inherit; text-overflow: ellipsis; }
 .la-pick #live-time { width: 62px; text-align: center; letter-spacing: 0.02em; }   /* HH:MM, typed on the 24-hour clock */
 .la-pick #live-time:invalid { border-color: rgba(255, 107, 94, 0.7); }
 /* the date as year, month and day; the browser's own date field is kept unseen under the calendar button, for its calendar */
@@ -33,32 +33,33 @@ body.helios-app canvas { touch-action: none; }
 .dd-list li::before { content: ""; flex: none; width: 14px; color: #ffc44d; text-align: center; }
 .dd-list li[aria-selected="true"]::before { content: "✓"; }
 .dd-list li.on { background: rgba(255, 196, 77, 0.18); }
-.dd-list li[aria-disabled="true"] { color: #5d5e66; cursor: default; }
+.dd-list li[aria-disabled="true"] { color: #6c6c74; cursor: default; }
 .dd-list li[aria-disabled="true"].on { background: none; }
 .la-pick #live-day { width: 36px; padding: 0; text-align: center; }
 .la-pick #live-day:invalid { border-color: rgba(255, 107, 94, 0.7); }
 .la-cal { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 7px;
   background: rgba(240, 240, 250, 0.06); color: #c4c5ce; cursor: pointer; }
 .la-cal:hover { background: rgba(240, 240, 250, 0.14); color: #e8e9ed; }
-.la-cal[hidden] { display: none; }
+.la-cal[hidden], .la-bar .la-when { display: none; }   /* (la-when: only on a phone at the present, css/now-globe.css) */
 .la-cal svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .la-pick #live-date { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .la-pick select:focus-visible, .la-pick input:focus-visible, .la-bar button:focus-visible, .rail button:focus-visible, .rail a:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
 .la-utc { color: #919199; font: 500 10.5px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em; }
-.la-go { height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: #ffc44d; color: #17130a; font: 600 12.5px/1 inherit; cursor: pointer; }
+.la-go { height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: #ffc44d; color: #17130a; font-weight: 600; font-size: 12.5px; line-height: 1; font-family: inherit; cursor: pointer; }
 .la-go:hover { background: #ffd273; }
-.la-ref { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; color: #aeaeb6; font-size: 12px; }
+.la-bar .la-ref { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #aeaeb6; font-size: 12px; }
 .la-sp { flex: 1; }
-.la-btn { flex: none; height: 28px; padding: 0 11px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 7px; background: rgba(240, 240, 250, 0.06); color: #e3e3eb; font: 500 12.5px/1 inherit; cursor: pointer; }
+.la-ref:not([hidden]) { flex: 1; } .la-ref:not([hidden]) + .la-sp { display: none; }
+.la-btn { flex: none; height: 28px; padding: 0 11px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 7px; background: rgba(240, 240, 250, 0.06); color: #e3e3eb; font-weight: 500; font-size: 12.5px; line-height: 1; font-family: inherit; cursor: pointer; }
 .la-btn:hover { background: rgba(240, 240, 250, 0.14); }
 
 /* what is loading: a pill that opens the list */
 .la-load { position: relative; flex: none; }
-.la-status { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border: 1px solid rgba(240, 240, 250, 0.12); border-radius: 14px; background: transparent; color: #aeaeb6;
+.la-status { display: flex; align-items: center; gap: 7px; min-width: 112px; height: 28px; padding: 0 10px; border: 1px solid rgba(240, 240, 250, 0.12); border-radius: 14px; background: transparent; color: #aeaeb6;
   font: 500 11.5px/1 ui-monospace, "SF Mono", Menlo, monospace; cursor: pointer; }
 .la-status:hover { background: rgba(240, 240, 250, 0.08); }
-.la-status i { width: 8px; height: 8px; border-radius: 50%; background: #5fd08a; }
-.la-status.busy i { width: 11px; height: 11px; border: 2px solid rgba(255, 196, 77, 0.25); border-top-color: #ffc44d; background: none; animation: la-spin 0.8s linear infinite; }
+.la-status i { flex: none; width: 8px; height: 8px; margin: 0 1.5px; border-radius: 50%; background: #5fd08a; }
+.la-status.busy i { box-sizing: border-box; width: 11px; height: 11px; margin: 0; border: 2px solid rgba(255, 196, 77, 0.25); border-top-color: #ffc44d; background: none; animation: la-spin 0.8s linear infinite; }
 .la-status.bad i { background: #ff6b5e; }
 .la-status.short i { background: #ffc44d; }
 @keyframes la-spin { to { rotate: 360deg; } }
@@ -73,6 +74,14 @@ body.helios-app canvas { touch-action: none; }
 .la-tasks li.loading b { color: #cdcdd5; }
 /* the screen while a moment loads (app-page.js loadingCard), in the panels' ToolsKit look */
 #stage-loading { font: 400 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; color: #cdcdd5; }
+/* the Earth while a moment loads (js/stage-wait.js), and the list beside it where the view's cards are */
+.stage-wait { position: absolute; z-index: 2; max-width: none; opacity: 0; transition: opacity 0.35s; pointer-events: none; }
+.stage-wait.on { opacity: 1; }
+.stage-hso #stage-wait { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .stage-wait { transition: none; } }
+body.helios-app #stage-loading { z-index: 3; place-content: end; justify-items: end; padding: 0 14px 76px; pointer-events: none; }
+body.helios-app #stage-loading .ld-card { width: min(340px, 100%); pointer-events: auto; }
+@media (max-width: 860px) { body.helios-app #stage-loading { place-content: end center; justify-items: center; padding: 0 14px 96px; } body.helios-app #stage-loading .ld-card { max-height: 42vh; } }
 .ld-card { display: grid; gap: 8px; width: min(440px, calc(100vw - 48px)); max-height: min(70vh, 560px); overflow: auto; padding: 16px 18px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 10px; background: rgba(14, 14, 17, 0.96); text-align: left; }
 .ld-h { color: #f0f0fa; font-size: 15px; font-weight: 600; }
 .ld-sub, .ld-foot { color: #aeaeb6; font-size: 12px; }
@@ -122,10 +131,10 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 .la-about { width: min(720px, calc(100vw - 32px)); max-height: min(86vh, 820px); padding: 26px 30px 22px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 14px; background: #121216; color: #d6d6de;
   font: 400 14px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; overflow: auto; }
 .la-about::backdrop { background: rgba(0, 0, 0, 0.6); }
-.la-about h2 { margin: 0 0 10px; color: #f2f2fa; font: 600 21px/1.2 inherit; }
+.la-about h2 { margin: 0 0 10px; color: #f2f2fa; }   /* the site's heading type */
 /* the headings as the Now panel's and the tools sidebar's: sentence case in the page's type, a hairline above (the gold
    monospace capitals were the last of that look in the app) */
-.la-about h3 { margin: 22px 0 8px; padding-top: 16px; border-top: 1px solid rgba(240, 240, 250, 0.1); color: #f2f2fa; font: 600 15px/1.3 inherit; letter-spacing: 0; text-transform: none; }
+.la-about h3 { margin: 22px 0 8px; padding-top: 16px; border-top: 1px solid rgba(240, 240, 250, 0.1); color: #f2f2fa; font-weight: 600; font-size: 15px; line-height: 1.3; font-family: inherit; letter-spacing: 0; text-transform: none; }
 .hv-grp[hidden], .hv-noleo[hidden] { display: none; }
 .hv-grp > .hv-h:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 /* two groups shown together (CMEs and Coronagraphs on the Sun view): the second gets the hairline */
@@ -135,7 +144,7 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 .la-about .la-lede { color: #e8e9ed; font-size: 15px; }
 .la-about .la-fine { margin-top: 16px; color: #919199; font-size: 12.5px; }
 .la-about form { position: sticky; top: 0; height: 0; text-align: right; }
-.la-x { width: 30px; height: 30px; margin: -8px -12px 0 0; border: 0; border-radius: 8px; background: rgba(240, 240, 250, 0.08); color: #e3e3eb; font: 400 20px/1 inherit; cursor: pointer; }
+.la-x { width: 30px; height: 30px; margin: -8px -12px 0 0; border: 0; border-radius: 8px; background: rgba(240, 240, 250, 0.08); color: #e3e3eb; font-weight: 400; font-size: 20px; line-height: 1; font-family: inherit; cursor: pointer; }
 .la-x:hover { background: rgba(240, 240, 250, 0.18); }
 
 /* ── held back: a small screen, or a browser missing a piece ── */
@@ -146,28 +155,66 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 .la-gate-in h1 { margin: 0 0 12px; color: #f2f2fa; font: 600 24px/1.2 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0; text-transform: none; }
 .la-gate-in p { margin: 0 0 12px; color: #aeaeb6; font-size: 15px; line-height: 1.55; }
 .la-gate-a { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; margin-top: 22px !important; }
+@media (max-width: 560px) { .la-gate-a { flex-direction: column; align-items: stretch; } .la-gate-a .btn { justify-content: center; } }
 
 /* narrower windows: the bar keeps the picker and drops the rest */
-@media (max-width: 1080px) { .la-ref { display: none; } .la-pick select { max-width: 170px; } }
-@media (max-width: 860px) { .la-tag, .la-utc { display: none; } .la-btn#la-about-btn { display: none; } .la-pick select { max-width: 120px; } }
+@media (min-width: 1081px) { .la-pick { flex: none; } }   /* the reference gives way, not the fields: they stay where they are while the numbers in the bar change */
+@media (max-width: 1080px) { .la-bar .la-ref { display: none; } .la-bar .la-ref + .la-sp { display: block; } .la-pick select { max-width: 170px; } }
+@media (max-width: 940px) { .la-tag, .la-utc { display: none; } }   /* their room goes to the list of events, and the loading pill keeps off Now */
+@media (max-width: 860px) { .la-btn#la-about-btn { display: none; } .la-pick select { max-width: 120px; } }
+/* a phone: the bar in two lines, the date and Load on the second, and every scale in reach under the viewpoints */
+@media (max-width: 700px) {
+  body.helios-app :is(.hso-side:not(.lift), .hso-far, .hso-jupbox) { bottom: 88px; }
+  body.helios-app .hso-side:not(.lift) { max-height: calc(100% - 206px); }           /* they end under the view buttons' second line */
+  .la-bar { flex-wrap: wrap; gap: 0 8px; height: 82px; padding: 0 10px; align-content: space-around; }
+  .la-bar .la-load { order: 1; } .la-bar .la-sp, .la-bar .la-ref { display: none; }
+  .la-bar .la-pick { display: contents; } .la-pick > * { order: 2; }
+  .la-status { width: 94px; min-width: 0; padding: 0 7px; font-size: 11px; }        /* one width whatever it says: the lines of the bar stay two */
+  .la-pick select#live-event { order: 0; flex: 1 1 calc(100% - 212px); width: 0; max-width: none; padding: 0 6px; }
+  .la-pick .dd-btn { gap: 5px; padding: 0 7px; } .la-pick #live-day { width: 30px; } .la-pick #live-time { width: 54px; padding: 0 4px; } .la-pick .la-cal { display: none; }
+  .la-go, .la-now { padding: 0 9px; } .la-go { margin-left: auto; }
+  body.helios-app #stage { inset: 82px 0 0 0; } body.helios-app #stage:fullscreen { inset: 0; }
+  .stage .hso-chips { left: 10px; right: 10px; }
+  .stage .hso-row.rungs { display: flex; }
+  .stage .hso-row.rungs button { padding: 5px 8px; font-size: 10.5px; }
+  .hp-menu { left: auto; right: 0; transform: none; }
+  .hp-menu.up { right: auto; left: 50%; transform: translateX(-50%); }
+}
+
+/* the view buttons stand on their own ground, as Helios's: a line or a star under one does not cross its words */
+body.helios-app .stage .hso-row button:not([aria-pressed="true"]):not(.on):not([role]), body.helios-app .stage .hso-zchip { background: rgba(27, 27, 31, 0.9); }
+body.helios-app .stage .hso-row button:not([aria-pressed="true"]):not(.on):not([role]):hover, body.helios-app .stage .hso-zchip:hover { background: rgba(48, 48, 55, 0.95); }
+
+/* the title, its line and the Compare buttons over the scene's lines: a soft dark edge about the letters, and the buttons' own ground */
+body.helios-app .hso-title { text-shadow: 0 0 3px #050506, 0 0 3px #050506, 0 0 6px #050506, 0 0 10px #050506; }
+body.helios-app .hso-compare button { background-color: rgba(12, 12, 15, 0.86); text-shadow: none; }
+body.helios-app .hso-compare .cmp-fam { background-color: rgba(27, 27, 31, 0.9); text-shadow: none; }
+
+/* small print of the HSO screen that site.css draws at 3.5 to 1 */
+body.helios-app :is(.cmp-l, .hso-card .hc-t, .hso-sw .sw-t, .sp-c em, .sp-note, .cc-t) { color: #919199; }
 
 /* ── View options (hso.js viewOptions): a button at the figure's top right, its panel under it ── */
 .hso-view { position: absolute; right: 48px; top: 6px; z-index: 6; display: grid; justify-items: end; gap: 6px; }
-.hv-btn { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: rgba(240, 240, 250, 0.08); color: #e3e3eb; font: 600 11.5px/1 inherit; cursor: pointer; }
-.hv-btn:hover, .hv-btn[aria-expanded="true"] { background: rgba(240, 240, 250, 0.16); }
+.hv-btn { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border: 1px solid rgba(240, 240, 250, 0.12); border-radius: 999px; background: rgba(26, 26, 31, 0.92); color: #cdcdd5; font-weight: 600; font-size: 11.5px; line-height: 1; font-family: inherit; cursor: pointer; }
+.hv-btn:hover { background: rgba(48, 48, 55, 0.95); color: #f2f2fa; }
+.hv-btn[aria-expanded="true"] { border-color: rgba(145, 145, 153, 0.6); }
 .hv-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
-.hv-badge { color: #8fd3ff; font: 500 10.5px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+.hv-dots { display: flex; gap: 3px; }
+.hv-dots:empty { display: none; }
+.hv-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.hv-btn .hv-ch { width: 9px; height: 9px; stroke-width: 1.7; stroke-linecap: round; transition: transform 0.15s; }
+.hv-btn[aria-expanded="true"] .hv-ch { transform: rotate(180deg); }
 .hv-panel { width: 300px; padding: 11px 13px 12px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 10px; background: rgba(18, 18, 22, 0.96); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); color: #d6d6de; font-size: 12px; }
 .hv-panel[hidden] { display: none; }
-.hv-h { margin: 0 0 7px; color: #aeaeb6; font: 700 9.5px/1.3 inherit; letter-spacing: 0.08em; text-transform: uppercase; }
+.hv-h { margin: 0 0 7px; color: #aeaeb6; font-weight: 700; font-size: 9.5px; line-height: 1.3; font-family: inherit; letter-spacing: 0.08em; text-transform: uppercase; }
 .hv-h:not(:first-child) { margin-top: 12px; padding-top: 11px; border-top: 1px solid rgba(240, 240, 250, 0.1); }
 .hv-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: rgba(240, 240, 250, 0.08); }
-.hv-seg button { height: 24px; border: 0; border-radius: 6px; background: transparent; color: #cdcdd5; font: 600 11.5px/1 inherit; cursor: pointer; }
+.hv-seg button { height: 24px; border: 0; border-radius: 6px; background: transparent; color: #cdcdd5; font-weight: 600; font-size: 11.5px; line-height: 1; font-family: inherit; cursor: pointer; }
 .hv-seg button[aria-pressed="true"] { background: rgba(240, 240, 250, 0.2); color: #fff; }
 .hv-cap { margin: 7px 0 8px; color: #aeaeb6; font: 400 10.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
 .hv-row { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; cursor: pointer; }
 .hv-row input { margin: 2px 0 0; accent-color: #ffc44d; }
-.hv-row input:disabled + span { opacity: 0.45; }
+.hv-row input:disabled + span { opacity: 0.62; }
 .hv-row span { display: grid; gap: 1px; }
 .hv-row small { color: #919199; font-size: 10.5px; line-height: 1.35; }
 .hv-key { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0 0; color: #919199; font-size: 10.5px; }
@@ -178,8 +225,6 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 .hv-key .k.ln.dot { border-top-style: dotted; }
 .hv-note { margin: 11px 0 0; color: #919199; font-size: 10.5px; }
 .hv-panel { max-height: calc(100vh - 140px); overflow-y: auto; overscroll-behavior: contain; }
-.hv-badge.hv-hid { color: #919199; }
-.hv-badge:empty { display: none; }
 /* the Missions list (Helios's MissionsCard): a folded heading, then each mission's switch under its region */
 .hv-miss { margin: 0 0 11px; padding-bottom: 10px; border-bottom: 1px solid rgba(240, 240, 250, 0.1); }
 .hv-miss.solo { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
@@ -192,7 +237,7 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 .hv-mb { display: flex; gap: 14px; margin: 9px 0 2px; }
 .hv-mb[hidden] { display: none; }
 .hv-mnone { margin: 9px 0 0; color: #aeaeb6; font-size: 11.5px; }
-.hv-mb button { padding: 0; border: 0; background: none; color: #8fd3ff; font: 600 11px/1.4 inherit; cursor: pointer; }
+.hv-mb button { padding: 0; border: 0; background: none; color: #8fd3ff; font-weight: 600; font-size: 11px; line-height: 1.4; font-family: inherit; cursor: pointer; }
 .hv-mb button:hover { color: #c4e8ff; }
 .hv-mg { margin: 9px 0 4px; color: #919199; font-size: 10.5px; font-weight: 600; }
 .hv-mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; }
@@ -201,14 +246,12 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 .hv-mi span { overflow: hidden; color: #e3e3eb; white-space: nowrap; text-overflow: ellipsis; }
 .hv-mi input:not(:checked) + span { color: #919199; }
 .hv-mh:focus-visible, .hv-mb button:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
-/* a narrow bar: the hidden count becomes the app's gray dot, its words in the button's tooltip */
-@media (max-width: 860px) { .hv-badge.hv-hid:not(:empty) { width: 6px; height: 6px; overflow: hidden; border-radius: 50%; background: #919199; font-size: 0; } }
 .hv-btn:focus-visible, .hv-seg button:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
 /* CMEs (DONKI) on the Sun and L1 views (Helios's CMECard): how fronts are carried, a status line, one CME's details */
 .hv-seg.two { grid-template-columns: 1fr 1fr; }
 .hv-seg.four { grid-template-columns: 0.7fr 1.3fr 0.9fr 1.1fr; }
 .hv-sub { margin: 8px 0 5px; color: #919199; font-size: 10.5px; }
-.hv-cme-sun[hidden], .hv-cme-pick[hidden], .hv-cme-detail[hidden] { display: none; }
+.hv-cme-sun[hidden], .cme-list[hidden] { display: none; }
 .hv-cme-status { margin: 8px 0 0; color: #aeaeb6; font-size: 10.5px; line-height: 1.4; }
 .hv-cme-src { margin: 4px 0 0; color: #aeaeb6; font-size: 10.5px; line-height: 1.4; }
 .hv-cme-src a, .hv-cme-link a { color: #e3e3eb; text-decoration: underline; text-underline-offset: 2px; }
@@ -218,9 +261,21 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 .hv-corona-status { margin: 8px 0 0; color: #aeaeb6; font-size: 10.5px; line-height: 1.4; }
 .hv-corona-status span { display: block; }
 .hv-corona-opts.off { opacity: 0.55; }
-.hv-cme-pick { width: 100%; height: 26px; margin: 8px 0 0; padding: 0 6px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 6px; background: rgba(240, 240, 250, 0.06); color: #e3e3eb; font: 600 11px/1 inherit; }
-.hv-cme-pick:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
-.hv-cme-detail { margin: 7px 0 0; font: 400 10px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+/* the CMEs in flight, a row each with its number on the view, then the predicted arrivals with their letters; the list
+   scrolls in the card, and a picked row holds that CME's details */
+.cme-list { position: relative; max-height: 212px; margin: 7px -5px 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; border-top: 1px solid rgba(240, 240, 250, 0.1); scrollbar-width: thin; scrollbar-color: rgba(240, 240, 250, 0.22) transparent; }
+.cme-list li { margin: 0; }
+.cme-row { display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 4px 5px; border: 0; border-radius: 6px; background: none; color: #d6d6de; font-family: inherit; text-align: left; cursor: pointer; }
+.cme-row i { flex: none; box-sizing: border-box; width: 15px; height: 15px; margin-top: 0.5px; border: 1.1px solid var(--c); border-radius: 50%; color: var(--c); font: 600 9px/13px ui-monospace, "SF Mono", Menlo, monospace; text-align: center; }
+.cme-t { flex: 1; min-width: 0; }
+.cme-t b { display: block; overflow: hidden; color: #e3e3eb; font-weight: 600; font-size: 10.5px; line-height: 1.45; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.cme-t small { display: block; color: #aeaeb6; font-size: 10px; line-height: 1.4; }
+.cme-row:hover, .cme-row.lit { background: rgba(240, 240, 250, 0.08); }
+.cme-row[aria-expanded="true"] { background: rgba(240, 240, 250, 0.12); }
+.cme-row.lit i, .cme-row[aria-expanded="true"] i { background: var(--c); color: #14140f; }
+.cme-row:focus-visible { outline: 2px solid #ffc44d; outline-offset: -2px; }
+.cme-sub { margin: 6px 5px 2px !important; padding-top: 6px; border-top: 1px solid rgba(240, 240, 250, 0.1); color: #aeaeb6; font-weight: 600; font-size: 10px; line-height: 1.4; }
+.hv-cme-detail { margin: 3px 5px 6px 27px; color: #aeaeb6; font: 400 10px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
 .hv-cme-detail p { margin: 0 0 5px; }
 .hv-cme-detail .runs { color: #aeaeb6; white-space: pre-line; }
 .hv-more { margin: 9px 0 0; color: #919199; font-size: 10.5px; line-height: 1.45; }
@@ -230,7 +285,7 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 
 
 /* ── Now (hso-now.js): real time, following the clock ── */
-.la-now { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 7px; background: rgba(240, 240, 250, 0.06); color: #e3e3eb; font: 600 12.5px/1 inherit; cursor: pointer; }
+.la-now { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 7px; background: rgba(240, 240, 250, 0.06); color: #e3e3eb; font-weight: 600; font-size: 12.5px; line-height: 1; font-family: inherit; cursor: pointer; }
 .la-now:hover { background: rgba(240, 240, 250, 0.14); }
 .la-now i { width: 7px; height: 7px; border-radius: 50%; background: #6c6c74; }
 .la-now[aria-pressed="true"] { border-color: rgba(95, 208, 138, 0.7); background: rgba(95, 208, 138, 0.12); color: #bff0d0; cursor: default; }
@@ -248,6 +303,8 @@ body.now-mode .rail-ev b { color: #5fd08a; }
 .now-panel.folded { width: auto; padding-bottom: 0; }
 .now-panel.wide { width: min(704px, calc(100% - 28px)); }
 .now-panel.wide .np-body { columns: 2; column-gap: 24px; }
+@media (max-width: 900px) and (min-height: 481px) { .now-panel { top: 116px; max-height: calc(100% - 228px); } }   /* under the third row of view buttons */
+@media (max-width: 900px) and (max-height: 480px) { .now-panel { top: 112px; max-height: calc(100% - 182px); } }   /* a phone on its side: down to the time bar */
 .now-panel p, .now-panel ul { margin: 0; }
 .now-panel a { color: #b4b4c4; font-weight: 600; text-decoration: none; }
 .now-panel a:hover { color: #f0f0fa; }
@@ -284,7 +341,7 @@ body.now-mode .rail-ev b { color: #5fd08a; }
 .np-cond .gap { align-self: stretch; margin: -2px 0; border-left: 1px solid rgba(240, 240, 250, 0.1); }
 .np-lv, .np-pc { display: inline-block; padding: 2px 0; border-radius: 4px; font: 600 11px/1.25 ui-monospace, "SF Mono", Menlo, monospace; font-style: normal; text-align: center; }
 .np-lv { min-width: 26px; background: rgba(255, 255, 255, 0.07); color: #aeaeb6; }
-.np-lv.up { background: var(--c); color: #111114; }
+.np-lv.up { background: var(--c); color: var(--ink, #111114); }
 .np-pc { box-shadow: inset 0 0 0 1px rgba(240, 240, 250, 0.12); color: #cdcdd5; font-weight: 400; }
 /* alerts, watches and warnings in effect */
 .np-al { list-style: none; padding: 0; margin-top: 9px !important; display: grid; gap: 8px; }
@@ -371,6 +428,7 @@ body.now-mode .rail-ev b { color: #5fd08a; }
 .np-f li.wait, .np-f li.warn { border-color: #ffc44d; }
 .np-f li.stale, .np-f li.bad { border-color: #ff6b5e; }
 .np-f li.stale b, .np-f li.bad b { color: #ff9e8a; }
+body.helios-app .hso-toast { z-index: 5; }   /* over an open data window (.stage-wins is 4) */
 body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 @media (min-width: 701px) { .hso-toast { z-index: 8; } }   /* and over the windows; a phone's fills the screen, and the data list says the same */
 
@@ -378,24 +436,24 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .panel-loading.ended { padding: 0 12%; background: #fff; font: 500 13.5px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; text-align: center; }
 
 /* ── the Interstellar rung's card (hsoview.js farCardUpdate): each craft's distances and light time, then what is drawn ── */
-.hso-far { position: absolute; right: 14px; bottom: 76px; z-index: 5; width: 350px; box-sizing: border-box; padding: 10px 11px; border: 1px solid rgba(240, 240, 250, 0.12); border-radius: 10px; background: rgba(22, 22, 26, 0.92); color: #aeaeb6; font-size: 10.5px; line-height: 1.4; }
+.hso-far { position: absolute; right: 14px; bottom: 76px; z-index: 3; width: 350px; box-sizing: border-box; padding: 10px 11px; border: 1px solid rgba(240, 240, 250, 0.12); border-radius: 10px; background: rgba(22, 22, 26, 0.92); color: #aeaeb6; font-size: 10.5px; line-height: 1.4; }
 .hso-far[hidden] { display: none; }
 .hso-far.min { width: auto; padding: 5px 9px; }
 .hso-far p { margin: 3px 0 0; }
 .hso-far .hf-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 5px; }
 .hso-far.min .hf-h { margin: 0; }
-.hso-far .hf-h b { color: #e3e3eb; font: 700 10px/1 inherit; letter-spacing: 0.06em; }
+.hso-far .hf-h b { color: #e3e3eb; font-weight: 700; font-size: 10px; line-height: 1; font-family: inherit; letter-spacing: 0.06em; }
 .hso-far .hf-h span { flex: 1; color: #919199; font: 10px/1 ui-monospace, "SF Mono", Menlo, monospace; }
 .hso-far .hf-min { width: 16px; height: 16px; margin-left: auto; padding: 0; border: 0; border-radius: 4px; background: none; color: #aeaeb6; font: 600 13px/1 ui-monospace, Menlo, monospace; cursor: pointer; }
 .hso-far .hf-min:hover { background: rgba(240, 240, 250, 0.12); color: #fff; }
 .hso-far table { width: 100%; margin: 0 0 6px; border-collapse: collapse; font: 10px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
-.hso-far thead td { color: #6c6c74; font: 9px/1.4 inherit; }
+.hso-far thead td { color: #919199; font-size: 9px; line-height: 1.4; font-family: inherit; }
 .hso-far td { padding: 0 0 0 10px; color: #e3e3eb; text-align: right; white-space: nowrap; }
-.hso-far tbody th { padding: 0; font: 600 10px/1.5 inherit; text-align: left; white-space: nowrap; }
-.hso-far tr.sil td { color: #6c6c74; }
-.hso-far .hf-f { margin-top: 6px; color: #6c6c74; font-size: 9.5px; }
+.hso-far tbody th { padding: 0; font-weight: 600; font-size: 10px; line-height: 1.5; font-family: inherit; text-align: left; white-space: nowrap; }
+.hso-far tr.sil td { color: #919199; }
+.hso-far .hf-f { margin-top: 6px; color: #919199; font-size: 9.5px; }
 /* the Jupiter rung: a moon's inset above the card, bottom right */
-/* z-index 3: under the windows (.stage-wins is 4), so a card never covers an open one */
+/* z-index 3, as the other cards have: under the windows (.stage-wins is 4), so a card never covers an open one */
 .hso-jupbox { position: absolute; right: 14px; bottom: 76px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; color: #aeaeb6; font: 10.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .hso-jupbox[hidden] { display: none; }
 .hso-jupbox > div { pointer-events: auto; box-sizing: border-box; padding: 8px 10px; border: 1px solid rgba(240, 240, 250, 0.12); border-radius: 10px; background: rgba(22, 22, 26, 0.95); }
@@ -411,21 +469,21 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hso-jmoon .jm-h button.on { font-weight: 700; }
 .hso-jmoon canvas { display: block; width: 340px; height: 241px; border-radius: 6px; background: rgba(0, 0, 0, 0.3); }
 .hso-jmoon .jm-live { margin-top: 4px; font: 10px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
-.hso-jmoon .jm-c { color: #6c6c74; font: 9.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.hso-jmoon .jm-c { color: #919199; font: 9.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .hso-jmoon.min, .hso-jup.min { width: auto; padding: 5px 9px; }
 .hso-jmoon.min canvas, .hso-jmoon.min .jm-live, .hso-jmoon.min .jm-f, .hso-jup.min > :not(.jc-h) { display: none; }
 .hso-jmoon.min .jm-h, .hso-jup.min .jc-h { margin: 0; }
 .hso-jup { width: 362px; }
 .hso-jup .jc-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; }
-.hso-jup .jc-h b { color: #e3e3eb; font: 700 10px/1 inherit; letter-spacing: 0.06em; }
+.hso-jup .jc-h b { color: #e3e3eb; font-weight: 700; font-size: 10px; line-height: 1; font-family: inherit; letter-spacing: 0.06em; }
 .hso-jup .jc-h span { flex: 1; color: #919199; font: 10px/1 ui-monospace, "SF Mono", Menlo, monospace; }
 .hso-jup .jc-a, .hso-jup .jc-b { color: #e3e3eb; font: 10px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
-.hso-jup .jc-d { color: #6c6c74; }
-.hso-jup select { max-width: 100%; margin: 2px 0; padding: 1px 4px; border: 1px solid rgba(240, 240, 250, 0.18); border-radius: 5px; background: #16161a; color: #e3e3eb; font: 10px/1.4 inherit; }
+.hso-jup .jc-d { color: #919199; }
+.hso-jup select { max-width: 100%; margin: 2px 0; padding: 1px 4px; border: 1px solid rgba(240, 240, 250, 0.18); border-radius: 5px; background: #16161a; color: #e3e3eb; font-size: 10px; line-height: 1.4; font-family: inherit; }
 .hso-jup .jc-z { display: flex; gap: 12px; margin: 5px 0 4px; }
 .hso-jup .jc-z button { text-decoration: underline; text-decoration-color: rgba(240, 240, 250, 0.3); text-underline-offset: 2px; }
 .hso-jup .jc-n { margin-top: 3px; color: #919199; font-size: 9.5px; line-height: 1.4; }
-.hso-jup .jc-f { margin-top: 5px; color: #6c6c74; font-size: 9.5px; }
+.hso-jup .jc-f { margin-top: 5px; color: #919199; font-size: 9.5px; }
 /* the Mars rung's card (hsoview.js marsBox) wears the Jupiter card's classes; its zoom buttons sit beside it */
 
 /* ── the zoom chip (Helios's sceneZoomChip): under the view buttons while a view is zoomed ── */
@@ -434,6 +492,14 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hso-zchip[hidden] { display: none; }
 .hso-zchip svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
+/* ── at the end of a view's zoom range: the view past it, and how far the push has come (js/zoomview.js) ── */
+.hso-zhint { position: absolute; left: 50%; z-index: 6; translate: -50% 0; margin: 0; padding: 5px 11px 6px; overflow: hidden; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 8px; background: rgba(22, 22, 26, 0.94); color: #e3e3eb; font: 500 11.5px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; white-space: nowrap; pointer-events: none; }
+.hso-zhint[hidden] { display: none; }
+.hso-zhint.under { z-index: 3; }   /* a data window lies there: under it (.stage-wins is 4) */
+.hso-zhint i { position: absolute; left: 0; bottom: 0; width: calc(var(--push, 0) * 100%); height: 2px; background: #cdcdd5; }
+.hv-nav { margin-top: 12px; padding-top: 9px; border-top: 1px solid rgba(240, 240, 250, 0.1); }
+.hv-nav + .hv-kinds { margin-top: 9px; }
+
 /* ── the Planets menu (Helios's Planets ▾): one pill for the planet-centered views ── */
 .hso-planets { position: relative; display: inline-flex; }
 .hso-row.rungs .hp-pill { display: inline-flex; align-items: center; gap: 4px; }
@@ -441,6 +507,16 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hso-row.rungs .hp-pill.on { background: #ffc44d; color: #16161a; cursor: pointer; }
 .hp-menu { position: absolute; top: calc(100% + 5px); left: 50%; z-index: 20; display: grid; min-width: 132px; padding: 4px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 9px; background: rgba(18, 18, 22, 0.97); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); transform: translateX(-50%); }
 .hp-menu[hidden] { display: none; }
+.hp-menu.up { top: auto; bottom: calc(100% + 9px); min-width: 84px; }
+.hp-menu.up button { position: relative; padding: 6px 10px 6px 24px; border-radius: 6px; font-variant-numeric: tabular-nums; text-align: left; }
+.hp-menu.up button:hover { background: rgba(240, 240, 250, 0.1); }
+/* the time bar: the chevron over the slider marks the chosen moment, the speeds are a menu (as in Helios) */
+.ht-track { position: relative; display: flex; flex: 1 1 auto; min-width: 50px; }
+.ht-track .ht-slider { width: 100%; }
+.ht-home { position: absolute; left: calc(9px + (100% - 18px) * var(--at, 0.5)); top: -9px; width: 6px; height: 6px; margin-left: -3px; border: solid #ffc44d; border-width: 0 1.6px 1.6px 0; rotate: 45deg; scale: 0.8; pointer-events: none; }
+.ht-rate { position: relative; flex: none; }
+.ht-speed { display: inline-flex; align-items: center; gap: 3px; }
+.ht-speed svg { width: 9px; height: 9px; fill: none; stroke: #919199; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .hso-row.rungs .hp-menu button { position: relative; padding: 6px 10px 6px 24px; border-radius: 6px; background: transparent; color: #e3e3eb; text-align: left; font-size: 12px; }
 .hso-row.rungs .hp-menu button:hover { background: rgba(240, 240, 250, 0.1); }
 .hso-row.rungs .hp-menu button.on { background: rgba(240, 240, 250, 0.1); color: #fff; cursor: pointer; }
@@ -464,7 +540,7 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 /* An all-sky imager's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel): header, keogram,
    the all-sky frame under the cursor, the camera's acknowledgment */
 .kw:focus { outline: none; }
-.kw:focus-visible { outline: 2px solid rgba(255, 196, 77, 0.8); outline-offset: 2px; }
+.kw.keyed:focus-visible { outline: 2px solid rgba(255, 196, 77, 0.8); outline-offset: 2px; }
 .kw { position: absolute; z-index: 30; right: 14px; top: 96px; display: flex; flex-direction: column; width: min(580px, calc(100% - 28px)); max-height: calc(100% - 110px);
   overflow: hidden; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 10px; background: #0b0b0e; box-shadow: 0 16px 44px rgba(0, 0, 0, 0.6);
   color: #e3e3eb; font: 400 11px/1.3 Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
@@ -494,8 +570,8 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .kw-k canvas.scrub { cursor: col-resize; }
 .kw-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; padding: 0 16px; text-align: center; }
 .kw-et { color: #aeaeb6; font-size: 11px; font-weight: 600; }
-.kw-ed { max-width: 460px; color: #6c6c74; font-size: 10px; }
-.kw-empty.busy .kw-et { color: #6c6c74; font-weight: 400; font-size: 10px; }
+.kw-ed { max-width: 460px; color: #919199; font-size: 10px; }
+.kw-empty.busy .kw-et { color: #919199; font-weight: 400; font-size: 10px; }
 .kw-empty.busy .kw-et::before, .kw-fm.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid rgba(240, 240, 250, 0.2);
   border-top-color: #aeaeb6; border-radius: 50%; vertical-align: -2px; animation: la-spin 0.8s linear infinite; }
 .kw-again { margin-top: 2px; padding: 3px 10px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 6px; background: rgba(240, 240, 250, 0.06); color: #e3e3eb; font-weight: 500; font-size: 10.5px; line-height: 1.2; font-family: inherit; cursor: pointer; }
@@ -503,23 +579,23 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .kw-frame { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 156px; height: 156px; overflow: hidden;
   border: 1px solid rgba(240, 240, 250, 0.1); border-radius: 6px; background: #000; }
 .kw-frame canvas { display: block; width: 100%; height: 100%; }
-.kw-fm { padding: 10px; color: #6c6c74; font-size: 9.5px; text-align: center; }
+.kw-fm { padding: 10px; color: #919199; font-size: 9.5px; text-align: center; }
 .kw-fi { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .kw-fl { color: #aeaeb6; font-size: 8.5px; font-weight: 700; letter-spacing: 0.6px; }
 .kw-ft { color: #ffc44d; font: 600 15px/1.2 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; }
 .kw-fs { font: 10px/1.3 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; }
 .kw-fc { color: #919199; font-size: 9.5px; }
-.kw-fp { display: flex; align-items: center; gap: 6px; color: #6c6c74; font: 8.5px/1 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; }
+.kw-fp { display: flex; align-items: center; gap: 6px; color: #919199; font: 8.5px/1 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; }
 .kw-fp progress { width: 90px; height: 4px; accent-color: #aeaeb6; }
-.kw-fh { color: #6c6c74; font-size: 9px; }
+.kw-fh { color: #919199; font-size: 9px; }
 .kw-foot { flex: none; padding: 6px 10px; }
 .kw-explore { margin-bottom: 3px !important; color: #e3e3eb; font-size: 12px; font-weight: 600; line-height: 1.35; }
 .kw-explore a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
 .kw-links { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 3px !important; font-size: 10px; line-height: 1.35; }
 .kw-links a { color: #c8c8d0; text-decoration: underline; text-underline-offset: 2px; }
 .kw-links a:hover, .kw-explore a:hover { color: #fff; }
-.kw-ack { display: -webkit-box; overflow: hidden; color: #6c6c74; font-size: 8.5px; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 3; user-select: text; }
-.kw-src { margin-top: 2px !important; overflow: hidden; color: #6c6c74; font: 8px/1.3 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; text-overflow: ellipsis; white-space: nowrap; }
+.kw-ack { display: -webkit-box; overflow: hidden; color: #919199; font-size: 8.5px; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 3; user-select: text; }
+.kw-src { margin-top: 2px !important; overflow: hidden; color: #919199; font: 8px/1.3 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the LEO view's station hover card (Helios's LEOStationCard) */
 .hso-card.st { z-index: 31; width: 254px; padding: 7px 9px; box-sizing: border-box; white-space: normal; font: 9px/1.35 Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
@@ -548,27 +624,36 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 
 /* the Sun and L1 views' cards (js/hso.js viewOptions, 2026-12-18): CMEs and coronagraphs, each with Off and On in its
    title line. They sit where the planet views keep their cards, at the lower right. */
-.hso-side { position: absolute; right: 14px; bottom: 76px; z-index: 5; display: flex; flex-direction: column; gap: 8px; width: 286px; max-height: calc(100% - 190px); overflow-y: auto; overscroll-behavior: contain; pointer-events: none; color: #d6d6de; font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; scrollbar-width: thin; }
+.hso-side { position: absolute; right: 14px; bottom: 76px; z-index: 3; display: flex; flex-direction: column; gap: 8px; width: 286px; max-height: calc(100% - 190px); overflow-y: auto; overscroll-behavior: contain; pointer-events: none; color: #d6d6de; font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; scrollbar-width: thin; }
 .hso-side[hidden], .hs-card[hidden] { display: none; }
 /* more of the cards below the edge (js/hso.js moreBelow): the last lines fade, until they are scrolled to */
 .hso-side.goes-on { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 40px), rgba(0, 0, 0, 0.12)); mask-image: linear-gradient(180deg, #000 calc(100% - 40px), rgba(0, 0, 0, 0.12)); }
 .hso-side.lift { bottom: 134px; max-height: calc(100% - 248px); }   /* above the figure's IMF clock and Formation insets (124 px up from its foot) */
-@media (max-width: 700px) { .hso-side.lift { bottom: 166px; max-height: calc(100% - 280px); } }   /* and above the L1 view's lines on what is missing, as wide as a phone */
+@media (max-width: 700px) { .hso-side.lift { bottom: 166px; max-height: calc(100% - 284px); } }   /* and above the L1 view's lines on what is missing, as wide as a phone */
 .hs-card { flex: none; pointer-events: auto; box-sizing: border-box; padding: 8px 10px 9px; border: 1px solid rgba(240, 240, 250, 0.12); border-radius: 10px; background: rgba(22, 22, 26, 0.95); }
 .hs-h { display: flex; align-items: center; gap: 8px; margin: 0; }
-.hs-h b { flex: 1; min-width: 0; color: #e8e8ee; font: 700 10.5px/1.3 inherit; letter-spacing: 0.08em; text-transform: uppercase; }
+.hs-h b { flex: 1; min-width: 0; color: #e8e8ee; font-weight: 700; font-size: 10.5px; line-height: 1.3; font-family: inherit; letter-spacing: 0.08em; text-transform: uppercase; }
 .hs-h b em { margin-left: 6px; color: #919199; font-style: normal; font-weight: 600; }
 .hs-onoff { width: 92px; flex: none; }
 .hs-onoff button { height: 20px; font-size: 10.5px; }
-.hs-onoff button[data-val="1"][aria-pressed="true"] { background: #ffc44d; color: #17130a; }
-.hs-min { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: rgba(240, 240, 250, 0.08); color: #cdcdd5; font: 600 13px/1 inherit; cursor: pointer; }
+.hs-min { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: rgba(240, 240, 250, 0.08); color: #cdcdd5; font-weight: 600; font-size: 13px; line-height: 1; font-family: inherit; cursor: pointer; }
 .hs-min:hover { color: #fff; }
+/* a finger's width about the small fold buttons */
+@media (pointer: coarse) {
+  .stage .hso-row button, .hs-onoff button, .hs-chips button, .hv-seg button, .hso-compare button, .hso-time .ht-speed, .hso-time .ht-event { position: relative; }
+  :is(.stage .hso-row button, .hs-onoff button, .hs-chips button, .hv-seg button, .hso-compare button)::after { content: ""; position: absolute; inset: -6px -2px; }
+  :is(.hso-time .ht-speed, .hso-time .ht-event)::after { content: ""; position: absolute; inset: -11px -5px; }
+  .hp-menu button::after { content: none !important; } .stage .hp-menu button { min-height: 32px; }
+  /* the time slider: a finger's height, with a knob of the bar's own size */
+  .hso-time .ht-slider { height: 44px; margin: -15px 0; } .hso-time .ht-slider::-webkit-slider-thumb { width: 18px; height: 16px; margin-top: -6px; border-radius: 8px; }
+}
+@media (pointer: coarse) { .hs-min, .hso-jupbox .jb-min, .hso-far .hf-min { position: relative; } :is(.hs-min, .hso-jupbox .jb-min, .hso-far .hf-min)::after { content: ""; position: absolute; inset: -12px; } }
 .hs-min:focus-visible, .hs-chips button:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
 .hs-off { margin: 7px 0 0; color: #919199; font-size: 10.5px; line-height: 1.4; }
 .hs-body { margin-top: 8px; }
 .hs-card.off .hs-body, .hs-card:not(.off) .hs-off, .hs-card.min .hs-body, .hs-card.min .hs-off { display: none; }
 .hs-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 5px; }
-.hs-chips button { height: 22px; padding: 0 8px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 999px; background: transparent; color: #919199; font: 600 10.5px/1 inherit; cursor: pointer; }
+.hs-chips button { height: 22px; padding: 0 8px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 999px; background: transparent; color: #919199; font-weight: 600; font-size: 10.5px; line-height: 1; font-family: inherit; cursor: pointer; }
 .hs-chips button[aria-pressed="true"] { border-color: transparent; background: rgba(240, 240, 250, 0.2); color: #fff; }
 .hs-card .hv-mb { margin: 6px 0 0; }
 .hs-card .hv-cme-status, .hs-card .hv-corona-status { font: 400 10px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
@@ -586,11 +671,12 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hs-aurora [hidden] { display: none !important; }
 .ac-off { margin: 0 0 2px; color: #919199; font-size: 10.5px; line-height: 1.4; }
 .ac-skyrow { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
-.ac-lbl { color: #e8e8ee; font: 700 10.5px/1.3 inherit; letter-spacing: 0.08em; text-transform: uppercase; }
-.ac-oval, .ac-scale, .ac-cap { margin: 4px 0 0; color: #aeaeb6; font: 400 10px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
-.ac-oval, .ac-scale { display: flex; align-items: center; gap: 6px; }
+.ac-lbl { color: #e8e8ee; font-weight: 700; font-size: 10.5px; line-height: 1.3; font-family: inherit; letter-spacing: 0.08em; text-transform: uppercase; }
+.ac-oval, .ac-dif, .ac-scale, .ac-cap { margin: 4px 0 0; color: #aeaeb6; font: 400 10px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+.ac-oval, .ac-dif, .ac-scale { display: flex; align-items: center; gap: 6px; }
+.ac-dif i { flex: none; width: 16px; border-top: 1px dashed rgba(255, 255, 255, 0.5); }
 .ac-oval span, .ac-scale-t { min-width: 0; }
-.ac-band { flex: none; width: 16px; height: 8px; box-sizing: border-box; border-top: 1px solid rgba(150, 245, 190, 0.8); border-bottom: 1px solid rgba(150, 245, 190, 0.8); background: rgba(150, 245, 190, 0.1); }
+.ac-band { flex: none; width: 16px; height: 8px; box-sizing: border-box; border-top: 1px solid rgba(255, 255, 255, 0.6); border-bottom: 1px solid rgba(255, 255, 255, 0.6); background: rgba(255, 255, 255, 0.09); }
 .ac-k { flex: none; color: #85858d; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .ac-scale { flex-wrap: wrap; }
 .ac-scale-t { flex: 1 1 100%; color: #919199; white-space: pre-line; }
@@ -602,7 +688,7 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hs-aurora .hv-row:first-of-type { margin-top: 3px; }
 .ac-obs .ac-cap { color: #919199; }
 .ac-st { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(240, 240, 250, 0.1); }
-.ac-sub { margin: 0 0 5px; color: #aeaeb6; font: 700 9.5px/1.3 inherit; letter-spacing: 0.08em; text-transform: uppercase; }
+.ac-sub { margin: 0 0 5px; color: #aeaeb6; font-weight: 700; font-size: 9.5px; line-height: 1.3; font-family: inherit; letter-spacing: 0.08em; text-transform: uppercase; }
 .ac-marks, .ac-nets { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; margin: 0 0 3px; color: #d6d6de; font-size: 10.5px; }
 .ac-nets { color: #aeaeb6; }
 .ac-marks span, .ac-nets span { display: inline-flex; align-items: center; gap: 5px; }
@@ -623,3 +709,50 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .ac-links a { color: #e3e3eb; text-decoration: underline; text-underline-offset: 2px; }
 .ac-links a:hover { color: #fff; }
 
+/* ── GROUND (js/ground*.js, js/airsky.js): the Ground card, the airport reports' key in the Aurora card, a magnetometer's window and the strip under a keogram ── */
+.hs-ground .hs-h b { flex: 0 0 58px; }
+.hs-ground .hs-min { margin-left: auto; }
+.hs-ground .hv-seg button { height: 20px; padding: 0 8px; font-size: 10.5px; }
+.hs-ground .hs-body { margin-top: 7px; }
+.hs-ground [hidden], .ac-air [hidden] { display: none !important; }
+.gc-credit { -webkit-line-clamp: 6; }
+.gc-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; margin: 6px 0 3px; color: #d6d6de; font-size: 10.5px; }
+.gc-marks span { display: inline-flex; align-items: center; gap: 5px; }
+.gc-marks em { font-style: normal; }
+.gc-mk { flex: none; width: 7px; height: 7px; box-sizing: border-box; background: #f0f0fa; }
+.gc-mk.off { border: 1px solid rgba(240, 240, 250, 0.75); background: transparent; }
+.hso-card.st .st-h i.sq { box-sizing: border-box; border-radius: 0; background: #f0f0fa; }
+.hso-card.st .st-h i.sq.off { border: 1px solid rgba(240, 240, 250, 0.75); background: transparent; }
+.ac-air { margin: 5px 0 6px; }
+.ac-airkey { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 11px; margin: 4px 0 2px; color: #d6d6de; font-size: 10.5px; }
+.ac-airkey span { display: inline-flex; align-items: center; gap: 5px; }
+.ac-airkey svg { flex: none; display: block; fill: none; }
+/* two cards can be taller than their column: UCalgary's line, the last of the Aurora card, stays in sight at its foot, and the fade is above it */
+.hs-aurora .ac-links { position: sticky; bottom: 0; margin: 4px -10px -9px; padding: 3px 10px 8px; border-radius: 0 0 9px 9px; background: rgb(22, 22, 26); }
+.hso-side.leo.goes-on { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 84px), rgba(0, 0, 0, 0.12) calc(100% - 41px), #000 calc(100% - 40px)); mask-image: linear-gradient(180deg, #000 calc(100% - 84px), rgba(0, 0, 0, 0.12) calc(100% - 41px), #000 calc(100% - 40px)); }
+.gw-sq { flex: none; width: 8px; height: 8px; box-sizing: border-box; background: #f0f0fa; }
+.gw-sq.off { border: 1px solid rgba(240, 240, 250, 0.75); background: transparent; }
+.gw-seg { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 6px; background: #16161a; }
+.gw-seg button { padding: 3px 7px; border: 0; border-radius: 4px; background: transparent; color: #aeaeb6; font: 600 10px/1.1 Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; cursor: pointer; }
+.gw-seg button[aria-pressed="true"] { background: rgba(240, 240, 250, 0.2); color: #fff; }
+.gw-seg button:focus-visible, .kw-g button:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
+.kw-k.gw-k, .kw-k.gw-k canvas { height: 306px; }
+.gw .kw-foot { overflow-y: auto; }
+.gw-now { color: #e3e3eb; font: 600 10.5px/1.4 ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace; }
+.gw-cap { margin: 3px 0 4px !important; color: #aeaeb6; font-size: 10px; line-height: 1.4; }
+.gw-by { margin-top: 2px !important; color: #919199; font-size: 9.5px; line-height: 1.35; user-select: text; }
+.kw-g { flex: none; border-bottom: 1px solid rgba(240, 240, 250, 0.1); }
+.kw-g canvas { display: block; width: 100%; height: 72px; }
+.kw-g p { display: flex; align-items: center; gap: 8px; padding: 5px 10px 6px; color: #aeaeb6; font-size: 9.5px; line-height: 1.35; }
+.kw-g p span { flex: 1; min-width: 0; }
+.kw-g button { flex: none; padding: 3px 8px; border: 0; border-radius: 5px; background: rgba(240, 240, 250, 0.12); color: #e3e3eb; font: 600 9.5px/1.2 Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; cursor: pointer; }
+/* A low window: with the strip the keogram window can be taller than the figure. The sky picture is then drawn smaller, and what still does not fit
+   scrolls under the header, so that nothing lies over UCalgary's line at the foot. */
+.kw { overflow: hidden auto; }
+.kw-h { position: sticky; top: 0; z-index: 3; background: #0b0b0e; }
+.kw-g:not([hidden]) + .kw-f { flex: 1 0 auto; }
+@media (max-height: 800px) { .kw-g:not([hidden]) + .kw-f .kw-frame { width: 98px; height: 98px; } .kw-g:not([hidden]) + .kw-f { padding: 6px 8px; } }
+@media (max-height: 560px) { .kw-k.gw-k, .kw-k.gw-k canvas { height: 220px; } }
+/* a phone held upright: the station's name, its place, ↻ and × have the first line, the switches the second (with four networks the × of a camera's
+   window stood outside it, where nothing could reach it) */
+@media (max-width: 520px) { .kw-h { flex-wrap: wrap; } .kw-id { flex: 1 1 calc(100% - 70px); } .kw-re, .kw-x { order: 1; } .kw-h > :not(.kw-id, .kw-re, .kw-x) { order: 2; } }

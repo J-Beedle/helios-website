@@ -11,7 +11,7 @@
   const SYS = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif';
   const MONO = 'ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", monospace';
   const COL = { x: "#001af2", y: "#008000", z: "#d90d0d", mag: "#000000", ni: "#001af2", ne: "#ff9900", perp: "#d90d0d", par: "#001af2" };   // Helios's PlotColor
-  const PAPER = "#f6f4fb", INK = "#1d1d22", INK2 = "rgba(29,29,34,0.6)", RULE = "rgba(29,29,34,0.16)", ORANGE = "#f39a1e";
+  const INK = "#1d1d22", INK2 = "rgba(29,29,34,0.6)", RULE = "rgba(29,29,34,0.16)", ORANGE = "#f39a1e";
   // live.html sets HSO_SOURCE (hso-live.js): the same screens on data fetched from the archives for any moment
   const SRC = window.HSO_SOURCE || null, LIVE = !!SRC;
   // live: a window opened in a tab of its own (?solo=mms1 …, the green button), or the HSO screen alone (?solo=hso)
@@ -26,7 +26,7 @@
     const u = new URL(location.href), C = W.cfg, A = W.app;
     for (const k of ["solo", "stack", "a", "b", "pin", "nc"]) u.searchParams.delete(k);
     u.searchParams.set("solo", String(W.n));
-    if (C.stack) u.searchParams.set("stack", C.stack.join(","));
+    if (C.stack) u.searchParams.set("stack", W.stackWith(W.awaited()).join(","));   // (with the rows that are still on their way)
     u.searchParams.set("a", A.a.toFixed(3)); u.searchParams.set("b", A.b.toFixed(3));
     if (W.host && W.host.pinned != null) u.searchParams.set("pin", W.host.pinned.toFixed(3));
     u.hash = "";
@@ -97,7 +97,8 @@
     return (c ^ 0xffffffff) >>> 0;
   }
   /** Files [{ name, text }] as an uncompressed zip (UTF-8 names), a Blob. A browser cannot write a folder; the zip opens
-   *  to the same folder Helios writes into Downloads. */
+   *  to the same folder Helios writes into Downloads. Made as Unix (3), with a file's mode: Terminal's unzip keeps
+   *  UTF-8 names only from such a zip, and stopped at the first "Vₑ" in one made as DOS. */
   function zipBlob(files) {
     const enc = new TextEncoder(), parts = [], central = [], d = new Date();
     const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
@@ -110,7 +111,7 @@
       lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
       parts.push(lh.buffer, name, data);
       const ch = head(0x02014b50, 46);
-      ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(12, time, true); ch.setUint16(14, date, true);
+      ch.setUint16(4, (3 << 8) | 20, true); ch.setUint32(38, (0o100644 << 16) >>> 0, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(12, time, true); ch.setUint16(14, date, true);
       ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
       central.push(ch.buffer, name);
       off += 30 + name.length + data.length;
@@ -119,13 +120,32 @@
     end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
     return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
   }
+  const unreadWords = (w) => (w.part ? "Part of ESA's warning file could not be read" : "ESA sent a warning file that could not be read");
+  /** The archive's warnings for the data on show (hso-live.js peaceWarnings), each with its own time range and in ESA's
+   *  words; the date is given where it is not `day`'s. Plain text, never HTML. */
+  function warnText(list, day) {
+    const at = (t, s) => { const d = isoMs(t); return `${d.slice(0, 10) === day ? "" : `${d.slice(0, 10)} `}${d.slice(11, s ? 19 : 16)}`; };
+    return list.length ? "PEACE: " + list.map((w) => {
+      if (w.unread) return `${unreadWords(w)}.`;
+      const s = isoMs(w.from).slice(0, 16) === isoMs(w.to).slice(0, 16);   // within one minute: to the second
+      return `ESA's warning for these data, ${at(w.from, s)}–${at(w.to, s)} UTC: ${w.text}${/[.!?]$/.test(w.text) ? "" : "."}`;
+    }).join(" ") : "";
+  }
   /** Helios's words for FPI's records without a moment: they are gaps in the figure, and would read as lost data. */
   function gapLine(m) {
     const part = (k, name) => (m && m[k] && m[k][0] ? [`${m[k][0]} of ${m[k][1]} ${name}`] : []), parts = [...part("des", "electron"), ...part("dis", "ion")];
     return parts.length ? `FPI's L2 file holds no moment for ${parts.join(" and ")} records here (it writes zeros there). They are gaps in N, V, T and P and in what is derived from them.` : "";
   }
-  // how this page makes J (hso-live.js current)
-  const J_NOTE = "J (FPI) = n e (Vᵢ − Vₑ) from one spacecraft. In burst, Vᵢ is interpolated from the 150 ms ion records to the 30 ms electron records. At the ends of a burst, and in longer holes of its ion records, the fast-survey ion records are used. There is no J across any other hole in the ion records.";
+  // Helios's caution beside J, and how this page makes it (hso-live.js current)
+  const J_NOTES = ["J (FPI) = n e (Vᵢ − Vₑ) from one spacecraft: imperfect spacecraft-potential and photoelectron corrections can leave ~20 s (spin-period) oscillations in it comparable to real magnetopause currents (CMAD §4.5.7.4). Compare with the curlometer, in the app, before trusting a feature at that period.",
+    "In burst, Vᵢ is interpolated from the 150 ms ion records to the 30 ms electron records. At the ends of a burst, and in longer holes of its ion records, the fast-survey ion records are used. There is no J across any other hole in the ion records."];
+  /** At most `most` characters, cut between two words as in Helios, and inside a word of more than 60 characters. */
+  function shorten(str, most) {
+    const c = [...str], head = c.slice(0, most - 2).join("");
+    if (c.length <= most) return str;
+    const word = head.length - head.search(/\s\S*$/);
+    return `${word > 60 || word > head.length ? head : head.slice(0, -word)} …`;
+  }
   /** Values as Helios's tracker writes them. */
   function fmtVal(v) {
     const a = Math.abs(v);
@@ -240,8 +260,10 @@
         const le = Array.from(S.etab.subarray(j * n2, j * n2 + n2), Math.log10), ed = [le[0] - (le[1] - le[0]) / 2];
         for (let i = 0; i < n2 - 1; i++) ed.push((le[i] + le[i + 1]) / 2);
         ed.push(le[n2 - 1] + (le[n2 - 1] - le[n2 - 2]) / 2);
+        const nr = S.etabN ? S.etabN[j] : n2;               // the table's real channels (THEMIS and PEACE pad their short sweeps)
+        // a short sweep's top channel ends half its own step above it, not at the middle of the way to the padding
+        if (nr < n2 && nr > 1) { ed[nr] = le[nr - 1] + (le[nr - 1] - le[nr - 2]) / 2; for (let i = nr + 1; i <= n2; i++) ed[i] = Math.max(ed[i], ed[nr]); }
         S.edges.push(ed);
-        const nr = S.etabN ? S.etabN[j] : n2;               // the table's real channels (THEMIS pads its short sweeps)
         lo = Math.min(lo, le[0]); hi = Math.max(hi, le[nr - 1]);
       }
     }
@@ -250,13 +272,9 @@
   async function loadCraft(D, n) {
     if (D.craft[n]) return D.craft[n];
     if (LIVE) {                                             // survey, and burst within SRC.burstHalf of the moment
-      const C = Object.assign({ segs: { fgm: [], dis: [], des: [] }, erange: {} }, await SRC.craft(n));
-      for (const ds of Object.keys(C.sv)) cadence(C.sv[ds]);
-      C.erange.dis = edges([C.sv.dis]); C.erange.des = edges([C.sv.des]);
-      // where the probe was in burst and fast survey, from CDAWeb's file lists: the coverage bar's rows
-      if (C.cover) C.cover.then((c) => { C.coverage = c; window.dispatchEvent(new CustomEvent("hso-burst", { detail: n })); }, () => {});
-      if (C.burst) C.burst.then((bu) => {                      // the burst data, when they arrive: segments, ranges, a redraw
-        if (!bu) return;
+      const C = Object.assign({ segs: { fgm: [], dis: [], des: [] }, erange: {} }, await SRC.craft(n)), told = () => window.dispatchEvent(new CustomEvent("hso-burst", { detail: n }));
+      const burstIn = (bu) => {                              // the burst data, when they arrive: segments, ranges, a redraw
+        if (!bu) return;                                     // (what did not come is said in the window: W.note)
         C.bu = Object.assign(bu, C.extraBu || {});
         for (const ds of ["fgm", "dis", "des"]) {
           const B = bu[ds], t = B.t, out = [];
@@ -271,8 +289,13 @@
         for (const [k, sg] of Object.entries(C.burstSegs || {})) C.segs[k] = sg;   // on-demand burst sets (EDP) fetched earlier
         C.erange.dis = edges([C.sv.dis, bu.dis]); C.erange.des = edges([C.sv.des, bu.des]);
         if (D.n === n) D.bu = bu;
-        window.dispatchEvent(new CustomEvent("hso-burst", { detail: n }));
-      }, () => {});
+        told();
+      };
+      for (const ds of ["fgm", "dis", "des"]) cadence(C.sv[ds]);
+      C.erange.dis = edges([C.sv.dis]); C.erange.des = edges([C.sv.des]);
+      // where the probe was in burst and fast survey, from CDAWeb's file lists: the coverage bar's rows
+      if (C.cover) C.cover.then((c) => { C.coverage = c; told(); }, () => {});
+      if (C.burst) C.burst.then(burstIn, () => {});
       return (D.craft[n] = C);
     }
     const e = D.m.craft[n], bufs = await Promise.all([e.survey.file, e.burst.file].map(fetchBuf));
@@ -295,24 +318,28 @@
   /** THEMIS-A or Cluster 4 (prepare_hso_missions.py): survey data only, in the shape loadCraft gives MMS. */
   let missionsIndex = null;
   /** A data window's loading card (the start-up screen's, app-page.js loadingCard): each fetch begun since the window
-   *  asked, its archive's answer as it comes, and a bar. Live only; elsewhere the one line. Returns a stop function. */
-  function fetchCard(box, name, mineToo = null) {
+   *  asked, its archive's answer as it comes, and a bar. Live only; elsewhere the one line. Returns a stop function.
+   *  mineToo: fetches of its own that began before; since: from when on its requests are, for the word on an archive that has said nothing for QUIET. */
+  const QUIET = 10e3;
+  function fetchCard(box, name, mineToo = null, since = Date.now()) {
     if (!SRC || SRC.taskSeq == null) { box.textContent = `Loading ${name}…`; return () => {}; }
     const seq0 = SRC.taskSeq, esc_ = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const mark = { loading: '<i class="ld-spin" aria-hidden="true"></i>', ok: '<i class="ld-ok" aria-hidden="true">✓</i>', none: '<i class="ld-none" aria-hidden="true">–</i>', error: '<i class="ld-err" aria-hidden="true">✕</i>', short: '<i class="ld-short" aria-hidden="true">!</i>' };
     const said = { loading: "fetching", ok: "done", none: "no data", error: "failed", short: "incomplete" };
+    const foot = () => { const q = SRC.unheard ? SRC.unheard(QUIET, since) : []; return `${q.length ? `${q.length > 1 ? `${q.slice(0, -1).join(", ")} and ${q[q.length - 1]} have` : `${q[0]} has`} not answered yet. ` : ""}The figure will open once the necessary data is loaded.`; };
     const draw = (all) => {
-      const mine = all.filter(([k, , q]) => q > seq0 || (mineToo && mineToo.test(k))), done = mine.filter(([, v]) => v !== "loading").length;
+      const mine = all.filter(([k, , q, , view]) => (q > seq0 && !view) || (mineToo && mineToo.test(k))), done = mine.filter(([, v]) => v !== "loading").length;
       box.innerHTML = `<span class="ld-card light"><b class="ld-h">Fetching ${esc_(name)}</b>`
         + `<span class="ld-sub">${mine.length ? `Requesting data from the following sources: ${done} out of ${mine.length} fetched` : "Asking the archives for this window's data."}</span>`
         + `<span class="ld-bar"><u style="width:${mine.length ? (100 * done / mine.length).toFixed(0) : 4}%"></u></span>`
         + (mine.length ? `<ul>${mine.map(([k, v, , note]) => `<li class="${esc_(v)}">${mark[v] || ""}<span>${esc_(k)}</span><em>${esc_(note || said[v] || "")}</em></li>`).join("")}</ul>` : "")
-        + `<span class="ld-foot">The figure will open once the necessary data is loaded.</span></span>`;
+        + `<span class="ld-foot">${esc_(foot())}</span></span>`;
     };
     const on = (e) => draw(e.detail.tasks);
     draw(SRC.tasks());
     window.addEventListener("hso-live", on);
-    return () => window.removeEventListener("hso-live", on);
+    const tick = setInterval(() => { const f = box.querySelector(".ld-foot"), s = foot(); if (f && f.textContent !== s) f.textContent = s; }, 1000);   // (nothing else tells it that nothing came)
+    return () => { window.removeEventListener("hso-live", on); clearInterval(tick); };
   }
   async function loadMission(D, key) {
     if (D.craft[key]) return D.craft[key];
@@ -320,12 +347,17 @@
       const C = Object.assign({ segs: {}, erange: {} }, await SRC.mission(key));
       const settle = (ds) => { cadence(C.sv[ds]); C.segs[ds] = []; if (C.sv[ds].etab) C.erange[ds] = edges([C.sv[ds]]); };
       for (const ds of Object.keys(C.sv)) settle(ds);
-      // record sets from a slow archive join the craft when they land; its open windows take their rows back
-      if (C.later) C.later.then((sets) => {
-        const ks = Object.keys(sets || {});
-        for (const ds of ks) { C.sv[ds] = sets[ds]; settle(ds); }
-        if (ks.length) window.dispatchEvent(new CustomEvent("hso-late", { detail: key }));
-      }).catch(() => {});
+      // record sets from a slow archive (C.due names them until then) join the craft when they land; its open windows take their rows back
+      const take = (sets) => {
+        for (const ds of Object.keys(sets || {})) { C.sv[ds] = sets[ds]; settle(ds); }
+        window.dispatchEvent(new CustomEvent("hso-late", { detail: key }));   // (a warning, or that nothing came, changes what the window says)
+      };
+      const wait = (p) => {                                  // a step can name the next: { esp, later }
+        C.later = p || null;
+        if (!p) { C.due = []; return; }
+        p.then((x) => { const { later, ...sets } = x || {}; wait(later); take(sets); }, () => wait(null));
+      };
+      wait(C.later);
       return (D.craft[key] = C);
     }
     missionsIndex = missionsIndex || await fetch(BASE + "missions.json").then(r => r.json());
@@ -342,8 +374,6 @@
     const C = D.craft[n];
     Object.assign(D, { n, sv: C.sv, bu: C.bu, segs: C.segs, erange: C.erange });
   }
-  /** A view of D with one craft's data, for a window of its own. */
-  function viewOf(D, C, n) { return Object.assign(Object.create(D), { n, sv: C.sv, bu: C.bu, segs: C.segs, erange: C.erange, kind: C.kind }); }
 
   // the electron distributions (prepare_hso_vdf.py): MMS2 and MMS3, 13:07:01.0–03.5 UT
   let vdfIndex = null;
@@ -428,21 +458,12 @@
     if (cur) ctx.stroke();
     ctx.restore();
   }
-  function stroke(ctx, R, a, b, rr, acc, yOf, color, width, shift) {
-    // Dense data are drawn as each column's first, min, max and last sample, one column per DEVICE pixel: per CSS
-    // pixel, a saved figure (3 device pixels a point, 1.8-pixel lines) showed white between the columns, every trace
-    // looking hollow (user report, 2026-11-14).
-    const kx = R.w / (b - a), px = Math.max(1, Math.abs(ctx.getTransform().a) || 1);
-    ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
-    ctx.strokeStyle = color; ctx.lineWidth = width || 1.1; ctx.lineJoin = "round"; ctx.beginPath();
-    // Helios (MMSStackPlot.drawLine): a break only where the spacing exceeds max(3 × the median of the last five
-    // spacings, 60 s); a non-finite sample (fill, a despiked point) is skipped and the line bridged over it
+  /** Where a line breaks (Helios's MMSStackPlot.drawLine): only where the spacing exceeds max(3 × the median of the last five
+   *  spacings, 60 s); a non-finite sample (fill, a despiked point) is skipped and the line bridged over it. isGap(t), then note(t). */
+  function breaks() {
     // (the same rule without an allocation per sample: no spacing under 60 s is a gap, so the median of the last five is
     // only worked out for the rare longer one)
-    let pen = false, prev = -Infinity, nd = 0, nRun = 0, rx = 0, ry = 0, dots = false;
-    // A set that lifts (FPI) has the pen up at a missing record, as Helios's envelopePath: nothing is drawn across it. A
-    // record alone between two missing ones is a dot as wide as the line.
-    const up = () => { if (dots && nRun === 1) { const w = (width || 1.1) / 2; ctx.moveTo(rx - w, ry); ctx.lineTo(rx + w, ry); } pen = false; nRun = 0; };
+    let prev = -Infinity, nd = 0;
     const d5 = new Float64Array(5), s5 = new Float64Array(5);
     const isGap = (t) => {
       if (prev === -Infinity) return true;
@@ -453,7 +474,46 @@
       for (let i = 0; i < m; i++) { const v = d5[i]; let j = i - 1; while (j >= 0 && s5[j] > v) { s5[j + 1] = s5[j]; j--; } s5[j + 1] = v; }
       return dt > 3 * s5[m >> 1];
     };
-    const note = (t) => { if (prev > -Infinity) { d5[nd % 5] = t - prev; nd++; } prev = t; };
+    return { isGap, note: (t) => { if (prev > -Infinity) { d5[nd % 5] = t - prev; nd++; } prev = t; } };
+  }
+  /** An OMNI line that has minutes of both versions in the window: HRO2's as any line, and in HRO_GRAY, a little wider, each
+   *  stretch with an end from HRO (js/omni.js). A minute a sample, so nothing is thinned. */
+  const HRO_GRAY = "#95a5a6", HRO_INK = "#5f6b6d";             // the panels' second gray (Helios's 0x95A5A6); a gray that can be read, for its name
+  function strokeVersions(ctx, R, a, b, rr, acc, yOf, line, width) {
+    const kx = R.w / (b - a), runs2 = { HRO: [], HRO2: [] };
+    for (const [L, i0, i1] of rr) {
+      const f = acc(L), B = breaks();
+      let last = null;
+      if (f) for (let i = Math.max(0, i0); i < Math.min(L.t.length, i1); i++) {
+        const y = yOf(f(i)), t = L.t[i];
+        if (!isFinite(y)) continue;
+        const cut = B.isGap(t), at = [R.x + (t - a) * kx, y, L.from(line.name, i)];
+        B.note(t);
+        if (last && !cut) runs2[at[2] === "HRO" || last[2] === "HRO" ? "HRO" : "HRO2"].push(last, at);
+        last = at;
+      }
+    }
+    ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip(); ctx.lineJoin = ctx.lineCap = "round";
+    for (const [k, color, w] of [["HRO", line.over ? hexA(line.color, 0.45) : HRO_GRAY, 1.5 * width], ["HRO2", line.color, width]]) {
+      const q = runs2[k];
+      ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath();
+      for (let i = 0; i < q.length; i += 2) { if (!i || q[i] !== q[i - 1]) ctx.moveTo(q[i][0], q[i][1]); ctx.lineTo(q[i + 1][0], q[i + 1][1]); }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function stroke(ctx, R, a, b, rr, acc, yOf, color, width, shift) {
+    // Dense data are drawn as each column's first, min, max and last sample, one column per DEVICE pixel: per CSS
+    // pixel, a saved figure (3 device pixels a point, 1.8-pixel lines) showed white between the columns, every trace
+    // looking hollow (user report, 2026-11-14).
+    const kx = R.w / (b - a), px = Math.max(1, Math.abs(ctx.getTransform().a) || 1);
+    ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
+    ctx.strokeStyle = color; ctx.lineWidth = width || 1.1; ctx.lineJoin = "round"; ctx.beginPath();
+    let pen = false, nRun = 0, rx = 0, ry = 0, dots = false;
+    // A set that lifts (FPI) has the pen up at a missing record, as Helios's envelopePath: nothing is drawn across it. A
+    // record alone between two missing ones is a dot as wide as the line.
+    const up = () => { if (dots && nRun === 1) { const w = (width || 1.1) / 2; ctx.moveTo(rx - w, ry); ctx.lineTo(rx + w, ry); } pen = false; nRun = 0; };
+    const { isGap, note } = breaks();
     for (const [L, i0, i1] of rr) {
       const f = acc(L);
       if (!f) continue;
@@ -1293,7 +1353,7 @@
 
   /**
    * A craft's stack plot in a pair of canvases: the plot, and the overlay over it (tracker, cut lines, the LMN interval's
-   * handles, painted regions). D is the craft's data (useCraft or viewOf); cfg is live — the window's sidebar writes it:
+   * handles, painted regions). D is the craft's data (useCraft); cfg is live — the window's sidebar writes it:
    * { mission, stack, coverage, tracker, spintone, outliers, smooth, smoothW, lmn: {R} | null, marks: [{t, color}],
    *   onMark(k, t), interval: {a, b, live, label} | null, onInterval(a, b), bands: [{kind, a, b}], paint, onPaint(kind, a, b) }.
    */
@@ -1339,9 +1399,10 @@
   /** A view narrower than this draws burst as sampled whatever the window's range is; so does a window told to
    *  (app.fullBurst, from the burst badge's card, as Helios's "Load burst" does). The burst is already in the page. */
   const FULL_BELOW = 300;
+  const setIds = new WeakMap(), setId = (S) => { if (!S) return 0; if (!setIds.has(S)) setIds.set(S, setId.n = (setId.n || 0) + 1); return setIds.get(S); };
   function tierView(D0, tier) {
     if (tier === "native") return D0;
-    const key = `tier|${tier}|${Object.keys(D0.sv).length}|${D0.bu ? Object.keys(D0.bu).length : 0}`;
+    const key = `tier|${tier}|${[D0.sv, D0.bu || {}].map(T => Object.keys(T).map(k => (k === "__memo" ? "" : setId(T[k])))).join("|")}`;   // (by the record sets themselves: one that is asked for again takes the place of the first)
     return memo(D0.sv, key, () => {
       const V = Object.create(D0), step = tier === "reduced" ? 0.15 : 4.5;
       V.sv = Object.assign({}, D0.sv, { fgm: regularSet(D0.sv.fgm, step) });
@@ -1413,13 +1474,23 @@
     const LMN = ["L", "M", "N"];
     /** A line's legend: under LMN a turned vector names its axis (E_L, or the line's own name where the row says it). */
     const legendOf = (line, R) => (R && (line.vec || line.rot) ? (line.lmnLabel ? line.lmnLabel(LMN[line.c]) : LMN[line.c]) : line.label);
+    let versions = null;                                   // OMNI: { two, one, pcn }, the versions the last draw shows
     let barOn = false, info = { burst: null, e: null };    // the coverage bar this draw, and where its info badges go
+    /** The pitch and the type of `n` lines' names beside a row `h` px high: they give way in a short row, and stand in two columns
+     *  of `m` where one would run past the row (STEREO-A's 14 HET energies lay on each other and on the next row). */
+    const legendType = (n, h) => {
+      const cols = 7 * n > h ? 2 : 1, m = Math.ceil(n / cols), lh = Math.min(11.5, Math.max(7, m > 1 ? (h - 10) / (m - 1) : 11.5));
+      return { lh, size: Math.min(9, Math.max(6.5, lh - 1.5)), cols, m };
+    };
     /** Helios's StackGeom: the left margin holds the widest name or unit and the tick numbers, the right the legend
      *  or a color bar, the top the title and the rate bars, the bottom the tick labels and the date. */
     function layout(ctx, w, h, rows) {
       const narrow = w < 500, multi = app.b - app.a > 86400, tickW = narrow ? 24 : 28;
       const labelW = Math.max(20, ...rows.flatMap(r => [narrow ? r.short || r.label : r.label, r.unit].filter(Boolean).map(str => rich(ctx, str, 0, 0, { size: 9, measure: true }))));
-      const left = Math.round(Math.max(46, 4 + labelW + 5 + tickW + 5)), right = narrow ? 46 : 54;
+      // (the margin is as wide as the longest name of a line, in the type its row has: GOES's energy bands ran past the window)
+      const all = cfg.wordy || cfg.still, rowH = (h - (barOn ? 20 : 8) - (multi ? 58 : 48)) / rows.length;
+      const legendW = Math.max(0, ...rows.flatMap(r => { const ls = (r.lines || []).filter(ln => ln.label), t = legendType(ls.length, rowH), size = all ? 9 : t.size; return ls.map(ln => t.cols * (rich(ctx, ln.label, 0, 0, { size, weight: 600, measure: true }) + 6) - 6); }));
+      const left = Math.round(Math.max(46, 4 + labelW + 5 + tickW + 5)), right = Math.max(narrow ? 46 : 54, Math.ceil(legendW) + 11);
       const top = cfg.title ? (barOn ? 32 : 20) : (barOn ? 20 : 8), bottom = multi ? 58 : 48;
       const H = h - top - bottom, edge = (i) => Math.round(top + H * i / rows.length);   // whole points: stacked frames stay flush
       const rr = rows.map((r, k) => ({ x: left, y: edge(k), w: Math.round(w - left - right), h: edge(k + 1) - edge(k), row: r, k }));
@@ -1517,6 +1588,10 @@
         i0 = i1;
       }
       const tk = heliosTicks(a, b, Pl.w);
+      // OMNI: which of its versions the rows on show have in the window. Only with both of them are HRO's minutes set apart.
+      const om = D.sv.omni && D.sv.omni.drawn ? D.sv.omni : null, omKeys = om ? rows.flatMap(r => (r.lines || []).filter(ln => ln.ds === "omni").map(ln => ln.name)) : [];
+      versions = om ? om.drawn(omKeys, a, b) : null;
+      const twoTone = (ln) => !!versions && versions.one && versions.two && ln.ds === "omni" && ln.name !== "pcn" && om.drawn([ln.name], a, b).one;
       for (const Rw of L.rows) {
         const r = Rw.row;
         if (r.spec && !(D.sv[r.spec] && D.erange[r.spec])) {      // an on-demand spectrogram still on its way
@@ -1606,18 +1681,31 @@
             if (y < Rw.y || y > Rw.y + Rw.h) continue;
             ctx.save(); ctx.globalAlpha = 0.3; ctx.setLineDash([3, 3]); ctx.strokeStyle = color; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(Rw.x, y); ctx.lineTo(Rw.x + Rw.w, y); ctx.stroke(); ctx.restore();
           }
+          const named = [];
           for (const [v, color, label] of r.guides || []) {     // fixed guide levels (GOES flare classes), dashed
             const y = yLin(v);
             if (y < Rw.y || y > Rw.y + Rw.h) continue;
             ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Rw.x, y); ctx.lineTo(Rw.x + Rw.w, y); ctx.stroke(); ctx.restore();
-            rich(ctx, label, Rw.x + 4, y - 7, { size: 10, weight: 600, color });
+            // named over the line; under it where the name would leave the row, or lie on another's name or line; else not at all
+            const free = (c) => c - 4 >= Rw.y && c + 4 <= Rw.y + Rw.h && !named.some(q => Math.abs(q - c) < 11);
+            const at = [y - 7, y + 7].find(c => free(c) && !r.guides.some(([u]) => u !== v && Math.abs(yLin(u) - c) < 3)) ?? [y - 7].find(free);
+            if (at === undefined) continue;
+            named.push(at);
+            rich(ctx, label, Rw.x + 4, at, { size: 10, weight: 600, color });
           }
+          const two = r.lines.map(twoTone);
           r.lines.forEach((line, i) => line.bands ? strokeBands(ctx, Rw, a, b, rrs[i], accs[i], yOf, line.bands)
+                                                  : two[i] ? strokeVersions(ctx, Rw, a, b, rrs[i], accs[i], line.axis2 ? yOf2 : yOf, line, 0.9 * u)
                                                   : stroke(ctx, Rw, a, b, rrs[i], accs[i], line.axis2 ? yOf2 : yOf, line.color, 0.9 * u, line.shift));
-          // the legend past the frame, centered on the row; its pitch and type give way in a short row
-          const n = r.lines.length, lh = Math.min(11.5, Math.max(7, n > 1 ? (Rw.h - 10) / (n - 1) : 11.5)), lf = Math.min(9, Math.max(6.5, lh - 1.5));
-          r.lines.forEach((line, i) =>
-            rich(ctx, legendOf(line, R), Rw.x + Rw.w + 7, Rw.y + Rw.h / 2 + (i - (n - 1) / 2) * lh, { size: lf, weight: 600, color: line.bands ? "#000" : line.color }));
+          // the legend past the frame, centered on the row
+          const names = r.lines.map(line => [legendOf(line, R), line.bands ? "#000" : line.color]).concat(two.includes(true) ? [["HRO", HRO_INK]] : []);
+          const n = names.length, { lh, size: lf, cols, m } = legendType(n, Rw.h);
+          const over = cols > 1 ? Math.max(...names.slice(0, m).map(([str]) => rich(ctx, str, 0, 0, { size: lf, weight: 600, measure: true }))) + 6 : 0;
+          names.forEach(([str, color], i) => {
+            const x = Rw.x + Rw.w + 7 + (i < m ? 0 : over), y = Rw.y + Rw.h / 2 + (i % m - (m - 1) / 2) * lh, hro = i >= r.lines.length;
+            if (hro) { ctx.strokeStyle = HRO_GRAY; ctx.lineWidth = 1.8 * u; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 9, y); ctx.stroke(); }   // HRO's line, before its name
+            rich(ctx, str, x + (hro ? 12 : 0), y, { size: lf, weight: 600, color });
+          });
         }
         // the row's letter and name, and the time ticks inside its bottom edge
         if (LIVE && mission === "mms" && r.key === "e" && D.sv.efiN && D.sv.efiN.t.length) info.e = { x: Rw.x + Rw.w + 12, y: Rw.y + 9, span: b - a };
@@ -1723,7 +1811,7 @@
         const x = Math.round(xOf(m.t)) + 0.5;
         ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = m.color; ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.moveTo(x, Pl.y); ctx.lineTo(x, Pl.y + Pl.h); ctx.stroke(); ctx.restore();
-        if (m.plain) { if (m.label) rich(ctx, m.label, x + 3, Pl.y + 7, { size: 8.5, weight: 600, color: m.color }); continue; }   // the Now panel's "now"
+        if (m.plain) { if (m.label) { const o = { size: 8.5, weight: 600, color: m.color }, left = x + 3 + rich(ctx, m.label, 0, 0, { ...o, measure: true }) > Pl.x + Pl.w - 22; rich(ctx, m.label, left ? x - 3 : x + 3, Pl.y + 7, { ...o, align: left ? "right" : "left" }); } continue; }   // the Now panel's "now"
         ctx.beginPath(); ctx.arc(x, Pl.y - 1, 7, 0, Math.PI * 2); ctx.fillStyle = m.color; ctx.fill();
         rich(ctx, m.label || String(k + 1), x, Pl.y - 1, { size: 9.5, weight: 700, align: "center", color: "#fff" });
       }
@@ -1754,7 +1842,7 @@
             ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fillStyle = line.color; ctx.fill();
             ctx.lineWidth = 0.6; ctx.strokeStyle = "#fff"; ctx.stroke();
           }
-          chip.push([`${legendOf(line, cfg.lmn)} ${fmtVal(v)}`, line.color]);
+          chip.push([`${legendOf(line, cfg.lmn)} ${fmtVal(v)}${rec[0].from && rec[0].from(line.name, rec[1]) === "HRO" ? " · HRO" : ""}`, line.color]);
         });
         if (!chip.length) return;
         const bw = Math.max(...chip.map(([str]) => rich(ctx, str, 0, 0, { size: fs, weight: 600, measure: true }))) + 2 * padX;
@@ -1842,6 +1930,13 @@
     over.addEventListener("dblclick", () => app.setFocus(...app.home));
     /** The subplot under a y on the figure (for the editor), with its letter. */
     const rowAt = (y) => { const R = L && L.rows.find(R => y >= R.y && y <= R.y + R.h); return R ? Object.assign({ letter: "abcdefghijklmnopqrst"[R.k] }, R.row) : null; };
+    /** The archive's own warnings (ESA's, for Cluster's PEACE) that meet the span last drawn, where the figure has a row of
+     *  that instrument's data: its spectrogram ("esp") or its moments ("des"). */
+    function warnings() {
+      const all = ((D0.craft && D0.craft[D0.n]) || {}).warnings || [];
+      if (!all.length || !L || !L.rows.some(({ row }) => row.spec === "esp" || (row.lines || []).some(ln => ln.ds === "des"))) return [];
+      return all.filter(w => w.unread || (w.from <= L.b && w.to >= L.a)).sort((p, q) => (p.from ?? Infinity) - (q.from ?? Infinity));
+    }
     /** How many FPI records in the span last drawn hold no moment (hso-live.js noMoment): { des: [of them, all], dis }. */
     function momentless() {
       const out = {};
@@ -1886,34 +1981,36 @@
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), coded });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec] });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
         const lines = r.lines.map((line, k) => {
-          const f0 = Rw.accs[k], t = [], v = [], src = new Set();   // src: where its records are from, for the sets that say so (`from`)
+          // from: OMNI's version, value by value; src: where the records are from, for the sets that say so (`source`)
+          const f0 = Rw.accs[k], t = [], v = [], from = [], src = new Set();
           for (const [S, i0, i1] of Rw.rrs[k]) {
             const f = f0(S);
             if (!f) continue;
-            const sh = line.shift ? line.shift(S) : 0, told = S.from || S.moved;
+            const sh = line.shift ? line.shift(S) : 0, told = S.source || S.moved;
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
               const ti = S.t[i] + sh;
               if (ti < a || ti > b) continue;
               t.push(ti); v.push(f(i));
+              if (S.from) from.push(isFinite(v[v.length - 1]) ? S.from(line.name, i) : "");
               if (!told) continue;
-              const s = Array.isArray(S.from) ? S.from[i] : S.from;
+              const s = Array.isArray(S.source) ? S.source[i] : S.source;
               if (s) src.add(s);
               if (S.says && S.says[s]) says.add(S.says[s]);
-              if (S.moved && (!Array.isArray(S.from) || s.endsWith(S.moved[0]))) moved.set(...S.moved);
+              if (S.moved && (!Array.isArray(S.source) || s.endsWith(S.moved[0]))) moved.set(...S.moved);
             }
           }
-          return { name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v, from: [...src] };
+          return { from: from.length ? from : null, src: [...src], name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
         });
         out.push({ title, unit, lines, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says] };
     }
-    return { draw, overlay, cfg, rowAt, table, momentless, get info() { return info; }, get rows() { return L ? L.rows.length : 0; } };
+    return { draw, overlay, cfg, rowAt, table, warnings, momentless, get info() { return info; }, get versions() { return versions; }, get rows() { return L ? L.rows.length : 0; } };
   }
 
   // ───────────────────────── the Now panel's figures (hso-now.js): drawn by the data windows' own renderer ─────────────────────────
@@ -1921,7 +2018,7 @@
    *  label, short, unit, log, yRange, zero, guides, lines: [{ color, label, bands, data: [{ t (ms), v }] }] }],
    *  marks: [{ t (ms), color, label }] }. A row with nothing between a and b is left out, as in a data window. */
   function nowFigure(host) {
-    host.innerHTML = `<canvas class="np-fc"></canvas><canvas class="np-fo" aria-hidden="true"></canvas>`;
+    host.innerHTML = `<canvas class="np-fc" role="img"></canvas><canvas class="np-fo" aria-hidden="true"></canvas>`;
     const [cv, over] = host.querySelectorAll("canvas");
     const app = { a: 0, b: 1, home: [0, 1], hover: null, hoverY: null, sel: null, setHover() {}, setFocus() {} };
     const view = { sv: {}, bu: null, segs: {}, erange: {}, relabel: {} };
@@ -1939,8 +2036,10 @@
       }) });
       Object.assign(view, { sv, relabel });
       app.a = sec(spec.a); app.b = sec(spec.b); app.home = [app.a, app.b];
+      const at = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+      cv.setAttribute("aria-label", `Chart: ${spec.rows.map(r => r.title || r.label).filter(Boolean).join(", ")}, ${at(spec.a)} to ${at(spec.b)} UTC`);
       const marks = (spec.marks || []).map(m => ({ t: sec(m.t), color: m.color, label: m.label, plain: true }));
-      if (!panel) panel = Panel(view, app, cv, over, { mission: "now", stack: [], still: true, tracker: false, coverage: false, spintone: false });
+      if (!panel) panel = Panel(view, app, cv, over, { mission: "now", stack: [], still: true, tracker: false, coverage: false, spintone: false, wordy: true });
       Object.assign(panel.cfg, { stack: spec.rows.map(r => r.key), marks });
       panel.draw();
     }
@@ -2598,7 +2697,7 @@
         <div class="fw-cuts" hidden><span class="fc-l">VDF cuts</span><span class="fc-chips"></span>${HAS_CRESCENT ? `<button class="fc-cres" title="${esc(CRESCENT_HELP)}">Crescent</button>` : ""}<div class="fw-add"><button class="pick fc-add" aria-haspopup="menu" aria-expanded="false" title="Add a VDF cut: a species at the current time. Then drag its numbered line, or type its time in its column."><b>+</b>Add</button><div class="pick-menu fc-menu" role="menu" hidden></div></div></div>
         <div class="fw-range"><button class="fw-ic fw-csv" aria-label="Save this window's data as CSV" title="Save the data as CSV files, as the window draws them. Each subplot is one file. They come in a zip with a README.">${CSV}</button><button class="fw-ic fw-save" aria-label="Save this figure as a PNG" title="Save this figure as a PNG, as it is drawn: its range, subplots, LMN frame, painted regions and VDF cuts">${SAVE}</button><button class="fw-reset" hidden aria-label="Reset the time range" title="Reset the trimmed time range to the full ±window (or double-click the figure)">${RESET}</button><button class="pick fw-rb" aria-haspopup="listbox" aria-expanded="false"><span></span>${CHEV}</button><div class="pick-menu" role="listbox" aria-label="Time range" hidden>${WINDOW_CHOICES.map(m => `<button role="option" data-m="${m}">${rangeLabel(m)}</button>`).join("")}</div></div>
       </div>
-      <div class="fw-banner" role="note" hidden><p class="fw-bt"></p><button class="fw-ask mw-again" type="button" hidden>Ask again</button><button class="fw-bx" type="button" aria-label="Dismiss this note" title="Dismiss this note. It comes back if the window's data change.">×</button></div>
+      <div class="fw-banner" role="note" hidden><p class="fw-bt" style="max-height:40vh;overflow:auto;overflow-wrap:anywhere"></p><button class="fw-ask fw-again" type="button" hidden>Ask again</button><button class="fw-again fw-full" type="button" hidden></button><button class="fw-bx" type="button" aria-label="Dismiss this note" title="Dismiss this note. It comes back if the window's data change.">×</button></div>
       <div class="fw-main">
         <aside class="fw-side tk" aria-label="Figure and analysis tools" hidden></aside>
         <div class="fw-body"><canvas class="fw-plot" aria-label="The window's data: magnetic field, spectrograms, moments and currents"></canvas><canvas class="fw-over" aria-hidden="true"></canvas><div class="panel-loading" role="status" hidden></div></div>
@@ -2780,7 +2879,42 @@
       queued = true;
       requestAnimationFrame(() => { queued = false; W.drawNow(); });
     };
-    W.drawNow = () => { if (W.n && !el.hidden) { lastDraw = performance.now(); ensureLazy(); sync(); W.panel.draw(); placeBadges(); gapNote(); } };
+    W.drawNow = () => { if (W.n && !el.hidden) { lastDraw = performance.now(); ensureLazy(); sync(); W.panel.draw(); placeBadges(); W.note(); gapNote(); } };
+    /** What is to be said over the figure: the window's own note, as Helios's (Cluster-2's dead CIS; for OMNI, which of its versions the range on show has),
+     *  what of its data did not come, and ESA's own warnings for the PEACE data on show, cut to WARN_MOST characters with the rest one click away. Its × hides
+     *  it until its text changes (Helios's dismissedNote). Where a request had no answer (data.again) or a short one, a button asks for this window's data
+     *  again; the rows that come with it join the figure (hso-late). */
+    const WARN_MOST = 240, asking = new Set();               // asking: the craft whose data the button is asking for: another one's button is its own
+    // What did not come is asked for once more by the window itself, a minute after that was said, as the view does (hso-live.js): once for each craft, and
+    // only where the window still shows it. After that it is the reader's button.
+    const AGAIN = 60e3, asked = new Set();
+    const askLater = (k, press) => { if (asked.has(k)) return; asked.add(k); setTimeout(() => { if (el.isConnected && !el.hidden && !document.hidden) press(); else asked.delete(k); }, AGAIN); };
+    W.note = () => {
+      const d = D.craft[W.n], ban = $(".fw-banner", el), ask = $(".fw-ask", ban), full = $(".fw-full", ban), gone = LIVE && SRC.short ? SRC.short(W.n) : "", busy = asking.has(W.n);
+      ask.disabled = busy; ask.textContent = busy ? "Asking…" : "Ask again";
+      if (!d || d.sv !== W.view.sv) return;                  // its data are being fetched again: what is said of those drawn stays
+      const warn = warnText(W.panel.warnings(), isoMs((A.a + A.b) / 2).slice(0, 10)), cut = shorten(warn, WARN_MOST);
+      const note = [d.ended ? "" : d.note ? d.note(W.panel.versions) : d.banner, gone, cut].filter(Boolean).map((x, i, all) => (i < all.length - 1 && !/[.!?]$/.test(x) ? `${x}.` : x)).join(" "), hide = !note || W.dismissedNote === note;
+      const text = W.fullNote === note && cut !== warn ? note.slice(0, note.length - cut.length) + warn : note;
+      ask.hidden = !(busy || d.again || gone);
+      if (LIVE && !busy && !ask.hidden) { const k = W.n; askLater(k, () => { if (W.n === k && !ask.hidden && !asking.has(k)) ask.click(); }); }
+      full.hidden = cut === warn; full.textContent = text === note ? "Full text" : "Less";
+      ban.classList.toggle("plain", !!d.plain && !d.again && !gone);
+      W.noteKey = note;
+      if (ban.hidden === hide && $(".fw-bt", ban).textContent === text) return;
+      $(".fw-bt", ban).textContent = text; ban.hidden = hide;
+      W.redraw();                                            // the figure's room changed
+    };
+    $(".fw-full", el).addEventListener("click", () => { W.fullNote = W.fullNote === W.noteKey ? null : W.noteKey; W.note(); });
+    $(".fw-bx", el).addEventListener("click", () => { W.dismissedNote = W.noteKey; W.note(); });
+    $(".fw-ask", el).addEventListener("click", async () => {
+      const k = W.n;
+      asking.add(k); W.note();
+      await W.reload(true);
+      asking.delete(k); W.note();
+      window.dispatchEvent(new CustomEvent("hso-late", { detail: k }));
+    });
+    if (LIVE) window.addEventListener("hso-live", () => W.note());   // burst data and the groups fetched later come after the window has opened
     // ── the info badges (Helios's BurstIndicatorLayer): beside the bar's "Burst" label where burst is hatched, and beside
     //    the E subplot. A card opens on hover, focus or a click and says what the figure draws there. ──
     const fwBody = $(".fw-body", el), badges = {};
@@ -2896,17 +3030,21 @@
         });
       }
     }
-    // a late record set (loadMission): the default rows it carries come back to the figure, in their default places
+    /** The figure's rows and these, in their default places. */
+    W.stackWith = (more) => { const def = MISSIONS[C.mission].stack; return more.every(q => C.stack.includes(q)) ? C.stack : def.filter(q => C.stack.includes(q) || more.includes(q)).concat(C.stack.filter(q => !def.includes(q))); };
+    /** The rows of the figure whose records are still on their way (loadMission's C.due): asked for, and not shown yet. */
+    W.awaited = () => {
+      const due = (D.craft[W.n] || {}).due || [], then = Object.assign({}, W.view, { sv: Object.fromEntries(due.map(ds => [ds, { t: [0] }])) });
+      return due.length ? [...new Set([...W.dropped || [], ...C.stack])].filter(q => !has(W.view, C.mission, q) && has(then, C.mission, q)) : [];
+    };
+    // a late record set (loadMission): the default rows it carries come back to the figure, unless the reader chose others
     window.addEventListener("hso-late", (e) => {
-      if (e.detail !== W.n || !W.dropped) return;
-      const d = D.craft[W.n];                               // (fetched again for another window on this craft: that data here too)
-      if (d && d.sv !== W.view.sv) { Object.assign(W.view, { sv: d.sv, bu: d.bu, segs: d.segs, erange: d.erange, kind: d.kind, relabel: d.relabel || null, lazyDone: d.lazyDone || null }); W.note(); }
-      const back = [...W.dropped].filter(q => has(W.view, C.mission, q));
-      if (back.length) {
-        const def = MISSIONS[C.mission].stack;
-        C.stack = def.filter(q => C.stack.includes(q) || back.includes(q)).concat(C.stack.filter(q => !def.includes(q)));
-        back.forEach(q => W.dropped.delete(q));
-      }
+      const Cd = D.craft[W.n];                              // (perhaps fetched again for another window on this craft: that data here too)
+      if (e.detail !== W.n || !Cd) return;
+      Object.assign(W.view, { sv: Cd.sv, bu: Cd.bu, segs: Cd.segs, erange: Cd.erange, kind: Cd.kind, relabel: Cd.relabel || null, lazyDone: Cd.lazyDone || null });
+      W.note();
+      const back = [...W.dropped || []].filter(q => has(W.view, C.mission, q));
+      if (back.length) { C.stack = W.stackWith(back); back.forEach(q => W.dropped.delete(q)); }
       renderSide(); W.redraw();
     });
     W.rangeText = () => {
@@ -2944,49 +3082,56 @@
         ? `<button role="option" data-n="${k}" style="--c:${CRAFT[k].col}" aria-selected="${String(k) === String(W.n)}"><i class="sw"></i>${CRAFT[k].name}</button>`
         : `<button role="option" disabled title="In the app; the demo carries ${CRAFT[fam.find(x => CRAFT[x])].name}" style="--c:#555"><i class="sw"></i>${k}</button>`).join("");
     }
-    /** What is to be said over the figure: the craft's own note (Cluster-2's dead CIS), as Helios's, and what of its data did not come. Its × hides
-     *  it until its text changes (Helios's dismissedNote). Where a request had no answer (data.again) or a short one, a button asks for this window's data again;
-     *  the rows that come with it join the figure (hso-late). */
-    const asking = new Set();                                // the craft whose data the button is asking for: another one's button is its own
-    W.note = () => {
-      const d = D.craft[W.n], ban = $(".fw-banner", el), ask = $(".fw-ask", ban), gone = LIVE && SRC.short ? SRC.short(W.n) : "", busy = asking.has(W.n);
-      ask.disabled = busy; ask.textContent = busy ? "Asking…" : "Ask again";
-      if (!d || d.sv !== W.view.sv) return;                  // its data are being fetched again: what is said of those drawn stays
-      const note = [d.banner, gone].filter(Boolean).join(" "), hide = !note || W.dismissedNote === note;
-      ask.hidden = !(busy || d.again || gone);
-      if (ban.hidden === hide && $(".fw-bt", ban).textContent === note) return;
-      $(".fw-bt", ban).textContent = note; ban.hidden = hide;
-      $(".fw-bx", ban).onclick = () => { W.dismissedNote = note; ban.hidden = true; relayout(); };
-      relayout();
+    /** The window's craft: the one picked last. Its data can take a minute to come, and those of a craft picked before it can come after them: a change that is
+     *  no longer the latest does nothing more, and is done when the latest is. Going back to the craft on show drops the one on its way. */
+    W.setCraft = (k) => {
+      const was = W.going;
+      if (was && was.k === k) return was.p;
+      if (was && was.stopCard) was.stopCard();
+      const me = W.going = { k };
+      return (me.p = change(k, me).finally(() => { if (W.going === me) W.going = null; }));
     };
-    $(".fw-ask", el).onclick = async () => {
-      const k = W.n;
-      asking.add(k); W.note();
-      await W.reload(true);
-      asking.delete(k); W.note();
-      window.dispatchEvent(new CustomEvent("hso-late", { detail: k }));
+    /** The words over the figure: a mission that has ended (MAVEN after 2025-12-06) says so in place of empty panels. */
+    const overFigure = (data) => {
+      const busy = $(".panel-loading", el);
+      busy.classList.toggle("ended", !!data.ended);
+      if (data.ended) busy.textContent = data.ended;
+      busy.hidden = !data.ended;
     };
-    if (LIVE) window.addEventListener("hso-live", () => W.note());   // burst data and the groups fetched later come after the window has opened
-    W.setCraft = async (k) => {
+    async function change(k, me) {
       // data that stayed short are not kept: they are asked for again, also where the window has this craft already, and so is a flag that did not come
       const old = D.craft[k], again = !!(old && LIVE && (old.again || (SRC.short && SRC.short(k))));
-      if (k === W.n && !again) return;
+      if (k === W.n && !again) { overFigure(old || {}); return; }
+      const back = again ? SRC.forget(k) : null;
+      if (again) { delete D.craft[k]; W.dismissedNote = null; }
       const Cr = CRAFT[k], busy = $(".panel-loading", el);
-      let back = null;
-      if (again) { back = SRC.forget(k); delete D.craft[k]; W.dismissedNote = null; }
-      let stopCard = null;
+      const first = W.n ? null : (W.first = { mission: Cr.mission, says: "The data are still loading. The subplots will be listed here." });   // what the tools say until the window has data
+      if (first) renderSide();
       // (an MMS probe whose data began before the window opened, at the address's asking: its own fetches listed too)
-      if (!D.craft[k]) { busy.hidden = false; stopCard = fetchCard(busy, Cr.name, Cr.mission === "mms" && SRC && SRC.early && SRC.early(k) ? new RegExp(`^MMS${k} `) : null); }
+      if (!D.craft[k]) { busy.hidden = false; busy.classList.remove("ended"); me.stopCard = fetchCard(busy, Cr.name, ...(Cr.mission === "mms" && SRC && SRC.early && SRC.early(k) ? [new RegExp(`^MMS${k} `), 0] : Cr.mission === "omni" ? [null, 0] : [])); }
       try { if (Cr.mission === "mms") await loadCraft(D, k); else await loadMission(D, k); }
       catch (e) {
-        if (!again) { if (stopCard) stopCard(); busy.textContent = `${Cr.name}'s data could not be loaded.`; busy.hidden = false; return; }
-        D.craft[k] = old; back();                            // what there was stays, and what is said of it
+        if (again) { D.craft[k] = old; back(); }              // what there was stays, and what is said of it
+        if (!D.craft[k]) {
+          if (W.going !== me) return W.going && W.going.p;
+          if (me.stopCard) me.stopCard();
+          busy.textContent = `${Cr.name}${/s$/.test(Cr.name) ? "'" : "'s"} data could not be loaded.`; busy.hidden = false;
+          if (first) { first.says = busy.textContent; renderSide(); }
+          if (LIVE) {                                         // the reader can ask again
+            busy.classList.add("ended");
+            const b = Object.assign(document.createElement("button"), { type: "button", className: "fw-again", textContent: "Ask again" });
+            b.addEventListener("click", () => W.setCraft(k));
+            busy.appendChild(b);
+            askLater(k, () => { if (b.isConnected && !busy.hidden) b.click(); });
+          }
+          if (!W.n) { const pb = $(".fw-pb", el); pb.style.setProperty("--c", Cr.col); $("span", pb).textContent = Cr.name; el.setAttribute("aria-label", `${Cr.name} data`); }   // a window opened on it still says whose it is
+          return;
+        }
       }
-      if (stopCard) stopCard();
+      if (W.going !== me) return W.going && W.going.p;
+      if (me.stopCard) me.stopCard();
       const data = D.craft[k];
-      // a mission that has ended (MAVEN after 2025-12-06): its window says so in place of empty panels
-      busy.classList.toggle("ended", !!data.ended);
-      if (data.ended) { busy.textContent = data.ended; busy.hidden = false; } else busy.hidden = true;
+      overFigure(data);
       const newMission = !W.n || CRAFT[W.n].mission !== Cr.mission;
       Object.assign(W.view, { n: k, sv: data.sv, bu: data.bu, segs: data.segs, erange: data.erange, kind: data.kind, relabel: data.relabel || null, lazyDone: data.lazyDone || null, span: host.app ? null : data.span || null });
       W.n = k;
@@ -3012,8 +3157,9 @@
       }
       renderSide(); renderLMN(); relayout();
       await loadCuts();
+      if (W.going !== me) return W.going && W.going.p;
       host.onCraft && host.onCraft(W);
-    };
+    }
 
     // ── the tools sidebar: Figure | Analysis (HSOScreen.modularitySidebar) ──
     const avail = (k) => has(W.view, C.mission, k);
@@ -3021,7 +3167,7 @@
     const sameKeys = (p, q) => p.length === q.length && p.every((x, i) => x === q[i]);
     function smoothNote() {
       const t = [];
-      for (const [S, i0, i1] of runs(W.view, "dis", A.a, A.b, true)) for (let i = Math.max(1, i0); i < Math.min(S.t.length, i1); i++) t.push(S.t[i] - S.t[i - 1]);
+      if (W.n) for (const [S, i0, i1] of runs(W.view, "dis", A.a, A.b, true)) for (let i = Math.max(1, i0); i < Math.min(S.t.length, i1); i++) t.push(S.t[i] - S.t[i - 1]);
       t.sort((p, q) => p - q);
       if (t.length < 4) return `Boxcar mean over ${C.smoothW} samples; spectrograms unaffected.`;
       const s = t[t.length >> 1] * C.smoothW;
@@ -3063,30 +3209,41 @@
       }
       return h;
     }
+    /** The subplots to choose from, instrument by instrument, and the presets. */
+    function plotsHTML(mission, mms, M) {
+      const Cd = D.craft[W.n], part = !!(LIVE && Cd && (Cd.again || (SRC.short && SRC.short(W.n))));   // (something did not come: a row without data may be of it)
+      const cur = M.presets.findIndex(([, keys]) => sameKeys(keys.filter(avail), C.stack));
+      let h = `<section class="tk-sec">${tk.h("Plot selection", `${C.stack.length} selected`)}`
+        + tk.opt("Preset", tk.sel('data-fig="preset"', [...M.presets.map(([name, keys], i) => [i, usable(keys) ? name : `${name} · in the app`, !usable(keys)]), ...(cur < 0 ? [["custom", "Custom"]] : [])], cur < 0 ? "custom" : cur), "auto");
+      // a row whose source changes from window to window has its name from the window (Geotail's CPI: `own`)
+      const nameOf = (k) => { const r = W.view.relabel && W.view.relabel[k]; return (r && r.own ? r : kindOf(mission, k)).title; };
+      for (const [title, keys] of M.sections) {
+        const gaps = mms && title === "FPI";
+        const body = keys.map(k => (typeof k === "string" && avail(k)
+          ? tk.ck(`data-kind="${k}"`, nameOf(k), C.stack.includes(k))
+          : tk.ck("", typeof k === "string" ? kindOf(mission, k).title : k.title, false, typeof k === "string" && part ? "No data loaded for it in this window." : "In the app — this demo does not carry its data", true))).join("")
+          + (mms && title === "Currents" && C.stack.some(k => /^(jfpi|jpar|jperp)$/.test(k)) ? J_NOTES.map(x => tk.note(x)).join("") : "")
+          + keys.filter(k => C.stack.includes(k)).map(k => { const S = ((W.view && W.view.sv) || {})[kindOf(mission, k).spec]; return S && S.energies ? tk.note(S.energies) : ""; }).join("");   // (what is known of a spectrogram's energies)
+        // why FPI's lines stop, under the group's name also while it is folded
+        h += tk.dis(`g:${title}`, title, W.open.has(`g:${title}`), body) + (gaps ? `<p class="tk-note" data-live="gaps" hidden></p>` : "");
+      }
+      return h + `</section>`;
+    }
+    /** The panel. Until the window has its first data (W.n is 0), and when they do not come, nothing tells which subplots it can draw: a line says so in
+     *  their place, and the Analysis tab is closed. What needs no data can be set already. */
     function sideHTML() {
-      const mission = C.mission, mms = mission === "mms", M = MISSIONS[mission];
+      const here = !!W.n, mission = here ? C.mission : W.first.mission, mms = mission === "mms", M = MISSIONS[mission];
       // the solar-wind monitors, OMNI and the indices are context: figure tools only, no LMN, cuts or boundary painting
       const figureOnly = NO_ANALYSIS.has(mission);
       if (figureOnly) W.tab = "figure";
-      let h = figureOnly ? "" : tk.seg("data-tab", [["figure", "Figure"], ["analysis", "Analysis"]], W.tab);
-      if (W.tab === "figure") {
+      const tab = here ? W.tab : "figure";
+      let h = figureOnly ? "" : tk.seg("data-tab", [["figure", "Figure"], ["analysis", "Analysis", here ? "" : "The analysis tools open with the data."]], tab);
+      if (tab === "figure") {
         h += `<section class="tk-sec">${tk.h("Display")}`
           + (mms ? tk.ck('data-fig="coverage"', "Fast/Burst coverage bar", C.coverage, "The fast and burst data coverage, drawn above the stack") : "")
           + tk.ck('data-fig="tracker"', "Value tracker", C.tracker, "The gray hover line that reads every subplot's value at the cursor")
           + (C.tracker && W.vdf.on ? tk.note("Hidden while VDF cuts are up, so it does not fight their lines.") : "") + `</section>`;
-        const cur = M.presets.findIndex(([, keys]) => sameKeys(keys.filter(avail), C.stack));
-        h += `<section class="tk-sec">${tk.h("Plot selection", `${C.stack.length} selected`)}`
-          + tk.opt("Preset", tk.sel('data-fig="preset"', [...M.presets.map(([name, keys], i) => [i, usable(keys) ? name : `${name} · in the app`, !usable(keys)]), ...(cur < 0 ? [["custom", "Custom"]] : [])], cur < 0 ? "custom" : cur), "auto");
-        // a row whose source changes from window to window has its name from the window (Geotail's CPI: `own`)
-        const nameOf = (k) => { const r = W.view.relabel && W.view.relabel[k]; return (r && r.own ? r : kindOf(mission, k)).title; };
-        for (const [title, keys] of M.sections) {
-          const body = keys.map(k => (typeof k === "string" && avail(k)
-            ? tk.ck(`data-kind="${k}"`, nameOf(k), C.stack.includes(k))
-            : tk.ck("", typeof k === "string" ? kindOf(mission, k).title : k.title, false, "In the app — this demo does not carry its data", true))).join("");
-          // why FPI's lines stop, under the group's name also while it is folded
-          h += tk.dis(`g:${title}`, title, W.open.has(`g:${title}`), body) + (mms && title === "FPI" ? `<p class="tk-note" data-live="gaps" hidden></p>` : "");
-        }
-        h += `</section>`;
+        h += here ? plotsHTML(mission, mms, M) : `<section class="tk-sec">${tk.h("Plot selection")}${tk.note(esc(W.first.says))}</section>`;
         const active = [mms && C.spintone, C.outliers, mms && C.smooth].filter(Boolean).length;
         h += `<section class="tk-sec">${tk.h("Corrections", `${active} active`)}`;
         if (mms) h += tk.ck('data-fig="spintone"', "Spin-tone correct Vₑ", C.spintone, "Subtract the FPI spin-tone estimate from Vₑ; J, J·E′ and V⊥ follow")
@@ -3262,7 +3419,7 @@
     function onChange(e) {
       const x = e.target, d = x.dataset, M = MISSIONS[C.mission];
       if (d.fig) {
-        if (d.fig === "preset") { if (x.value !== "custom") C.stack = M.presets[+x.value][1].filter(avail); }
+        if (d.fig === "preset") { if (x.value !== "custom") { const keys = M.presets[+x.value][1]; C.stack = keys.filter(avail); if (W.dropped) W.dropped = new Set(keys.filter(k => !avail(k))); } }
         else if (d.fig === "smoothW") C.smoothW = +x.value;
         else C[d.fig] = x.checked;
       } else if (d.kind) {                                 // a subplot back at its canonical place, or off
@@ -3511,25 +3668,28 @@
       const box = document.createElement("div"), c1 = document.createElement("canvas"), c2 = document.createElement("canvas");
       box.style.cssText = `position:fixed;left:-20000px;top:0;width:${w}px;height:${h}px;visibility:hidden;pointer-events:none`;
       for (const c of [c1, c2]) { c.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%"; c.pxScale = 2 * TYPE; box.appendChild(c); }
-      document.body.appendChild(box);
+      el.appendChild(box);                                 // (in the window: a window in its own tab is all of the page that is laid out)
       try {
         const still = Object.assign(Object.create(A), { hover: null, hoverY: null, sel: null, setHover() {}, setFocus() {} });
-        Panel(W.view, still, c1, c2, Object.assign({}, C, { still: true, tracker: false, title: CRAFT[W.n].name, fs: TYPE })).draw();
+        Panel(W.view, still, c1, c2, Object.assign({}, C, { still: true, tracker: false, title: W.panel.versions ? window.Omni.title(W.panel.versions) : CRAFT[W.n].name, fs: TYPE })).draw();
         // the open cuts' columns: 250 points each, as on screen
         const open = W.vdf.on ? [...cols.querySelectorAll(".vd-col")].filter(b => { const cv = $(".vd-cv", b); return cv && !cv.hidden && cv.width > 0; }) : [];
         const CW = 500, HEAD = 96, colH = Math.max(0, ...open.map(b => { const cv = $(".vd-cv", b); return HEAD + Math.round(CW * cv.height / cv.width) + 16; }));
         const out = document.createElement("canvas"), high = Math.max(c1.height, colH);
         out.width = c1.width + CW * open.length; out.height = high;
         const x = out.getContext("2d");
-        // what did not come is written under the figure: a stretch without data looks like a gap in them
-        const lines = [""], SAY = { size: 22, color: "rgba(0,0,0,0.72)" };
-        for (const w1 of notCome().split(" ").filter(Boolean)) {
-          const l = lines[lines.length - 1], t = l ? `${l} ${w1}` : w1;
-          if (l && rich(x, t, 0, 0, { ...SAY, measure: true }) > out.width - 60) lines.push(w1); else lines[lines.length - 1] = t;
+        // under the figure, what did not come (a stretch without data looks like a gap in them) and ESA's warnings for what is drawn, in short
+        const warn = shorten(warnText(W.panel.warnings(), isoMs((A.a + A.b) / 2).slice(0, 10)), 480), lines = [], SAY = { size: 22, color: "rgba(0,0,0,0.72)" };
+        const fits = (str) => rich(x, str, 0, 0, { ...SAY, measure: true }) <= out.width - 60;
+        for (const w1 of [notCome(), warn].join(" ").split(" ").filter(Boolean)) {
+          const last = lines[lines.length - 1];
+          if (last !== undefined && fits(`${last} ${w1}`)) { lines[lines.length - 1] = `${last} ${w1}`; continue; }
+          lines.push("");
+          for (const ch of w1) { if (!fits(lines[lines.length - 1] + ch)) lines.push(""); lines[lines.length - 1] += ch; }   // (a word longer than the line goes on in the next)
         }
-        if (lines[0]) out.height = high + 24 + 32 * lines.length;
+        if (lines.length) out.height = high + 24 + 32 * lines.length;
         x.fillStyle = "#fff"; x.fillRect(0, 0, out.width, out.height);
-        if (lines[0]) lines.forEach((l, i) => rich(x, l, 30, high + 20 + 32 * i, SAY));
+        lines.forEach((l, i) => rich(x, l, 30, high + 20 + 32 * i, SAY));
         x.drawImage(c1, 0, 0); x.drawImage(c2, 0, 0);
         x.imageSmoothingQuality = "high";
         open.forEach((b, i) => {
@@ -3581,9 +3741,12 @@
       let readme = `${name} — the data of the window as drawn, ${isoMs(T.a)} – ${isoMs(T.b)} UTC.\n`;
       readme += `Saved by Helios Live ${new Date().toISOString()} UTC. Times are UTC (ISO 8601, ms). Missing values are nan. A value of 0 is a measurement.\n`;
       readme += `Window corrections: ${fixes.length ? fixes.join(", ") : "none"}.\n`;
-      readme += "Numbers are written with up to 7 significant digits. They keep the digits the archive sent. "
+      readme += "Numbers are written with up to 7 significant digits. "
+        + (T.rows.some(r => r.lines) ? "The lines keep the digits the archive sent. " : "")
+        + (T.rows.some(r => r.spec) ? "Spectrogram values are right to about one part in a million. " : "")
         + (mms ? "MMS data come from CDAWeb's CDF files at full precision, or from its HAPI text service where a CDF subset was slow (FPI moments and spectra there: 3 significant digits; FGM: 6).\n"
                : "CDAWeb's HAPI text service can send fewer digits than its CDF files hold.\n");
+      if (W.panel.versions) readme += `${D.craft[W.n].note(W.panel.versions)} Each value's version is in the column beside it.\n`;
       let placed = false;
       for (const [sets, title, name, whose, what] of [[["esp"], /^PEACE/, "PEACE", "ESA's", "spin"], [["isp", "dis"], /^Ions$/, "Ion", "the archive's", "spin"],
                                                        [["esp", "des"], /^Electrons$/, "Electron", "the archive's", "spin"], [["swea"], /^SWEA/, "SWEA", "the archive's", "sweep"],
@@ -3593,7 +3756,7 @@
         if (!S || !T.rows.some(r => title.test(r.title) && r.spec && r.spec.length)) continue;
         placed = true;
         const long = Array.from(S.end, (t, i) => t - S.begin[i]).sort((p, q) => p - q);
-        readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n`;
+        readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n${S.energies ? `${S.energies}\n` : ""}`;
       }
       if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
@@ -3603,9 +3766,12 @@
       if (gone) readme += `${gone}\n`;
       if (T.tier === "reduced") readme += "At this time range the window draws B box-averaged to 0.15 s and the burst electron moments averaged onto the ion records, as Helios does; the files hold those averages.\n";
       if (T.tier === "survey") readme += "At this time range the window draws survey data only, with B box-averaged to 4.5 s, as Helios does; the files hold those averages.\n";
-      if (T.rows.some(r => r.fpiJ)) readme += J_NOTE + "\n";
+      if (T.rows.some(r => r.fpiJ)) readme += J_NOTES.join(" ") + "\n";
       const gaps = gapLine(W.panel.momentless());
       if (gaps) readme += gaps + "\n";
+      for (const w of W.panel.warnings())                   // ESA's own words, whole, and where they come from
+        readme += w.unread ? `PEACE: ${unreadWords(w)}: ${w.file}.\n`
+          : `PEACE: ESA's warning for these data, ${isoMs(w.from)} – ${isoMs(w.to)} UTC: ${w.text}${/[.!?]$/.test(w.text) ? "" : "."} Source: ${w.file}, sent with the data by ESA's Cluster Science Archive.\n`;
       readme += "\n";
       const files = [], left = [], held = [];
       const safe = (x) => x.replace(/[\/:\\?%*|"<>\n]/g, "-").split(/\s+/).filter(Boolean).join(" ");
@@ -3622,7 +3788,7 @@
             files.push({ name: fname, text: out.join("\n") + "\n" });
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
-                : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + "\n";
+                : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "") + "\n";
           });
           return;
         }
@@ -3636,14 +3802,15 @@
         if (!kept.length) { left.push(row.title); return; }
         kept.forEach((g, j) => {
           const fname = base + (kept.length > 1 ? ` (${j + 1})` : "") + ".csv";
-          const out = ["time_utc," + g.map(l => csvField(l.name + (l.unit ? ` [${l.unit}]` : ""))).join(",")];
+          const out = ["time_utc," + g.map(l => csvField(l.name + (l.unit ? ` [${l.unit}]` : "")) + (l.from ? ",OMNI version" : "")).join(",")];
           const t = g[0].t;
-          for (let i = 0; i < t.length; i++) { let line = isoMs(t[i]); for (const l of g) line += "," + g7(l.v[i]); out.push(line); }
+          for (let i = 0; i < t.length; i++) { let line = isoMs(t[i]); for (const l of g) line += "," + g7(l.v[i]) + (l.from ? "," + l.from[i] : ""); out.push(line); }
           files.push({ name: fname, text: out.join("\n") + "\n" });
-          const from = [...new Set(g.flatMap(l => l.from))];
-          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${from.length ? ` From ${from.join("; ")}.` : ""}\n`;
+          const src = [...new Set(g.flatMap(l => l.src))];
+          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}\n`;
         });
       });
+      for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x)) left.push(x); }
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
       if (held.length) readme += `\nNot saved, as the times of the samples lie outside the range: ${held.join(", ")}.\n`;
       readme += "\nNot saved: painted regions, VDF cuts and pins.\n";
@@ -3669,6 +3836,7 @@
       csvTimer = setTimeout(() => { csvBtn.innerHTML = CSV; csvBtn.classList.remove("done"); }, 1600);
     });
     $(".fw-sb", el).addEventListener("click", () => { W.sideOpen = !W.sideOpen; renderSide(); relayout(); });
+    W.setStack = (keys) => { C.stack = keys; renderSide(); W.redraw(); };
     W.openTools = (tab) => { W.sideOpen = true; if (tab) W.tab = tab; renderSide(); relayout(); };
     new ResizeObserver(() => W.redraw()).observe($(".fw-main", el));
     /** Fetch this window's data again and draw it (real time: GOES every two minutes; `asked`: by the note's button, and MMS's too); a range the viewer
@@ -3687,6 +3855,7 @@
       if (!host.app && A.a === h0 && A.b === h1) { A.home = [a, b]; A.setFocus(a, b); } else W.redraw();
     };
     W.rangeText();
+    pickerMenu();                                            // (another craft can be picked before the first one's data have come, or when they do not)
     W.ready = W.setCraft(n0);
     return W;
   }
@@ -3786,7 +3955,7 @@
       const timer = setTimeout(() => done(null), 45000);
       function done(r) { clearTimeout(timer); window.removeEventListener("message", on); f.remove(); res(r); }
       window.addEventListener("message", on);
-      f.src = `hv-frame.html?v=4#date=${isoS(ms)}&scale=1.2&src=${ch.hv}&px=2048`;
+      f.src = `hv-frame.html?v=5#date=${isoS(ms)}&scale=1.2&src=${ch.hv}&px=2048`;
       document.body.appendChild(f);
     });
   }
@@ -3804,7 +3973,7 @@
   async function hvBegun() {
     for (const end = performance.now() + 20e3; performance.now() < end;) {
       await pause(300);
-      if (await fetch("hv-frame.html?v=4", { cache: "no-store" }).then(() => true, () => false)) return;
+      if (await fetch("hv-frame.html?v=5", { cache: "no-store" }).then(() => true, () => false)) return;
     }
   }
   /** host: { el, pinned (s after T0, or null), now (the page is ?t=now), time() and scrubbed() (the view's clock),
@@ -4538,13 +4707,14 @@
     // (`picked`): the copies saved before held T89 because every visit saved the defaults, so their `model` is ignored.
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
-                 mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, picked: null, hidden: "", mOpen: false,
+                 mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, cityLights: true, picked: null, hidden: "", mOpen: false,
                  aurora: "both", sky: "all", skyBlend: true, skyLight: true, skyCorrect: false, skySkipCloudy: false,
                  cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true, cmePick: "",
                  corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true,
-                 cmeMin: false, coronaMin: false, auroraMin: false };
-    const FLAGS = ["lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
-                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "skyBlend", "skyLight", "skyCorrect", "skySkipCloudy",
+                 cmeMin: false, coronaMin: false, auroraMin: false, zoomThrough: true,
+                 ground: "off", arrows: "field", groundMin: false, skyReports: true };       // GROUND: the magnetometers' card, and the sky at each camera from airport reports
+    const FLAGS = ["zoomThrough", "lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
+                   "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "cityLights", "skyBlend", "skyLight", "skyCorrect", "skySkipCloudy", "skyReports",
                    "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals", "corona", "coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch", "coronaDiff", "coronaFollow"];
     // the LEO view's Aurora card (Helios's AuroraMode): the oval, the sky images, both or neither; and the sky's line
     const BELTS = ["off", "electron", "proton"], AURORAS = ["off", "oval", "observed", "both"], SKIES = ["all", "white", "color", "red"], CME_MODES = ["drag", "constantSpeed"];
@@ -4581,11 +4751,14 @@
       // a name this page does not know is dropped, not kept: it must not hide something there is no switch for
       st.hidden = hiddenOf(saved.hidden).join(",");
       if (typeof saved.mOpen === "boolean") st.mOpen = saved.mOpen;
-      for (const k of ["cmeMin", "coronaMin", "auroraMin"]) if (typeof saved[k] === "boolean") st[k] = saved[k];
+      for (const k of ["cmeMin", "coronaMin", "auroraMin", "groundMin"]) if (typeof saved[k] === "boolean") st[k] = saved[k];
+      if (saved.ground === "mag") st.ground = "mag";       // GROUND
+      if (saved.arrows === "current") st.arrows = "current";
     } catch (e) { /* the defaults */ }
+    const skySeg = `<span class="hv-seg four" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ all: "All", white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span>`;
     const box = document.createElement("div");
     box.className = "hso-view";
-    box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: missions, field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>View<span class="hv-badge"></span><span class="hv-badge hv-hid"></span></button>
+    box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: missions, field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>View<span class="hv-dots" aria-hidden="true"></span><svg class="hv-ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg></button>
       <div class="hv-panel" hidden>
         <div class="hv-miss">
         <button class="hv-mh" type="button" aria-expanded="false" title="Choose which missions' orbits and icons are drawn"><span class="hv-h">Missions</span><span class="hv-ms"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button>
@@ -4610,7 +4783,9 @@
         <p class="hv-cap hv-belt-cap"></p></div>
         <p class="hv-note">Helios, the Mac app, also traces through T01.</p>
         </div>
-        ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-note">The oval and the sky images have their own panel, Aurora, at the lower right of this view.</p></div>` : ""}
+        ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Globe</p><label class="hv-row"><input type="checkbox" data-view="cityLights"><span>City lights<small>NASA's Black Marble 2016, a composite. Not of this moment.</small></span></label><p class="hv-note">The oval and the sky images have their own panel, Aurora, at the lower right of this view.${scene.ground ? " So do the magnetometers, under Ground." : ""}</p></div>` : ""}
+        ${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><p class="hv-h">Sky images</p>${skySeg}
+        <p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p></div>` : ""}
         ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
@@ -4634,6 +4809,7 @@
         <label class="hv-row"><input type="checkbox" data-view="hgBS"><span>Bow shock<small>Winslow et al. 2013</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hgEq"><span>Magnetic equator<small>11.3° north, under the offset dipole</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="hgOrb"><span>Spacecraft orbits<small>MESSENGER's measured path and BepiColombo's orbit</small></span></label></div>` : ""}
+        ${window.ZoomThrough ? `<div class="hv-nav"><label class="hv-row"><input type="checkbox" data-view="zoomThrough"><span>Zoom through to the next view<small>A view stops at the end of its zoom range. Zoom on from there for the next: LEO, Magnetosphere, Moon, L1, Sun, Interstellar. The Sun view also leads to Mercury, Mars and Jupiter.</small></span></label></div>` : ""}
         <div class="hv-kinds"><p><i class="hv-k k-data"></i><span><b>Archive data.</b> Orbits, data windows, the solar wind and sky images, from the public archives.</span></p><p><i class="hv-k k-model"></i><span><b>Models.</b> Boundaries, field lines, belts and the oval. A spacecraft's region is the model's answer, not a measurement.</span></p><p><i class="hv-k k-ill"></i><span><b>Schematic.</b> The Interstellar view's heliopause and termination shock. Spacecraft icons are not to scale.</span></p></div>
       </div>`;
     host.appendChild(box);
@@ -4654,14 +4830,15 @@
       const CORRECT_TIP = "Off by default, as in the University of Calgary's, SPEDAS's and asilib's tools. On: each pixel is divided by how much brighter a uniform emitting layer looks at that elevation. That factor is the van Rhijn path-length gain, times atmospheric extinction, times the THEMIS lens falloff measured by Harris et al. (2008). It evens out airglow and diffuse aurora toward the horizon. It is not right for a discrete arc, which is not a uniform layer.";
       const LIGHT_TIP = "Each camera's dark sky, moonlight and town lights are taken out. What is left is drawn as light on the globe. Some aurora that stands still can go with them. The whole pictures show it. More under About the data.";
       const SKIP_TIP = "While the timeline plays, cameras UCalgary's classifier calls cloudy are not fetched, so clear cameras get the requests. At rest every camera is drawn.";
-      const OVAL_TIP = "A model. The statistical auroral oval of Starkov (1994): its poleward and equatorward edges, from the coefficients in Sigernes et al. (2011). It is placed on IGRF-14's dipole, which stands in for corrected geomagnetic coordinates. That is a few degrees off at auroral latitudes. Its size follows AL, the mean over the hour around the minute on show, or Kp where OMNI has no AL.";
+      const OVAL_TIP = "A model. The statistical auroral oval of Starkov (1994): its poleward and equatorward edges, and dashed the edge of the diffuse aurora, from the coefficients in Sigernes et al. (2011). It is placed on IGRF-14's dipole, which stands in for corrected geomagnetic coordinates. That is a few degrees off at auroral latitudes. Its size follows AL, the mean over the hour around the minute on show, or Kp where OMNI has no AL.";
       const aurora = `<section class="hs-card hs-aurora" data-for="aurora" data-key="aurora" aria-label="Aurora: the oval and the sky images">
         <p class="hs-h"><b>Aurora</b><span class="hv-seg hs-four" role="group" aria-label="What is drawn of the aurora">${AURORAS.map(k => `<button data-aurora="${k}" title="${AURORA_TIP[k]}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</span>` +
         `<button class="hs-min" type="button" data-min="auroraMin"></button></p>
         <div class="hs-body">
         <p class="ac-off">No oval and no sky images are drawn.</p>
-        <div class="ac-skyrow"><span class="ac-lbl">Sky</span><span class="hv-seg four" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ all: "All", white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span></div>
+        <div class="ac-skyrow"><span class="ac-lbl">Sky</span>${skySeg}</div>
         <p class="ac-oval" title="${OVAL_TIP}"><i class="ac-band"></i><span></span></p>
+        <p class="ac-dif" title="${OVAL_TIP}"><i></i><span>edge of the diffuse aurora</span></p>
         <div class="ac-obs">
         <p class="ac-scale"><span class="ac-k">sky</span><i class="ac-ramp"></i><span class="ac-scale-t"></span></p>
         <label class="hv-row" title="${CORRECT_TIP}"><input type="checkbox" data-view="skyCorrect"><span>Correct brightness for viewing angle</span></label>
@@ -4674,7 +4851,7 @@
         <div class="ac-st">
         <p class="ac-sub">All-sky imagers</p>
         <p class="ac-marks"><span><i class="ac-mk on"></i>image shown</span><span><i class="ac-mk off"></i>no image shown</span></p>
-        <p class="ac-nets"></p>
+        <p class="ac-nets"></p>${scene.ground ? GroundCard.skyHtml() : ""}
         <p class="ac-cap ac-status"></p>
         <p class="ac-cap ac-feet"></p>
         <p class="ac-hint"></p>
@@ -4692,8 +4869,7 @@
         </div>
         <p class="hv-cme-status"></p>
         <p class="hv-cme-src">Catalog: <a href="https://ccmc.gsfc.nasa.gov/tools/DONKI/" target="_blank" rel="noopener">DONKI, at NASA CCMC</a></p>
-        <select class="hv-cme-pick" aria-label="Details for a CME"></select>
-        <div class="hv-cme-detail" hidden></div>
+        <ol class="cme-list" aria-label="The CMEs drawn, by their numbers on the view" hidden></ol>
         <details class="hv-more"><summary>More</summary>
         <div class="hv-cme-sun"><p class="hv-sub">Carry fronts by</p>
         <div class="hv-seg two" role="group" aria-label="How the fronts are carried"><button data-cmemode="drag">Drag model</button><button data-cmemode="constantSpeed">Constant speed</button></div>
@@ -4717,7 +4893,7 @@
         <details class="hv-more"><summary>More</summary>
         <label class="hv-row"><input type="checkbox" data-view="coronaFollow"><span>Follow the time bar while it plays<small>${CORONA_FOLLOW}</small></span></label>
         <p class="hv-sub">What the discs are</p><p>${CORONA_ABOUT}</p></details>
-        </div></section>` : "") + aurora;
+        </div></section>` : "") + (scene.ground ? GroundCard.html : "") + aurora;
       host.appendChild(side);
       side.addEventListener("pointerdown", (e) => e.stopPropagation());
     }
@@ -4727,7 +4903,7 @@
     // and the key at the foot of the panel names the two. A layer that is neither (a marker, a blend) has no mark.
     {
       const mark = (k) => `<i class="hv-k k-${k}" title="${k === "data" ? "Archive data" : "A model"}"></i>`;
-      const HEADS = { "Missions": "data", "Field lines": "model", "Boundaries": "model", "Radiation belts": "model" };
+      const HEADS = { "Missions": "data", "Sky images": "data", "Magnetometers": "data", "Field lines": "model", "Boundaries": "model", "Radiation belts": "model" };
       const ROWS = { lines: "model", ref: "model", mp: "model", bs: "model", hpModel: "model", bodies: "data",
                      jBounds: "model", jSheet: "model", jTorus: "model", jTubes: "model", jOvals: "model", jLines: "model",
                      mBS: "model", mMPB: "model", mMaven: "data", mMoons: "data", hgMP: "model", hgBS: "model", hgEq: "model", hgOrb: "data" };
@@ -4738,15 +4914,20 @@
     // Jupiter or Interstellar view's own layers (every group was listed on every view, and the panel ran off the screen).
     let group = "earth", rungNow = "mag";
     const groupOf = (r) => (r === "jupiter" || r === "interstellar" || r === "mars" || r === "mercury" ? r : r === "sun" ? "none" : "earth");
-    let tucked = false, tuckedOn = null, opened = false;
-    // (the Aurora card starts folded to its title where the window is too narrow for the globe and the card side by side; once opened, it stays)
+    // tucked: the cards are folded to their titles; shown: the ones opened since, each by its own +
+    let tucked = false, tuckedOn = null, shown = new Set();
+    const shownOnLEO = new Set();
+    const openCard = (key) => { if (tucked) shown.add(key); st[`${key}Min`] = false; };
+    const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo", ground: r === "leo" && !!scene.ground });
+    // (the Aurora card starts folded to its title where the window is too narrow for the globe and the card side by side; once opened, it stays.
+    // On a tablet and a phone the other views' cards start folded too: open, they cover the figure)
     const NARROW = 1100;
     const showGroup = (r) => {
-      if (tuckedOn !== r) { tucked = r === "leo" && !opened && host.clientWidth > 0 && host.clientWidth < NARROW; tuckedOn = r; }
+      if (tuckedOn !== r) { tucked = host.clientWidth > 0 && (r === "leo" ? !!window.NOW_GLOBE || host.clientWidth < NARROW : host.clientWidth < 900 || host.clientHeight < 480); tuckedOn = r; shown = r === "leo" ? shownOnLEO : new Set(); }
       group = groupOf(r); rungNow = r;
       let any = false;
       // the LEO view also lists its sky images, under the Earth views' groups; the Sun and L1 views list the CMEs
-      const cards = { cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo" };
+      const cards = cardsOf(r);
       each(".hv-grp", g => { g.hidden = !(g.dataset.for === group || (g.dataset.for === "leo" && r === "leo") || (g.dataset.for === "sunside" && (cards.cme || cards.corona))); any = any || !g.hidden; });
       each(".hs-card", c => { c.hidden = !cards[c.dataset.for]; });
       // the LEO view draws the footpoints and the oval only: the reference lines, boundaries and belts are not listed there
@@ -4761,11 +4942,24 @@
       box.querySelector(".hv-miss").classList.toggle("solo", !any);     // the Sun view: the Missions list alone, no rule under it
     };
     window.addEventListener("hso-rung", (e) => { showGroup(e.detail); sync(); });
+    // zooming through to another view (js/zoomview.js): the cards it does not have close at once, and its own open once it stands still
+    window.addEventListener("hso-pass", (e) => { const keep = cardsOf(e.detail); each(".hs-card", c => { if (!keep[c.dataset.for]) c.hidden = true; }); });
     // Only the missions the view on screen draws at its moment are listed (user request, 2026-11-27): the list follows
     // the date (no Geotail after 2022) and the view (no Parker on the Magnetosphere view). The view says which, each time
     // the set changes ("hso-missions"); a mission that is off is still drawn-but-hidden, so it stays listed to turn back on.
     let present = scene.missionsInView;
     const inView = () => (present ? OFFERED.filter(k => present.includes(k)) : []);
+    // the closed View button, as Helios's: a dot in its color for each thing drawn, their names in the tooltip
+    const viewDots = () => {
+      const r = rungNow, hid = hiddenOf(st.hidden), sum = hiddenSummary(inView().filter(k => hid.includes(k)).length);
+      const drawn = [sum && [sum, "#919199"],
+        (r === "sun" || r === "l1") && st.cme && window.CME && ["CMEs (DONKI)", "#ffffff"],
+        r === "sun" && st.corona && window.CORONA && ["coronagraphs", "#8fb7ff"],
+        group === "earth" && st.model !== "off" && (st.lines || st.ref) && [`${st.model === "t89" ? "T89" : "IGRF"} lines`, "#8fd3ff"],
+        r === "mag" && st.belts !== "off" && [st.belts === "electron" ? "e⁻ > 1 MeV" : "p⁺ > 10 MeV", st.belts === "electron" ? "#9be15d" : "#8faeff"]].filter(Boolean);
+      box.querySelector(".hv-dots").innerHTML = drawn.map(([, c]) => `<i style="--c:${c}"></i>`).join("");
+      btn.title = `What the view draws: missions, field lines and boundaries${drawn.length ? `\nDrawn: ${drawn.map(([n]) => n).join(" · ")}` : ""}`;
+    };
     let listKey = null;
     const renderMissions = () => {
       const key = present ? inView().join(",") : "?";        // "?": not yet known (before the view's first frame)
@@ -4779,37 +4973,83 @@
       box.querySelector(".hv-miss .hv-note").hidden = !groups.length;
     };
     window.addEventListener("hso-missions", (e) => { present = e.detail; renderMissions(); sync(); });
-    // The CMEs group's status line and one CME's details, picked from a menu in the figure's label order (Helios's
-    // CMECard). DONKI's words (instrument names, source regions) are set as text, never as markup.
+    // The CMEs group's status line and its list: one row a front, with the number it has on the Sun view, then one row a
+    // predicted arrival, with its letter there. A row picked (or its mark on the view) opens that CME's details under it
+    // and lights it in both; a second click closes them. DONKI's words (instrument names, source regions) are set as text,
+    // never as markup.
+    const mk = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt !== undefined) n.textContent = txt; return n; };
+    const cmeDetail = (f) => {                              // one CME's fit, its WSA–Enlil runs and its page in DONKI
+      const d = mk("div", "hv-cme-detail"), a = mk("p", "", f.detail);
+      d.append(a);
+      if (f.enlil.length) d.append(mk("p", "runs", f.enlil.join("\n")));
+      if (f.link) {
+        const p = mk("p", "hv-cme-link"), l = mk("a", "", "This CME in DONKI");
+        l.href = f.link; l.target = "_blank"; l.rel = "noopener"; p.append(l); d.append(p);
+      }
+      return d;
+    };
+    const cmeRow = (no, color, id, title, line, open) => {
+      const li = mk("li"), b = mk("button", "cme-row"), i = mk("i", "", no);
+      b.type = "button"; b.dataset.cme = id; b.style.setProperty("--c", color); b.setAttribute("aria-expanded", String(open));
+      const t = mk("span", "cme-t"); t.append(mk("b", "", title)); if (line) t.append(mk("small", "", line.replace(/(\d)-(\d)/g, "$1\u2011$2").replace(/ ([±]) (\d+) h/g, " $1\u00a0$2\u00a0h")));   // no line break inside a date or a span
+      b.append(i, t); li.append(b);
+      return li;
+    };
+    let cmeShownKey = "";
     const renderCME = () => {
       const g = side && side.querySelector('[data-for="cme"]');
       if (!g || !scene.cmeInfo) return;
-      const info = scene.cmeInfo(), fr = st.cme ? info.fronts : [];
-      g.querySelector(".hv-cme-status").textContent = info.status;
-      const pick = g.querySelector(".hv-cme-pick"), det = g.querySelector(".hv-cme-detail");
-      const k = fr.map(f => f.id + "|" + f.title).join("\n");
-      if (pick.dataset.k !== k) {
-        pick.dataset.k = k;
-        pick.replaceChildren(...[["", `Details for a CME (${fr.length})`], ...fr.map(f => [f.id, f.title])].map(([v, t]) => { const op = document.createElement("option"); op.value = v; op.textContent = t; return op; }));
-      }
+      const info = scene.cmeInfo(), fr = st.cme ? info.fronts : [], ar = st.cme ? info.arrivals : [], list = g.querySelector(".cme-list");
       const f = fr.find(x => x.id === st.cmePick);
-      pick.value = f ? f.id : "";
-      pick.hidden = !fr.length;
-      det.hidden = !f;
-      if (f) {
-        const a = document.createElement("p");
-        a.textContent = f.detail; a.style.color = f.aim === "away" ? "#aeaeb6" : f.color;
-        const parts = [a];
-        if (f.enlil.length) { const b = document.createElement("p"); b.className = "runs"; b.textContent = f.enlil.join("\n"); parts.push(b); }
-        if (f.link) {                                       // the CME's own page in DONKI
-          const p = document.createElement("p"), l = document.createElement("a");
-          p.className = "hv-cme-link"; l.href = f.link; l.target = "_blank"; l.rel = "noopener"; l.textContent = "This CME in DONKI";
-          p.append(l); parts.push(p);
-        }
-        det.replaceChildren(...parts);
-      }
+      if (scene.cmeSelect) scene.cmeSelect(f ? f.id : "");
+      g.querySelector(".hv-cme-status").textContent = info.status;
+      list.hidden = !fr.length;
+      const key = JSON.stringify([fr.map(x => [x.id, x.no, x.lines, x.color]), ar, f && [f.id, f.detail, f.enlil]]);
+      if (key === cmeShownKey) return;
+      cmeShownKey = key;
+      const at = list.scrollTop, had = list.contains(document.activeElement) ? [document.activeElement.dataset.cme, document.activeElement.dataset.at || ""] : null;
+      const rows = fr.map(x => { const li = cmeRow(x.no, x.color, x.id, x.lines[0].replace(/^CME /, ""), x.lines[1], x === f); if (x === f) li.append(cmeDetail(x)); return li; });
+      if (ar.length) rows.push(mk("li", "cme-sub", "Arrivals at other spacecraft (WSA–Enlil)"), ...ar.map(a => { const li = cmeRow(a.no, a.color, a.id, a.place, a.line.replace(/^WSA–Enlil: /, ""), !!f && f.id === a.id); li.firstChild.dataset.at = a.place; li.firstChild.removeAttribute("aria-expanded"); return li; }));
+      list.replaceChildren(...rows);
+      fitList();
+      list.scrollTop = at;
+      if (had) { const b = [...list.querySelectorAll(".cme-row")].find(b => b.dataset.cme === had[0] && (b.dataset.at || "") === had[1]); if (b) b.focus({ preventScroll: true }); }
     };
     window.addEventListener("hso-cme", renderCME);
+    /** The list of CMEs takes the height its column leaves free, so fewer rows are out of sight; on a phone it keeps the
+     *  style sheet's, and the view stays in sight. */
+    const fitList = () => {
+      const l = side && side.querySelector(".cme-list");
+      if (!l) return;
+      const at = l.scrollTop;
+      l.style.maxHeight = "";
+      if (l.offsetHeight && window.innerWidth >= 700 && l.scrollHeight > l.clientHeight) {
+        const least = l.offsetHeight;
+        l.style.maxHeight = "none";
+        l.style.maxHeight = `${Math.max(least, l.offsetHeight - Math.max(0, side.scrollHeight - side.clientHeight))}px`;
+      }
+      l.scrollTop = at;
+    };
+    window.addEventListener("resize", fitList);
+    /** Picks a CME, or lets go of the one picked; its row, with its details, comes into sight in the list. */
+    const pickCME = (id, show) => {
+      st.cmePick = st.cmePick === id ? "" : id;
+      if (show && st.cmePick) openCard("cme");
+      sync();
+      const row = st.cmePick && [...side.querySelectorAll(".cme-row")].find(b => b.dataset.cme === id && !b.dataset.at), list = side.querySelector(".cme-list");
+      if (!row) return;
+      const li = row.parentElement, top = li.offsetTop;
+      if (show || top < list.scrollTop || top + li.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = Math.max(0, top - 4);
+    };
+    window.addEventListener("hso-cme-pick", (e) => { if (side && scene.rung === "sun") pickCME(e.detail, true); });
+    // the CME under the pointer, on the view or in the list, is lit in both
+    const lightCME = (id) => { if (side) side.querySelectorAll(".cme-row").forEach(b => b.classList.toggle("lit", !!id && b.dataset.cme === id)); };
+    window.addEventListener("hso-cme-over", (e) => lightCME(e.detail));
+    if (side) {
+      const over = (e) => { const b = e.target.closest(".cme-row"), id = b ? b.dataset.cme : ""; if (scene.cmeLook) scene.cmeLook(id); lightCME(id); };
+      side.addEventListener("pointerover", over); side.addEventListener("pointerleave", () => { if (scene.cmeLook) scene.cmeLook(""); lightCME(""); });
+      side.addEventListener("focusin", over);
+    }
     // The Coronagraphs group's lines: one per coronagraph, set as text.
     const renderCorona = () => {
       const g = side && side.querySelector('[data-for="corona"]');
@@ -4824,11 +5064,11 @@
     const ACK_FOR = { all: ["themis", "trexRGB", "smile"], white: ["themis"], color: ["trexRGB", "smile"], red: ["rego"] };
     const UC_FOR = { all: "Frames, montages and skymaps: University of Calgary (data.phys.ucalgary.ca).", white: "Frames, montages and skymaps: University of Calgary (data.phys.ucalgary.ca).", color: "Montages and skymaps: University of Calgary (data.phys.ucalgary.ca).",
                      red: "Frames, montages, skymaps and calibration: University of Calgary (data.phys.ucalgary.ca)." };
-    /** The LEO view's cards go on below the edge of their column: its last lines fade. */
-    const moreBelow = () => { if (side) side.classList.toggle("goes-on", rungNow === "leo" && !side.hidden && side.scrollHeight - side.clientHeight - side.scrollTop > 6); };
+    /** The cards go on below the edge of their column: its last lines fade. */
+    const moreBelow = () => { if (side) side.classList.toggle("goes-on", !side.hidden && side.scrollHeight - side.clientHeight - side.scrollTop > 6); };
     if (side) {
       side.addEventListener("scroll", moreBelow, { passive: true });
-      side.addEventListener("toggle", moreBelow, true);
+      side.addEventListener("toggle", () => { fitList(); moreBelow(); }, true);
       if (window.ResizeObserver) { const ro = new ResizeObserver(moreBelow); ro.observe(side); side.querySelectorAll(".hs-card").forEach(c => ro.observe(c)); }
     }
     const renderAurora = () => {
@@ -4842,6 +5082,7 @@
       g.querySelector(".ac-obs").hidden = !obs;
       g.querySelector(".ac-oval").hidden = !oval;
       g.querySelector(".ac-oval span").textContent = info ? info.oval : "Starkov 1994";
+      g.querySelector(".ac-dif").hidden = !(oval && info && info.diffuse);
       g.querySelector(".ac-scale").hidden = !(sky && sky.scale);
       g.querySelector(".ac-scale-t").textContent = sky && sky.scale ? sky.scale : "";
       const ramp = g.querySelector(".ac-ramp");
@@ -4857,11 +5098,12 @@
       // (before December 2005 no camera was running: no key, no hint and no switches for what is not there)
       nets.hidden = g.querySelector(".ac-marks").hidden = !!info && !list.length;
       g.querySelectorAll(".ac-obs .hv-row").forEach(el => { el.hidden = !!info && !list.length; });
+      if (scene.ground) GroundCard.renderSky(g, info && info.air, !info || !!list.length);
       put(".ac-status", info && info.status);
       put(".ac-feet", info && info.feet);
       put(".ac-hint", info && list.length ? info.hint : "");
       // every station of the day as a button: the marks on the globe can be reached with a pointer only
-      const all = g.querySelector(".ac-list"), sts = (info && info.stations) || [], sk = sts.map(s => `${s.code}${s.on ? 1 : 0}`).join(",");
+      const all = g.querySelector(".ac-list"), sts = (info && info.stations) || [], sk = sts.map(s => `${s.code}${s.on ? 1 : 0}${s.sky || ""}`).join(",");
       all.hidden = !sts.length;
       if (all.dataset.k !== sk) {
         const had = all.contains(document.activeElement) ? document.activeElement.dataset.station : null;
@@ -4869,7 +5111,7 @@
         all.querySelector("summary").textContent = `The day's ${sts.length} station${sts.length === 1 ? "" : "s"}`;
         all.querySelector("div").replaceChildren(...sts.map(s => {
           const b = document.createElement("button"), i = document.createElement("i");
-          b.type = "button"; b.dataset.station = s.code; b.className = s.on ? "on" : ""; b.title = `${s.name}. Opens its keogram.`; b.setAttribute("aria-label", `${s.name}, ${s.code.toUpperCase()}: ${s.on ? info.marks[0] : info.marks[1]}. Opens its keogram.`);
+          b.type = "button"; b.dataset.station = s.code; b.className = s.on ? "on" : ""; b.title = `${s.name}. Opens its keogram.`; b.setAttribute("aria-label", `${s.name}, ${s.code.toUpperCase()}: ${s.on ? info.marks[0] : info.marks[1]}.${s.sky ? ` Sky: ${s.sky}.` : ""} Opens its keogram.`);
           i.className = "ac-dot"; i.style.setProperty("--c", s.color); b.append(i, s.code.toUpperCase()); return b;
         }));
         if (had) { const b = all.querySelector(`[data-station="${had}"]`); if (b) b.focus(); }
@@ -4885,16 +5127,13 @@
       moreBelow();
     };
     window.addEventListener("hso-aurora", renderAurora);
+    // GROUND: the Ground card's lines (js/ground-card.js), told by the view as it draws
+    const renderGround = () => { const g = side && side.querySelector('[data-for="ground"]'); if (g && scene.ground) { GroundCard.render(g, scene.groundInfo(), { on: st.ground === "mag", arrows: st.arrows }); moreBelow(); }
+      // (at the present the card is not shown on a phone or in a window as small: View has its switch there, and says what the card says of the data)
+      const cap = box.querySelector(".hv-mag-cap"); if (cap && g) cap.textContent = g.querySelector(st.ground === "mag" ? ".gc-credit" : ".hs-off").textContent; };
+    window.addEventListener("hso-ground", renderGround);
     // a click on the Sun, on the Sun view: the coronagraph discs on and the view turned to them (the button below)
     window.addEventListener("hso-sun-click", () => { if (scene.rung !== "sun") return; st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); });
-    // the field model's line; again when the present's Kp changes (hso-now.js)
-    const modelCap = () => {
-      box.querySelector(".hv-cap").textContent = st.model === "off" ? "Nothing is traced."
-        : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes."
-        : `IGRF-14 with T89 (Tsyganenko 1989) ${scene.kpTime === null ? (scene.kpAssumed ? `at an assumed Kp ${scene.kp.toFixed(1)}. NOAA has no current one.` : `at the moment's Kp, ${scene.kp.toFixed(1)}.`)
-          : scene.kpAssumed ? `at an assumed Kp of ${scene.kp.toFixed(1)}. ${scene.kpWhy}` : `for Kp ${scene.kp.toFixed(1)} at ${scene.kpTime}.`}`;
-    };
-    for (const e of ["hso-kp", "hso-fleet"]) window.addEventListener(e, modelCap);   // ("hso-fleet": also when the Kp of a past moment did not come)
     let sentHidden = null;
     const sync = () => {
       scene.setFieldModel(st.model);
@@ -4904,8 +5143,6 @@
       each("[data-mission]", c => { c.checked = !hid.includes(c.dataset.mission); });
       const here = inView(), sum = hiddenSummary(here.filter(k => hid.includes(k)).length);   // this view's, as listed
       box.querySelector(".hv-ms").textContent = present && !here.length ? "none in this view" : sum || "all shown";
-      box.querySelector(".hv-hid").textContent = sum;
-      btn.title = `What the view draws: missions, field lines and boundaries${sum ? ` · ${sum}` : ""}`;
       box.querySelector(".hv-ml").hidden = !st.mOpen;
       box.querySelector(".hv-mh").setAttribute("aria-expanded", String(st.mOpen));
       for (const k of FLAGS) scene.setView(k, st[k]);
@@ -4919,6 +5156,9 @@
       scene.setView("oval", st.aurora === "oval" || st.aurora === "both");
       scene.setView("auroraCard", !!side);
       each("[data-aurora]", b => b.setAttribute("aria-pressed", String(b.dataset.aurora === st.aurora)));
+      if (scene.ground) { scene.setGround(st.ground === "mag", st.arrows); scene.setAirSky(st.skyReports); }   // GROUND
+      each("[data-ground]", b => b.setAttribute("aria-pressed", String(b.dataset.ground === st.ground)));
+      each("[data-arrows]", b => b.setAttribute("aria-pressed", String(b.dataset.arrows === st.arrows)));
       scene.setView("cmeMode", st.cmeMode);
       each("[data-cmemode]", b => b.setAttribute("aria-pressed", String(b.dataset.cmemode === st.cmeMode)));
       each(".hv-cme-cap", el => { el.textContent = CME_MODE_CAP[st.cmeMode]; });
@@ -4927,37 +5167,57 @@
       each("[data-flip]", b => b.setAttribute("aria-pressed", String(!!st[b.dataset.flip])));
       each(".hs-card", c => {
         // (the Aurora card is never "off": with Off it keeps the stations' key, which the view still draws)
-        const on = c.dataset.key === "aurora" || !!st[c.dataset.key], min = tucked || !!st[`${c.dataset.key}Min`], m = c.querySelector(".hs-min");
+        const on = c.dataset.key === "aurora" || (c.dataset.key === "ground" ? st.ground !== "off" : !!st[c.dataset.key]), min = tucked ? !shown.has(c.dataset.key) : !!st[`${c.dataset.key}Min`], m = c.querySelector(".hs-min");
         c.classList.toggle("off", !on); c.classList.toggle("min", min);
         m.textContent = min ? "+" : "−"; m.title = min ? "Show" : "Minimize"; m.setAttribute("aria-label", `${min ? "Show" : "Minimize"} this panel`);
       });
       renderCME();
       renderCorona();
       renderAurora();
-      each("[data-sky]", b => b.setAttribute("aria-pressed", String(b.dataset.sky === st.sky)));
+      renderGround();
+      each("[data-sky]", b => b.setAttribute("aria-pressed", String(b.dataset.sky === st.sky && (st.aurora === "observed" || st.aurora === "both"))));
       each("[data-model]", b => b.setAttribute("aria-pressed", String(b.dataset.model === st.model)));
       each("[data-view]", c => { c.checked = st[c.dataset.view]; if (c.dataset.view === "lines" || c.dataset.view === "ref") c.disabled = st.model === "off"; });
-      box.querySelector(".hv-badge").textContent = group !== "earth" ? "" : st.model === "off" ? "no field lines" : `${st.model === "t89" ? "T89" : "IGRF"} lines`;
+      viewDots();
       modelCap();
       box.querySelector(".hv-key").hidden = st.model === "off";
       try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* this visit only */ }
     };
+    /** What the lines are traced through, and at which Kp: a past moment's own, with its time; the present's changes, and is said with whose it is (js/hsoview.js). */
+    const modelCap = () => {
+      const kp = scene.kp.toFixed(1), words = scene.kpWords, said = scene.kpSaid, el = box.querySelector(".hv-cap");
+      const at = scene.kpTime !== null ? (scene.kpAssumed ? `at an assumed Kp of ${kp}. ${scene.kpWhy}` : `for Kp ${kp} at ${scene.kpTime}.`)
+        : !said ? `at the moment's Kp, ${kp}.` : /^assumed/.test(words) ? `at an ${words}. ${said}` : `at ${words.replace(/^forecast /, "")}. That is ${said}.`;
+      const t = st.model === "off" ? "Nothing is traced." : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes." : `IGRF-14 with T89 (Tsyganenko 1989) ${at}`;
+      if (el.textContent !== t) el.textContent = t;
+    };
+    for (const e of ["hso-kp", "hso-fleet"]) window.addEventListener(e, modelCap);   // ("hso-fleet": also when the Kp of a past moment did not come)
     btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); });
+    // a finger on the scene closes the panel, which covers most of it on a phone; with a mouse it stays open beside what it changes
+    window.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !panel.hidden && !box.contains(e.target)) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } }, true);
     // a click on the Sun folds both cards to their titles where its Coronagraphs window would cover them (not saved: a
     // card's + opens it again, and so does leaving the view)
-    window.addEventListener("hso-side-tuck", () => { if (side && !side.hidden && !tucked) { tucked = true; sync(); } });
-    const SIDE_ON = ["cme", "cmeEarthOnly", "corona"], SIDE_FLIP = ["coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch"], SIDE_MIN = ["cmeMin", "coronaMin", "auroraMin"];
+    window.addEventListener("hso-side-tuck", () => { if (side && !side.hidden) { tucked = true; shown.clear(); sync(); } });
+    const SIDE_ON = ["cme", "cmeEarthOnly", "corona"], SIDE_FLIP = ["coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch"], SIDE_MIN = ["cmeMin", "coronaMin", "auroraMin", "groundMin"];
     const onClick = (e) => {
       const on = e.target.closest("[data-on]"); if (on && SIDE_ON.includes(on.dataset.on)) { st[on.dataset.on] = on.dataset.val === "1"; sync(); }
       const au = e.target.closest("[data-aurora]"); if (au && AURORAS.includes(au.dataset.aurora)) { st.aurora = au.dataset.aurora; sync(); }
+      const gr = e.target.closest("[data-ground]"); if (gr) { st.ground = gr.dataset.ground; sync(); }              // GROUND
+      const ar = e.target.closest("[data-arrows]"); if (ar) { st.arrows = ar.dataset.arrows; sync(); }
+      const mt = e.target.closest("[data-magnet]"); if (mt) scene.openMagnetometer(mt.dataset.magnet);
       const fl = e.target.closest("[data-flip]"); if (fl && SIDE_FLIP.includes(fl.dataset.flip)) { st[fl.dataset.flip] = !st[fl.dataset.flip]; sync(); }
       const mn = e.target.closest("[data-min]");
-      if (mn && SIDE_MIN.includes(mn.dataset.min)) { if (tucked) { tucked = false; if (tuckedOn === "leo") opened = true; st[mn.dataset.min] = false; } else st[mn.dataset.min] = !st[mn.dataset.min]; sync(); }
+      if (mn && SIDE_MIN.includes(mn.dataset.min)) {
+        const k = mn.dataset.min, key = k.slice(0, -3);
+        if (tucked ? !shown.has(key) : st[k]) openCard(key); else { shown.delete(key); st[k] = true; }
+        sync();
+      }
+      const cr = e.target.closest(".cme-row"); if (cr) pickCME(cr.dataset.cme, false);
       const sn = e.target.closest("[data-station]"); if (sn && scene.openStation) scene.openStation(sn.dataset.station);
       if (e.target.closest("[data-corona-window]")) window.dispatchEvent(new CustomEvent("hso-open", { detail: "corona" }));
       const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
-      const sk = e.target.closest("[data-sky]"); if (sk && SKIES.includes(sk.dataset.sky)) { st.sky = sk.dataset.sky; sync(); }
+      const sk = e.target.closest("[data-sky]"); if (sk && SKIES.includes(sk.dataset.sky)) { st.sky = sk.dataset.sky; st.aurora = st.aurora === "oval" || st.aurora === "both" ? "both" : "observed"; sync(); }   // (picked in View with the images off: they come on)
       const cm = e.target.closest("[data-cmemode]"); if (cm && CME_MODES.includes(cm.dataset.cmemode)) { st.cmeMode = cm.dataset.cmemode; sync(); }
       if (e.target.closest(".hv-mh")) { st.mOpen = !st.mOpen; sync(); }
       if (e.target.closest("[data-corona-frame]")) { st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); }
@@ -4974,7 +5234,7 @@
     if (side) side.addEventListener("click", onClick);
     const onChange = (e) => {
       const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); }
-      const pk = e.target.closest(".hv-cme-pick"); if (pk) { st.cmePick = pk.value; sync(); }
+
       const m = e.target.closest("[data-mission]");
       if (m) {
         const hid = new Set(hiddenOf(st.hidden));
@@ -5113,64 +5373,112 @@
     const wins = [];
     let z = 10, scrubbed = false;
     // ?t=now (hso-now.js): the view follows the clock; the time bar's button goes back to the present
+    /** The moment a data window opened now is held at: the one shown, where the time bar was moved to it; null: the page's own (also where the
+     *  present's strip of time stands outside the hours the windows load). */
+    const pinAt = (t) => (scrubbed && t >= ev.span[0] && t <= ev.span[1] ? t : null);
     const NOWM = LIVE && !!SRC.now, home = () => (NOWM ? clamp(SRC.nowT(), ev.span[0], ev.span[1]) : ev.crossing);
 
+    // GROUND: where the key of the magnetometers' arrows stands, px: [from the left, its foot above the view's]. Beside the Now panel where that reaches down to
+    // it, and above the cards at the right where they leave no room beside them, as on a phone; none (null) where they reach too far up for that.
+    let keyAt = -1e9, keyPlace = [12, 84];
+    const keyWhere = () => {
+      const t = performance.now();
+      if (t - keyAt < 300) return keyPlace;
+      keyAt = t;
+      const h = body.getBoundingClientRect(), box = (q) => { const e = $(q, body), r = e && e.getBoundingClientRect(); return r && r.width ? r : null; }, now = NOWM ? box(".now-panel") : null, cards = box(".hso-side");
+      const x = now && now.bottom > h.bottom - 150 ? now.right - h.left + 10 : 12;
+      keyPlace = !cards || cards.left - h.left > x + 180 || cards.top > h.bottom - 84 ? [x, 84] : cards.top - h.top > 280 ? [x, h.bottom - cards.top + 8] : null;
+      return keyPlace;
+    };
     // the view, and its time bar
     const scene = window.HSOView({
       root: body, S, stars, orbit: D.ctx.orbit, omni: D.ctx.omni, clock, stamp: (t) => `${clock(t).slice(0, 5)} UTC`, ...viewOpts(),
-      ...liveClicks((k) => open(k, scrubbed ? scene.time : null), body, () => scene, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } }),
-      onMMS: (n, t) => open(n, scrubbed ? t : null),
+      ...(APP && LIVE ? { ground: { span: () => [T0 + ev.span[0] * 1000, T0 + ev.span[1] * 1000], key: keyWhere } } : {}),        // GROUND: js/ground.js and js/airsky.js
+      ...liveClicks((k) => open(k, pinAt(scene.time)), body, () => scene, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } }),
+      onMMS: (n, t) => open(n, pinAt(t)),
       onOther: (name, t) => {
         if (name === "Sun" && LIVE && window.CORONA) { sunClicked(t); return true; }
-        if (NOWM) { const k = representative(name); if (k && nowOK(k)) open(k, scrubbed ? t : null); else nowNote(name); return true; }
+        if (NOWM) { const k = representative(name); if (k && nowOK(k)) open(k, pinAt(t)); else nowNote(name); return true; }
         const key = representative(name);
         // live: a craft that is drawn but has no window here says so; the view's own fallback names the old demo's three craft
         if (!key && LIVE) { scene.say(`${name}'s data window is in the Helios app. Helios Live draws its position and orbit only, for now.`); return true; }
         if (!key) return false;
-        open(key, scrubbed ? t : null);
+        open(key, pinAt(t));
         if (!LIVE && name !== CRAFT[key].name && key !== "sdo") scene.say(`${name}'s data are in Helios; the demo opens ${CRAFT[key].name}, its ${key === "tha" ? "THEMIS" : "Cluster"} example.`);
         return true;
       },
     });
     if (APP) viewOptions(body, scene);
     const tb = $(".hso-time", root), slider = $(".ht-slider", tb), stampEl = $(".ht-stamp", tb), playBtn = $(".ht-play", tb), speedBtn = $(".ht-speed", tb);
-    slider.min = ev.span[0]; slider.max = ev.span[1];
+    // The bar holds two hours either side of the moment. The present's strip of time runs further (js/now-globe.js), and the other views keep the
+    // time it was left at: the bar then holds two hours either side of that, until the way back to the present.
+    let bar = null;
+    const barTo = (span) => { if (bar && bar[0] === span[0]) return; bar = span; slider.min = bar[0]; slider.max = bar[1]; };
+    barTo(ev.span);
+    const homeMark = $(".ht-home", tb) || document.createElement("i");   // the chosen moment on the slider (Helios's chevron)
     const setTime = (t, scrub) => {
       scrubbed = scrub;
       scene.setTime(t);
+      const half = (ev.span[1] - ev.span[0]) / 2;
+      if (t >= ev.span[0] && t <= ev.span[1]) barTo(ev.span); else if (t < bar[0] || t > bar[1]) barTo([t - half, t + half]);
       slider.value = t;
+      const at = (home() - bar[0]) / (bar[1] - bar[0]);
+      homeMark.style.setProperty("--at", at.toFixed(4)); homeMark.hidden = at < 0 || at > 1;
       const st = stamp(t), cut = st.lastIndexOf(" · ");
       stampEl.innerHTML = `<span class="d">${st.slice(0, cut + 3)}</span>${st.slice(cut + 3)}`;
+      const said = stampEl.textContent; if (slider.getAttribute("aria-valuetext") !== said) slider.setAttribute("aria-valuetext", said);
       for (const W of wins) if (W.onTime && !W.el.hidden) W.onTime(t, scrub);
+      if (NOWM) window.dispatchEvent(new CustomEvent("hso-time", { detail: { t, scrub } }));
     };
     let speed = 600, playing = null, speedPicked = false;
     // The LEO view plays at 60× until the reader picks a speed (2026-12-18): UCalgary's limit of 3 requests a second keeps
     // every camera's hourly montage supplied at 60×, and only about 16 cameras at 600× (LeoSky.playLimit). Other views keep 600×.
-    const setSpeed = (v) => { speed = v; speedBtn.textContent = `${speed}×`; if (playing && scene.setPlaying) scene.setPlaying(true, speed); };
+    const setSpeed = (v) => { speed = v; ($("span", speedBtn) || speedBtn).textContent = `${speed}×`; if (playing && scene.setPlaying) scene.setPlaying(true, speed); };
     const autoSpeed = () => { const want = scene.rung === "leo" ? 60 : 600; if (!speedPicked && speed !== want) setSpeed(want); };
     window.addEventListener("hso-rung", () => setTimeout(autoSpeed, 0));
     // the view is told too: while playing, the LEO sky draws montage tiles and fetches the next hour ahead
     const stop = () => { playing = null; playBtn.classList.remove("on"); playBtn.setAttribute("aria-label", "Play"); if (scene.setPlaying) scene.setPlaying(false); };
     slider.addEventListener("input", () => { stop(); setTime(+slider.value, true); });
+    // the arrow keys step a minute, or ten with Shift; Page Up and Page Down ten (a second at a time, four hours took 14,400 presses)
+    slider.addEventListener("keydown", (e) => {
+      const n = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10 }[e.key];
+      if (!n || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault(); stop();
+      setTime(clamp(Math.round(scene.time / 60 + n * (e.shiftKey && Math.abs(n) === 1 ? 10 : 1)) * 60, bar[0], bar[1]), true);
+    });
     playBtn.addEventListener("click", () => {
       if (playing) return stop();
       autoSpeed();
-      let t = scene.time >= ev.span[1] - 1 ? ev.span[0] : scene.time, last = performance.now();
+      let t = scene.time >= bar[1] - 1 ? bar[0] : scene.time, last = performance.now();
       const me = {};
       playing = me; playBtn.classList.add("on"); playBtn.setAttribute("aria-label", "Pause");
       if (scene.setPlaying) scene.setPlaying(true, speed);
       const step = (now) => {
         if (playing !== me) return;
-        t = Math.min(ev.span[1], t + speed * (now - last) / 1000); last = now;
+        // a frame's time can be from before the click, or before the last frame's: played, it ran the clock back
+        if (now <= last) { requestAnimationFrame(step); return; }
+        t = Math.min(bar[1], t + speed * (now - last) / 1000); last = now;
         setTime(t, true);
-        if (t >= ev.span[1]) return stop();
+        if (t >= bar[1]) return stop();
         requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     });
-    speedBtn.addEventListener("click", () => { speedPicked = true; setSpeed([10, 60, 600][([10, 60, 600].indexOf(speed) + 1) % 3]); });
+    // the speeds in a menu, as Helios's: the one that plays is checked
+    const rates = $(".ht-rate .hp-menu", tb) || document.createElement("span");
+    const ratesOpen = (on) => {
+      if (on) rates.innerHTML = [10, 60, 600].map(v => `<button type="button" role="menuitemradio" data-rate="${v}" aria-checked="${v === speed}">${v}×</button>`).join("");
+      rates.hidden = !on; speedBtn.setAttribute("aria-expanded", String(on));
+    };
+    speedBtn.addEventListener("click", () => ratesOpen(rates.hidden));
+    rates.addEventListener("click", (e) => { const b = e.target.closest("[data-rate]"); if (!b) return; speedPicked = true; setSpeed(+b.dataset.rate); ratesOpen(false); speedBtn.focus(); });
+    document.addEventListener("pointerdown", (e) => { if (!rates.hidden && !e.target.closest(".ht-rate")) ratesOpen(false); }, true);
+    tb.addEventListener("keydown", (e) => { if (e.key === "Escape" && !rates.hidden) { e.stopPropagation(); ratesOpen(false); speedBtn.focus(); } });
     $(".ht-event", tb).addEventListener("click", () => { stop(); setTime(home(), false); });
     setTime(home(), false);
+    // what of the address could not be followed, said once and together: the time here, the ground stations' codes below
+    const unread = [], tellUnread = (s) => { unread.push(s); scene.say(unread.join(" "), 9000); };
+    if (window.HSO_BADT) tellUnread("The time in the address could not be read. This is the default moment.");
     if (NOWM) {
       const evBtn = $(".ht-event", tb);
       evBtn.textContent = "NOW"; evBtn.title = "Back to the present, following the clock";
@@ -5300,7 +5608,7 @@
      *  framing"). A window already open stays where it is. */
     function sunClicked(t) {
       const [bw, bh] = bounds(), w = clamp(Math.round(bw * 0.3), 340, 540), h = Math.min(w + 104, bh - 16), top = clamp(Math.round((bh - h) / 2), 8, Math.max(8, bh - h - 8));
-      const pin = scrubbed ? t : null, has = (k, p) => wins.some(x => (x.n || x.want) === k && x.pinned === p);
+      const pin = pinAt(t), has = (k, p) => wins.some(x => (x.n || x.want) === k && x.pinned === p);
       const narrow = bw < 2 * w + 40;                        // a phone: the two cascade as any windows do
       // the Coronagraphs window clears the CME and coronagraph cards at the lower right: beside them where the view is
       // wide enough to leave the Sun in sight, else above them as far as it fits
@@ -5312,11 +5620,18 @@
       const cl = beside ? q.left - lr.left - w - 12 : Math.max(12, bw - w - 12);
       const ct = q && !beside ? clamp(Math.round(q.top - lr.top - h - 8), 8, top) : top;
       open("corona", null, has("corona", null) || narrow ? null : { l: cl, t: ct, w, h });
-      open("sdo", pin, has("sdo", pin) || narrow ? null : { l: 12, t: top, w, h });
+      const from = pastWords(bw);                            // (beside the present's words, where the two windows leave some of the figure free)
+      open("sdo", pin, has("sdo", pin) || narrow ? null : { l: from && from + w + 60 <= cl ? from : 12, t: top, w, h });
       window.dispatchEvent(new CustomEvent("hso-sun-click"));
     }
     // the Coronagraphs card's "Open as pictures"
     window.addEventListener("hso-open", (e) => { if (e.detail === "corona" && window.CORONA) open("corona"); });
+    /** Where the present's words at the left end: its panel, its sentence and its lines (js/now-globe.js). What lies across the foot of a phone does not
+     *  count. 0 without them. */
+    function pastWords(bw) {
+      const L = layer.getBoundingClientRect(), right = !NOWM ? [] : [...body.querySelectorAll(".now-panel, .ng-rows, .ng-top")].map(e => e.getBoundingClientRect()).filter(q => q.width && q.right - L.left < bw / 2).map(q => q.right - L.left);
+      return right.length ? Math.max(...right) + 10 : 0;
+    }
     function open(n, pinned = null, rect = null) {
       if (NOWM && !nowOK(n)) { nowNote(n); return null; }
       const same = wins.find(w => (w.n || w.want) === n && w.pinned === pinned);
@@ -5340,12 +5655,15 @@
       wins.push(W);
       syncURL();
       // where it opens: the app's cascade, inside the screen
-      const [bw, bh] = bounds(), k = (wins.length - 1) % 6;
+      const [bw, all] = bounds(), k = (wins.length - 1) % 6;
+      // (its foot stands over the time bar, so the play button and the slider stay in reach, where the screen has the room)
+      const tb = $(".hso-time", root), over = tb && tb.offsetHeight ? tb.getBoundingClientRect().top - layer.getBoundingClientRect().top : all;
+      const bh = LIVE && over >= 400 ? Math.min(all, over) : all;
       const w = Math.min(540, bw - 16), h = Math.min(n === "sdo" || n === "corona" ? w + 104 : MARS_WIN.has(n) ? w + 140 : 752, bh - 16);
       let l0 = 55 + 44 * k;
       if (NOWM) {                                            // real time: beside the Now panel, which floats above the windows
-        const np = $(".now-panel", body), q = np && np.getBoundingClientRect();
-        if (q && q.width) l0 = Math.max(l0, q.right - layer.getBoundingClientRect().left + 10 + 44 * k);
+        const from = pastWords(bw);
+        if (from) l0 = Math.max(l0, from + 44 * k);
       }
       place(W, rect || { l: clamp(l0, 8, bw - w - 8), t: clamp(Math.max(430 + 44 * k - h / 2 - 36, 8), 8, bh - h - 8), w, h });
       front(W);
@@ -5450,17 +5768,25 @@
     if (APP) {                                             // the screen its address describes: #rung=…, ?open=1,thd
       const RUNG = /rung=(leo|mag|moon|l1|sun|mercury|mars|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
       if (rg && rg[1] !== "mag") scene.setRung(rg[1]);
-      // what the picture shows near Earth, for a screen reader (app.html's own words are the magnetosphere's)
-      const picture = root.querySelector("canvas[aria-label]"), first = picture && picture.getAttribute("aria-label"),
-        near = "Helios's HSO view near Earth: the globe by day and night, the model aurora oval, the light in the ground cameras' pictures, and the spacecraft in low orbits";
-      const tell = () => { if (picture) picture.setAttribute("aria-label", scene.rung === "leo" ? near : first); };
+      else if (!rg && NOWM && window.NOW_GLOBE) scene.setRung("leo");        // the present opens on the globe (js/now-globe.js)
+      // what the picture shows, for a screen reader (app.html's own words are the magnetosphere's)
+      const picture = root.querySelector("canvas[aria-label]"), first = picture && picture.getAttribute("aria-label"), SHOWS = {
+        leo: "Helios's HSO view near Earth: the globe by day and night, the model aurora oval, the light in the ground cameras' pictures, and the spacecraft in low orbits",
+        moon: "Helios's HSO view out to the Moon: the Moon's orbit, the modeled magnetotail, and the spacecraft there",
+        l1: "Helios's HSO view out to L1: the solar wind monitors between the Sun and Earth",
+        sun: "Helios's HSO view of the inner solar system: the Sun, the planets and the missions among them",
+        mercury: "Helios's HSO view at Mercury: the planet, its modeled magnetosphere and the orbits there",
+        mars: "Helios's HSO view at Mars: the planet, its modeled boundaries and the spacecraft there",
+        jupiter: "Helios's HSO view at Jupiter: the planet, its modeled magnetosphere, the large moons and Juno",
+        interstellar: "Helios's HSO view of the outer heliosphere: the modeled boundaries, the Voyagers and New Horizons" };
+      const tell = () => { if (picture) picture.setAttribute("aria-label", SHOWS[scene.rung] || first); };
       window.addEventListener("hso-rung", tell); tell();
       // an address edited or pasted with another #rung= changes the view (it only changed on a full reload before)
       window.addEventListener("hashchange", () => { const h = RUNG.exec(location.hash); if (h && h[1] !== scene.rung) scene.setRung(h[1]); });
       for (const k of (new URLSearchParams(location.search).get("open") || "").split(",").filter(Boolean).slice(0, 6)) {
-        const key = /^\d$/.test(k) ? +k : k;
+        const key = keyOf(k);
         if (typeof key === "number" && D.m.event.noMMS) continue;   // before MMS: no MMS windows
-        if ((Object.hasOwn(CRAFT, key) && !CRAFT[key].noWindow) || (Object.hasOwn(PANELS, key) && window.CORONA)) open(key);
+        if (hasWindow(key)) open(key);
       }
       // ?keogram=<site>: a click on a keogram beyond the loaded timeline moved the page's time; its window opens again
       // (Helios keeps the window when it loads a track around that instant). Read once, then taken off the address.
@@ -5469,13 +5795,22 @@
       const kSite = LIVE && kq && (S.asi || []).find(x => x.code === kCode.toLowerCase());
       if (kq) { const u = new URL(location.href); u.searchParams.delete("keogram"); history.replaceState(history.state, "", u); }
       if (kSite) keogramPanel(body, scene, kSite, S, { span: ev.span, move: (t) => { stop(); setTime(t, true); } }, kCam);
+      else if (LIVE && kq && (S.asi || []).length) tellUnread(`There is no ground camera with the code ${codeSaid(kCode)} at this time.`);
+      // GROUND: ?magnetometer=CMO, the same for a magnetometer's window
+      const gq = (new URLSearchParams(location.search).get("magnetometer") || "").toUpperCase();
+      if (gq) { const u = new URL(location.href); u.searchParams.delete("magnetometer"); history.replaceState(history.state, "", u); }
+      if (gq && scene.ground && scene.ground.stationOf(gq) && !scene.ground.on) { const b = $('[data-ground="mag"]', root); if (b) b.click(); }   // (an address someone was given: the card is off)
+      if (gq && scene.ground && scene.ground.on && scene.ground.stationOf(gq)) magnetometerPanel(body, scene, gq, { span: ev.span, move: (t) => { stop(); setTime(t, true); } });
+      else if (gq && scene.ground && !scene.ground.stationOf(gq)) tellUnread(`There is no magnetometer with the code ${codeSaid(gq)}.`);
     }
     if (D.m.event.noMMS) {                                 // before MMS: no MMS to click or compare; the other missions answer
       const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none";
     }
     if (NOWM) { const cmp = $(".hso-compare", root); if (cmp) cmp.style.display = "none"; }   // no MMS windows in real time
-    // the drawn view: the Now panel (hso-now.js) reads it and steers its clock; of a past moment it is there for the checks (tools/)
-    if (LIVE && APP) window.HSO_STAGE = { scene, S, get scrubbed() { return scrubbed; }, home: () => { stop(); setTime(home(), false); } };
+    // the drawn view: at the present hso-now.js and now-globe.js read it and steer its clock; of a past moment it is there for the checks (tools/)
+    if (LIVE && APP) window.HSO_STAGE = { scene, S, stars, get scrubbed() { return scrubbed; }, home: () => { stop(); setTime(home(), false); },
+                                          setTime: (t) => { stop(); setTime(t, true); }, epoch: T0 };
+    if (window.StageWait) StageWait.leave(() => scene.earthDisc);  // the globe of the wait goes to the Earth's place
     root.classList.add("ready");
   }
 
@@ -5518,7 +5853,7 @@
                    epochMs: (t) => T0 + t * 1000, heliosphere: "assets/data/heliosphere.json?v=1", jupiter: "assets/data/jupiter.json?v=1",   // the Interstellar rung (js/heliosphere.js)
                    mars: "assets/data/mars.json?v=1", mavenTrack, mro: "assets/data/mro/", tianwen: "assets/data/tianwen1/", marsJson: SRC.json,   // the Mars rung (js/mars.js)
                    mercury: "assets/data/mercury.json?v=1", ...(SRC.amda ? { messengerTrack } : {}),       // the Mercury rung (js/mercury.js)
-                   ...(APP ? { onPreset: (k) => hashSet("view", k), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
+                   ...(APP ? { onPreset: (k) => hashSet("view", k), onPass: (k) => window.dispatchEvent(new CustomEvent("hso-pass", { detail: k })), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
                    feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=40" } } : {};
   }
   /** Live: a station's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel), following the view's time.
@@ -5526,7 +5861,7 @@
    *  time to that instant (?t=…), as Helios loads a track around it. */
   function keogramPanel(host, scene, site, S, time, picked) {
     if (!window.Keogram) return;
-    window.Keogram.open(host, site, {
+    const kw = window.Keogram.open(host, site, {
       picked,
       now: () => T0 + scene.time * 1000,
       span: time ? () => [T0 + time.span[0] * 1000, T0 + time.span[1] * 1000] : null,
@@ -5539,20 +5874,50 @@
       } : null,
       lists: S && S.keoLists, listsDay: S && S.asiDay,
     });
+    if (scene.ground && kw) window.GroundWindow.underKeogram(kw, site, { layer: scene.ground, now: () => T0 + scene.time * 1000, openRecord: scene.openMagnetometer });   // GROUND: the strip
+  }
+  /** GROUND, live: a magnetometer's record over the LEO view (js/ground-window.js), following the view's time as the keogram window does. */
+  function magnetometerPanel(host, scene, code, time) {
+    if (!window.GroundWindow || !scene.ground) return;
+    window.GroundWindow.open(host, code, {
+      layer: scene.ground, now: () => T0 + scene.time * 1000, span: () => [T0 + time.span[0] * 1000, T0 + time.span[1] * 1000],
+      scrub: time.move ? (ms) => time.move((ms - T0) / 1000) : null,
+      jump: time.move ? (ms) => {
+        const u = new URL(location.href);
+        u.searchParams.set("t", new Date(Math.round(ms / 1000) * 1000).toISOString().replace(/\.\d+Z$/, "Z"));
+        u.searchParams.set("magnetometer", code);
+        location.assign(u);
+      } : null,
+    });
   }
   /** The live view's extra handlers: Earth opens OMNI, an imager its keogram. */
   function liveClicks(openKey, host, getScene, S, time) {
-    return LIVE ? { onEarth: () => openKey("idx"), onStation: (site, t, net) => keogramPanel(host, getScene(), site, S, time, net) } : {};
+    return LIVE ? { onEarth: () => openKey("idx"), onStation: (site, t, net) => keogramPanel(host, getScene(), site, S, time, net),
+                    onMagnetometer: (code) => magnetometerPanel(host, getScene(), code, time) } : {};     // GROUND
   }
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const stamp = (t) => { const d = new Date(T0 + t * 1000); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()} · ${clock(t).slice(0, 5)} UTC`; };
 
   /** A window alone in its tab: the data window (?solo=<craft>) filling the page, or the HSO screen (?solo=hso). */
+  /** A code from the address, as it is said back to the reader: twelve characters of it at most. */
+  const codeSaid = (s) => `"${s.length > 12 ? `${s.slice(0, 12)}…` : s}"`;
+  const keyOf = (k) => (/^\d$/.test(k) ? +k : k);
+  /** Whether `?open=` opens a window for this name, and whether it has a page of its own (?solo=): the Sun's, the coronagraphs' and the Mars pictures'
+   *  fill the screen instead. */
+  const hasWindow = (key) => (Object.hasOwn(CRAFT, key) && !CRAFT[key].noWindow) || (Object.hasOwn(PANELS, key) && !!window.CORONA);
+  const hasPage = (key) => Object.hasOwn(CRAFT, key) && !CRAFT[key].noWindow && key !== "sdo" && !MARS_WIN.has(key);   // (a key from the URL: only the table's own data windows)
+  /** ?solo= with a name that has no page of its own, in an address written by hand: the same moment's screen, with that window open on it where there is one. */
+  function notAlone() {
+    const u = new URL(location.href), open = (u.searchParams.get("open") || "").split(",").filter(k => k && k !== SOLO);
+    for (const k of ["solo", "stack", "a", "b", "pin", "nc"]) u.searchParams.delete(k);
+    if (hasWindow(keyOf(SOLO))) u.searchParams.set("open", [SOLO, ...open].join(","));
+    location.replace(u.toString());
+  }
   async function solo(D) {
-    const q = new URLSearchParams(location.search), key = /^\d$/.test(SOLO) ? +SOLO : SOLO;
+    const q = new URLSearchParams(location.search), key = keyOf(SOLO);
     document.body.classList.add("solo");
     if (SOLO === "hso") { document.body.classList.add("solo-hso"); return false; }
-    if (!Object.hasOwn(CRAFT, key) || CRAFT[key].noWindow || key === "sdo" || MARS_WIN.has(key)) return false;   // a key from the URL: only the table's own data windows
+    if (!hasPage(key)) return false;
     document.body.classList.add("solo-win");
     const el = document.createElement("div");
     el.setAttribute("role", "region");
@@ -5569,7 +5934,7 @@
     document.title = `${CRAFT[key].name} · ${new Date(SRC.at).toISOString().slice(0, 16).replace("T", " ")} UTC · Helios live`;
     await W.setCraft(key);
     const stack = (q.get("stack") || "").split(",").filter(k => Object.hasOwn(KINDS, k));
-    if (stack.length) { W.cfg.stack = stack; }
+    if (stack.length) { W.dropped = new Set(); W.setStack(stack); }   // (its tools can be open already) these rows and no others, also when more data come
     const [a, b] = span();
     if (!W.spanned || (q.has("a") && q.has("b"))) { W.app.home = [a, b]; W.app.setFocus(a, b); }
     window.addEventListener("resize", () => W.redraw());
@@ -5581,6 +5946,7 @@
   async function start() {
     const root = $("#app");
     if (!root && !APP) return;
+    if (APP && SOLO !== null && SOLO !== "hso" && !hasPage(keyOf(SOLO))) return notAlone();
     if (SOLO && SOLO !== "hso") {                          // a data window alone: no scene, no workspace
       let D;
       try { D = await load(); } catch (e) {                  // say why when the reason is known (no MMS ephemeris yet for a recent moment)
@@ -5597,7 +5963,7 @@
     let D, S = null, stars = null;
     if (APP) {                                             // the HSO screen alone: a craft's data are fetched when its window opens
       try { D = await load(); [S, stars] = await sceneData; Stage(D, S, stars); window.dispatchEvent(new Event("hso-ready")); }
-      catch (e) { console.warn(e); $("#stage-loading").textContent = `The data could not be loaded.${why(e)}`; window.dispatchEvent(new CustomEvent("hso-failed", { detail: why(e) })); }
+      catch (e) { console.warn(e); $("#stage-loading").innerHTML = `<span class="ld-card" role="alert"><b class="ld-h">The data could not be loaded.</b>${why(e) ? `<span class="ld-sub">${esc(why(e).trim())}</span>` : ""}</span>`; window.dispatchEvent(new CustomEvent("hso-failed", { detail: why(e) })); }
       return;
     }
     try { D = await load(); } catch (e) {
@@ -5718,6 +6084,7 @@
       let last = performance.now();
       const step = (now) => {
         if (playing !== me) return;
+        if (now <= last) { requestAnimationFrame(step); return; }   // a frame's time from before the click
         const c = (app.a + app.b) / 2 + speed * (now - last) / 1000;
         last = now;
         moveTo(c);

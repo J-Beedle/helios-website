@@ -15,21 +15,30 @@
   const missing = !(window.DecompressionStream && window.Worker && window.ReadableStream && typeof BigInt === "function" && window.AbortController);
   let waved = false;
   try { waved = sessionStorage.getItem("helios-live-small") === "1"; } catch (e) { /* asked again next time */ }
-  const small = !solo && (window.innerWidth < 900 || window.innerHeight < 540) && !waved;
+  // (the present, on the globe, has a layout for a phone: js/now-globe.js)
+  const atNow = (q.get("t") || "").trim().toLowerCase() === "now";
+  const small = !solo && !atNow && (window.innerWidth < 900 || window.innerHeight < 540) && !waved;
   if (missing || small) {
     window.HSO_GATED = true;
     const gate = $("#la-gate");
     $("#la-gate-h").textContent = missing ? "This browser cannot run Helios Live" : "Helios Live is built for a larger screen";
     $("#la-gate-p").textContent = missing
       ? "It needs a current version of Chrome, Edge, Firefox or Safari (16.4 or later) to read the archives' files in the page."
-      : "The spacecraft view and its data windows need about a laptop's worth of room: at least 900 by 540 points.";
+      : "The spacecraft view and its data windows need about a laptop's worth of room: at least 900 by 540 points. The present fits this screen: the aurora, the solar wind and NOAA's forecast.";
     const go = $("#la-gate-go");
     if (!missing) {
-      go.hidden = false;
+      go.hidden = false; $("#la-gate-now").hidden = false;
       go.addEventListener("click", () => { try { sessionStorage.setItem("helios-live-small", "1"); } catch (e) { /* this visit only */ } location.reload(); });
     }
     gate.hidden = false;
     return;
+  }
+
+  // the present opens on the globe: the buttons of another view wait from the first moment (css/now-globe.css, ng-wait)
+  if (atNow && !solo) {
+    document.body.classList.add("ng-wait");
+    const l = $("#stage-loading"); if (l) l.textContent = "Asking NOAA for the present…";
+    window.addEventListener("hso-ready", () => document.body.classList.remove("ng-wait"));
   }
 
   // ── nothing on this page scrolls or zooms the page: the wheel and a pinch belong to the view and the windows ──
@@ -134,6 +143,13 @@
     return { btn, sync, close };
   }
 
+  // An address whose time cannot be read opens the default moment, and the view says so (it stood at "Starting…" for good). "now" and dates written
+  // 2024-05-11, 2024-05-11T06:10 or 2024-05-11T06:10:00.000Z are read: Date.parse alone makes a date in 2001 of any words with a number
+  { const t = (q.get("t") || "").trim();
+    if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) {
+      const u = new URL(location.href); u.searchParams.delete("t"); q.delete("t"); history.replaceState(null, "", u); window.HSO_BADT = true;
+    } }
+
   // ── the moment: ?t=…, or the default named on <body>; ?t=now is the present, following the clock (hso-now.js) ──
   const raw = (q.get("t") || document.body.dataset.defaultT || "").trim();
   const NOW = raw.toLowerCase() === "now";
@@ -143,7 +159,11 @@
   const yearSel = $("#live-year"), monSel = $("#live-month"), day = $("#live-day"), cal = $("#live-cal");
   const shown = new Date(isFinite(at) ? at : Date.UTC(2015, 9, 16, 13, 7));
   /** Another moment: the same screen (its view, scale and open windows) at the new time. */
-  const go = (t) => { const u = new URL(location.href); u.searchParams.set("t", t); location.assign(u); };
+  const go = (t, view = true) => {
+    const u = new URL(location.href), h = new URLSearchParams(u.hash.slice(1));
+    u.searchParams.set("t", t); if (!view) { h.delete("rung"); u.hash = h.toString(); }
+    location.assign(u);
+  };
 
   // The date is three fields, year, month and day, so one can change without the others (the same day in another year
   // is one change), and nothing is typed into the browser's date field, which follows the visitor's locale (mm/dd/yyyy
@@ -273,6 +293,9 @@
     document.body.classList.add("now-mode");
     $("#la-moment b").textContent = "NOW";
     $("#la-moment").title = "Real time (UTC), following the clock: choose a moment to leave it";
+    // a phone's bar at the present is one line: this button opens the date and Load under it (css/now-globe.css)
+    const when = $("#live-when");
+    when.addEventListener("click", () => when.setAttribute("aria-expanded", String(document.body.classList.toggle("ng-when"))));
     // The clock fills the date and the time (hso-now.js's tickClock calls HSO_showNow each minute) until the visitor
     // starts to change one: a press or a key in the date fields or the time, or a pick from the calendar.
     const edited = (e) => { if (!(e && e.key === "Tab")) time.dataset.edited = "1"; };
@@ -354,7 +377,8 @@
     const cur = NOW ? null : list.find(ev => Math.abs(Date.parse(ev.t) - at) < 60e3);
     if (cur) { pick.value = cur.t; ref.hidden = false; ref.textContent = `${cur.name} · ${cur.ref}`; ref.title = ref.textContent; }
   });
-  pick.addEventListener("change", () => { if (pick.value) go(pick.value); });
+  // the listed events are MMS's. The present opens on the globe by itself, and MMS is not in that view: from there an event opens on the magnetosphere
+  pick.addEventListener("change", () => { if (pick.value) go(pick.value, !(NOW && /rung=leo/.test(location.hash))); });
 
   // ── what is loading: a pill in the bar, its list behind it ──
   const pill = $("#la-status"), pillText = $("span", pill), tasksEl = $("#la-tasks");
@@ -380,18 +404,24 @@
       + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}">${mark[v] || ""}<span>${esc(k)}</span><em>${esc(note || said[v] || "")}</em></li>`).join("")}</ul>`
       + `<span class="ld-foot">The view opens in a moment. What comes later is added.</span></span>`;
   }
-  window.addEventListener("hso-live", (e) => {
+  const narrow = window.matchMedia("(max-width: 940px)");       // a phone's bar and a tablet's have room for a few letters: more of them would lie over Now
+  let told = null;
+  narrow.addEventListener("change", () => { if (told) tell(told); });
+  window.addEventListener("hso-live", tell);
+  function tell(e) {
+    told = e;
     const { tasks, bytes, kept, short = "" } = e.detail, busy = tasks.filter(([, v]) => v === "loading").length, bad = tasks.filter(([, v]) => v === "error").length;
     const mb = ((bytes + (kept || 0)) / 1e6).toFixed(1);
     pill.classList.toggle("busy", busy > 0); pill.classList.toggle("bad", !busy && (bad > 0 || !!failed)); pill.classList.toggle("short", !busy && !bad && !failed && !!short);
-    pillText.textContent = failed ? "Could not load" : busy ? `Loading ${busy}…` : bad ? `${bad} failed · ${mb} MB` : short ? `Incomplete · ${mb} MB` : `${mb} MB`;
+    pillText.textContent = narrow.matches ? (failed ? "Failed" : busy ? `${busy} left` : bad ? `${bad} failed` : short ? "Incomplete" : `${mb} MB`)
+      : failed ? "Could not load" : busy ? `Loading ${busy}…` : bad ? `${bad} failed · ${mb} MB` : short ? `Incomplete · ${mb} MB` : `${mb} MB`;
     pill.title = busy ? "Fetching from the archives: click for the list" : short || "What was fetched for this moment";
     tasksEl.innerHTML = `<p class="ls-h">${(bytes / 1e6).toFixed(1)} MB from the archives${kept > 0 ? ` · ${(kept / 1e6).toFixed(1)} MB from this browser's copy` : ""}</p>`
       + (short ? `<p class="ls-short">${esc(short)}</p>` : "")
       + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${esc(note || word[v] || "")}</b></li>`).join("")}</ul>`;
     loadingCard(tasks);
-  });
-  window.addEventListener("hso-failed", (e) => { failed = e.detail || " "; pill.classList.remove("busy"); pill.classList.add("bad"); pillText.textContent = "Could not load"; });
+  }
+  window.addEventListener("hso-failed", (e) => { failed = e.detail || " "; pill.classList.remove("busy"); pill.classList.add("bad"); pillText.textContent = narrow.matches ? "Failed" : "Could not load"; });
   const showTasks = (on) => { tasksEl.hidden = !on; pill.setAttribute("aria-expanded", String(on)); };
   pill.addEventListener("click", (e) => { e.stopPropagation(); showTasks(tasksEl.hidden); });
   document.addEventListener("click", (e) => { if (!tasksEl.hidden && !tasksEl.contains(e.target)) showTasks(false); });

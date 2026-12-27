@@ -9,7 +9,7 @@
  *     cone fits (time21_5, latitude/longitude, half-angle, speed, isMostAccurate) and the WSA–Enlil runs made with them
  *   https://ccmc.gsfc.nasa.gov/DONKI/WS/get/IPS?startDate=…&endDate=…&location=Earth   the shocks observed at L1
  * A month read 45 days or more after it ended is kept in this browser for good; a newer one for 6 h (DONKI revises
- * recent entries).
+ * recent entries); the months of the present scene for an hour, as in the app, so a new CME toward Earth is not missed for long.
  *
  * The front: DONKI's cone fit carried outward from 21.5 R☉, by the drag model of Vršnak et al. (2013) or at the fitted
  * speed, a spherical cap about the Sun within the cone's half-width (the cone model of Zhao, Plunkett & Liu 2002 and
@@ -24,6 +24,8 @@
  */
 (function (root) {
   "use strict";
+  /** The clock's name: the present's page says UTC everywhere (js/now-globe.js), the rest of the site and the app say UT. */
+  const UT = () => (root.NOW_GLOBE ? "UTC" : "UT");
   const DEG = Math.PI / 180, RE_KM = 6371.2, AU_KM = 149597870.7, RSUN_KM = 695700, H = 3600e3, DAY = 864e5;
   const FIT_RSUN = 21.5, START_KM = FIT_RSUN * RSUN_KM, MAX_AU = 2, FULL_AU = 1.2;
   /** The speed a front tends to [km/s] and the drag parameter [1/km], fitted to the shocks DONKI linked to its CMEs,
@@ -136,6 +138,40 @@
     c._ee = times.length ? { arrival: median(times), earliest: times[0], latest: times[times.length - 1], runs: times.length,
                              glancing: good.filter(r => r.earthGB).length * 2 > times.length } : null;
     return c._ee;
+  }
+  /** How far a run's time at Earth is trusted, h (CMETravel.swift). Of the CMEs that DONKI linked to a shock at Earth, two in three
+   *  came within it: 49 of 71 in July and October 2025 and January to November 2026. Of all 162 CMEs that a run brought to Earth in
+   *  those months fewer than half had such a shock, of the glancing ones the fewest (counted 2026-12-24). */
+  const ENLIL_BAND_H = 12;
+  /** How far ahead a CME is spoken of: DONKI's runs bring the slow ones to Earth four to five days after they leave. */
+  const AHEAD = 5 * DAY;
+  /** When a CME may be at Earth, or null where nothing brings it here: { arrival, earliest, latest, glancing, runs, band_h }.
+   *  A WSA–Enlil run of NASA CCMC decides where there is one (runs that miss Earth say that it does not come). A CME is listed some
+   *  hours before its first run. Until then the cone fit decides, as on the CMEs card: Earth in the cone at 1 AU, or no more than
+   *  GLANCING_DEG outside it, at the drag model's time (`runs` is 0). */
+  function atEarth(c) {
+    const e = enlilEarth(c);
+    if (e) return { arrival: e.arrival, earliest: e.earliest, latest: e.latest, glancing: e.glancing, runs: e.runs, band_h: ENLIL_BAND_H };
+    if (c.runs.length || !(c.analysis.speed > 0)) return null;
+    const tr = travel(c, "drag"), t = tr.time1AU, miss = earthOffset(c.analysis, t) - c.analysis.halfAngle;
+    return miss <= GLANCING_DEG ? { arrival: t, earliest: t, latest: t, glancing: miss > 0, runs: 0, band_h: tr.band_h } : null;
+  }
+  /** The CMEs that may reach Earth, soonest first: one rule for every place that says so (the CMEs card, the present's lines
+   *  and its strip of time, the app's Home). Which ones, and when, is atEarth's: lines name the day alone, and the hour comes
+   *  with "give or take 12 hours" (15 where no run has come yet). `from` and `to` are the earliest and latest time with those hours
+   *  on either side. A CME is awaited until `to`, or until its time has passed and a shock at L1 says it is here.
+   *  → [{ cme, arrival, from, to, glancing, runs, band_h }] */
+  function toEarth(cmes, shocks, now, ahead = AHEAD) {
+    const out = [];
+    for (const c of cmes || []) {
+      const e = atEarth(c);
+      if (!e) continue;
+      const band = e.band_h * 3600e3, from = e.earliest - band, to = e.latest + band;
+      if (to < now || e.arrival > now + ahead) continue;
+      if (e.arrival < now && (shocks || []).some(s => s.time > from && s.time <= now)) continue;
+      out.push({ cme: c, arrival: e.arrival, from, to, glancing: e.glancing, runs: e.runs, band_h: e.band_h });
+    }
+    return out.sort((a, b) => a.arrival - b.arrival);
   }
   /** Where else the runs say the CME arrives, one entry per place, soonest first. */
   function enlilElsewhere(c) {
@@ -294,13 +330,13 @@
   const shortLabel = (c) => `CME ${short(c.start)} · ${fmt0(c.analysis.speed)} km/s · ±${fmt0(c.analysis.halfAngle)}°`;
   const label = (c) => `CME ${stamp(c.start)} · ${fmt0(c.analysis.speed)} km/s · ±${fmt0(c.analysis.halfAngle)}°`;
   /** "Earth in cone (2 in 3 arrive) · 1 AU 05-10 06:12 UT ± 15 h (drag model)", or "… passed 1 AU …" afterward. */
-  const earthLine = (f, ms) => (f.time1AU > ms ? `Earth in cone (${hitOddsShort(0)}) · 1 AU ${short(f.time1AU)} UT ${f.travel.note}`
-                                              : `Earth in cone · passed 1 AU ${short(f.time1AU)} UT ${f.travel.note}`);
-  /** "Earth 12° outside the cone (1 in 4 arrive) · 1 AU 05-10 06:12 UT ± 15 h (drag model)". */
+  const earthLine = (f, ms) => (f.time1AU > ms ? `Earth in cone (${hitOddsShort(0)}) · 1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`
+                                              : `Earth in cone · passed 1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`);
+  /** "Earth 12° outside the cone (1 in 4 arrive) · at Earth 05-10 06:00 UT ± 12 h (WSA–Enlil)": the runs' own time where a
+   *  run brings it to Earth, the same as toEarth's; else "… · 1 AU 05-10 06:12 UT ± 15 h (drag model)". */
   function glancingLine(f) {
-    const miss = Math.max(0, f.earthMiss);
-    return `Earth ${fmt0(miss)}° outside the cone (${hitOddsShort(miss)}) · 1 AU ${short(f.time1AU)} UT ${f.travel.note}`
-      + (miss > GLANCING_DEG && enlilEarth(f.cme) ? " · WSA–Enlil brings it to Earth" : "");
+    const miss = Math.max(0, f.earthMiss), e = enlilEarth(f.cme);
+    return `Earth ${fmt0(miss)}° outside the cone (${hitOddsShort(miss)}) · ` + (e ? `at Earth ${short(e.arrival)} ${UT()} ± ${ENLIL_BAND_H} h (WSA–Enlil)` : `1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`);
   }
 
   // ───────────────────────── the source region (CMESource.swift) ─────────────────────────
@@ -326,7 +362,7 @@
   /** The picked CME's fit, in one line. */
   function detail(f) {
     let s = `${label(f.cme)} — ${f.distance_AU.toFixed(2)} AU`;
-    if (f.earthInCone) s += ` · Earth inside the cone at 1 AU (${short(f.time1AU)} UT ${f.travel.note})`;
+    if (f.earthInCone) s += ` · Earth inside the cone at 1 AU (${short(f.time1AU)} ${UT()} ${f.travel.note})`;
     else if (f.aim === "glancing") s += " · " + glancingLine(f);
     if (f.earthInCone && f.hitOdds) s += ` · ${f.hitOdds} (DONKI, 2023–2026)`;
     if (f.cme.analysisCount > 1) s += ` · 1 of ${f.cme.analysisCount} analyses`;
@@ -336,6 +372,16 @@
     if (src) s += " · " + (sourceMismatch(f.cme) ? "⚠ " : "") + src;
     return s;
   }
+  /** What a list row's two lines (shortLabel; earthLine or glancingLine) do not say of the fit, in one line. */
+  function more(f) {
+    const s = [`${f.distance_AU.toFixed(2)} AU from the Sun`], n = f.cme.analysisCount, src = sourceNote(f.cme);
+    if (f.earthInCone && f.hitOdds) s.push(`${f.hitOdds} (DONKI, 2023–2026)`);
+    if (n > 1) s.push(`1 of ${n} analyses`);
+    if (f.cme.analysis.featureCode === "SH") s.push("shock fit");
+    if (f.cme.instruments.length) s.push("seen in " + f.cme.instruments.map(shortInstrument).join(", "));
+    if (src) s.push(src);
+    return s.join(" · ");
+  }
   /** What the CME's WSA–Enlil runs say, in plain lines; for a CME not aimed at or near Earth only the count and where
    *  else it arrives. */
   function enlilLines(f) {
@@ -344,7 +390,7 @@
     const span = (v, d) => { if (!v.length) return null; const lo = Math.min(...v), hi = Math.max(...v); return lo === hi ? lo.toFixed(d) : `${lo.toFixed(d)} to ${hi.toFixed(d)}`; };
     const lines = [], head = `WSA–Enlil: ${all.length} run${all.length === 1 ? "" : "s"}.`, e = enlilEarth(c), good = earthRuns(c);
     if (e && good.length) {
-      const when = e.runs === 1 ? `${short(e.arrival)} UT` : `${short(e.earliest)} to ${short(e.latest)} UT (median ${short(e.arrival)})`;
+      const when = e.runs === 1 ? `${short(e.arrival)} ${UT()}` : short(e.earliest) === short(e.latest) ? `${short(e.arrival)} ${UT()} in every run` : `${short(e.earliest)} to ${short(e.latest)} ${UT()} (median ${short(e.arrival)})`;
       lines.push(`${head} Earth arrival: ${when}${e.glancing ? ", a glancing blow" : ""}.`);
       if (f.aim !== "away") {
         const facts = [], k = span(good.flatMap(r => [r.kpLow, r.kpHigh]).filter(x => x != null), 0);
@@ -355,7 +401,7 @@
       }
     } else lines.push(`${head} None brings it to Earth.`);
     const places = enlilElsewhere(c);
-    if (places.length) lines.push("Elsewhere: " + places.map(p => `${p.fleetName} ${short(p.arrival)} UT${p.glancing ? " (glancing)" : ""}.`).join(" "));
+    if (places.length) lines.push("Elsewhere: " + places.map(p => `${p.fleetName} ${short(p.arrival)} ${UT()}${p.glancing ? " (glancing)" : ""}.`).join(" "));
     return lines;
   }
   function shortInstrument(n) {
@@ -379,7 +425,7 @@
       if (!e || Math.abs(e.arrival - ms) > windowMs) continue;
       let source = "WSA–Enlil prediction";
       if (e.runs > 1) source = `WSA–Enlil prediction (median of ${e.runs} runs)`;
-      else { const done = (earthRuns(c)[0] || {}).done; if (done != null) source = `WSA–Enlil prediction (run completed ${stamp(done)} UT)`; }
+      else { const done = (earthRuns(c)[0] || {}).done; if (done != null) source = `WSA–Enlil prediction (run completed ${stamp(done)} ${UT()})`; }
       const key = `${e.arrival}|${source}`;
       if (!marks.has(key)) marks.set(key, { kind: "predicted", time: e.arrival, source, spacecraft: [], cmeIDs: [], glancing: e.glancing });
       marks.get(key).cmeIDs.push(c.id);
@@ -481,8 +527,10 @@
   const span = (m) => [day(m), day(nextMonth(m) - DAY)];
   const cmeURL = (m) => { const [a, b] = span(m); return `${BASE}CME?startDate=${a}&endDate=${b}`; };
   const ipsURL = (m) => { const [a, b] = span(m); return `${BASE}IPS?startDate=${a}&endDate=${b}&location=Earth`; };
-  /** A kept month is good for good when it was read 45 days or more after the month ended, else for 6 h. */
-  const isFresh = (m, now = Date.now()) => m.fetched - nextMonth(m.start) > 45 * DAY || now - m.fetched < 6 * H;
+  /** A kept month is good for good when it was read 45 days or more after the month ended, else for 6 h (`live`: for an hour). */
+  const isFresh = (m, now = Date.now(), live = false) => m.fetched - nextMonth(m.start) > 45 * DAY || now - m.fetched < (live ? 1 : 6) * H;
+  /** Whether a scene at `ms` is the present: DONKI is asked again every hour then, as the app asks it. */
+  const isLive = (ms, now = Date.now()) => Math.abs(now - ms) < 6 * H;
 
   // v2 (2026-12-18): each CME keeps its DONKI page link, so months stored by v1 are read again
   const STORE = "helios-live-donki-v2", KEEP_MONTHS = 48;
@@ -518,13 +566,13 @@
   const held = new Map(), asked = new Map();
   /** The month starting at `m`: { start, cmes, undrawable, shocks, fetched }, from this browser while fresh, else both
    *  requests (the kept copy if they fail). Rejects when DONKI did not answer and nothing is kept. */
-  function month(m) {
+  function month(m, live = false) {
     const h = held.get(m);
-    if (h && isFresh(h)) return Promise.resolve(h);
+    if (h && isFresh(h, Date.now(), live)) return Promise.resolve(h);
     if (asked.has(m)) return asked.get(m);
     const p = (async () => {
       const kept = await readKept(m);
-      if (kept && isFresh(kept)) return kept;
+      if (kept && isFresh(kept, Date.now(), live)) return kept;
       try {
         const [c, i] = await Promise.all([getText(cmeURL(m)), getText(ipsURL(m))]);
         const parsed = parseCMEs(c);
@@ -543,10 +591,10 @@
 
   /** The CMEs and shocks around the scene (Helios's CMEModel). `onChange` is called when a load finishes. */
   function model(onChange) {
-    let status = "idle", cmes = [], shocks = [], undrawable = 0, months = [], key = "", failedAt = 0;
+    let status = "idle", cmes = [], shocks = [], undrawable = 0, months = [], key = "", failedAt = 0, read = NaN;
     const keyFor = (ms) => {
       let k = monthsFor(ms).join(",");
-      if (Math.abs(Date.now() - ms) < 45 * DAY) k += "|" + Math.floor(Date.now() / (6 * H));   // a recent scene asks again every 6 h
+      if (Math.abs(Date.now() - ms) < 45 * DAY) k += "|" + Math.floor(Date.now() / ((isLive(ms) ? 1 : 6) * H));   // the present asks again every hour, a recent scene every 6 h
       return k;
     };
     return {
@@ -560,18 +608,20 @@
         status = "loading";
         (async () => {
           const got = []; let failed = false;
-          for (const m of wanted) { try { got.push(await month(m)); } catch (e) { failed = true; } }   // one month at a time: two requests in flight at most
+          for (const m of wanted) { try { got.push(await month(m, isLive(ms))); } catch (e) { failed = true; } }   // one month at a time: two requests in flight at most
           if (key !== k) return;
           if (failed) failedAt = Date.now();
           if (failed && !got.length) { status = "unreachable"; cmes = []; shocks = []; undrawable = 0; months = []; onChange && onChange(); return; }
           cmes = got.flatMap(g => g.cmes); shocks = got.flatMap(g => g.shocks); undrawable = got.reduce((s, g) => s + g.undrawable, 0);
-          months = got.map(g => g.start);
+          months = got.map(g => g.start); read = Math.min(...got.map(g => (g.fetched - nextMonth(g.start) > 45 * DAY ? Infinity : g.fetched)));
           status = failed ? "unreachable" : "ready";
           onChange && onChange();
         })();
       },
       get status() { return status; },
       get cmes() { return cmes; },
+      /** When the list was read from DONKI [ms]: the oldest of the months shown that can still change. */
+      get read() { return read; },
       get shocks() { return shocks; },
       get undrawable() { return undrawable; },
       /** "2024-04-01 – 2024-05-31", the span the held months cover. */
@@ -581,9 +631,9 @@
 
   const api = {
     model, month, monthsFor, cmeURL, ipsURL, isFresh, parseCMEs, parseShocks,
-    sunLon, turnZ, sunAxes, heeqToGSE, axisOf, earthOffset, travel, enlilEarth, earthRuns, enlilElsewhere, Travel, Front, front, innerFront, fronts, shown,
+    sunLon, turnZ, sunAxes, heeqToGSE, axisOf, earthOffset, travel, enlilEarth, atEarth, toEarth, ENLIL_BAND_H, earthRuns, enlilElsewhere, Travel, Front, front, innerFront, fronts, shown,
     labelPriority, distanceFade, shortLabel, label, earthLine, glancingLine, hitOdds, hitOddsShort, sourceDirection, sourceOffset,
-    sourceMismatch, sourceNote, menuTitle, detail, enlilLines, shortInstrument, arrivals, shockCraft, short, stamp,
+    sourceMismatch, sourceNote, menuTitle, detail, more, enlilLines, shortInstrument, arrivals, shockCraft, short, stamp,
     FULL_AU, MAX_AU, START_KM, AU_KM, RE_KM, EDGE_SPREAD_DEG, GLANCING_DEG, WIND, GAMMA, CATALOG_START,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

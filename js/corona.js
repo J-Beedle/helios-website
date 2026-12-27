@@ -38,6 +38,8 @@
  */
 (function (root) {
   "use strict";
+  /** The clock's name: the present's page says UTC everywhere (js/now-globe.js), the rest of the site and the app say UT. */
+  const UT = () => (root.NOW_GLOBE ? "UTC" : "UT");
   const DEG = Math.PI / 180, ARCSEC = 180 / Math.PI * 3600, RE_KM = 6371.2, AU_KM = 149597870.7, RSUN_KM = 695700;
   const MIN = 60e3, H = 3600e3;
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -236,9 +238,9 @@
    *  drawn. */
   function caption(ch, frameMs, sceneMs, opts = {}) {
     const sameDay = Math.floor(frameMs / 864e5) === Math.floor(sceneMs / 864e5);
-    let s = `${ch.short} ${sameDay ? hm(frameMs) : short(frameMs)} UT${offset(frameMs - sceneMs)}`;
+    let s = `${ch.short} ${sameDay ? hm(frameMs) : short(frameMs)} ${UT()}${offset(frameMs - sceneMs)}`;
     // difference: true, or the earlier frame's time [ms] (one to three steps back, so it is named)
-    if (opts.difference) s += typeof opts.difference === "number" ? ` · difference from ${hm(opts.difference)} UT` : " · difference";
+    if (opts.difference) s += typeof opts.difference === "number" ? ` · difference from ${hm(opts.difference)} ${UT()}` : " · difference";
     if (opts.facing != null) s += Math.abs(opts.facing) < 0.05 ? " · edge-on" : opts.facing < 0 ? " · from behind" : "";
     return s;
   }
@@ -675,11 +677,11 @@
           const f = nearest(ch, ms);
           if (f) {
             const dt = f.ms - ms, far = Math.abs(dt) > REACH ? " Too far from this time, not drawn." : "";
-            return `${ch.name}: ${short(f.ms)} UT${offset(dt, 90e3)}.${far}`;
+            return `${ch.name}: ${short(f.ms)} ${UT()}${offset(dt, 90e3)}.${far}`;
           }
           const s = state[ch.key];
           // Helioviewer answers a time past its last PUNCH frame with that frame ("far"), never with nothing
-          if (s === "far") return `${ch.name}: the nearest image is from ${full(farAt[ch.key])} UT, too far from this time to draw.${ch.wide && farAt[ch.key] < ms && ms > Date.now() - 70 * 864e5 ? " PUNCH's pictures reach Helioviewer six to eight weeks late." : ""}`;
+          if (s === "far") return `${ch.name}: the nearest image is from ${full(farAt[ch.key])} ${UT()}, too far from this time to draw.${ch.wide && farAt[ch.key] < ms && ms > Date.now() - 70 * 864e5 ? " PUNCH's pictures reach Helioviewer six to eight weeks late." : ""}`;
           if (s === "missing") return ch.wide && ms > Date.now() - 60 * 864e5 ? `${ch.name}: no image yet. PUNCH's pictures reach Helioviewer six to eight weeks late.` : `${ch.name}: no image near this time.`;
           if (s === "failed") return `${ch.name}: ${ch.swpc ? "NOAA SWPC" : "Helioviewer"} did not answer.`;
           return `${ch.name}: finding the frame…`;

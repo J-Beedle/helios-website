@@ -273,6 +273,11 @@
   const nextTask = (typeof MessageChannel === "function" && typeof document !== "undefined")
     ? () => new Promise((res) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); res(); }; c.port2.postMessage(0); })
     : () => new Promise((res) => setTimeout(res, 0));
+  /** Just after the next frame, so that what follows holds up only the one after it. (A page in the background draws none: 0.1 s.) */
+  const afterFrame = () => (root.requestAnimationFrame ? new Promise((r) => { setTimeout(r, 100); root.requestAnimationFrame(r); }).then(nextTask) : Promise.resolve());
+  /** Montages in hand are worked through one at a time, two frames apart. (Three come in every second: all at once they held one frame up for 0.1 s.) */
+  let lastTurn = Promise.resolve();
+  const myTurn = () => (lastTurn = lastTurn.then(afterFrame).then(afterFrame));
   /** Inflates the start of a .pgm.gz only until the first PGM image is complete. → { bytes, consumed } where
    *  `consumed` estimates the compressed bytes the first image took (within the 8 KB step, rarely below it): a step
    *  is fed only once the inflater has handed over all it made of the steps before, and the bytes fed when the image
@@ -544,6 +549,7 @@
     return { blob, tag: `${r.headers.get("last-modified") || ""}|${blob.size}`, at: Date.now() };
   }
   async function decoded({ blob, tag, at }) {
+    await myTurn();
     const bmp = await createImageBitmap(blob);
     const c = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height });
     const g = c.getContext("2d", { willReadFrequently: true });
@@ -551,6 +557,7 @@
     const rgba = g.getImageData(0, 0, bmp.width, bmp.height).data;
     const out = { w: bmp.width, h: bmp.height, rgba, tileW: bmp.width / 10, tileH: bmp.height / 6, tag, at };
     if (bmp.close) bmp.close();
+    await afterFrame();                                     // what the caller works out of it takes as long again, and then the camera is drawn
     return out;
   }
   /** An hour's montage asked for again: UCalgary writes the running hour's anew as it fills. The browser asks whether the file has
@@ -633,6 +640,22 @@
     if (!pickRow) for (const row of list) if (row[0] <= ymd && (!pickRow || row[0] >= pickRow[0])) pickRow = row;
     return pickRow;
   }
+  /** A skymap file → its lookup, or null when it does not decode. It takes 75 ms: a worker does it (js/skymosaic.js again, by the address the page has
+   *  it from), and this thread where there is none, or it broke. (Three files in at once stopped the page for 0.15 s; Safari for longer.) */
+  let maker = null, jobs = 0;
+  const making = new Map();                                 // job → { res, here: does it on this thread }
+  function table(buf, meta, opts) {
+    const here = () => { try { const SM = root.SkyMosaic; return SM.lookup(SM.decodeSkymap(buf, meta), opts); } catch (e) { return null; } };
+    if (maker === null) {
+      const from = typeof Worker === "function" && typeof document !== "undefined" && document.querySelector('script[src*="js/skymosaic.js"]');
+      try { maker = !!from && new Worker(from.src); } catch (e) { maker = false; }
+      if (maker) {
+        maker.onmessage = ({ data: { id, l } }) => { const j = making.get(id); making.delete(id); if (j) j.res(l); };
+        maker.onerror = async () => { maker = false; for (const [id, j] of [...making]) { making.delete(id); await myTurn(); j.res(j.here()); } };
+      }
+    }
+    return maker ? new Promise((res) => { making.set(++jobs, { res, here }); maker.postMessage({ id: jobs, buf, meta, opts }); }) : here();
+  }
   /** The camera's lookup (SkyMosaic.lookup) at `ms`: built once per installation and minimum elevation. → the lookup,
    *  or null (an answer: no installation, no skymap file, or one that does not decode); throws a transient Miss when
    *  the index or the skymap could not be read (asked again). */
@@ -643,11 +666,10 @@
     const minEl = opts.minElevationDeg ?? SM.minElevationDeg(net);
     // by network and file: the same name is in two networks (atha_20230115 is THEMIS and TREx RGB)
     const fk = `${net}/${file}`;
-    return keepUnlessFailed(lookups, `${fk}|${minEl}`, () => keepUnlessFailed(skymapFiles, fk, () => asset(`${ASSETS}/${fk}`)).then((buf) => {
+    return keepUnlessFailed(lookups, `${fk}|${minEl}`, () => keepUnlessFailed(skymapFiles, fk, () => asset(`${ASSETS}/${fk}`)).then(async (buf) => {
       if (!buf) return null;
       count("skymaps", buf.byteLength);
-      let l = null;
-      try { l = SM.lookup(SM.decodeSkymap(buf, meta), Object.assign({ site, file }, opts, { minElevationDeg: minEl })); } catch (e) { l = null; }
+      const l = await table(buf, meta, Object.assign({ site, file }, opts, { minElevationDeg: minEl }));
       if (l) {
         // the id names the network too: THEMIS ATHA and TREx RGB ATHA share a skymap file name, and the GPU keeps
         // lookups by id, so after White light → Color TREx RGB ATHA was drawn through THEMIS's lookup (review of

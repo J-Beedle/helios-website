@@ -414,6 +414,7 @@
         <p class="kw-links"><a class="kw-l-keo" target="_blank" rel="noopener" hidden>This day's keogram</a><a class="kw-l-mon" target="_blank" rel="noopener" hidden>This hour's montage</a><a class="kw-l-page" target="_blank" rel="noopener"></a></p>
         <p class="kw-ack"></p><p class="kw-src"></p><p class="kw-src kw-gain"></p></div>`;
     host.appendChild(el);
+    if (before && before.matches && before.matches(":focus-visible")) el.classList.add("keyed");   // the ring on the window is for the keyboard, not for a click
     el.focus({ preventScroll: true });                       // Escape then closes it, however it was opened
     const $ = (s) => el.querySelector(s);
     const keoCv = $(".kw-k canvas"), frameCv = $(".kw-frame canvas"), empty = $(".kw-empty"), fm = $(".kw-fm");

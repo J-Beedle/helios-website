@@ -4,16 +4,16 @@
  * What it adds to the any-moment page (which it leaves alone when the address names a moment):
  *   - NOAA SWPC's real-time solar wind (RTSW, 1-minute, the active L1 source), carried to the bow-shock nose, as the
  *     wind that sizes the drawn magnetopause and bow shock (hso-live.js asks HSO_NOW.wind() in place of OMNI);
- *   - NOAA's Kp (3-hour planetary and the 1-minute estimate, one of them chosen by js/now-rules.js for the page as a
- *     whole) and the NOAA G/S/R scales;
+ *   - NOAA's Kp (3-hour planetary and the 1-minute estimate) and the NOAA G/S/R scales;
  *   - CCMC's real-time SWMF run's magnetopause standoff (a model), for comparison;
  *   - the Now panel: the read-out, the model's region for each drawn spacecraft, what is and is not available now,
  *     and when each feed was last fetched and how old its newest sample is.
  *
  * A polite client: one request per feed per refresh (the solar wind's full-day pair excepted, two files every 30 min, and
  * the last hour's file beside them where one of the two failed), no feed more often than once a minute, each feed backing
- * off (doubling, to 30 min) after a failure, and nothing fetched while the tab is hidden. Everything downloaded is treated
- * as untrusted: numbers are range-checked, names pattern-checked, and nothing from a feed is put into the page as markup.
+ * off (doubling, to 30 min) after a failure (Kp and the L1 position from 2 min on, as the wind), and nothing fetched while
+ * the tab is hidden. Everything downloaded is treated as untrusted: numbers are range-checked, names pattern-checked, and
+ * nothing from a feed is put into the page as markup.
  *
  * Runs after app-page.js and before hso-live.js; hso.js hands it the drawn view (window.HSO_STAGE) once it is up.
  */
@@ -30,6 +30,7 @@
   const RE_KM = 6371.2, MIN = 60e3, STALE = 15 * MIN;
   const SWPC = "https://services.swpc.noaa.gov";
   const ISWA = "https://iswa.ccmc.gsfc.nasa.gov/hapi/data";
+  let only = null, onlyTitle = "";                              // with the globe view (js/now-globe.js): the sections asked for
   let panel = null, open = true, stage = null, failed = false;   // the Now panel; the drawn view, once hso.js has it up
 
   // ───────────────────────── small helpers ─────────────────────────
@@ -52,7 +53,6 @@
   /** An ISO time from a feed ("2026-11-12T14:03:00", with or without Z), as ms; anything else NaN. */
   const tagMs = (s) => (typeof s === "string" && /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?Z?$/.test(s.trim()) ? Date.parse(s.trim().replace(" ", "T").replace(/Z?$/, "Z")) : NaN);
   const name = (s) => (typeof s === "string" && /^[A-Za-z0-9 _-]{1,20}$/.test(s) ? s : null);
-  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const f = (v, d) => (isFinite(v) ? v.toFixed(d) : "—");
   const sg = (v, d) => (isFinite(v) ? `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(d)}` : "—");
   /** Kp in NOAA's thirds: 0.67 → "1−", 1.33 → "1+". */
@@ -144,63 +144,73 @@
     for (const e of eph) if (Math.abs(e.t - t) <= 3 * 3600e3 && (!best || Math.abs(e.t - t) < Math.abs(best.t - t))) best = e;
     return best ? best.x : NaN;
   }
-  /** Each row carried from L1 to the bow-shock nose: a flat front moving along GSE X at the measured Vx (the speed where
-   *  Vx is missing), from the spacecraft's X to Jelínek's nose for the row's own pressure:
-   *  Δt = (X_L1 − R_BS) · 6371.2 km / |Vx|. Where SWPC's position is missing, SWPC's own propagated time (to X ≈ 32 R_E)
-   *  is carried on from 32 R_E the same way. */
+  /** Each row carried from L1 to the bow-shock nose: a flat front moving along GSE X, from the spacecraft's X to Jelínek's
+   *  nose for the row's own pressure: Δt = (X_L1 − R_BS) · 6371.2 km / V. V is the median of the five minutes around the row,
+   *  as in the app (js/now-rules.js, speeds), and a minute that faster wind behind it catches before the nose is left out
+   *  (dropCaught): kept in, slow and fast minutes took turns in the drawn boundaries. Where SWPC's position is missing,
+   *  SWPC's own propagated time (to X ≈ 32 R_E) is carried on from 32 R_E the same way. A row without a density goes to the nose of the row before it, and
+   *  where none had one, to that of the 2 nPa then drawn: what is not known of the nose, a few R_E, is a minute of the way, no reason to leave the wind out.
+   *  A row that is left without a time says why: lacks, "speed" or "place". */
   function propagate() {
     const list = [...rows.values()].sort((a, b) => a.t - b.t);
-    let rbs = NaN;
-    for (const r of list) {
+    let rbs = jelinekR0(2); const V = window.NowRules.speeds(list);
+    for (const [i, r] of list.entries()) {
       r.dp = flowPressure(r.n, r.v);
       if (isFinite(r.dp)) rbs = jelinekR0(Math.max(r.dp, 0.01));
       r.rbs = rbs;
-      const u = isFinite(r.vx) && r.vx < -50 ? -r.vx : r.v, x = ephX(r.t);
-      r.arr = NaN; r.how = null;
-      if (!(u > 50) || !isFinite(rbs)) continue;
+      const u = V[i], x = ephX(r.t);
+      r.arr = NaN; r.how = null; r.lacks = u > 50 ? null : "speed";
+      if (r.lacks) continue;
       if (isFinite(x)) { r.arr = r.t + (x - rbs) * RE_KM / u * 1000; r.how = "eph"; r.xL1 = x; }
       else if (isFinite(r.tSwpc)) { r.arr = r.tSwpc + (32 - rbs) * RE_KM / u * 1000; r.how = "swpc"; }
+      else r.lacks = "place";
     }
+    window.NowRules.dropCaught(list);
     // a day kept: nothing older is wanted
     for (const [t] of rows) if (t < Date.now() - 26 * 3600e3) rows.delete(t);
     return list;
   }
   const usable = (r) => isFinite(r.arr) && (isFinite(r.v) || isFinite(r.bz));
-  /** Whether a row's minute has reached the nose at tMs, its own minute allowed (its middle is at most a minute ahead). */
-  const arrived = (r, tMs) => r.arr + 30e3 <= tMs + MIN;
-  /** The view's wind (hso-live's OMNI set): t in seconds after T0 is the arrival at the nose, which `arrives` tells the
-   *  view: it draws no minute that is still on its way. */
+  /** The view's wind (hso-live's OMNI set): t in seconds after T0 is the arrival at the nose. */
   function windSet() {
     const list = propagate().filter(usable).sort((a, b) => a.arr - b.arr);
     const F = (k) => Float32Array.from(list, r => r[k]);
-    return { arrives: true, t: Float32Array.from(list, r => (r.arr - T0) / 1000), b: F("bt"), bx: F("bx"), by: F("by"), bz: F("bz"), v: F("v"), n: F("n"), p: F("dp"),
+    return { t: Float32Array.from(list, r => (r.arr - T0) / 1000), b: F("bt"), bx: F("bx"), by: F("by"), bz: F("bz"), v: F("v"), n: F("n"), p: F("dp"),
              cols: { t: 1, b: 1, bx: 1, by: 1, bz: 1, v: 1, n: 1, p: 1 } };
   }
-  /** The sample the view draws at time tMs, picked as hsoview.js's Arrived picks it: of the rows that have reached the nose
-   *  the one whose minute's middle (arrival + 30 s) is nearest, each quantity from the newest row up to 30 minutes before it
-   *  that has it. Null where none has arrived. */
+  /** The sample the view draws at time tMs, picked as hsoview.js's Winds picks it: of the rows that have arrived by then (their own minute allowed:
+   *  js/now-rules.js, HERE) the one whose minute's middle (arrival + 30 s) is nearest, each quantity from it or from the last one before it that has it, up
+   *  to 30 minutes back. null while all there is is still on its way. (Until 2026-12-25 the nearest row of all: with a gap at Earth, wind that was 44
+   *  minutes away stood for the present.) */
   function atNose(tMs) {
-    const list = [...rows.values()].filter(r => usable(r) && arrived(r, tMs)).sort((a, b) => a.arr - b.arr);
+    const list = [...rows.values()].filter(r => usable(r) && r.arr <= tMs + window.NowRules.HERE).sort((a, b) => a.arr - b.arr);
     if (!list.length) return null;
-    let k = list.length - 1;
-    while (k > 0 && Math.abs(list[k - 1].arr + 30e3 - tMs) <= Math.abs(list[k].arr + 30e3 - tMs)) k--;
+    let k = 0;
+    for (let i = 1; i < list.length; i++) if (Math.abs(list[i].arr + 30e3 - tMs) < Math.abs(list[k].arr + 30e3 - tMs)) k = i;
     const r = list[k], out = { row: r };
     for (const key of ["v", "n", "bz", "by", "bt"]) {
-      out[key] = NaN;
-      for (let j = k; j >= 0 && r.arr - list[j].arr <= 1800e3; j--) if (isFinite(list[j][key])) { out[key] = list[j][key]; break; }
+      let i = k;
+      while (i >= 0 && r.arr - list[i].arr <= 1800e3 && !isFinite(list[i][key])) i--;
+      out[key] = i >= 0 && r.arr - list[i].arr <= 1800e3 ? list[i][key] : NaN;
     }
     return out;
   }
-  /** What the data list says of the wind: "ok" once a minute has reached the nose, else what is missing. */
-  function windTask(now = Date.now()) {
-    if (!rows.size) return ["error"];
-    const list = [...rows.values()].filter(usable);
-    if (list.some(r => arrived(r, now))) return ["ok"];
-    if (list.length) return ["none", `arrives ${hm(Math.min(...list.map(r => r.arr)))} UTC`];
-    return ["none", placed() ? "no speed or density" : "no L1 position"];
+  /** Why the newest ten minutes measured at L1 have no time at Earth: "speed" where they have none; where the L1 monitor's position is not in, "asked" while it is
+   *  asked for, else "none". null where they have a time, and where nothing is measured. */
+  function untimed() {
+    let t = -Infinity, place = false;
+    const has = (r) => isFinite(r.v) || isFinite(r.n) || isFinite(r.bz);
+    for (const r of rows.values()) if (has(r) && r.t > t) t = r.t;
+    for (const r of rows.values()) if (has(r) && t - r.t < 10 * MIN) { if (isFinite(r.arr)) return null; place = place || r.lacks === "place"; }
+    return t === -Infinity ? null : !place ? "speed" : state.eph && !state.eph.fetched && !state.eph.fails ? "asked" : "none";
   }
-  /** Whether any row can be carried from L1: by the spacecraft's position, or by SWPC's own propagated time. */
-  const placed = () => [...rows.values()].some(r => isFinite(ephX(r.t)) || isFinite(r.tSwpc));
+  /** What the boundaries at tMs are drawn for where something of the wind is missing (js/now-rules.js, assumed), or null. w: the sample they are drawn from. */
+  function assumed(tMs, w = atNose(tMs) || {}) {
+    if (w.n > 0 && w.v > 0) return window.NowRules.assumed(w);
+    let next = Infinity;                                       // where nothing has arrived by then: the first that will
+    for (const r of rows.values()) if (usable(r)) next = Math.min(next, r.arr);
+    return window.NowRules.assumed(w, { next: next > tMs + window.NowRules.HERE ? next : NaN, untimed: untimed(), asked: !rows.size && !!state.rtsw && !state.rtsw.fetched && !state.rtsw.fails });
+  }
   /** The newest L1 minute with both plasma and field (the two files can be a minute or two apart), else the newest with
    *  either. */
   const newestRow = () => {
@@ -224,50 +234,9 @@
   };
   /** A flare class as NOAA writes it ("C1.0", "M5.2", "X12"), else null. */
   const flareClass = (s) => (typeof s === "string" && /^[ABCMX]\d{1,3}(\.\d{1,2})?$/.test(s) ? s : null);
-  /** NOAA SWPC's messages (products/alerts.json, newest first) as what is in effect: a warning until its "Valid To" (or
-   *  "Now Valid Until"), a watch through the last day it names, an alert or summary for a day after it is issued. One per
-   *  product (the newest; an extension replaces what it extends), cancelled serial numbers left out. Text from the feed
-   *  is kept as text: one headline, cut to 120 characters, escaped when drawn. */
-  function takeAlerts(list) {
-    const now = Date.now(), H = 3600e3, out = [], cancelled = new Set(), seen = new Set();
-    const rowsA = (Array.isArray(list) ? list : []).filter(r => r && typeof r.message === "string" && r.message.length < 8000).slice(0, 120);
-    const when = (s) => {                                      // "2026 Nov 10 1200 UTC"
-      const m = /(\d{4}) ([A-Z][a-z]{2}) (\d{1,2}) (\d{2})(\d{2}) UTC/.exec(s || ""), mo = m ? M.indexOf(m[2]) : -1;
-      return mo < 0 ? NaN : Date.UTC(+m[1], mo, +m[3], +m[4], +m[5]);
-    };
-    for (const r of rowsA) { const c = /Cancel Serial Number:\s*(\d+)/i.exec(r.message); if (c) cancelled.add(c[1]); }
-    for (const r of rowsA) {
-      const msg = r.message, issued = tagMs(r.issue_datetime);
-      if (!isFinite(issued) || now - issued > 96 * H || issued > now + H) continue;
-      const head = /^(CANCEL )?((?:EXTENDED |CONTINUED )?(WARNING|ALERT|WATCH|SUMMARY)):[ \t]*(.{3,160})$/m.exec(msg);
-      if (!head || head[1]) continue;
-      const serial = (/^Serial Number:\s*(\d+)/m.exec(msg) || [])[1];
-      if (serial && cancelled.has(serial)) continue;
-      const kind = head[3].toLowerCase(), code = typeof r.product_id === "string" && /^[A-Z0-9]{2,8}$/.test(r.product_id) ? r.product_id : head[4].slice(0, 40);
-      if (seen.has(code)) continue;
-      seen.add(code);                                          // the newest of each product decides, in effect or not
-      const until = when((/^(?:Now Valid Until|Valid To|Valid Until):\s*(.+)$/m.exec(msg) || [])[1]);
-      let live = now - issued < 24 * H, days = "";
-      if (kind === "warning" && isFinite(until)) live = until > now;
-      if (kind === "watch") {                                  // "Nov 14:  G1 (Minor)   Nov 15:  None (Below G1)"
-        const y = new Date(issued).getUTCFullYear(), got = [];
-        for (const m of msg.matchAll(/([A-Z][a-z]{2}) (\d{1,2}):\s+(G[1-5]|None)/g)) {
-          const mo = M.indexOf(m[1]); if (mo < 0) continue;
-          let t = Date.UTC(y, mo, +m[2]); if (t < issued - 200 * 24 * H) t = Date.UTC(y + 1, mo, +m[2]);
-          got.push({ t, g: m[3] });
-        }
-        if (got.length) {
-          live = got.some(d => d.t + 24 * H > now);
-          days = got.filter(d => d.g !== "None" && d.t + 24 * H > now).map(d => `${d.g} on ${day(d.t)}`).join(", ");
-        } else live = now - issued < 48 * H;
-      }
-      if (!live) continue;
-      out.push({ kind, text: head[4].replace(/[^\x20-\x7E–−≥≤°µ]/g, "").trim().slice(0, 120), issued, until: kind === "warning" ? until : NaN, days });
-    }
-    const order = { warning: 0, watch: 1, alert: 2, summary: 3 };
-    return out.sort((a, b) => order[a.kind] - order[b.kind] || b.issued - a.issued);
-  }
-
+  /** Whether a feed's answer is older than what is held: a copy of the file that lay somewhere on the way. It does not take its place. One whose newest row
+   *  is of the same time does: NOAA corrects its values. */
+  const older = (got, held) => !!held && held.length > 0 && got[got.length - 1].t < held[held.length - 1].t;
   // ───────────────────────── the feeds ─────────────────────────
   const state = {};
   /** The full day's two files, plasma and field, each asked for by itself: 30 minutes after it came, and after a failure as a
@@ -280,7 +249,11 @@
     try {
       const list = await getJSON(`${SWPC}/json/rtsw/${d.file}`), n = k === "wind" ? takeDay(list, null) : takeDay(null, list);
       d.fails = 0; d.next = Date.now() + 30 * MIN;
-      if (n && stage) { pushWind(); render(); }
+      if (n) {
+        const r = newestRow(), st = state.rtsw;             // the feed has answered with it: while the other file is awaited, a minute-old wind was called stale
+        if (r && st) { st.newest = r.t; st.fetched = Date.now(); }
+        pushWind(); render();
+      }
       return n > 0;
     } catch (e) {
       d.fails++; d.next = Date.now() + Math.min(2 ** d.fails, 30) * MIN; d.error = String(e && e.message || e).slice(0, 120);
@@ -288,8 +261,8 @@
       return false;
     }
   }
-  /** key: { label, every (ms), again (ms, doubled at each failure in a row; `every` where it is not given), stale (ms, how old
-   *  the newest sample may be), run () → newest sample time (ms), part () → what of it failed while the rest came } */
+  /** key: { label, every (ms), stale (ms, how old the newest sample may be), again (ms, doubled at each failure in a row; `every`
+   *  where it is not given), run () → newest sample time (ms), part () → what of it failed while the rest came } */
   const FEEDS = {
     rtsw: { label: "Solar wind at L1", src: "NOAA SWPC RTSW, 1-min", every: MIN, stale: STALE,
       part: () => Object.values(DAY).filter(d => d.fails).map(d => `${d.what} failed (${esc(d.error)}), retry ${age(Date.now() - d.next)}`).join(" · "),
@@ -305,38 +278,33 @@
         pushWind();
         return n.t;
       } },
-    eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, again: MIN, stale: 3 * 3600e3,
+    eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, stale: 3 * 3600e3, again: MIN,
       async run() { takeEph(await getJSON(`${SWPC}/json/rtsw/rtsw_ephemerides_1h.json`)); pushWind(); return eph[eph.length - 1].t; } },
-    kp: { label: "Kp, 3-hour", src: "NOAA SWPC planetary K index", every: 15 * MIN, again: MIN, stale: 4 * 3600e3,
+    kp: { label: "Kp, 3-hour", src: "NOAA SWPC planetary K index", every: 15 * MIN, stale: 4 * 3600e3, again: MIN,
       async run() {
-        const list = await getJSON(`${SWPC}/products/noaa-planetary-k-index.json`), soon = Date.now() + 5 * MIN;
-        let best = null;
+        const list = await getJSON(`${SWPC}/products/noaa-planetary-k-index.json`), now = Date.now();
         const all = [];
         for (const r of Array.isArray(list) ? list : []) {
           const t = tagMs(r && r.time_tag), k = num(r && r.Kp, 0, 9);
-          if (!isFinite(t) || !isFinite(k) || t > soon) continue;      // a block that has not begun says nothing yet
-          all.push({ t, k });
-          if (!best || t > best.t) best = { t, k, n: num(r.station_count, 0, 100) };
+          if (isFinite(t) && isFinite(k) && t <= now) all.push({ t, k, n: num(r.station_count, 0, 100) });   // (a block that has not begun has no Kp)
         }
-        if (!best) throw new Error("no Kp");
-        if (!data.kp || best.t >= data.kp.t) {                         // an answer older than what is held does not take its place
-          data.kp = best;
-          data.kpHist = all.sort((a, b) => a.t - b.t).slice(-16);      // the last two days' 3-hour blocks, for the figure
-        }
+        if (!all.length) throw new Error("no Kp");
+        all.sort((a, b) => a.t - b.t);
+        if (!older(all, data.kpHist)) { data.kpHist = all.slice(-16); data.kp = last(data.kpHist); }      // the last two days' 3-hour blocks, for the figure
         return data.kp.t + 3 * 3600e3;                                 // a block's value describes its three hours
       } },
-    kpEst: { label: "Kp, estimated", src: "NOAA SWPC 1-min estimated Kp", every: 5 * MIN, again: MIN, stale: STALE,
+    kpEst: { label: "Kp, estimated", src: "NOAA SWPC 1-min estimated Kp", every: 5 * MIN, stale: STALE, again: MIN,
       async run() {
-        const list = await getJSON(`${SWPC}/json/planetary_k_index_1m.json`), soon = Date.now() + 5 * MIN;
-        const all = [];
+        const list = await getJSON(`${SWPC}/json/planetary_k_index_1m.json`);
+        const all = [], soon = Date.now() + window.NowRules.KP_AHEAD;   // the last six hours, a value a minute
         for (const r of Array.isArray(list) ? list : []) {
           const t = tagMs(r && r.time_tag), k = num(r && r.estimated_kp, 0, 9);
           if (isFinite(t) && isFinite(k) && t <= soon) all.push({ t, k });
         }
         if (!all.length) throw new Error("no estimate");
-        const best = all.reduce((m, q) => (q.t > m.t ? q : m));
-        if (!data.kpEst || best.t >= data.kpEst.t) { data.kpEst = best; data.kpMin = all; }   // (as above)
-        return data.kpEst.t;
+        all.sort((a, b) => a.t - b.t);
+        if (!older(all, data.kpMin)) data.kpMin = all;
+        return last(data.kpMin).t;
       } },
     scales: { label: "NOAA scales", src: "NOAA SWPC space weather scales", every: 5 * MIN, stale: STALE,
       async run() {
@@ -394,7 +362,7 @@
         const list = await getJSON(`${SWPC}/json/goes/primary/xray-flares-latest.json`), r = Array.isArray(list) ? list[0] : null;
         const t = tagMs(r && r.time_tag);
         if (!isFinite(t)) throw new Error("no flare row");
-        data.flare = { t, now: flareClass(r.current_class), max: flareClass(r.max_class), maxT: tagMs(r.max_time) };
+        data.flare = { t, now: flareClass(r.current_class), max: flareClass(r.max_class), maxT: tagMs(r.max_time), endT: tagMs(r.end_time), sat: num(r.satellite, 1, 99) || null };
         return t;
       } },
     prot: { label: "GOES protons", src: "NOAA SWPC, GOES primary, ≥10 MeV, 5-min", every: 10 * MIN, stale: 30 * MIN,
@@ -424,7 +392,7 @@
         return Date.now();
       } },
     alerts: { label: "Alerts, watches and warnings", src: "NOAA SWPC", every: 5 * MIN, stale: 60 * MIN, asOf: "fetch",
-      async run() { data.alerts = takeAlerts(await getJSON(`${SWPC}/products/alerts.json`)); return Date.now(); } },
+      async run() { const list = await getJSON(`${SWPC}/products/alerts.json`); if (!Array.isArray(list)) throw new Error("not a list"); const m = window.NowRules.messages(list, Date.now()); data.alerts = m.inEffect; data.kpReached = m.reached; return Date.now(); } },
     dst: { label: "Dst", src: "WDC Kyoto's quick-look Dst, via NOAA SWPC, hourly", every: 30 * MIN, stale: 3 * 3600e3,
       async run() {
         const out = [];
@@ -455,6 +423,24 @@
         data.hpS = all.sort((a, b) => a.t - b.t);
         return best.t;
       } },
+    // ── for the globe (js/now-globe.js): OVATION's forecast on the ground, and the last day's flares ──
+    aurora: { label: "Aurora forecast", src: "NOAA SWPC, OVATION, a 30–90 min forecast", every: 5 * MIN, stale: 45 * MIN,
+      async run() {
+        const g = window.AURORA_NOW.ovation(await getJSON(`${SWPC}/json/ovation_aurora_latest.json`));
+        if (!data.aurora || data.aurora.at !== g.at) data.aurora = g;
+        return g.obs;
+      } },
+    flares: { label: "Flares of the week", src: "NOAA SWPC, GOES flare list", every: 10 * MIN, stale: 60 * MIN, asOf: "fetch",
+      async run() {
+        const out = [];
+        for (const r of await getJSON(`${SWPC}/json/goes/primary/xray-flares-7-day.json`)) {
+          const t = tagMs(r && r.max_time), c = flareClass(r && r.max_class);
+          const sat = num(r && r.satellite, 1, 99);
+          if (isFinite(t) && c) out.push({ maxT: t, max: c, sat: isFinite(sat) ? sat : null });
+        }
+        data.flares = out.sort((a, b) => a.maxT - b.maxT);
+        return Date.now();
+      } },
     f107: { label: "F10.7", src: "NOAA SWPC, 10.7 cm radio flux", every: 60 * MIN, stale: 36 * 3600e3,
       async run() {
         const list = await getJSON(`${SWPC}/products/summary/10cm-flux.json`), r = Array.isArray(list) ? list[0] : list;
@@ -464,44 +450,32 @@
         return t;
       } },
   };
-  const data = { kp: null, kpHist: [], kpEst: null, kpMin: [], scales: null, swmf: null, xray: [], xrayS: [], flare: null, prot: [], elec: [], kpFc: [], alerts: null, dst: [], hp: null, hpS: [], f107: null };
-  // ── one choice of Kp for the headline, the oval, the field lines, their legends and the list of sources (now-rules.js) ──
-  const kpQ = (now) => ({ blocks: data.kpHist, minutes: data.kpMin, now });
-  /** The Kp of the present, or null where NOAA's last one is too old to count. */
-  const kpNow = (now = Date.now()) => window.NowRules.kpNow(kpQ(now));
-  /** Where that Kp is from and the hours it stands for. */
-  const kpSource = (k) => (k.so ? `NOAA's ${k.by === "estimate" ? "estimated " : ""}Kp since ${hm(k.from)} UTC` : `NOAA's ${k.by === "estimate" ? "estimated " : ""}Kp for ${hm(k.from)}–${hm(k.to)} UTC`);
-  /** Its age: of an estimate's newest minute, else since the end of its three hours. */
-  function kpAge(k, now) {
-    const m = k.by === "estimate" ? data.kpMin.reduce((b, q) => (q.t >= k.from && q.t < k.from + 3 * 3600e3 && !(b && q.t < b.t) ? q : b), null) : null;
-    return m ? `, as of ${hm(m.t)}, ${age(Math.max(0, now - m.t))} ago` : k.so ? "" : `, ended ${age(now - k.to)} ago`;
+  const data = { kp: null, kpHist: [], kpMin: [], kpReached: [], scales: null, swmf: null, xray: [], xrayS: [], flare: null, prot: [], elec: [], kpFc: [], alerts: null, dst: [], hp: null, hpS: [], f107: null, aurora: null, flares: null };
+  /** The present's Kp, one value for every place that says or draws it: { kp, from, to, so, by } or null. */
+  const kpOf = (now = Date.now()) => ({ blocks: data.kpHist, minutes: data.kpMin, now }), kpNow = (now) => window.NowRules.kpNow(kpOf(now)), kpBlocks = (now) => window.NowRules.kpBlocks(kpOf(now));
+  const kpSource = (k) => window.NowRules.kpWhose(k);
+  /** Why there is no Kp for the present, in a sentence; and for any time. */
+  const kpMissing = (ms) => (Math.abs(ms - Date.now()) <= 5 * MIN ? kpWhyNot() : "Kp is not known for this time.");
+  const kpWhyNot = (now = Date.now()) => window.NowRules.kpOld(window.NowRules.kpLast(kpOf(now)), now) || (["kp", "kpEst"].some(k => state[k] && !state[k].fetched && !state[k].fails) ? "NOAA's Kp has not come yet." : "NOAA's Kp did not load.");
+  /** The page's list of what was fetched (js/app-page.js) goes by what can be used: a line there that failed, or that lacked something, is put right when a later answer
+   *  brings it. (The wind's was, Kp's was not; and wind that no position timed to Earth stood there as loaded.) */
+  const KP_LINE = "Kp (NOAA SWPC)", WIND_LINE = "Real-time solar wind (NOAA SWPC RTSW)", PLACE_LINE = "Position of the L1 monitor (NOAA SWPC)";
+  function listed() {
+    const to = window.HSO_SOURCE && window.HSO_SOURCE.report;
+    if (!to) return;
+    if (kpNow()) to(KP_LINE, "ok");
+    else if (kpOld()) to(KP_LINE, "none", KP_OLD);
+    if (state.eph && state.eph.fetched) to(PLACE_LINE, "ok");
+    if (rows.size && untimed() !== "asked") to(WIND_LINE, ...windTask());
   }
-  /** The last Kp known, for when none counts: "09:00–12:00 UTC", or "11:42 UTC" of an estimate; with the day where it is not today's. */
-  function kpLast(now) {
-    const b = data.kp, m = data.kpEst, d = (t) => (day(t) === day(now) ? "" : `${day(t)} `);
-    if (m && (!b || m.t > b.t + 3 * 3600e3)) return `${d(m.t)}${hm(m.t)} UTC`;
-    return b ? `${d(b.t)}${hm(b.t)}–${hm(b.t + 3 * 3600e3)} UTC` : null;
-  }
-  /** The present's Kp and the wind's state handed on: to the drawn view, which is drawn again when its Kp or the word for it
-   *  changes, and to the data list. Asked whenever a feed has answered, every 15 seconds and when the page is looked at again, so
-   *  that a late file is taken up and an old value let go without the wind having to come. The time, the camera and the
-   *  reader's choices are not touched. */
-  function handOn(now = Date.now()) {
-    const k = kpNow(now), S = stage && stage.S, src = window.HSO_SOURCE;
-    if (S) {
-      const next = { kp: k ? +k.kp.toFixed(2) : 2, kpSrc: k ? "NOAA" : "assumed", kpSrcNow: k ? kpSource(k) : null };
-      if (Object.keys(next).some(p => S[p] !== next[p])) {
-        Object.assign(S, next);
-        if (stage.scene) stage.scene.redraw();
-        window.dispatchEvent(new Event("hso-kp"));
-      }
-    }
-    if (!src || !src.report) return;
-    const asked = (...keys) => keys.every(f => state[f] && (state[f].fetched || state[f].fails));
-    if (k) src.report("Kp (NOAA SWPC)", "ok");
-    else if (asked("kp", "kpEst")) src.report("Kp (NOAA SWPC)", ...(kpLast(now) ? ["none", "too old"] : ["error"]));
-    const wind = windTask(now);
-    if (wind[0] === "ok" || asked("rtsw", "eph")) src.report("Real-time solar wind (NOAA SWPC RTSW)", ...wind);   // ("ok" also with a file of it still to come)
+  /** Both of NOAA's Kp files have answered or failed, and what they gave is too old to count: no failure. */
+  const KP_OLD = "too old", kpOld = () => !kpNow() && data.kpHist.length + data.kpMin.length > 0 && ["kp", "kpEst"].every(k => state[k] && (state[k].fetched || state[k].fails));
+  /** The wind for the present, as the list has it: ["ok"] where it is at Earth, else the mark and, in a few words, what it lacks: "none" where no minute of it has a time at
+   *  Earth yet, "short" where the minute that is there has no speed or no density. */
+  function windTask() {
+    const w = atNose(Date.now()), why = untimed();
+    if (w) { const no = window.NowRules.noPressure(w); return no ? ["short", `${no} missing`] : ["ok"]; }
+    return [...rows.values()].some(usable) ? ["none", "on its way"] : why ? ["none", `${why === "speed" ? "speed" : "position"} missing`] : ["ok"];
   }
   const timers = {};
   let busy = 0;
@@ -541,32 +515,66 @@
   // ───────────────────────── what hso-live.js asks for ─────────────────────────
   // the first fetch of each feed starts at once, so the scene opens on them
   const first = {};
+  if (!window.AURORA_NOW || SOLO) { delete FEEDS.aurora; delete FEEDS.flares; }
   for (const k of Object.keys(FEEDS)) first[k] = runFeed(k);
   window.HSO_NOW = {
     at: AT,
-    /** The wind for the view, once the solar wind and the L1 position are in (or failed); `empty`, with what is missing,
-     *  where no minute of it has reached the nose. */
+    /** The wind for the view, once the solar wind and the L1 position are in (or failed); `empty`, with what is missing, where no minute of it has a time at Earth yet. */
     wind: async () => {
       await Promise.all([first.rtsw, first.eph]);
       if (!rows.size) throw new Error("NOAA SWPC's real-time solar wind did not load");
-      const w = windSet(), [status, note] = windTask();
-      return status === "ok" ? w : Object.assign(w, { empty: true, note });
+      const w = windSet(), [mark, note] = windTask();
+      setTimeout(listed);                                   // (what the minute at Earth lacks is on the list too)
+      return mark === "none" ? Object.assign(w, { empty: true, note }) : w;
     },
-    /** Resolves once both of NOAA's Kp files have answered or failed; the value is kpNow()'s. */
-    kp: async () => {
-      await Promise.all([first.kpEst, first.kp]);
-      if (!data.kp && !data.kpEst) throw new Error("NOAA SWPC's Kp did not load");
-      return kpNow() ? {} : { empty: true, note: "too old" };
+    /** The position that times the wind's way, a line of its own on the page's list. */
+    place: async () => { await first.eph; if (!eph.length) throw new Error("NOAA SWPC's position of the L1 monitor did not load"); return eph[eph.length - 1]; },
+    /** Kp for T89 and the oval (set when the scene opens): the present's (js/now-rules.js, kpNow), as soon as one of NOAA's two files gives it. The other,
+     *  when it comes, is taken into account like every later answer ("hso-now", below). `empty`, with what the list says, where NOAA's last one is too old. */
+    kp: () => new Promise((give, fail) => {
+      const now = () => { const k = kpNow(); if (k) give({ kp: k.kp, src: kpSource(k) }); };
+      first.kpEst.then(now); first.kp.then(now);
+      Promise.all([first.kpEst, first.kp]).then(() => { if (kpOld()) give({ empty: true, note: KP_OLD }); else fail(new Error("NOAA SWPC gave no Kp for the present")); });
+    }),
+    /** The present's Kp from what has come so far, and whose it is (src), or null: also with one of the two files still to come. */
+    kpNow: (now) => { const k = kpNow(now); return k && { ...k, src: kpSource(k) }; },
+    kpBlocks, kpWhyNot, kpMissing, kpLast: (now) => window.NowRules.kpLast(kpOf(now)),
+    /** Kp at any minute the strip of time covers: { kp, what, from, to, src: whose it is, in words } or null where NOAA has given none. The present and the
+     *  running three hours before it have the present's own (js/now-rules.js, kpNow); before them NOAA's blocks stand, after them
+     *  its forecast. (Its forecast is not taken for the present, nor for what is past: where nothing measured counts, there is no Kp.) */
+    kpAt(ms) {
+      const H3 = 3 * 3600e3, now = Date.now(), k = kpNow(now), b = kpBlocks(now).find(q => ms >= q.t && ms < q.t + H3);
+      const is = (q) => ({ kp: q.kp, what: q.by === "list" ? "observed" : q.by === "estimate" ? "estimated" : "forecast", from: q.from, to: q.to, src: kpSource(q) });
+      if (b && !b.running) return is({ kp: b.k, by: b.by, from: b.t, to: b.t + H3 });
+      if (ms <= now + 5 * MIN) return k && ms > now - H3 ? is(k) : null;
+      const f = (data.kpFc || []).find(q => ms >= q.t && ms < q.t + H3);
+      return f ? is({ kp: f.k, by: "forecast", from: f.t, to: f.t + H3 }) : null;
     },
-    /** Kp for T89 and the oval from what has come so far, { kp, src }, or null: also with one of the two files still to come. */
-    kpNow: () => { const k = kpNow(); return k && { kp: k.kp, src: kpSource(k) }; },
+    /** What the boundaries at ms are drawn for where something of the wind is missing: { line, of } or null (js/now-rules.js, assumed). w: the view's sample. */
+    assumed, untimed,
+    // what js/now-globe.js draws from: the feeds' answers and states, the wind by its arrival, and this page's own words
+    data, state, feeds: FEEDS, feedClass: (k) => feedClass(k), atNose, newestRow,
+    rows: () => [...rows.values()].filter(usable).sort((a, b) => a.arr - b.arr),
+    /** Every measured minute by its time at L1, also those faster wind caught on the way (no arrival of their own). */
+    minutes: () => [...rows.values()].filter(r => isFinite(r.v) || isFinite(r.bz)).sort((a, b) => a.t - b.t),
+    source: () => activeSrc, flowPressure, shueR0, jelinekR0, GEO_RE,
+    text: { esc, hm, age, f, sg, kpThirds, kpG: (k) => kpG(k), xrayClass: (x) => xrayClass(x), xrayR: (x) => xrayR(x), protS: (x) => protS(x), scaleColor: (v) => scaleColor(v), flareClass },
+    /** The Now panel shows these sections only (each open, under `title`), or all of it ("all"), or nothing (null). */
+    show(keys, title) { only = keys; onlyTitle = title || ""; render(); if (panel) panel.scrollTop = 0; },
+    get shown() { return only; },
+    refresh: (k) => { if (FEEDS[k] && !(state[k] && state[k].loading)) return runFeed(k); },
   };
   /** New rows carried to the nose, and on to the drawn view (the boundaries re-drawn from them). */
   function pushWind() { const w = windSet(); if (stage && stage.scene && stage.scene.setWind && w.t.length) stage.scene.setWind(w); }
   /** The view's clock covers two hours either side of the opening; past its last quarter-hour the page opens afresh
-   *  on the new present (only while it is being looked at). */
+   *  on the new present (only while it is being looked at). It waits while the reader is at something: another time, the strip of time, a field
+   *  or a dialog. js/now-globe.js hands what is open to the page that comes. */
   function recenter() {
-    if (document.visibilityState !== "hidden" && Date.now() > T0 + (SPAN - 15 * 60) * 1000) location.reload();
+    if (document.visibilityState === "hidden" || Date.now() <= T0 + (SPAN - 15 * 60) * 1000) return;
+    const at = document.activeElement;
+    if ((stage && stage.scrubbed) || (window.HSO_NOW.busy && window.HSO_NOW.busy()) || (at && at.matches("input:not([type=checkbox]):not([type=radio]), textarea, select")) || document.querySelector("dialog[open]")) return;
+    if (window.HSO_NOW.leaving) window.HSO_NOW.leaving();
+    location.reload();
   }
   window.addEventListener("hso-ready", () => {
     stage = window.HSO_STAGE || null;
@@ -574,6 +582,19 @@
     render();
   });
   window.addEventListener("hso-failed", () => { failed = true; render(); });
+  // the present's Kp comes after the view is up, changes, and grows too old: S keeps it, with whose it is (none that counts: 2, assumed, as the oval has it:
+  // js/hso-live.js, presentAt). The view reads Kp as it draws, and is told to draw: standing still, it would show the last one's
+  let shownKp = "";
+  window.addEventListener("hso-now", () => {
+    const S = stage && stage.S, k = S ? kpNow() : null;
+    if (!S) return;
+    S.kp = k ? +k.kp.toFixed(2) : 2; S.kpSrc = k ? "NOAA" : "assumed"; S.kpSrcNow = k ? kpSource(k) : null;
+    const is = [S.kp, S.kpSrcNow, stage.scene && stage.scene.kpWords].join("|");
+    if (is !== shownKp && stage.scene) stage.scene.redraw();
+    shownKp = is;
+  });
+  let away = false;                                            // the reader goes to another time, and back: the panel, which speaks of the present, says so at once
+  window.addEventListener("hso-time", (e) => { if (away !== !!e.detail.scrub) { away = !away; render(); } });
 
   // ───────────────────────── the bar and the rail follow the clock ─────────────────────────
   function tickClock() {
@@ -603,7 +624,8 @@
   const secOpen = { cond: true, alerts: true, wind: true, mp: true, geo: true, sun: true, craft: true, images: false, more: false };
   try { const saved = JSON.parse(LS("helios-now-sections", "{}")); for (const k of Object.keys(secOpen)) if (typeof saved[k] === "boolean") secOpen[k] = saved[k]; } catch (e) { /* the defaults */ }
   /** A folding section: its heading is the handle, and whether it is open is kept in this browser. */
-  const sec = (k, title, em, body) => `<details class="np-sec" data-k="${k}"${secOpen[k] ? " open" : ""}><summary class="np-s"><span>${title}</span>${em ? `<em>${em}</em>` : ""}</summary>${body}</details>`;
+  const picked = (k) => !!window.NOW_GLOBE && Array.isArray(only) && only.includes(k);
+  const sec = (k, title, em, body) => `<details class="np-sec" data-k="${k}"${window.NOW_GLOBE && Array.isArray(only) && !picked(k) ? " hidden" : ""}${secOpen[k] || picked(k) ? " open" : ""}><summary class="np-s"><span>${title}</span>${em ? `<em>${em}</em>` : ""}</summary>${body}</details>`;
 
   // SWPC's latest images, in a section of its own that is built once and moved back in after each redraw, so a redraw
   // never fetches a picture again. Nothing is fetched until the section is opened; then every 15 minutes while it is
@@ -623,7 +645,7 @@
     return d;
   }
   function loadImages() {
-    if (!imgBox || !open || !secOpen.images || document.visibilityState === "hidden") return;
+    if (!imgBox || !open || !(secOpen.images || picked("images")) || (window.NOW_GLOBE && !only) || (Array.isArray(only) && window.NOW_GLOBE && !picked("images")) || document.visibilityState === "hidden") return;
     const b = Math.floor(Date.now() / (15 * MIN));
     if (b === imgBucket) return;
     imgBucket = b;
@@ -643,11 +665,12 @@
       if (b.dataset.now === "fold") { open = !open; LSset("helios-now-panel", open ? "open" : "closed"); render(); if (stage && stage.scene) stage.scene.redraw(); }   // (the view says what the folded panel no longer does: hsoview.js, windLine)
       if (b.dataset.now === "wide") { wide = !wide; LSset("helios-now-wide", wide ? "1" : ""); render(); }
       if (b.dataset.now === "follow" && stage && stage.home) stage.home();
+      if (b.dataset.now === "shut") window.dispatchEvent(new CustomEvent("hso-now-shut"));
     });
     for (const ev of ["pointerdown", "wheel"]) panel.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
     panel.addEventListener("toggle", (e) => {                  // a section folded or opened by its heading
       const k = e.target.dataset && e.target.dataset.k;
-      if (!k || !(k in secOpen) || secOpen[k] === e.target.open) return;
+      if (!k || !(k in secOpen) || secOpen[k] === e.target.open || picked(k)) return;
       secOpen[k] = e.target.open; LSset("helios-now-sections", JSON.stringify(secOpen));
       if (k === "images") loadImages();
     }, true);
@@ -686,7 +709,7 @@
   /** A small level dot, in the ToolsKit's way of marking a level beside text. */
   const dot = (c, title) => `<i class="np-dot" style="--c:${c}"${title ? ` title="${esc(title)}"` : ""}></i>`;
   /** A NOAA scale level as a pill: plain at level 0, NOAA's color from level 1. */
-  const lvPill = (k, v, title) => `<i class="np-lv${v ? " up" : ""}"${v ? ` style="--c:${scaleColor(v)}"` : ""}${title ? ` title="${esc(title)}"` : ""}>${k}${v ?? "–"}</i>`;
+  const lvPill = (k, v, title) => `<i class="np-lv${v ? " up" : ""}"${v ? ` style="--c:${scaleColor(v)}${v >= 5 ? ";--ink:#fff" : ""}"` : ""}${title ? ` title="${esc(title)}"` : ""}>${k}${v ?? "–"}</i>`;
   const kpWord = (k) => (!isFinite(k) ? "no Kp" : kpG(k) ? `G${kpG(k)} geomagnetic storm` : k >= 3.66 ? "active" : k >= 2.66 ? "unsettled" : "quiet");
   // ── the figures (2026-11-15): drawn by the data windows' own renderer (hso.js's HSO_FIGURE), white with black axes,
   //    tick marks inside the frame and the legend to the right, as every figure in Helios is. Each is a node built once
@@ -750,7 +773,7 @@
     const lastEnd = obs.length ? obs[obs.length - 1].b : a;
     // NOAA's estimate: for the block it has not listed yet, and for the running one once it is as high as the last full one
     const own = kpNow(now);
-    for (const q of window.NowRules.kpBlocks(kpQ(now))) if (q.by === "estimate" && q.t >= lastEnd - MIN && (!q.running || (own && own.so))) obs.push({ a: Math.max(q.t, lastEnd), b: q.running ? now : q.t + H3, k: q.k });
+    for (const q of window.NowRules.kpBlocks({ blocks: data.kpHist, minutes: data.kpMin, now })) if (q.by === "estimate" && q.t >= lastEnd - MIN && (!q.running || (own && own.so))) obs.push({ a: Math.max(q.t, lastEnd), b: q.running ? now : q.t + H3, k: q.k });
     const fc = (data.kpFc || []).filter(k => k.t + H3 > now).map(k => ({ a: Math.max(k.t, now), b: k.t + H3, k: k.k }));
     const b = Math.min(now + 72 * 3600e3, Math.max(now + 6 * 3600e3, fc.length ? fc[fc.length - 1].b : now));
     const hp = (data.hpS || []).filter(q => q.t >= a);
@@ -852,7 +875,15 @@
    *  of an R1–R2 blackout, the Radiation row the percent chance of an S1 or stronger storm, and the Geomagnetic
    *  row the forecast G level. */
   function condGrid(sc) {
+    let own = null, said = "";
     const s = state.scales;
+    if (sc && window.NOW_GLOBE) {                              // the levels the page's sentence goes by (js/now-rules.js, levels)
+      const now = Date.now(), k = kpNow(now), ok = (key) => state[key] && state[key].fetched && now - state[key].newest <= FEEDS[key].stale, x = ok("xray") ? last(data.xray) : null, p = ok("prot") ? last(data.prot) : null;
+      const L = window.NowRules.levels({ kp: k ? k.kp : NaN, scaleG: ok("scales") ? sc.now.G : 0, xray: x ? x.v : NaN, protons: p ? p.v : NaN });
+      own = { t: sc.now.t, R: x ? L.R : sc.now.R, S: p ? L.S : sc.now.S, G: k ? L.G : sc.now.G };
+      if (k && L.G > (sc.now.G || 0)) said = `<p class="np-key">Geomagnetic now goes by Kp ${kpThirds(k.kp).replace(/o$/, "")} ${k.so ? `since ${hm(k.from)}` : `of ${hm(k.from)}–${hm(k.to)}`} UTC. NOAA's own scale said G${sc.now.G ?? "–"} at ${hm(sc.now.t)} UTC: the Kp behind it starts again from 0 every three hours.</p>`;
+      sc = { ...sc, now: own };
+    }
     if (!sc) return `<p class="np-n${s && s.fetched === undefined && !s.loading ? " bad" : ""}">${s && s.loading ? "Fetching NOAA's scales…" : "NOAA's scales did not load."}</p>`;
     const lv = (k, v, what) => lvPill(k, v, `${SCALE_NAME[k]}, ${what}: ${k}${v ?? "–"}`);
     const pct = (p, title) => `<i class="np-pc" title="${title}">${p === null ? "–" : `${p}%`}</i>`;
@@ -865,7 +896,7 @@
       + fc.map(d => pct(d.s, `${day(d.t)}: ${d.s ?? "–"} % chance of S1 or more (a solar proton event)`)).join("");
     g += `<span class="lb" title="${SCALE_NAME.G}, from Kp">Geomagnetic</span>${lv("G", sc.now.G, "now")}${lv("G", sc.max ? sc.max.G : null, "the last 24 hours' highest")}${gap}`
       + fc.map(d => lv("G", d.g, `forecast for ${day(d.t)}`)).join("") + `</div>`;
-    return g + (fc.length ? `<p class="np-key">Right side is NOAA's forecast. Radio: chance of an R1–R2 blackout. Radiation: chance of an S1 or stronger storm. Geomagnetic: forecast storm level.</p>` : "");
+    return g + said + (fc.length ? `<p class="np-key">Right side is NOAA's forecast. Radio: chance of an R1–R2 blackout. Radiation: chance of an S1 or stronger storm. Geomagnetic: forecast storm level.</p>` : "");
   }
   const ALERT_TAG = { warning: "Warning", watch: "Watch", alert: "Alert", summary: "Summary" };
   function alertsBlock(now) {
@@ -900,34 +931,41 @@
   /** Dst and the aurora's power now, in words. */
   function geoLine() {
     const d = last(data.dst), hp = data.hp, bits = [];
-    if (d) bits.push(`Dst <b>${sg(d.v, 0)}</b> nT, ${d.v > -30 ? "quiet" : d.v > -50 ? "weak storm" : d.v > -100 ? "moderate storm" : d.v > -250 ? "intense storm" : "extreme storm"}`);
-    if (hp) bits.push(`<span title="OVATION's hemispheric power, forecast for ${hm(hp.tf)} UTC from the wind measured at ${hm(hp.t)}">aurora <b>${f(hp.n, 0)}</b> GW north, <b>${f(hp.s, 0)}</b> south</span>`);
+    if (d) bits.push(`Dst <b>${sg(d.v, 0)}</b> nT at ${hm(d.t)}\u00a0UTC, ${d.v > -30 ? "quiet" : d.v > -50 ? "weak storm" : d.v > -100 ? "moderate storm" : d.v > -250 ? "intense storm" : "extreme storm"}`);
+    if (hp) bits.push(`<span title="OVATION's hemispheric power, forecast for ${hm(hp.tf)} UTC from the wind measured at ${hm(hp.t)}">aurora <b>${f(hp.n, 0)}</b> GW north, <b>${f(hp.s, 0)}</b> south for ${hm(hp.tf)}\u00a0UTC</span>`);
     return bits.length ? `<p class="np-sub np-gl">${bits.join(" · ")}</p>` : "";
   }
 
   function render() {
-    handOn();
+    listed();
+    window.dispatchEvent(new Event("hso-now"));
     if (!panel) return;
+    // the panel itself is for a page where js/now-globe.js did not load, which is known once every script had its turn
+    if (!window.NOW_GLOBE && document.readyState === "loading") { panel.hidden = true; return; }
+    if (!window.NOW_GLOBE) panel.hidden = false;
+    if (window.NOW_GLOBE) { panel.hidden = !only; if (!only) return; open = true; }
     const now = Date.now(), st = state.rtsw, fresh = (k) => state[k] && state[k].fetched && isFinite(state[k].newest) && now - state[k].newest <= FEEDS[k].stale;
     const nose = atNose(now), lastRow = newestRow(), view = stage && stage.scene && stage.scene.boundaryAt ? stage.scene.boundaryAt((now - T0) / 1000) : null;
     const scrubbed = stage && stage.scrubbed, sc = data.scales;
     // the header: the clock, and the three scales now, which stay in sight when the panel is folded
     const chips = sc ? ["R", "S", "G"].map(k => lvPill(k, sc.now[k], `${SCALE_NAME[k]} now: ${k}${sc.now[k] ?? "–"}`)).join("") : "";
-    const head = `<div class="np-h"><b>NOW</b><span>${day(now)} · ${hm(now)} UTC</span>`
+    const wideButton = `<button data-now="wide" class="np-fold np-wide" aria-pressed="${wide}" title="${wide ? "One column" : "Two columns, side by side"}" aria-label="Two columns"><svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="2.5" width="4.5" height="9" rx="1"/><rect x="8" y="2.5" width="4.5" height="9" rx="1"${wide ? "" : ' opacity="0.35"'}/></svg></button>`;
+    const head = window.NOW_GLOBE ? `<div class="np-h np-one"><b>${esc(onlyTitle)}</b>${only === "all" ? wideButton : ""}<button data-now="shut" class="np-fold" title="Close (Esc)" aria-label="Close">×</button></div>` : `<div class="np-h"><b>NOW</b><span>${day(now)} · ${hm(now)} UTC</span>`
       + (scrubbed ? '<button data-now="follow" class="np-follow" title="The view was moved off the present: back to it">Back to now</button>' : '<i class="np-live" title="The view follows the clock"></i>')
       + `<span class="np-chips">${chips}</span>`
-      + (open ? `<button data-now="wide" class="np-fold" aria-pressed="${wide}" title="${wide ? "One column" : "Two columns, side by side"}"><svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="2.5" width="4.5" height="9" rx="1"/><rect x="8" y="2.5" width="4.5" height="9" rx="1"${wide ? "" : ' opacity="0.35"'}/></svg></button>` : "")
+      + (open ? wideButton : "")
       + `<button data-now="fold" class="np-fold" aria-expanded="${open}" title="${open ? "Fold the panel" : "Open the panel"}">${open ? "–" : "+"}</button></div>`;
-    panel.classList.toggle("wide", wide && open);
+    panel.classList.toggle("wide", wide && open && (!window.NOW_GLOBE || only === "all"));
     // Folded, the panel is its header alone. What is drawn is recorded either way: a reopened panel compared itself with
     // the last open drawing, found it unchanged, and stayed a header with a "+" (user report, 2026-11-12).
     if (!open) { if (panel.dataset.html !== head) { panel.innerHTML = head; panel.dataset.html = head; } panel.classList.add("folded"); return; }
     panel.classList.remove("folded");
     let h = head;
-    const swOK = fresh("rtsw"), bad = [];
+    const swOK = fresh("rtsw"), bad = [], lacks = assumed(now), sub = (t) => esc(t).replace(/\bBz\b/g, "B<sub>z</sub>");   // lacks: what the boundaries are drawn for where the wind has a gap
+    const ours = (t) => (scrubbed ? t.replace(/\b([Tt])he (boundaries|field lines)\b/, "$1he present's $2") : t);   // (the view stands at another time: what it draws there is not spoken of)
     // ── what must not be missed: stale or missing wind, a boundary held on an old sample ──
     if (lastRow && !swOK) bad.push(`Solar wind is stale: the newest L1 sample is ${age(now - lastRow.t)} old.`);
-    if (nose && nose.row.arr + 30e3 < now - 10 * MIN) bad.push(`No measured wind has reached Earth since ${hm(nose.row.arr)} UTC: the boundaries hold that sample.`);
+    if (nose && nose.row.arr + 30e3 < now - 10 * MIN) bad.push(`No measured wind has reached Earth since ${hm(nose.row.arr)} UTC${lacks && window.NowRules.noPressure(nose) ? "" : ours(": the boundaries hold that sample")}.`);
     for (const b of bad) h += `<p class="np-warn">${b}</p>`;
     h += `<div class="np-body">`;
 
@@ -939,58 +977,45 @@
     // ── the solar wind reaching Earth: three trend lines, arrived (solid) and still on its way from L1 (dashed) ──
     const lag = lastRow && isFinite(lastRow.arr) ? (lastRow.arr - lastRow.t) / 60e3 : NaN;
     let w;
-    const key = `<p class="np-key">Black: arrived at Earth · gray: on its way from L1 · B<sub>z</sub> red when southward</p>`;
-    const drawn = (first) => `${first} boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).`;
-    const soonest = [...rows.values()].filter(usable).reduce((m, r) => Math.min(m, r.arr), Infinity);
-    if (!lastRow) {
-      w = `<p class="np-n bad">${st && st.loading && !st.fetched ? `Fetching NOAA SWPC's real-time solar wind… ${drawn("Until it comes, the")}` : drawn("No real-time solar wind: the")}</p>`;
-    } else if (!nose && isFinite(soonest)) {                    // all of it still between L1 and Earth
-      w = `<p class="np-n bad">No measured wind has reached Earth yet. The first minute arrives at ${hm(soonest)} UTC. ${drawn("Until then the")}</p>${figSlot("wind")}${key}`;
-    } else if (!nose) {
-      const e = state.eph;
-      w = `<p class="np-n bad">${placed() ? "The wind's speed or density is missing" : `The L1 spacecraft's position ${e && e.loading && !e.fetched ? "has not come yet" : "is missing"}`}, so the wind's arrival is not known. ${drawn("The")}</p>`;
+    if (!nose || !lastRow) {
+      w = `<p class="np-n${rows.size ? "" : " bad"} np-nowind">${st && st.loading && !st.fetched ? ours("Fetching NOAA SWPC's real-time solar wind… Until it comes, the boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).") : !rows.size ? ours("No real-time solar wind: the boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).") : sub(ours(lacks.line))}</p>`
+        + ([...rows.values()].some(usable) ? `${figSlot("wind")}<p class="np-key">Gray: on its way from L1</p>` : "");
     } else {
-      // what the drawn boundaries take in place of a quantity no minute of the last half hour has
-      const gone = [[nose.v > 0, "speed"], [nose.n > 0, "density"], [isFinite(nose.bz), "B<sub>z</sub>"], [isFinite(nose.bt), "|B|"]].filter(q => !q[0]).map(q => q[1]);
-      const taken = [...(nose.n > 0 && nose.v > 0 ? [] : ["2 nPa"]), ...(isFinite(nose.bz) ? [] : ["B<sub>z</sub> 0"]), ...(isFinite(nose.bt) ? [] : ["|B| 5 nT"])];
-      const and = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0]);
-      const miss = gone.length ? `<p class="np-n warn">Missing: ${and(gone)}. The boundaries are drawn for ${and(taken)}.</p>` : "";
       const speedWord = nose.v >= 600 ? "fast" : nose.v >= 450 ? "moderate" : "slow";
       const bzWord = !isFinite(nose.bz) ? "" : nose.bz < -0.5 ? "southward" : nose.bz > 0.5 ? "northward" : "near zero";
       w = `<div class="np-vals">${val("Speed", f(nose.v, 0), "km/s", speedWord)}${val("Density", f(nose.n, 1), "cm⁻³", "")}`
-        + `${val("IMF B<sub>z</sub>", sg(nose.bz, 1), "nT", nose.bz < -0.5 ? `${dot("#d90d0d", "Southward: red in the figure")}${bzWord}` : bzWord)}</div>${miss}${figSlot("wind")}${key}`;
+        + `${val("IMF B<sub>z</sub>", sg(nose.bz, 1), "nT", nose.bz < -0.5 ? `${dot("#d90d0d", "Southward: red in the figure")}${bzWord}` : bzWord)}</div>${lacks ? `<p class="np-n np-nowind">${sub(ours(lacks.line))}</p>` : ""}${figSlot("wind")}`
+        + `<p class="np-key">Black: arrived at Earth · gray: on its way from L1 · B<sub>z</sub> red when southward</p>`;
     }
     h += sec("wind", "Solar wind", `<span title="Measured at L1 by ${esc(activeSrc || "the active monitor")}, via NOAA SWPC">reaching Earth${isFinite(lag) ? ` · ${f(lag, 0)} min from L1` : ""}</span>`, w);
 
     // ── the magnetopause: the dayside as a figure, and the standoff ──
     let mpArgs = null;
-    if (nose && lastRow) {
-      const dpN = flowPressure(nose.n, nose.v), dpL = flowPressure(lastRow.n, lastRow.v);
-      const bzN = isFinite(nose.bz) ? nose.bz : 0, bzL = isFinite(lastRow.bz) ? lastRow.bz : 0;
+    if (nose && lastRow || lacks) {                             // (without a wind, the numbers of the default that is drawn)
+      const at = nose || {}, dpN = flowPressure(at.n, at.v), dpL = lastRow ? flowPressure(lastRow.n, lastRow.v) : NaN;
+      const bzN = isFinite(at.bz) ? at.bz : 0, bzL = lastRow && isFinite(lastRow.bz) ? lastRow.bz : 0;
       const pN = isFinite(dpN) ? Math.max(dpN, 0.01) : 2, pL = isFinite(dpL) ? Math.max(dpL, 0.01) : NaN;
-      const R0 = shueR0(pN, bzN), R0L = isFinite(pL) ? shueR0(pL, bzL) : NaN, RB = jelinekR0(pN);
+      const R0 = isFinite(pN) ? shueR0(pN, bzN) : NaN, R0L = isFinite(pL) ? shueR0(pL, bzL) : NaN, RB = isFinite(pN) ? jelinekR0(pN) : NaN;
       const inside = R0 < GEO_RE, insideL = R0L < GEO_RE, sw = data.swmf;
       mpArgs = { R0, p: pN, bz: bzN, R0L, pL, bzL, RB, swmf: sw ? sw.noon : NaN };
-      h += sec("mp", "Magnetopause", "model, for the wind reaching Earth", `<div class="np-mp">${figSlot("mp")}<div>`
+      h += sec("mp", "Magnetopause", nose && isFinite(dpN) ? "model, for the wind reaching Earth" : "model, for an assumed wind", `<div class="np-mp">${figSlot("mp")}<div>`
         + `<p class="np-r0"><b>${f(R0, 1)}</b> R<sub>E</sub></p><p class="np-sub">standoff · Shue et al. 1998</p>`
-        + (inside ? `<p class="np-caution"><b>Inside geosynchronous orbit</b>GEO satellites may be in the magnetosheath</p>` : `<p class="np-good"><i>✓</i>Outside geosynchronous orbit</p>`)
-        + (isFinite(R0L) ? `<p class="np-sub"><i class="k dash"></i>${f(R0L, 1)} R<sub>E</sub> by ${hm(lastRow.arr)}${insideL ? " · inside GEO" : ""}</p>` : "")
+        + (lacks ? `<p class="np-sub np-for">for an assumed ${sub(lacks.of)}</p>` : "")
+        + (!isFinite(dpN) ? "" : inside ? `<p class="np-caution"><b>Inside geosynchronous orbit</b>GEO satellites may be in the magnetosheath</p>` : `<p class="np-good"><i>✓</i>Outside geosynchronous orbit</p>`)
+        + (isFinite(R0L) && isFinite(lastRow.arr) ? `<p class="np-sub"><i class="k dash"></i>${f(R0L, 1)} R<sub>E</sub> by ${hm(lastRow.arr)}${insideL ? " · inside GEO" : ""}</p>` : "")
         + (sw ? `<p class="np-sub"><i class="k tick"></i>SWMF model ${f(sw.noon, 1)} R<sub>E</sub>${fresh("swmf") ? "" : " · stale"}</p>` : "")
         + `</div></div>`);
     }
 
     // ── geomagnetic activity: Kp past and forecast, Dst, and the aurora's power ──
-    const kp = data.kp, own = kpNow(now), kNow = own ? own.kp : NaN, run = window.NowRules.kpBlocks(kpQ(now)).find(q => q.running), lastKp = kpLast(now);
-    const kpWait = ["kp", "kpEst"].some(k => state[k] && state[k].loading && !state[k].fetched);
-    const kpGone = lastKp ? `NOAA's last Kp is for ${lastKp}` : kpWait ? "NOAA's Kp has not come yet" : "NOAA's Kp did not load";
-    const kpSays = own ? `${esc(kpWord(kNow))} · ${own.by === "estimate" && own.so ? "estimated, " : ""}${own.so ? `since ${hm(own.from)} UTC` : `${hm(own.from)}–${hm(own.to)} UTC${own.by === "estimate" ? ", estimated" : ""}`}`
-      : kpGone;
-    const ahead = (data.kpFc || []).filter(b => b.t > now && b.t < now + 48 * 3600e3);          // blocks still to begin
+    const kp = data.kp, own = kpNow(now), kNow = own ? own.kp : NaN, run = kpBlocks(now).find(q => q.running) || null;
+    const ahead = (data.kpFc || []).filter(b => b.t + 3 * 3600e3 > now && b.t < now + 48 * 3600e3);          // the running block, and those still to begin
     const peak = ahead.reduce((m, b) => (!m || b.k > m.k ? b : m), null);
     h += sec("geo", "Geomagnetic activity", "Kp · Dst · aurora",
-      `<div class="np-kph"><p class="np-kpv"><b>${kpThirds(kNow).replace(/o$/, "")}</b> Kp</p><p class="np-sub">${dot(kpColor(kNow))}${kpSays}</p>`
+      `<div class="np-kph"><p class="np-kpv"><b>${kpThirds(kNow).replace(/o$/, "")}</b> Kp</p><p class="np-sub">${dot(kpColor(kNow))}${own ? esc(kpWord(kNow)) : esc(kpWhyNot(now))}${own ? (own.so ? ` · ${own.by === "estimate" ? "estimated, " : ""}since ${hm(own.from)} UTC` : ` · ${hm(own.from)}–${hm(own.to)} UTC${own.by === "estimate" ? ", estimated" : ""}`) : ""}</p>`
+      + (own ? "" : `<p class="np-sub np-assumed">${ours("The field lines")} and the oval are drawn for an assumed Kp 2.</p>`)
       + (own && !own.so && run ? `<p class="np-sub" title="NOAA's estimate starts again from 0 with every three hours.">${kpThirds(run.k).replace(/o$/, "")} so far since ${hm(run.t)} UTC</p>` : "")
-      + (peak ? `<p class="np-sub pk">forecast peak ${dot(kpColor(peak.k))}<b>Kp ${kpThirds(peak.k).replace(/o$/, "")}</b>${kpG(peak.k) ? ` (G${kpG(peak.k)})` : ""} in the next 2 days · ${DOW[new Date(peak.t).getUTCDay()]} ${hm(peak.t)} UTC</p>` : "") + `</div>`
+      + (peak ? `<p class="np-sub pk">forecast peak ${dot(kpColor(peak.k))}<b>Kp ${kpThirds(peak.k).replace(/o$/, "")}</b>${kpG(peak.k) ? ` (G${kpG(peak.k)})` : ""} in the next 2 days · ${peak.t <= now ? "now" : DOW[new Date(peak.t).getUTCDay()]} ${peak.t <= now ? `until ${hm(peak.t + 3 * 3600e3)}` : hm(peak.t)} UTC</p>` : "") + `</div>`
       + geoLine() + figSlot("geo")
       + `<p class="np-key">Kp colored by the G scale (green, yellow, orange G1, red G3) · gray: NOAA's forecast · aurora power is OVATION's, at the time it forecasts</p>`);
 
@@ -1009,11 +1034,17 @@
       }
       cr = `<ul class="np-reg">${[...groups].map(([reg, g]) => `<li><span class="np-rn"><i style="--c:${esc(g.color)}"></i>${esc(reg)}</span><span class="np-rc">${g.list.map(c => `<i title="${esc(c.name)}: ${f(c.r, c.r >= 100 ? 0 : c.r < 2 ? 2 : 1)} R_E from Earth">${esc(c.name)}</i>`).join("")}</span></li>`).join("")}</ul>`;
     }
+    // what has not come, or did not: said here too, where the figure's own line may lie under a card
+    if (stage && stage.S && stage.S.waits) {
+      const w = stage.S.waits, no = stage.S.lacks();
+      if (w.mms || w.craft) cr += `<p class="np-n">Some spacecraft positions have not come yet.</p>`;
+      else if (no.mms || no.craft) cr += `<p class="np-n">${no.mms && no.craft ? "No spacecraft positions" : "Some spacecraft positions are missing"}: NASA's archives did not answer.</p>`;
+    }
     h += sec("craft", "Spacecraft", "model regions", cr);
 
     // ── the numbers and the feeds, folded away: a dot per feed, and the details behind them ──
     const dots = Object.keys(FEEDS).map(k => `<i class="${feedClass(k)}" title="${esc(FEEDS[k].label)}"></i>`).join("");
-    const nBad = Object.keys(FEEDS).filter(k => ["bad", "stale"].includes(feedClass(k))).length, nWait = Object.keys(FEEDS).filter(k => feedClass(k) === "wait").length;
+    const nBad = Object.keys(FEEDS).filter(k => ["bad", "stale", "warn"].includes(feedClass(k))).length, nWait = Object.keys(FEEDS).filter(k => feedClass(k) === "wait").length;
     let m = "";
     if (nose && lastRow) {
       const dpN = flowPressure(nose.n, nose.v), dpL = flowPressure(lastRow.n, lastRow.v);
@@ -1022,10 +1053,9 @@
         + row("Measured at L1", `${hm(nose.row.t)}`, `${hm(lastRow.t)}`) + row("Reaches the nose", `${hm(nose.row.arr)}`, isFinite(lastRow.arr) ? `${hm(lastRow.arr)}` : "—")
         + row("Speed, km/s", f(nose.v, 0), f(lastRow.v, 0)) + row("Density, cm⁻³", f(nose.n, 2), f(lastRow.n, 2)) + row("Pressure, nPa", f(dpN, 2), f(dpL, 2))
         + row("B<sub>z</sub> GSM, nT", sg(nose.bz, 1), sg(lastRow.bz, 1)) + row("B<sub>t</sub>, nT", f(nose.bt, 1), f(lastRow.bt, 1)) + `</tbody></table>`;
-      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at its measured V<sub>x</sub>, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${hm(lastRow.tSwpc)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
+      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${hm(lastRow.tSwpc)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
     }
-    const kpIn = [...(kp ? [`3-hour: ${f(kp.k, 2)} for ${hm(kp.t)}–${hm(kp.t + 3 * 3600e3)} UTC${isFinite(kp.n) ? ` (${kp.n} stations)` : ""}`] : []), ...(data.kpEst ? [`estimated${kp ? "" : ":"} ${f(data.kpEst.k, 2)} at ${hm(data.kpEst.t)} UTC`] : [])];
-    if (kpIn.length || data.swmf) m += `<p class="np-n">${kpIn.length ? `Kp, ${kpIn.join("; ")}.` : ""}${sw2(data.swmf)}</p>`;
+    if (kp) m += `<p class="np-n">Kp, 3-hour: ${f(kp.k, 2)} for ${hm(kp.t)}–${hm(kp.t + 3 * 3600e3)} UTC${isFinite(kp.n) ? ` (${kp.n} stations)` : ""}${run ? `; estimated ${f(run.k, 2)} so far since ${hm(run.t)} UTC` : ""}.${sw2(data.swmf)}</p>`;
     {
       const x = last(data.xray), p = last(data.prot), e = last(data.elec), d = last(data.dst), hp = data.hp, bits = [];
       if (x) bits.push(`X-rays (0.1–0.8 nm) ${x.v.toExponential(1)} W/m² at ${hm(x.t)}`);
@@ -1040,11 +1070,11 @@
     }
     if (stage && stage.S) {
       const miss = stage.S.nowMissing || [];
-      m += `<p class="np-n">Positions are SSCWeb's ephemeris, for the present the missions' predicted orbits.${miss.length ? ` No position for the present: ${miss.map(esc).join(", ")}.` : ""} ${own ? `Field lines and the oval use Kp ${f(stage.S.kp, 2)} (${esc(kpSource(own))}${kpAge(own, now)}).` : `Field lines and the oval use an assumed Kp 2: ${kpGone}.`}</p>`;
+      m += `<p class="np-n">Positions are SSCWeb's ephemeris, for the present the missions' predicted orbits.${miss.length ? ` No position for the present: ${miss.map(esc).join(", ")}.` : ""} ${scrubbed ? "The present's field lines" : "Field lines"} and the oval use ${own ? `Kp ${f(own.kp, 2)} (${esc(kpSource(own))}). Its newest value is of ${hm(own.at)} UTC, ${age(Math.max(0, now - own.at))} ago.` : `Kp 2.0, Helios's assumed value. ${esc(kpWhyNot(now))}`}</p>`;
     }
     m += `<ul class="np-a"><li class="n">No MMS science data in real time: Level 2 files reach the archives weeks after the day.</li><li class="n">GOES, SDO, SOLAR-1 and IMAP windows open in real time; THEMIS, ACE, Wind, DSCOVR and OMNI follow by days to weeks, so pick a past moment for them. Cluster ended in September 2024.</li></ul>`;
     m += `<p class="np-h4">Feeds <em>${document.visibilityState === "hidden" ? "paused while the tab is hidden" : "refreshed while this tab is open"}</em></p><ul class="np-f">${Object.keys(FEEDS).map(feedLine).join("")}</ul>`;
-    h += sec("more", "Numbers and sources", `<span class="np-dots">${dots}</span>${nBad ? `${nBad} feed${nBad > 1 ? "s" : ""} need${nBad > 1 ? "" : "s"} a look` : nWait ? `${nWait} feed${nWait > 1 ? "s" : ""} loading` : "all feeds current"}`, m);
+    h += sec("more", "Numbers and sources", `<span class="np-dots">${dots}</span>${nBad ? `${nBad} feed${nBad > 1 ? "s" : ""} need${nBad > 1 ? "" : "s"} a look` : nWait ? `${nWait} feed${nWait > 1 ? "s" : ""} still to come` : "all feeds current"}`, m);
     h += `</div>`;
     // Rebuilding the panel's contents put its scroll back at the top on every update (user report, 2026-11-15): the
     // position is kept across the rebuild.
@@ -1053,9 +1083,10 @@
     // SWPC's images go back in above "Numbers and sources": the same node, so its pictures are not fetched again
     const body = panel.querySelector(".np-body"), moreEl = body && body.querySelector('[data-k="more"]');
     if (body && imgBox && imgBox.parentNode !== body) body.insertBefore(imgBox, moreEl);
+    if (window.NOW_GLOBE && imgBox) { imgBox.hidden = Array.isArray(only) && !picked("images"); if (picked("images")) imgBox.open = true; }
     // the figures: the same nodes, drawn again with the newest data
     if (window.HSO_FIGURE) {
-      const specs = { wind: isFinite(soonest) ? windSpec(now) : null, mp: mpArgs, geo: geoSpec(now), sun: sunSpec(now) };
+      const specs = { wind: lastRow ? windSpec(now) : null, mp: mpArgs, geo: geoSpec(now), sun: sunSpec(now) };
       for (const sl of panel.querySelectorAll(".np-slot")) {
         const F = figNode(sl.dataset.fig);
         if (!F) continue;
@@ -1067,5 +1098,6 @@
     loadImages();
   }
   const boot = () => { build(); tickClock(); setInterval(() => { tickClock(); render(); }, 15000); };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => render());
+  if (document.readyState === "loading" && !$("#stage-body")) document.addEventListener("DOMContentLoaded", boot); else boot();   // its place stands above the scripts
 })();

@@ -27,7 +27,7 @@
   const NET = { themis: 0x6CF0A8, rego: 0xFF6E6E, trexRGB: 0x7CC8FF, smile: 0xC8A2FF };
   const NET_NAME = { themis: "THEMIS", rego: "REGO", trexRGB: "TREx", smile: "SMILE" };
   const NETS_ALL = ["themis", "rego", "trexRGB", "smile"];
-  const CRAFT_RISE = 15, GROUP_RISE = 34;
+  const GROUP_RISE = 34;
 
   // ───────────────────────── the boundaries (MagnetosphereModel.swift) ─────────────────────────
   const pressure = (p) => (isFinite(p) && p > 0 ? Math.max(p, 0.01) : 2.0);
@@ -133,6 +133,15 @@
     return prof;
   }
   const linOutline = (phiA, phiB, B) => linEdge(phiA, 1, B).concat(linEdge(phiB, -1, B).reverse());
+  // The stations of the boundaries' surfaces (js/scene-shell.js): every fifth of the profiles above
+  const STATIONS = Array.from({ length: 89 }, (_, i) => i * 5);
+  /** linEdge(phi, 1, B) at STATIONS alone, computed there alone. */
+  function linStations(phi, B, tail = 260) {
+    const nF = 240, nT = 200, at = (i) => { const th = Math.PI / 2 * i / nF, r = Lin.radius(th, phi, B.lin); return [r * Math.cos(th), r * Math.sin(th)]; };
+    const last = at(nF), prev = at(nF - 1), rhoT = Math.abs(last[1]), dx = last[0] - prev[0], alphaEff = Math.abs(dx) > 1e-9 ? -(last[1] - prev[1]) / dx : 0;
+    const pw = clamp(Math.log(tail / Math.max(rhoT * (Math.PI / 2) / nF, 1e-6)) / Math.log(nT), 1, 3);
+    return STATIONS.map(i => { if (i <= nF) return at(i); const x = -tail * Math.pow((i - nF) / nT, pw); return [x, tailRho(x, rhoT, B.rhoInf, alphaEff, B.pr)]; });
+  }
 
   /** Shue's and Jelínek's parameters, Lin's drivers and the P&R tail for one minute of OMNI. theta is the GSE → GSM
    *  angle, atan2(D_y, D_z) of the dipole in GSE: Lin et al. (2010) is a GSM model, so its azimuth φ is the GSE azimuth
@@ -177,24 +186,31 @@
 
   // ───────────────────────── the wind at a time ─────────────────────────
   /** A past moment's is OMNI's, by js/omni.js: its plasma and its field each from the nearest minute that has them, at most 30 minutes from the time asked for.
-   *  Past that there is none, and what is drawn for the defaults says so (windLine, windWhy). The present's is NOAA's real-time wind (Arrived). */
-  function Winds(om) { return om.joined ? window.Omni.winds(om) : Arrived(om); }
-
-  /** The present's wind (app.html?t=now, js/hso-now.js), its times the arrivals at the bow shock's nose, in order: at tt, of the
-   *  minutes that have reached the nose (their own minute allowed) the one whose middle is nearest, each quantity from the newest
-   *  minute up to 30 minutes before it that has it. What is still on its way is not drawn. With nothing arrived there is no
-   *  value, and boundary()'s defaults are drawn. */
-  function Arrived(om) {
-    const t = Array.from(om.t), n = t.length, mid = (i) => t[i] + 30;
+   *  Past that there is none, and what is drawn for the defaults says so (windLine, windWhy). The present's is NOAA's real-time wind (hso-now.js), which arrives
+   *  in its own way: { t (s): the arrival of each minute at the bow shock's nose, sorted, v, n, bz, by, b }. A minute counts once it has arrived (its own half minute allowed: js/now-rules.js, HERE); what is
+   *  still on its way is not the present's. The minute counted is the one whose middle is nearest, and a quantity it lacks is the last one before it, up to 30
+   *  minutes back. All NaN where nothing has arrived. (hso-now.js, atNose: the same.) */
+  function Winds(om) { return om.joined ? window.Omni.winds(om) : realTimeWinds(om); }
+  function realTimeWinds(om) {
+    const n = om.t.length, t = Array.from(om.t), HERE = 30;
+    const fill = (src) => {
+      const out = new Float64Array(n).fill(NaN);
+      for (let i = 0, prev = -1; i < n; i++) { if (isFinite(src[i])) prev = i; if (prev >= 0 && t[i] - t[prev] <= 1800) out[i] = src[prev]; }
+      return out;
+    };
+    const q = { v: fill(om.v), n: fill(om.n), bz: fill(om.bz), by: fill(om.by), bt: fill(om.b) };
+    const idx = [];
+    for (let i = 0; i < n; i++) if (isFinite(q.v[i]) || isFinite(q.bz[i])) idx.push(i);
+    const ts = idx.map(i => t[i] + 30);                     // the sample is the minute's middle
     return {
       at(tt) {
-        let lo = 0, hi = n;                                   // the minutes arrived: those before lo
-        while (lo < hi) { const m = (lo + hi) >> 1; if (mid(m) <= tt + 60) lo = m + 1; else hi = m; }
-        if (!lo) return { v: NaN, n: NaN, bz: NaN, by: NaN, bt: NaN, t: tt };
-        let k = lo - 1;
-        while (k > 0 && Math.abs(mid(k - 1) - tt) <= Math.abs(mid(k) - tt)) k--;
-        const last = (a) => { for (let j = k; j >= 0 && t[k] - t[j] <= 1800; j--) if (isFinite(a[j])) return a[j]; return NaN; };
-        return { v: last(om.v), n: last(om.n), bz: last(om.bz), by: last(om.by), bt: last(om.b), t: mid(k), gap: Math.abs(mid(k) - tt) };
+        let lo = 0, hi = ts.length;                         // hi: the first that has not arrived by tt
+        while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] - 30 <= tt + HERE) lo = m + 1; else hi = m; }
+        if (!hi) return { v: NaN, n: NaN, bz: NaN, by: NaN, bt: NaN, t: tt };
+        let k = hi - 1;
+        while (k > 0 && Math.abs(ts[k - 1] - tt) <= Math.abs(ts[k] - tt)) k--;
+        const i = idx[k];
+        return { v: q.v[i], n: q.n[i], bz: q.bz[i], by: q.by[i], bt: q.bt[i], t: ts[k], gap: Math.abs(ts[k] - tt) };
       },
     };
   }
@@ -224,6 +240,7 @@
                    jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
                    mBS: true, mMPB: true, mMaven: true, mMoons: true,     // the Mars rung's layers
                    hgMP: true, hgBS: true, hgEq: true, hgOrb: true,     // the Mercury rung's
+                   cityLights: true,                                    // the LEO globe's night side
                    cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true,   // CMEs (DONKI), Sun and L1 views
                    corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true };   // coronagraph pictures, Sun view
 
@@ -237,7 +254,7 @@
     const OUTER_MISSION = { voyager1: "voyager", voyager2: "voyager", newHorizons: "newHorizons", pioneer10: "pioneer", pioneer11: "pioneer" };
     // before MMS's launch the scene has no MMS (hso-live.js framesOnly), nor while its positions have not come: it is drawn nowhere, as if switched off
     let hasMMS = false;                                     // (fit)
-    const shows = (m) => !m || (!hiddenM.has(m) && (m !== "mms" || hasMMS));
+    const shows = (m) => !m || (!hiddenM.has(m) && (m !== "mms" || mmsHere()));
     /** A fleet object's mission: its category (the app's names), the L1 monitors one by one; the Moon is none. */
     const fleetMission = (f) => (f.cat === "moon" ? null : f.cat === "l1" ? L1_MISSION[f.id] ?? null : f.cat);
     const showsFleet = (f) => shows(fleetMission(f));
@@ -257,15 +274,18 @@
     const SOLAR_MAX = [1958.2, 1968.9, 1979.9, 1989.6, 2001.9, 2014.3, 2024.8], SOLAR_MIN = [1954.3, 1964.8, 1976.2, 1986.7, 1996.6, 2008.9, 2019.9, 2030.5];
     /** "max" or "min" for a decimal year: whichever extreme of the 13-month smoothed sunspot number is nearer. */
     const solarAt = (yr) => { const near = (a) => Math.min(...a.map(v => Math.abs(v - yr))); return near(SOLAR_MAX) <= near(SOLAR_MIN) ? "max" : "min"; };
-    const beltLUT = (() => {                               // the Models page's scale: dark violet → magenta → orange → pale yellow
-      const stops = [[0, [12, 8, 40]], [0.35, [104, 34, 136]], [0.6, [208, 72, 92]], [0.82, [246, 158, 60]], [1, [252, 238, 190]]], out = [];
+    const beltRamp = (stops) => {                          // the app's scales: electrons green, protons blue
+      const out = [];
       for (let i = 0; i < 256; i++) {
         const u = i / 255; let j = 0; while (j < stops.length - 2 && u > stops[j + 1][0]) j++;
-        const [u0, c0] = stops[j], [u1, c1] = stops[j + 1], f = (u - u0) / (u1 - u0);
-        out.push(c0.map((c, n) => Math.round(c + (c1[n] - c) * f)));
+        const [u0, a] = stops[j], [u1, b] = stops[j + 1], f = (u - u0) / (u1 - u0), at = (h, k) => (h >> k) & 255;
+        out.push([16, 8, 0].map(k => Math.round(at(a, k) + (at(b, k) - at(a, k)) * f)));
       }
       return out;
-    })();
+    };
+    const beltAlpha = Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * 0.82 * (i / 255) ** 1.35));   // the app's: the slot and the edges read, and the craft inside show
+    const BELT_LUT = { electrons: beltRamp([[0, 0x0b3d2e], [0.3, 0x12784a], [0.55, 0x2fbf5f], [0.8, 0x9be15d], [1, 0xf2ffd0]]),
+                       protons: beltRamp([[0, 0x1b1f6b], [0.35, 0x3446c8], [0.65, 0x5d8bf4], [0.85, 0xa9c4ff], [1, 0xf0f4ff]]) };
     function askBelts() {
       if (beltAsked || !o.belts) return;
       beltAsked = true;
@@ -275,7 +295,8 @@
           const w = im.width, h = im.height, c = document.createElement("canvas"); c.width = w; c.height = h;
           const g = c.getContext("2d"); g.drawImage(im, 0, 0);
           const d = g.getImageData(0, 0, w, h), raw = Uint8Array.from({ length: w * h }, (_, i) => d.data[i * 4]);
-          const paint = (px, v) => { if (!v) { d.data[px + 3] = 0; return; } const c3 = beltLUT[v]; d.data[px] = c3[0]; d.data[px + 1] = c3[1]; d.data[px + 2] = c3[2]; d.data[px + 3] = Math.min(235, 40 + v * 1.25); };
+          const lut = BELT_LUT[/^proton/.test(key) ? "protons" : "electrons"];
+          const paint = (px, v) => { if (!v) { d.data[px + 3] = 0; return; } const c3 = lut[v]; d.data[px] = c3[0]; d.data[px + 1] = c3[1]; d.data[px + 2] = c3[2]; d.data[px + 3] = beltAlpha[v]; };
           for (let i = 0; i < w * h; i++) paint(i * 4, raw[i]);
           g.putImageData(d, 0, 0);
           // the equatorial cut: the meridian map's middle row turned about the dipole axis (AE-8/AP-8 do not depend on local time)
@@ -284,7 +305,7 @@
           for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
             const rho = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2) * half, col = Math.round(half + rho), v = col < w ? raw[mid * w + col] : 0, p = (y * n + x) * 4;
             if (!v) continue;
-            const c3 = beltLUT[v]; ed2.data[p] = c3[0]; ed2.data[p + 1] = c3[1]; ed2.data[p + 2] = c3[2]; ed2.data[p + 3] = Math.min(235, 40 + v * 1.25);
+            const c3 = lut[v]; ed2.data[p] = c3[0]; ed2.data[p + 1] = c3[1]; ed2.data[p + 2] = c3[2]; ed2.data[p + 3] = beltAlpha[v];
           }
           eg.putImageData(ed2, 0, 0);
           ok([key, Object.assign({ meridian: c, equator: e }, s)]);
@@ -301,36 +322,48 @@
       const ms = epochMs(t), yr = isFinite(ms) ? 1970 + ms / (365.25 * 864e5) : 2016;
       const solar = solarAt(yr), s = beltData[`${show.belts}-${solar}`];
       if (!s) return;
-      const O = P.earth, on = (v) => { const q = P.pt(mul(SM, v)); return [q[0] - O[0], q[1] - O[1]]; };
-      const lay = (img, U, V, hw, hh, alpha) => {          // picture pixel (i, j) → plane point (−hw + i·sx, hh − j·sz)
-        const sx = 2 * hw / img.width, sz = 2 * hh / img.height;
+      const O = P.earth;
+      // As the app draws them: each cut fades as it turns edge on, the noon–midnight one hands over to the dawn–dusk one
+      // as the view turns to look along the Sun line (the models do not depend on local time), and their quarters go down
+      // from far to near, so a nearer plane lies over a farther one.
+      const eased = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+      const X = mul(SM, [1, 0, 0]), Y = mul(SM, [0, 1, 0]), Z = mul(SM, [0, 0, 1]), T = P.basis.toward, seen = (n) => eased(0.2, 0.6, Math.abs(dot(n, T)));
+      const dusk = eased(40, 50, Math.atan2(Math.abs(dot(X, T)), Math.abs(dot(Y, T))) / DEG);
+      const quarters = [];
+      for (const [img, U, V, hh, a] of [[s.equator, X, Y, s.halfWidth, seen(Z)], [s.meridian, X, Z, s.halfHeight, seen(Y) * (1 - dusk)], [s.meridian, Y, Z, s.halfHeight, seen(X) * dusk]])
+        if (a > 0.01) for (const u of [1, -1]) for (const v of [1, -1]) quarters.push({ img, U, V, hh, a, u, v, depth: u * dot(U, T) + v * dot(V, T) });
+      const at = (v) => { const q = P.pt(v); return [q[0] - O[0], q[1] - O[1]]; };
+      for (const q of quarters.sort((a, b) => a.depth - b.depth)) {
+        const U = at(q.U), V = at(q.V), hw = s.halfWidth, w = q.img.width, h = q.img.height, sx = 2 * hw / w, sz = 2 * q.hh / h;   // picture pixel (i, j) → plane point (−hw + i·sx, hh − j·sz)
+        const i0 = q.u > 0 ? w / 2 : 0, j0 = q.v > 0 ? 0 : h / 2;
         ctx.save();
-        ctx.transform(U[0] * sx, U[1] * sx, -V[0] * sz, -V[1] * sz, O[0] - U[0] * hw + V[0] * hh, O[1] - U[1] * hw + V[1] * hh);
-        ctx.imageSmoothingEnabled = true; ctx.globalAlpha = alpha;
-        ctx.drawImage(img, 0, 0);
+        ctx.transform(U[0] * sx, U[1] * sx, -V[0] * sz, -V[1] * sz, O[0] - U[0] * hw + V[0] * q.hh, O[1] - U[1] * hw + V[1] * q.hh);
+        ctx.imageSmoothingEnabled = true; ctx.globalAlpha = q.a;
+        ctx.drawImage(q.img, i0, j0, w / 2, h / 2, i0, j0, w / 2, h / 2);
         ctx.restore();
-      };
-      lay(s.equator, on([1, 0, 0]), on([0, 1, 0]), s.halfWidth, s.halfWidth, 0.45);   // SM X–Y: the dipole's equator
-      lay(s.meridian, on([1, 0, 0]), on([0, 0, 1]), s.halfWidth, s.halfHeight, 0.75); // SM X–Z: noon–midnight
+      }
       beltNote = `${show.belts === "electron" ? "Electrons" : "Protons"} > ${s.energy_MeV} MeV · ${show.belts === "electron" ? "AE-8" : "AP-8"} ${solar.toUpperCase()} · 10^${s.lo}–10^${s.hi} cm⁻² s⁻¹`;
     }
     let beltNote = "";
     // the field the lines are traced through (Helios's FieldLineOverlay.ModelChoice, without T01): "off", "igrf" (IGRF-14
     // alone) or "t89" (with Tsyganenko 1989 at the moment's Kp). Every cache is keyed by it.
     let fieldModel = "off";                                  // off until the View options pick a model (2026-11-12)
-    const kpField = () => (fieldModel === "igrf" ? -1 : S.kp ?? 2);
-    /** Whether a Kp is the default, for want of one: of a past moment by where it came from (`from`; S.kpSrc, or the minute's own, S.ovalAt), of the present
-     *  where none of NOAA's counts (hso-now.js). */
-    const kpGuessed = (from = S.kpSrc) => S.kpSrcNow === null || from === "assumed";
-    /** A Kp in words, an assumed one called so. */
-    const kpText = (kp = S.kp ?? 2, from = S.kpSrc) => `${kpGuessed(from) ? "assumed " : ""}Kp ${kp.toFixed(1)}`;
-    /** The time a past moment's lines and feet have their Kp from: the moment loaded, wherever the time bar stands. null at the present, whose Kp is now's. */
+    /** The Kp that is drawn, { kp, kpFrom, kpWhat }. The present's is that of the minute on show, the oval's own (S.ovalAt: NOAA's, observed or forecast, else an assumed 2):
+     *  lines, tracks, oval and their legends have one Kp. A past moment's lines have that of the moment loaded. */
+    const kpShown = () => (S.kpSrcNow === undefined || !S.ovalAt || !o.epochMs ? { kp: S.kp ?? 2, kpFrom: S.kpSrc } : S.ovalAt(o.epochMs(time)));
+    const kpField = () => (fieldModel === "igrf" ? -1 : kpShown().kp);
+    /** Whether a Kp is the default, for want of one: that of the lines, or the minute's own (S.ovalAt). */
+    const kpGuessed = (x = kpShown()) => x.kpFrom === "assumed";
+    const kpKind = (x) => (kpGuessed(x) ? "assumed " : x.kpWhat === "forecast" ? "forecast " : "");
+    /** A Kp in words, an assumed one called so, and a forecast one: "Kp 4.3", "assumed Kp 2.0", "forecast Kp 3.7". */
+    const kpText = (x = kpShown()) => `${kpKind(x)}Kp ${x.kp.toFixed(1)}`;
+    /** The time a past moment's lines and feet have their Kp from: the moment loaded, wherever the time bar stands. null at the present, whose Kp is that of the minute on show. */
     const kpTime = () => (S.kpSrcNow !== undefined || !o.epochMs ? null : `${hhmmOf(o.epochMs(S.epoch))} UTC`);
     const kpAtTime = () => (kpGuessed() || !kpTime() ? "" : ` at ${kpTime()}`);
     /** The Kp the lines and the feet are traced with, in words: "Kp 3.3 at 06:00 UTC", "assumed Kp 2.0". */
     const kpTraced = () => kpText() + kpAtTime();
     /** The model a line was traced through, as js/fieldlines.js names it ("IGRF-14 + T89, Kp level 2"), its Kp said as in kpTraced. */
-    const modelText = (m) => (m.includes(", Kp") ? m.replace(", Kp", `, ${kpGuessed() ? "assumed " : ""}Kp`) + kpAtTime() : m);
+    const modelText = (m) => (m.includes(", Kp") ? m.replace(", Kp", `, ${kpKind(kpShown())}Kp`) + kpAtTime() : m);
     const view = { az: 0, tilt: 0 };
     let time = S.epoch, hover = null, rings = [], formDots = [], P = null, anim = null;
 
@@ -368,31 +401,38 @@
     earthRE = clamp(perigee - 0.30, 0.55, 1.0);
     }
     fit();
-    /** Whether one of the times is within s seconds of t. */
-    const holds = (ts, t, s) => ts.some(x => Math.abs(x - t) <= s);
+    /** Whether one of the times (in order) is within s seconds of t. */
+    const holds = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t - s) i = m + 1; else hi = m; } return i < ts.length && ts[i] <= t + s; };
     const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position)
-      const n = O.t.length;
-      let i = 1;
       if (!holds(O.t, t, 150)) return null;
-      while (i < n - 1 && O.t[i] < t) i++;
+      let i = 1, hi = O.t.length - 1;                      // the first sample at or after t, from the second on
+      while (i < hi) { const m = (i + hi) >> 1; if (O.t[m] < t) i = m + 1; else hi = m; }
       const f = clamp((t - O.t[i - 1]) / (O.t[i] - O.t[i - 1]), 0, 1);
       return [0, 1, 2].map(k => O.r[(i - 1) * 3 + k] + (O.r[i * 3 + k] - O.r[(i - 1) * 3 + k]) * f);
     };
+    // Whether the time shown is in the hours that positions of a craft are at hand for: the present's strip of time runs on past them. (In a gap of theirs orbitAt has none.)
+    const mmsHere = (t = time) => hasMMS && t > O.t[0] - 150 && t < O.t[O.t.length - 1] + 150;
+    const flying = (x, t = time) => { const q = x.timeline && x.timeline.t; return !q || !q.length || (t > q[0] - 900 && t < q[q.length - 1] + 900); };
+    const inFlight = (list, t = time) => list.filter(x => flying(x, t));
     const calmQ = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null, calm = () => !!calmQ && calmQ.matches;
-    /** The Earth's radius as drawn now: it goes to a new one (a craft with a lower perigee has come) as the framing does. */
+    /** The Earth's radius as drawn now [R_E]: it goes to a new one (a craft with a lower perigee has come) as the framing does.
+     *  [zoom] With `scale`, px per R_E, and the views linked it grows from there to its true size, between 4× on the Magnetosphere view and the scale where the LEO
+     *  view takes over, which draws it at that size: at the change the orbits, the field lines' ends and the scale are the same in both. */
     let earthFrom = null;
-    const earthR = () => {
-      const u = earthFrom ? (performance.now() - earthFrom.t0) / 450 : 1;
-      if (u >= 1) { earthFrom = null; return earthRE; }
-      request();
-      return earthFrom.r + (earthRE - earthFrom.r) * u * u * (3 - 2 * u);
+    const earthR = (scale) => {
+      const ease = (u) => u * u * (3 - 2 * u), t = earthFrom ? (performance.now() - earthFrom.t0) / 450 : 1;
+      let r = earthRE;
+      if (t >= 1) earthFrom = null; else { request(); r = earthFrom.r + (earthRE - earthFrom.r) * ease(t); }
+      if (scale === undefined || !show.zoomThrough || !P) return r;
+      const a = 4 * own("mag").scale, b = own("leo").scale;
+      return r + (1 - r) * ease(clamp(Math.log(scale / a) / Math.log(Math.max(1.01, b / a)), 0, 1));
     };
 
     // the frames from MEC: GEO and SM in GSE every 5 minutes
     const frameAt = (name, t) => {
       const F = S.frames, n = F.t.length;
-      let i = 1;
-      while (i < n - 1 && F.t[i] < t) i++;
+      let i = 1, hi = n - 1;                               // the first sample at or after t, from the second on
+      while (i < hi) { const m = (i + hi) >> 1; if (F.t[m] < t) i = m + 1; else hi = m; }
       const f = clamp((t - F.t[i - 1]) / (F.t[i] - F.t[i - 1]), 0, 1), a = F[name][i - 1], b = F[name][i];
       return a.map((v, k) => v + (b[k] - v) * f);
     };
@@ -433,27 +473,29 @@
       return true;
     });
     /** What the wind drawn for rests on, in Omni.words()'s form: of a past moment, with what became of the request to OMNI (S.lacks, js/hso-live.js); of the
-     *  present, only what no minute of the last half hour has. */
+     *  present, why something of it is missing and what is assumed (S.windLacks: js/now-rules.js, assumed). `why`: the present's line without what is assumed. */
     function windSays() {
       const w = G.w;
       if (w.joined) return window.Omni.words(w, S.lacks ? S.lacks().wind : null);
-      const flow = w.n > 0 && w.v > 0, field = isFinite(w.bz), lost = flow && field ? "" : `an assumed ${flow ? "Bz of 0" : field ? "2 nPa" : "2 nPa and Bz 0"}`, wait = !!(S.waits && S.waits.wind);
-      const drawn = ` The boundaries are drawn for ${lost}.`;
-      return lost ? { line: (wait ? "The solar wind has not come yet." : `No ${flow ? "IMF" : field ? "solar wind plasma" : "solar wind"} at Earth for this minute.`) + drawn, drawn, short: [`for ${lost}`], none: wait ? "wait" : "" } : { line: "", short: [] };
+      const x = S.windLacks ? S.windLacks(o.epochMs(time), w) : null, of = x && `an assumed ${x.of}`;
+      return x ? { line: x.line, why: x.why, brief: `Assumed ${x.of}.`, drawn: ` The boundaries are drawn for ${of}.`, short: [`for ${of}`], none: S.waits && S.waits.wind ? "wait" : "", again: false }
+        : { line: "", brief: "", drawn: "", short: [], none: "", again: false };
     }
-    /** Whether the Now panel says it: of the present, while it is open. */
+    /** Whether the Now panel says it, with the wind's own row: of the present, while it is open. */
     function panelTells() {
-      const panel = !G.w.joined && root.querySelector(".now-panel:not(.folded)");
-      return !!panel && !!panel.offsetParent && Math.abs(o.epochMs(time) - Date.now()) < 120e3;
+      const row = !G.w.joined && frameEl.querySelector(".now-panel:not(.folded) .np-nowind");
+      return !!row && !!row.offsetParent && Math.abs(o.epochMs(time) - Date.now()) < 120e3;
     }
     /** The view's own line on it, "" where there is nothing to say. With both boundaries off it is of the field lines, where those are drawn. */
     const windLine = () => (show.mp || show.bs ? (panelTells() ? "" : windSays().line) : rung === "mag" && show.lines && o.feet && fieldModel !== "off" && window.FieldLines ? feetLine("Field lines") : "");
     /** What the footprints rest on where the wind is assumed or old, for the Aurora card: they are those of the spacecraft inside its magnetopause. And the
      *  LEO view's line, with the reason before it. "" while the wind is there and fresh, or no spacecraft is inside. */
     const feetWhy = (what = "Footprints") => { const { short } = windSays(); return short.length && feetAt(time).craft.length ? `${what} are drawn for spacecraft inside the magnetopause ${short.map(x => (x.startsWith("for ") ? x : `for the ${x}`)).join(" and ")}.` : ""; };
-    function feetLine(what) { const why = panelTells() ? "" : feetWhy(what), { line, drawn = "" } = windSays(); return why && `${line.replace(drawn, "")} ${why}`; }
-    /** The view's line on what it still waits for and on what did not come: the craft's positions (S.waits, S.lacks), and the wind; "" where nothing is missing. */
+    function feetLine(what) { const why = panelTells() ? "" : feetWhy(what), w = windSays(); return why && `${w.why || w.line.replace(w.drawn, "")} ${why}`; }
+    /** The view's line on what it still waits for and on what did not come: the craft's positions (S.waits, S.lacks), and the wind; "" where nothing is missing. In
+     *  a few words where the figure is as low as a phone's on its side. */
     function lateLine() {
+      if (P.H < 420) return ((show.mp || show.bs) && !panelTells() && windSays().brief) || craftLine();
       // (the lines through T89 are on by a visitor's choice, and nothing else on the view says that their Kp is not a measured one)
       const traced = rung === "mag" && fieldModel === "t89" && (show.ref || (show.lines && (hasMMS || S.fleet.length || S.themis.length))) && S.kpSrcNow === undefined && kpGuessed() ? " The field lines are drawn for an assumed Kp of 2." : "";
       return (arrivals() + traced).trim();
@@ -462,7 +504,13 @@
       const line = windLine(), craft = craftLine(), { none = "", drawn = "" } = line && (show.mp || show.bs) ? windSays() : {};
       if (none === "wait" && craft.endsWith("not come yet.")) return `The solar wind and some spacecraft positions have not come yet.${drawn}`;
       if (none === "error" && craft.startsWith("No spacecraft")) return `No solar wind and no spacecraft positions: NASA's archives did not send them.${drawn}`;
-      return [craft, line].filter(Boolean).join(" ");
+      return [craft, line].filter(Boolean).join(" ") || otherTime();
+    }
+    /** The present, at another time of its strip: the wind is measured up to an hour ahead, most orbits are loaded for 13 hours either side. */
+    function otherTime() {
+      if (!S.nowMissing) return "";
+      const ahead = (show.mp || show.bs) && G.w.gap > 3600 && time > G.w.t, craft = [...S.fleet, ...S.themis], away = craft.length > 0 && inFlight(craft).length < craft.length;
+      return [ahead && "The solar wind of then is not known yet: the boundaries are drawn for the newest.", away && "Most orbits are loaded for 13 hours either side of the present."].filter(Boolean).join(" ");
     }
     /** Whether something of that line was asked for and did not come, so that asking again can bring it. */
     const missed = () => /did not /.test(craftLine()) || !!(windLine() && windSays().again);
@@ -478,17 +526,46 @@
     const windWhy = () => windSays().short;
     function wireframe() {
       if (G.wire) return G.wire;
-      const B = G.B, psis = [1, 2, 3, 4, 5].map(k => k * Math.PI / 6), xs = [-20, -70, -130];
-      const ring = (x, rho) => Array.from({ length: 49 }, (_, i) => aberrate([x, rho * Math.cos(TAU * i / 48), rho * Math.sin(TAU * i / 48)], B.ab));
-      const rhoT = shueR(Math.PI / 2, B.mpR0, B.mpAlpha);
-      const bso = bsOutline(B);
-      G.wire = {
-        mp: psis.map(psi => { const g = psi - B.lin.theta; return linOutline(psi, psi + Math.PI, B).map(([x, r]) => aberrate([x, r * Math.cos(g), r * Math.sin(g)], B.ab)); }),
-        mpRings: xs.map(x => [x, ring(x, tailRho(x, rhoT, B.rhoInf, B.mpAlpha, B.pr))]),
-        bs: psis.map(psi => bso.map(([x, r]) => aberrate([x, r * Math.cos(psi), r * Math.sin(psi)], B.ab))),
-        bsRings: xs.map(x => [x, bsRho(x, B)]).filter(([, r]) => r !== null).map(([x, r]) => [x, ring(x, r)]),
-      };
+      const B = G.B, map = (p) => aberrate(p, B.ab), all = STATIONS.map((_, i) => i);
+      // the magnetopause every 30° of Lin's own azimuth, and the bow shock, a surface of revolution, its one profile
+      const bso = G.bs.length === 882 ? bsOutline(B).slice(441).filter((_, i) => i % 5 === 0) : null;
+      G.wire = { mp: SceneShell.make(Array.from({ length: 12 }, (_, k) => linStations(k * Math.PI / 6, B)), -B.lin.theta, all, map, 6),
+                 bs: bso ? SceneShell.make(Array.from({ length: 12 }, () => bso), 0, all, map, 6) : null };
       return G.wire;
+    }
+    /** A line through a mesh's points as a smooth curve (each point pulls it, the middles lie on it): the mesh is coarse, its lines are not. */
+    function curve(ctx, pts) {
+      const n = pts.length, q = pts.map(p => P.pt(p)), ring = n > 4 && Math.hypot(q[0][0] - q[n - 1][0], q[0][1] - q[n - 1][1]) < 0.5, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const a = ring ? mid(q[0], q[1]) : q[0];
+      ctx.moveTo(a[0], a[1]);
+      for (let i = 1; i < n - 1; i++) { const m = i < n - 2 || ring ? mid(q[i], q[i + 1]) : q[n - 1]; ctx.quadraticCurveTo(q[i][0], q[i][1], m[0], m[1]); }
+      if (ring) ctx.quadraticCurveTo(q[0][0], q[0][1], a[0], a[1]); else if (n === 2) ctx.lineTo(q[1][0], q[1][1]);
+    }
+    /** The station of a shell nearest x [R_E] down the tail, for the rings about it. */
+    const stationAt = (S3, x) => { let best = 0, d = Infinity; for (let s = 0; s < S3.nS; s++) { const e = Math.abs(S3.pts[3 * s * S3.nA] - x); if (e < d) { d = e; best = s; } } return best; };
+    /** A boundary as a surface once the view tilts: its meridians every 30° and three rings down the tail, the half toward
+     *  the viewer clear and the far half faint, and its outline as seen from this side. `cut`: how much of the outline's
+     *  strength is given to it. Returns the outline, for its name. */
+    function drawShell(ctx, S3, color, a, dash, edge, vis, bold) {
+      const f = SceneShell.facing(S3, P.basis.toward), runs = { near: [], far: [] };
+      const add = (v) => { const r = SceneShell.split(S3, f, v); runs.near.push(...r.near); runs.far.push(...r.far); };
+      for (let k = 0; k < S3.nA; k += S3.nA / 12) add(Array.from({ length: S3.nS }, (_, s) => [s, k]));
+      for (const x of [-20, -70, -130]) { const s = stationAt(S3, x); add(Array.from({ length: S3.nA + 1 }, (_, k) => [s, k])); }
+      for (const [k, w] of [["far", 0.45], ["near", 1.15]]) {
+        ctx.beginPath();
+        for (const run of runs[k]) curve(ctx, run);
+        stroke(ctx, tailShade(ctx, color, a * w * vis), 0.7, dash);
+      }
+      // a short closed run is the fold at a cusp's dimple, not the outline: as quiet as the meridians
+      const limb = SceneShell.limb(S3, f), fold = (run) => run !== limb[0] && run.length < limb[0].length / 3;
+      ctx.beginPath();
+      for (const run of limb) if (fold(run)) curve(ctx, run);
+      stroke(ctx, tailShade(ctx, color, a * 1.15 * vis), 0.7, dash);
+      ctx.beginPath();
+      for (const run of limb) if (!fold(run)) curve(ctx, run);
+      if (bold < 1) stroke(ctx, tailShade(ctx, color, a * 1.15 * vis), 0.7, dash);
+      if (bold > 0) for (const [w, b, d] of edge) stroke(ctx, tailShade(ctx, color, b * vis * bold), w, d);
+      return limb[0] || null;
     }
 
     // ── the field topology (the demo's own): traced lines, cut where they leave the drawn magnetopause ──
@@ -538,8 +615,42 @@
       mercury: { center: [0, 0, 0], extent: [4.2, 4.2] },   // HeroZoom.mercury: Mercury radii, MSO; the bow shock's flanks
     };
     let rung = "mag", zoomFrom = null;
+    // [zoom] Zooming through from view to view (js/zoomview.js, made further down; every hook of it here has this mark). `glide`: the change
+    // being drawn; `passing`: views are only being passed, so that nothing is loaded and nobody is told. On a page without it, nothing
+    let through = { on: false, glide: null, passing: false, stop: () => false, drawn() {}, drawWay() {}, edgeSign() {}, signUnder: () => null };
     const leoCam = { lat: 57, lon: -102, zoom: 1 };      // LEOCamera.earthHome; zoom 1…8 (LEOCamera.zoomRange), live page only
+    // ── the present's globe (js/now-globe.js): where the globe stands on the figure, the layers drawn on it, and a camera
+    //    that keeps the night side in front as the Earth turns, until the reader turns the globe ──
+    let leoFrame = null, leoLayer = null, leoLook = null, leoTurn = null, leoHeld = null;   // leoHeld: the side let go of by a zoom into it, taken again with the whole globe
+    /** The camera of the night view: over the meridian where it is midnight, `lat` north or south. */
+    function leoFollow() {
+      if (!leoLook) return;
+      const M = frameAt("geo", time), night = () => { const v = Math.atan2(-M[1], -M[0]) / DEG; return leoMoving() ? v : Math.round(v * 4) / 4; };   // midnight: GEO's −X̂(GSE). At rest by the minute, so that a sharp globe is worked out once a minute
+      const lon = leoLook.lon ?? night(), lat = leoLook.lat;
+      if (!leoTurn) { leoCam.lat = lat; leoCam.lon = lon; }
+      else {
+        const u = clamp((performance.now() - leoTurn.t0) / 900, 0, 1), e = u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2;
+        const dl = ((lon - leoTurn.lon) % 360 + 540) % 360 - 180;
+        leoCam.lat = leoTurn.lat + (lat - leoTurn.lat) * e; leoCam.lon = ((leoTurn.lon + dl * e) + 540) % 360 - 180;
+        if (u >= 1) leoTurn = null; else requestAnimationFrame(request);
+      }
+      if (leoLook.lon != null && !leoTurn) leoLook = null;   // a place on the ground, reached: the camera is the reader's again
+    }
+    /** The globe turns to `look`, eased, where it is in front. */
+    function leoTurnTo(look, still) {
+      leoTurn = look && !still && P && rung === "leo" && !calm() ? { t0: performance.now(), lat: leoCam.lat, lon: leoCam.lon } : null;
+      leoLook = look; leoHeld = null;
+    }
+    /** [zoom] The present's globe keeps its night side in front. A zoom in on a place of it (`inOn`) lets go of that side; with the whole globe back it is taken
+     *  again. Whether the camera is free to go to the place. */
+    function leoLetGo(inOn) {
+      if (leoLook && inOn && leoCam.zoom > 1.001) { leoHeld = leoLook; leoLook = leoTurn = null; if (leoLayer.turned) leoLayer.turned(false); }
+      else if (leoHeld && leoCam.zoom < 1.001) { leoTurnTo(leoHeld); if (leoLayer.turned) leoLayer.turned(true); }
+      return !leoLook;
+    }
+    const leoMoving = () => dragging || !!zooming || !!(drag && drag.moved) || !!through.glide || !!leoTurn || !!(leoLayer && leoLayer.moving && leoLayer.moving());
     function leoBasis() {
+      leoFollow();
       const M = frameAt("geo", time), la = leoCam.lat * DEG, lo = leoCam.lon * DEG;
       const n = mul(M, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
       const east = mul(M, [-Math.sin(lo), Math.cos(lo), 0]);
@@ -554,19 +665,23 @@
     // LEO 1 to 8; Interstellar 0.5 to 40; the Jupiter rung 0.1 to 28 (±300 R_J in to the footprints); Mars 0.4 to 6 (out to
     // Deimos's orbit, in to MAVEN's periapsis); the rest the app's 0.5 to 60
     const ZOOM_RANGE = { leo: [1, 8], interstellar: [0.5, 40], jupiter: [0.1, 28], mars: [0.4, 6], mercury: [0.3, 6] };   // Mercury: MESSENGER's apoapsis to its periapsis
-    const zoomRange = (r) => ZOOM_RANGE[r] || [0.5, 60];
+    // [zoom] (with the views linked the Sun view goes out to 0.35: Jupiter's whole orbit is on it there, so that one can zoom in on Jupiter,
+    // and its scale is the Interstellar view's at 40)
+    const zoomRange = (r) => (r === "sun" && show.zoomThrough ? [0.35, 60] : ZOOM_RANGE[r] || [0.5, 60]);
     const zoomOf = (r) => (r === "leo" ? leoCam.zoom : r === "interstellar" ? farZoom : r === "jupiter" ? jupZoom : r === "mars" ? marsZoom : r === "mercury" ? mercuryZoom : sceneF[r] ?? 1);
     function setZoomOf(r, f) {
       if (r === "leo") { leoCam.zoom = f; leoCache = null; } else if (r === "interstellar") farZoom = f;
       else if (r === "jupiter") jupZoom = f; else if (r === "mars") marsZoom = f; else if (r === "mercury") mercuryZoom = f; else sceneF[r] = f;
     }
     const zoomIdentity = (r) => Math.abs(zoomOf(r) - 1) < 1e-6 && !(zoomFocus[r] || [0, 0, 0]).some(v => v !== 0);
-    function framing(W, fh) {
-      const b = baseFraming(W, fh), d = rung === "leo" ? null : zoomFocus[rung];
+    /** `seat`: where the view stands on the figure (seatOf). */
+    function framing(seat) {
+      const b = baseFraming(seat, rung), d = rung === "leo" ? null : zoomFocus[rung];
       return { scale: b.scale * zoomOf(rung), c: d ? b.c.map((v, i) => v + d[i]) : b.c };
     }
-    function baseFraming(W, fh) {
-      const R = RUNGS[rung];
+    function baseFraming({ w: W, h: fh, r }, key) {
+      const R = RUNGS[key];
+      if (r) return { scale: r, c: R.center };
       if (R) return { scale: Math.min(W * 0.92 / (2 * R.extent[0]), fh * 0.92 / (2 * R.extent[1])), c: R.center };
       const m = 0.14, on = held || box;
       const minX = Math.min(16, 0, -2, on.minX), maxX = Math.max(16, 0, -2, on.maxX);
@@ -574,17 +689,32 @@
       const cy = (minY + maxY) / 2, maxAbsX = Math.max(Math.abs(minX), Math.abs(maxX), 1), spanY = Math.max(maxY - minY, 1);
       return { scale: Math.min(W * (1 - 2 * m) / (2 * maxAbsX), fh * (1 - 2 * m) / spanY), c: [0, cy, 0] };
     }
-    function project(W, H, top) {
-      const fh = Math.max(100, H - top);
-      let { scale, c } = framing(W, fh);
+    /** How far the present's open panel, or its lines, reach in from the left [px], 0 where they are folded away or lie across the view. */
+    function cardLeft(W) {
+      const x0 = cv.getBoundingClientRect().left;
+      let x = 0;
+      for (const el of frameEl.querySelectorAll(".now-panel:not(.folded), .ng-rows")) if (el.offsetParent) { const r = el.getBoundingClientRect().right - x0; if (r < W * 0.5) x = Math.max(x, r); }
+      return x;
+    }
+    /** Where view `k` stands on a figure W × H under a bar of `top` px: the part it fits in (w × h), its middle (ox, oy), and for the present's
+     *  globe (leoFrame) its radius r. The zoom from view to view asks it of both views (js/zoomview.js). */
+    function seatOf(k, W, H, top) {
+      if (k === "leo" && leoFrame) { const f = leoFrame(W, H); return { w: W, h: Math.max(100, H - top), ox: f.x, oy: f.y, r: f.r }; }
+      const h = Math.max(100, H - top - (H < 420 ? 48 : 0));   // a phone on its side: the scene stands above the time bar
+      const left = k === "l1" ? cardLeft(W) : 0;             // L1's monitors would lie under the present's open panel: the view fits beside it
+      return { w: W - left, h, ox: (W + left) / 2, oy: h / 2 + top };
+    }
+    /** [zoom] `cam`: given for the view zoomed out of or in from, while it is still drawn: its camera { scale, c, basis } and its sky's { basis, c }. */
+    function project(W, H, top, cam = null) {
+      const seat = seatOf(rung, W, H, top), { ox, oy } = seat;
+      let { scale, c } = framing(seat), sky = null;
       const base = scale / zoomOf(rung);                     // the view's own framing, for zoom and pan between redraws
       if (zoomFrom) {                                       // a change of rung, eased over 0.45 s
-        const u = clamp((performance.now() - zoomFrom.t0) / 450, 0, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+        const u = calm() ? 1 : clamp((performance.now() - zoomFrom.t0) / (zoomFrom.ms || 450), 0, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
         scale = Math.exp(Math.log(zoomFrom.scale) + (Math.log(scale) - Math.log(zoomFrom.scale)) * e);
         c = c.map((v, i) => zoomFrom.c[i] + (v - zoomFrom.c[i]) * e);
         if (u >= 1) zoomFrom = null; else request();
       }
-      const ox = W / 2, oy = fh / 2 + top;
       let scr, basis;
       if (rung === "leo") {
         basis = leoBasis();
@@ -597,17 +727,24 @@
         };
         basis = { right: [-ca, sa, 0], down: [sa * ct, ca * ct, -st], toward: [sa * st, ca * st, ct] };
       }
-      const pt = (p) => { const q = scr(p); return [ox + q[0] * scale, oy + q[1] * scale]; };
-      const earth = pt([0, 0, 0]), skyC = rung === "sun" || rung === "interstellar" ? [ox, oy] : earth;
+      if (cam || through.glide) {                           // [zoom] to this view: the camera on its way
+        // the sky stays as each view has it: turned and moved with the camera, the stars would sweep over the whole figure
+        sky = cam ? cam.sky : { basis, c: [ox - dot(c, basis.right) * scale, oy - dot(c, basis.down) * scale] };
+        ({ scale, c, basis } = cam || through.camera({ scale, c, basis, ox, oy }));
+        scr = (p) => { const q = [p[0] - c[0], p[1] - c[1], (p[2] || 0) - c[2]]; return [dot(q, basis.right), dot(q, basis.down), dot(q, basis.toward)]; };
+      }
+      const pt = (p) => { const q = scr(p); return [ox + q[0] * scale, oy + q[1] * scale]; }, skyB = sky ? sky.basis : basis;
+      const earth = pt([0, 0, 0]), skyC = rung === "sun" || rung === "interstellar" ? [ox, oy] : sky ? sky.c : earth;
       return {
-        W, H, top, ox, oy, base, scale, c, pt, basis, earth, az: view.az, tilt: view.tilt, skyBasis: rung === "interstellar" ? farSkyBasis(basis) : rung === "jupiter" ? jupSkyBasis(basis) : rung === "mars" ? marsSkyBasis(basis) : rung === "mercury" ? mercurySkyBasis(basis) : basis,
+        W, H, top, ox, oy, base, scale, c, pt, basis, earth, az: view.az, tilt: sky ? Math.acos(clamp(basis.toward[2], -1, 1)) : view.tilt, skyCam: { basis: skyB, c: skyC },
+        skyBasis: rung === "interstellar" ? farSkyBasis(skyB) : rung === "jupiter" ? jupSkyBasis(skyB) : rung === "mars" ? marsSkyBasis(skyB) : rung === "mercury" ? mercurySkyBasis(skyB) : skyB,
         depth: (p) => scr(p)[2],
         onEarthDisc: (q) => (q[0] - earth[0]) ** 2 + (q[1] - earth[1]) ** 2 < scale * scale,
         hidden(p) { return scr(p)[2] < scr([0, 0, 0])[2] && this.onEarthDisc(pt(p)); },
         focal: H / 2 / Math.tan(55 * Math.PI / 360), skyC,
         sky(d) {                                            // a direction at infinity, through the star sky's pinhole camera
-          const z = -dot(d, basis.toward);
-          return z > 1e-6 ? [skyC[0] + this.focal * dot(d, basis.right) / z, skyC[1] + this.focal * dot(d, basis.down) / z] : null;
+          const z = -dot(d, skyB.toward);
+          return z > 1e-6 ? [skyC[0] + this.focal * dot(d, skyB.right) / z, skyC[1] + this.focal * dot(d, skyB.down) / z] : null;
         },
       };
     }
@@ -620,6 +757,37 @@
         if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]);
       }
     }
+    /** [zoom] path(), with only the parts on the figure or within 40 px of it: a dashed line 100,000 px long takes a tenth of a second to draw,
+     *  most of it off the figure. A null in `pts` is a break. */
+    function pathNear(ctx, pts) {
+      const x0 = -40, y0 = -40, x1 = P.W + 40, y1 = P.H + 40;
+      let a = null, pen = false;
+      ctx.beginPath();
+      for (const w of pts) {
+        const b = w && P.pt(w);
+        if (!a || !b) { a = b; pen = false; continue; }
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        let t0 = 0, t1 = 1, on = true;                      // Liang and Barsky's clipping
+        for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) {
+          if (p === 0) { if (q < 0) on = false; } else if (p < 0) t0 = Math.max(t0, q / p); else t1 = Math.min(t1, q / p);
+        }
+        if (on && t0 < t1) {
+          if (!pen || t0 > 0) ctx.moveTo(a[0] + t0 * dx, a[1] + t0 * dy);
+          ctx.lineTo(a[0] + t1 * dx, a[1] + t1 * dy);
+          pen = t1 === 1;
+        } else pen = false;
+        a = b;
+      }
+    }
+    /** A circle's outline, likewise only the part that can be on the figure. */
+    function arcNear(ctx, x, y, r) {
+      const cx = P.W / 2 - x, cy = P.H / 2 - y, d = Math.hypot(cx, cy), h = Math.hypot(P.W, P.H) / 2 + 40;
+      ctx.beginPath();
+      if (d + r <= h || r < h || d < 1) { ctx.arc(x, y, r, 0, TAU); return; }
+      if (Math.abs(d - r) >= h) return;
+      const mid = Math.atan2(cy, cx), a = Math.acos(clamp((d * d + r * r - h * h) / (2 * d * r), -1, 1));
+      ctx.arc(x, y, r, mid - a, mid + a);
+    }
     /** The down-tail fade every boundary layer takes: opaque sunward of x = −70, gone by −200. */
     function tailShade(ctx, color, a) {
       const p0 = P.pt([-70, 0, 0]), p1 = P.pt([-200, 0, 0]);
@@ -628,17 +796,115 @@
       g.addColorStop(0, rgba(color, a)); g.addColorStop(1, rgba(color, 0));
       return g;
     }
-    const tailAlpha = (x) => clamp(1 - (x - -70) / (-200 - -70), 0, 1);
     function stroke(ctx, style, width, dash, cap) {
       ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash || []);
       ctx.lineCap = cap || "butt"; ctx.lineJoin = cap === "round" ? "round" : "miter";
       ctx.stroke();
     }
-    function text(ctx, s, x, y, font, color, align = "center") {
+    function text(ctx, s, x, y, font, color, align = "center", halo = false) {
       ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = "middle";
+      if (halo) { ctx.lineWidth = 2.6; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(5,5,8,0.72)"; ctx.strokeText(s, x, y); }   // a name over a globe or lines, as js/scene-names.js draws them
       ctx.fillText(s, x, y);
     }
     function circle(ctx, x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill(); }
+
+    // ── the names on the scene, kept off each other (js/scene-names.js) ──
+    const newNames = () => (window.SceneNames ? window.SceneNames(calm) : plainNames());
+    let names = newNames(), namesLeft = null, namesOf = null;   // [zoom] (while one view changes into another, the one left has its own: of the change namesOf)
+    /** Without js/scene-names.js: each name above its mark, where it falls. */
+    function plainNames() {
+      let items = [];
+      const no = () => {};
+      return { begin() { items = []; }, block: no, mark: no, take: no, free: () => true, placed: [], blocks: [], add(it) { items.push(it); }, width: (c, font, s) => { c.font = font; return c.measureText(s).width; },
+        flush(c) {
+          for (const it of items) {
+            const x = it.q[0], y = it.q[1] - (it.r || 0) - 9;
+            if (it.draw) it.draw(c, [x - it.size[0] / 2, y - it.size[1], x + it.size[0] / 2, y], 1);
+            else it.rows.slice().reverse().forEach((r, i) => text(c, r.s, x, y - 11 * i, r.font, r.color));
+          }
+          return false;
+        } };
+    }
+    // What stands over the scene, whose place no name takes: the title and the view buttons, the cards, the time bar, the
+    // folded windows, and whatever else carries data-scene-clear. Measured again twice a second at most, and after a click.
+    const OVER = ".hso-title, .hso-chips > *, .hso-zchip, .stage-fs, .hv-btn, .hso-time, .hs-card, .hso-far, .hso-jmoon, .hso-jup, .hso-mars, .hso-mercury, .now-panel, #stage-dock > *, [data-scene-clear]";
+    const frameEl = (root.closest && root.closest("#stage")) || root;
+    let over = [], overAt = -1e9, barY = Infinity;          // barY: the time bar's top, px
+    function overScene() {
+      const now = performance.now();
+      if (now - overAt < 450) return over;
+      overAt = now;
+      const c = cv.getBoundingClientRect(), was = over;
+      over = [];
+      for (const el of frameEl.querySelectorAll(OVER)) {
+        const r = el.getBoundingClientRect();
+        if (el.classList.contains("hso-time")) barY = r.height > 1 ? r.top - c.top : Infinity;
+        if (r.width > 1 && r.height > 1) over.push([r.left - c.left - 5, r.top - c.top - 4, r.right - c.left + 5, r.bottom - c.top + 4]);
+      }
+      if (String(was) !== String(over)) request();
+      return over;
+    }
+    frameEl.addEventListener("click", () => { setTimeout(() => { overAt = -1e9; request(); }, 60); });
+    /** Before a frame's names: the canvas, the rulers' strips, and what stands over the scene. */
+    function namesBegin() {
+      noteTop = Infinity;
+      names.begin(P.W, P.H, [34, 6, 6, 30]);
+      for (const b of overScene()) names.block(b);
+      names.block([0, P.H - 78, 92, P.H]);                  // the axes
+    }
+    /** After its marks: the names go down, and another frame follows while one still glides. */
+    function namesEnd(ctx) { if (names.flush(ctx, performance.now())) request(); }
+    const oneLine = (s, font, color, h = 11) => [{ s, font, color, h }];
+    // ── the scene's own lines, on what is missing or assumed ──
+    let noteTop = Infinity;                                // the top row's y of the highest one the view has so far
+    /** A line of the view's own at its lower left, right of the ruler, in as many rows as it takes, the last at y. `right`: where the room ends; `again`: with "Ask again"
+     *  behind it, in a row of its own where the last has no room for it; `low`: on a phone on its side too, which has no room for the others.
+     *  Where a card lies over its place it is not drawn, as the card says it; with `move`, for what no card says, it goes above the card (-1) or below it (1: y is then
+     *  the first row's), as long as it stays in its half of the view. */
+    function sceneNote(ctx, s, y, { right = P.W - 14, again = false, low = false, move = 0 } = {}) {
+      if (P.H < 420 && !low) return;
+      const font = `9px ${MONO}`, x = 56, rows = inLines(ctx, font, s, right - x), wide = (r) => names.width(ctx, font, r);
+      const link = again && !asked ? askLink() : 0, end = x + wide(rows[rows.length - 1]), own = link > 0 && end + link > right, tall = 13 * (rows.length - 1) + (own ? 14 : 0);
+      const far = Math.max(...rows.map(r => x + wide(r)), link ? (own ? x - 5 : end + 3) + link : 0), under = (b) => b[0] < far && b[2] > x && b[1] < y + 6 && b[3] > y - tall - 6;
+      if (move > 0) y += tall;
+      for (let b; (b = overScene().filter(under)).length;) {
+        y = move > 0 ? Math.max(...b.map(q => q[3])) + 7 + tall : Math.min(...b.map(q => q[1])) - 7;
+        if (!move || (move > 0 ? y > P.H / 2 : y - tall < P.H / 2)) { if (link) askBtn.hidden = true; return; }
+      }
+      const top = y - tall;
+      rows.forEach((r, i) => text(ctx, r, x, top + 13 * i, font, "rgba(255,255,255,0.7)", "left"));
+      if (link) { asked = true; askBtn.style.left = `${Math.round(own ? x - 5 : end + 3)}px`; askBtn.style.top = `${Math.round(y - askBtn.offsetHeight / 2)}px`; }
+      names.block([x - 4, top - 7, far + 4, y + 7]);
+      noteTop = Math.min(noteTop, top);
+    }
+    /** "Ask again", a button of the page's behind the first line of a frame that names what did not come: that is asked for once more (S.askAgain). It lies under the
+     *  cards, as the line does. Returns its width. */
+    let askBtn = null, asked = false;                      // asked: this frame has the link already
+    function askLink() {
+      if (!S.askAgain) return 0;
+      if (!askBtn) {
+        askBtn = Object.assign(document.createElement("button"), { type: "button", className: "hso-again", textContent: "Ask again", title: "Ask the archives once more for what did not come" });
+        askBtn.addEventListener("click", () => { S.askAgain(); request(); });
+        cv.after(askBtn);
+      }
+      askBtn.hidden = false;
+      return askBtn.offsetWidth;
+    }
+    /** A text in lines no wider than `max`: broken at its middle dots or after a sentence where that is enough, at a space where not. */
+    function inLines(ctx, font, s, max) {
+      const out = [];
+      for (let rest = s; rest;) {
+        if (names.width(ctx, font, rest) <= max) { out.push(rest); break; }
+        let cut = null;
+        for (const re of [/ · |\. /g, / /g]) {
+          for (const m of rest.matchAll(re)) { const head = rest.slice(0, m.index + (m[0] === ". " ? 1 : 0)); if (names.width(ctx, font, head) <= max) cut = [head, rest.slice(m.index + m[0].length)]; }
+          if (cut) break;
+        }
+        if (!cut) { out.push(rest); break; }
+        out.push(cut[0]); rest = cut[1];
+      }
+      return out;
+    }
 
     /** The stars are kept in GSE at the page's moment. On the Interstellar rung the view's axes are the ecliptic of J2000
      *  turned to the upwind longitude, so the camera's axes are turned back into GSE: about the ecliptic pole, by the
@@ -671,9 +937,11 @@
     }
     function drawStars(ctx, dpr) {
       const key = [P.W, P.H, dpr, P.skyBasis.toward.map(v => v.toFixed(4)).join(), P.skyBasis.right.map(v => v.toFixed(4)).join(), P.skyC[0].toFixed(1), P.skyC[1].toFixed(1)].join("|");
-      if (!skyCache || skyCache.key !== key) {
+      const left = through.glide && rung === through.glide.from ? through.glide : null;     // [zoom] (the view left keeps its own until it is gone)
+      let sky = left ? left.sky : skyCache;
+      if (!sky || sky.key !== key) {
         const w = Math.round(P.W * dpr), h = Math.round(P.H * dpr);
-        const c = skyCache && skyCache.cv.width === w && skyCache.cv.height === h ? skyCache.cv : document.createElement("canvas");
+        const c = sky && sky.cv.width === w && sky.cv.height === h ? sky.cv : document.createElement("canvas");
         c.width = w; c.height = h;
         const g = c.getContext("2d");
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -689,9 +957,10 @@
           g.globalAlpha = clamp(0.07 * Math.sqrt(rel), 0, 1);
           g.drawImage(sprite([stars[k + 4], stars[k + 5], stars[k + 6]]), x - sz / 2, y - sz / 2, sz, sz);
         }
-        skyCache = { key, cv: c };
+        sky = { key, cv: c };
+        if (left) left.sky = sky; else skyCache = sky;
       }
-      ctx.drawImage(skyCache.cv, 0, 0, P.W, P.H);
+      ctx.drawImage(sky.cv, 0, 0, P.W, P.H);
     }
     function skySun() {
       const q = P.sky([1, 0, 0]);
@@ -710,26 +979,19 @@
         if (!q || P.onEarthDisc(q) || q[0] < -40 || q[0] > P.W + 40 || q[1] < -40 || q[1] > P.H + 40) continue;
         const c = parseInt(sp.tint.slice(1), 16);
         circle(ctx, q[0], q[1], 6, rgba(c, 0.16)); circle(ctx, q[0], q[1], 2.2, rgba(c));
-        text(ctx, `${sp.glyph} ${sp.name}`, q[0] + 8, q[1] - 5, `600 9.5px ${MONO}`, rgba(c), "left");
-        text(ctx, `${sp.au.toFixed(2)} AU`, q[0] + 8, q[1] + 6, `8.5px ${MONO}`, rgba(c, 0.6), "left");
+        names.mark(q[0], q[1], 4);
+        names.add({ key: `sky-${sp.name}`, q, r: 5, sides: "RLBAESWT", prio: 20,
+                    rows: [{ s: `${sp.glyph} ${sp.name}`, font: `600 9.5px ${MONO}`, color: rgba(c), h: 11 }, { s: `${sp.au.toFixed(2)} AU`, font: `8.5px ${MONO}`, color: rgba(c, 0.75), h: 11 }] });
       }
     }
 
     // ── the Earth: a lit globe turned for the instant, a glow and two rims (drawEarth, Globe3D) ──
     let tex = null;
-    { const im = new Image(); im.onload = () => {
-        const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
-        const g = c.getContext("2d"); g.drawImage(im, 0, 0);
-        tex = { w: im.width, h: im.height, d: g.getImageData(0, 0, im.width, im.height).data };
-        request();
-      }; im.src = "assets/img/earth-equirect.jpg"; }
+    // Without its map a globe stays plain; how often a map is asked for: js/stage-wait.js, whose globe has the Earth's already
+    const mapOf = (src, opts) => window.StageWait.pixels(src, opts), noMap = (e) => console.warn("[map]", e.message);
+    mapOf("assets/img/earth-equirect.jpg").then((T) => { tex = T; request(); }, noMap);
     let moonTex = null;
-    { const im = new Image(); im.onload = () => {
-        const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
-        const g = c.getContext("2d"); g.drawImage(im, 0, 0);
-        moonTex = { w: im.width, h: im.height, d: g.getImageData(0, 0, im.width, im.height).data };
-        request();
-      }; im.src = "assets/img/moon-equirect.jpg"; }
+    mapOf("assets/img/moon-equirect.jpg").then((T) => { moonTex = T; request(); }, noMap);
     // The Sun as Helios builds it (SunModel.swift): a map of the whole surface at 13:07 from seven SDO/AIA 193 Å images,
     // the near side from the image of the moment and the far side from those of the rotation before, carried forward by
     // differential rotation (prepare_hso_sun.py); here it is turned to the view and drawn as a sphere.
@@ -938,7 +1200,10 @@
           let sum = 0;
           for (const m of imgs) {
             const a2 = a - w * m.days, n2 = [cp * Math.cos(a2), cp * Math.sin(a2), sp];
-            m.x[q] = cP + rP * dot(n2, m.W); m.y[q] = cP - rP * dot(n2, m.N); m.mu[q] = dot(n2, m.u);
+            // in perspective, as from 1 au (R☉ / 1 au = 0.00465): SunPy's helioprojective frame to 1.4e-5 of the disc's radius;
+            // taken as orthographic, a feature 45° from the center sat 0.19° too far out, up to 0.47 px of the 200-px disc
+            const mu = dot(n2, m.u), rq = rP / (1 - 0.00465047 * mu);
+            m.x[q] = cP + rq * dot(n2, m.W); m.y[q] = cP - rq * dot(n2, m.N); m.mu[q] = mu;
             sum += (m.w[q] = weight(m.mu[q], m));
           }
           if (sum > 0) for (const m of imgs) m.w[q] /= sum;
@@ -1068,16 +1333,26 @@
     const earthCv = document.createElement("canvas"), moonCv = document.createElement("canvas");
     function earthFrame() { const M = frameAt("geo", time); return { axis: [M[2], M[5], M[8]], prime: [M[0], M[3], M[6]], east: [M[1], M[4], M[7]] }; }
     function drawEarth(ctx, dpr) {
-      const e = P.earth, r = P.scale * earthR(), glowR = r * 1.7;
-      const g = ctx.createRadialGradient(e[0], e[1], r * 0.7, e[0], e[1], glowR);
-      g.addColorStop(0, rgba(0x3a7bd5, 0.32)); g.addColorStop(1, rgba(0x3a7bd5, 0));
-      circle(ctx, e[0], e[1], glowR, g);
+      const e = P.earth, r = P.scale * earthR(P.scale), glowR = r * 1.7;
+      // the air's glow and its two rims are brighter on the side the Sun lights: (sx, sy) is the Sun's direction on the figure
+      const sx = P.basis.right[0], sy = P.basis.down[0], gx = e[0] + sx * r * 0.16, gy = e[1] + sy * r * 0.16;
+      const g = ctx.createRadialGradient(gx, gy, r * 0.7, gx, gy, glowR);
+      g.addColorStop(0, rgba(0x3a7bd5, 0.36)); g.addColorStop(0.55, rgba(0x3a7bd5, 0.11)); g.addColorStop(1, rgba(0x3a7bd5, 0));
+      circle(ctx, gx, gy, glowR, g);
+      const rim = (c, day, night) => { const l = ctx.createLinearGradient(e[0] + sx * r, e[1] + sy * r, e[0] - sx * r - 0.01, e[1] - sy * r); l.addColorStop(0, rgba(c, day)); l.addColorStop(1, rgba(c, night)); return l; };
       if (tex && r > 0.6) {
         const F = earthFrame();
-        ctx.drawImage(globeImage(earthCv, Math.max(2, Math.ceil(2 * r * dpr)), P.basis, F.axis, F.prime, F.east, tex, 0.16), e[0] - r, e[1] - r, 2 * r, 2 * r);
+        // [zoom] Zooming through, the Earth here and on LEO is one body, so it has LEO's finer map once that is in, and comes from the
+        // graphics card, which blends the map's pixels at any size. Without the card it is at most 590 px across while the zoom moves
+        // (it is computed afresh for every size), and shares LEO's while both views are drawn.
+        const both = through.glide && through.glide.mix < 1 && (through.glide.from === "leo" || through.glide.to === "leo");
+        if (r > 8) globeReady();
+        if (r > 8 && cardGlobe(ctx, dpr, e, r, false)) { /* drawn */ }
+        else if (both && globeLight) leoGlobe(ctx, dpr, e, r);
+        else ctx.drawImage(globeImage(earthCv, clamp(Math.ceil(2 * r * dpr), 2, through.glide || (zooming && through.on) ? 590 : Infinity), P.basis, F.axis, F.prime, F.east, texFine || tex, 0.16), e[0] - r, e[1] - r, 2 * r, 2 * r);
       } else circle(ctx, e[0], e[1], Math.max(r, 0.8), "#1d3b66");
-      ctx.beginPath(); ctx.arc(e[0], e[1], r * 1.07, 0, TAU); stroke(ctx, rgba(0x6fc0ff, 0.28), 1.4);
-      ctx.beginPath(); ctx.arc(e[0], e[1], r, 0, TAU); stroke(ctx, rgba(0x9fd0ff, 0.45), 0.7);
+      ctx.beginPath(); ctx.arc(e[0], e[1], r * 1.07, 0, TAU); stroke(ctx, rim(0x6fc0ff, 0.38, 0.12), 1.2);
+      ctx.beginPath(); ctx.arc(e[0], e[1], r, 0, TAU); stroke(ctx, rim(0x9fd0ff, 0.6, 0.22), 0.7);
     }
 
     // ── MMS, THEMIS and the fleet ──
@@ -1093,7 +1368,7 @@
     function onCanvas(q) { return q[0] > -20 && q[0] < P.W + 20 && q[1] > -20 && q[1] < P.H + 20; }
     function fleetNow() {
       const reach = frameReach();
-      return S.fleet.map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
+      return inFlight(S.fleet).map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
         .map(x => Object.assign(x, { q: P.pt(x.p) })).filter(x => onCanvas(x.q));
     }
     function occluded(ctx, pts) {
@@ -1106,44 +1381,45 @@
       }
     }
 
-    function drawMMS(ctx, avoid) {
+    const RING = 7.5;                                       // the clickable ring about a craft; names stand off it
+    function drawMMS(ctx) {
       const p = shows("mms") ? orbitAt(time) : null;
-      if (!p) return [];
+      if (!p) return;
       const q = P.pt(p);
       circle(ctx, q[0], q[1], 4.5, rgba(DS.screenAlt));
       circle(ctx, q[0], q[1], 3, "#F0F3FA");
-      text(ctx, "MMS", q[0] + 9, q[1] - 7, `700 10px ${MONO}`, "#E8ECF3", "left");
+      names.mark(q[0], q[1], RING);
+      if (onCanvas(q)) names.add({ key: "MMS", q, r: RING, gaps: [2, 14, 28], sides: "ERWLABST", prio: 100, must: true, leader: "rgba(232,236,243,0.5)", rows: oneLine("MMS", `700 10px ${MONO}`, "#E8ECF3") });
       rings.push({ q, color: 0xF0F3FA, name: "MMS", kind: "mms" });
-      return [q, [q[0] + 20, q[1] - 7]];
     }
-    function drawThemis(ctx, markers) {
-      const th = S.themis.map(x => ({ id: x.id, q: P.pt(posAt(x, time)) }));
-      if (!th.length || !shows("themis")) return [];
-      const occ = [];
-      for (const x of th) { circle(ctx, x.q[0], x.q[1], 3.5, rgba(DS.screenAlt)); circle(ctx, x.q[0], x.q[1], 2.3, rgba(THEMIS[x.id] ?? 0x888888)); occ.push(x.q); }
+    /** A constellation's own name, over it: above, below or beside its craft, farther out where that is taken. A close
+     *  one (its craft within 12 px) has no letters, so its name stands at once beside the marks. */
+    function groupName(key, s, qs, color, close) {
+      const xs = qs.map(q => q[0]), ys = qs.map(q => q[1]), n = qs.length, cx = xs.reduce((a, b) => a + b, 0) / n, cy = ys.reduce((a, b) => a + b, 0) / n, half = s.length * 2.8 + 3;
+      const up = close ? 16 : GROUP_RISE, x0 = Math.min(...xs) - 12 - half, x1 = Math.max(...xs) + 12 + half, y0 = Math.min(...ys), y1 = Math.max(...ys), at = [];
+      for (const k of [0, 14, 30]) at.push([cx, y0 - up - k], [cx, y1 + up + k], [x1 + k, cy], [x0 - k, cy], [x1 + k, y0 - 14 - k], [x0 - k, y0 - 14 - k], [x1 + k, y1 + 14 + k], [x0 - k, y1 + 14 + k]);
+      if (onCanvas([cx, cy])) names.add({ key, q: [cx, cy], r: RING, at, prio: 70, rows: oneLine(s, `600 9px ${MONO}`, color) });
+    }
+    const spread = (qs) => Math.max(...qs.map(q => q[0])) - Math.min(...qs.map(q => q[0])) + Math.max(...qs.map(q => q[1])) - Math.min(...qs.map(q => q[1]));
+    function drawThemis(ctx) {
+      const th = inFlight(S.themis).map(x => ({ id: x.id, q: P.pt(posAt(x, time)) }));
+      if (!th.length || !shows("themis")) return;
+      const close = spread(th.map(x => x.q)) < 12;
+      for (const x of th) { circle(ctx, x.q[0], x.q[1], 3.5, rgba(DS.screenAlt)); circle(ctx, x.q[0], x.q[1], 2.3, rgba(THEMIS[x.id] ?? 0x888888)); names.mark(x.q[0], x.q[1], RING); }
       for (const x of th) {
-        text(ctx, x.id, x.q[0], x.q[1] - CRAFT_RISE, `600 8px ${MONO}`, rgba(THEMIS[x.id] ?? 0x888888, 0.95));
-        occ.push([x.q[0], x.q[1] - CRAFT_RISE]);
+        if (!close && onCanvas(x.q)) names.add({ key: `THEMIS-${x.id}`, q: x.q, r: RING, prio: 60, rows: oneLine(x.id, `600 9px ${MONO}`, rgba(THEMIS[x.id] ?? 0x888888, 0.95), 10) });
         rings.push({ q: x.q, color: THEMIS[x.id] ?? 0x888888, name: `THEMIS-${x.id}`, kind: "other" });
       }
-      const xs = th.map(x => x.q[0]), ys = th.map(x => x.q[1]), n = th.length;
-      const cx = xs.reduce((a, b) => a + b, 0) / n, cy = ys.reduce((a, b) => a + b, 0) / n, halfW = 6 * 2.8 + 3;
-      const clear = (p) => !markers.some(m => Math.abs(m[0] - p[0]) < halfW + 5 && Math.abs(m[1] - p[1]) < 8)
-        && !occ.some(m => Math.abs(m[0] - p[0]) < 34 && Math.abs(m[1] - p[1]) < 10);
-      const cands = [[cx, Math.min(...ys) - GROUP_RISE], [cx, Math.max(...ys) + GROUP_RISE], [Math.max(...xs) + 12 + halfW, cy], [Math.min(...xs) - 12 - halfW, cy]];
-      const at = cands.find(clear) || cands[0];
-      text(ctx, "THEMIS", at[0], at[1], `600 9px ${MONO}`, "rgba(255,255,255,0.7)");
-      occ.push(at);
-      return occ;
+      groupName("THEMIS", "THEMIS", th.map(x => x.q), "rgba(255,255,255,0.78)", close);
     }
-    function drawFleet(ctx, list, avoid) {
+    function drawFleet(ctx, list) {
       const reach = frameReach();
-      const moon = S.fleet.find(f => f.cat === "moon");
+      const moon = inFlight(S.fleet).find(f => f.cat === "moon");
       if (moon && moon.orbit.length > 1 && kept(moon, posAt(moon, time), reach)) {
         if (lunar(moon)) occluded(ctx, moon.orbit); else path(ctx, moon.orbit);
         stroke(ctx, "rgba(255,255,255,0.16)", 0.8, [4, 4]);
       }
-      for (const f of S.fleet) {
+      for (const f of inFlight(S.fleet)) {
         if (f.orbit.length < 2 || f.cat === "moon" || !showsFleet(f) || !kept(f, posAt(f, time), reach)) continue;
         // a de-drifted lunar loop rides the Moon while the time machine moves (FleetObject.orbitAnchor)
         let orb = f.orbit;
@@ -1151,13 +1427,13 @@
         if (lunar(f)) occluded(ctx, orb); else path(ctx, orb);
         stroke(ctx, f.cat === "cluster" ? "rgba(158,158,158,0.38)" : rgba(CAT[f.cat], 0.45), 0.9, [3, 3]);
       }
-      const l1s = S.fleet.filter(f => f.cat === "l1" && showsFleet(f) && len3(posAt(f, time)) <= reach);
+      const l1s = inFlight(S.fleet).filter(f => f.cat === "l1" && showsFleet(f) && len3(posAt(f, time)) <= reach);
       if (l1s.length) {                                     // the L1 monitors' schematic halo
         const cx = l1s.reduce((acc, f) => acc + posAt(f, time)[0], 0) / l1s.length;
         path(ctx, Array.from({ length: 97 }, (_, i) => [cx, 38 * Math.cos(TAU * i / 96), 24 * Math.sin(TAU * i / 96)]));
         stroke(ctx, "rgba(255,255,255,0.15)", 0.8, [4, 4]);
       }
-      const placed = avoid.slice(), marks = list.map(x => x.q), px = P.scale;
+      const px = P.scale, cl = list.filter(x => x.f.cat === "cluster").map(x => x.q), clClose = cl.length > 1 && spread(cl) < 12;
       for (const { f, p, q } of list) {
         const c = CAT[f.cat];
         if (f.cat === "moon") {
@@ -1170,25 +1446,19 @@
           circle(ctx, q[0], q[1], 4, rgba(DS.screenAlt)); circle(ctx, q[0], q[1], 2.5, rgba(c));
           rings.push({ q, color: c, name: f.id, kind: "other" });
         }
+        names.mark(q[0], q[1], RING);
         let cap = f.id;
-        if (f.cat === "cluster") cap = f.id.slice(-1);
+        if (f.cat === "cluster") cap = clClose ? null : f.id.slice(-1);
         else if (f.cat === "goes" || f.cat === "arase" || f.cat === "sdo") cap = px >= 8 ? f.id : null;
         else if (f.cat === "artemis") cap = px < 6 ? null : (px < 14 || lunar(f) ? f.id.slice(-2) : f.id);
         else if (f.cat === "moon") cap = lunar(f) ? `Moon · ${len3(p).toFixed(0)} Rₑ` : "Moon";
         else if (f.cat === "l1") cap = sunward(f) ? `${f.id} · ${len3(p).toFixed(0)} Rₑ` : f.id;
-        if (!cap) continue;
-        const halfW = cap.length * 2.5 + 3;
-        const taken = (a) => placed.some(m => Math.abs(m[0] - a[0]) < 34 && Math.abs(m[1] - a[1]) < 10)
-          || marks.some(m => (Math.abs(m[0] - q[0]) > 0.5 || Math.abs(m[1] - q[1]) > 0.5) && Math.abs(m[0] - a[0]) < halfW + 5 && Math.abs(m[1] - a[1]) < 7);
-        const fits = (a) => a[0] - halfW >= 2 && a[0] + halfW <= P.W - 2 && a[1] >= 6 && a[1] <= P.H - 6;
-        const cands = [[q[0], q[1] - CRAFT_RISE], [q[0], q[1] + CRAFT_RISE], [q[0] + 9 + halfW, q[1]], [q[0] - 9 - halfW, q[1]]];
-        const at = cands.find(a => !taken(a) && fits(a)) || cands.find(a => !taken(a));
-        if (!at) continue;
-        placed.push(at);
-        text(ctx, cap, at[0], at[1], `600 8px ${MONO}`, rgba(c, 0.95));
+        if (!cap || !onCanvas(q)) continue;
+        // (the L1 monitors' names say more than their marks and stand alone: one farther out has a line to its mark)
+        names.add({ key: f.id, q, r: RING, gaps: f.cat === "l1" || f.cat === "moon" ? [3, 16, 30] : [3], leader: rgba(c, 0.5),
+                    prio: f.cat === "l1" ? 90 : f.cat === "moon" ? 80 : f.cat === "cluster" ? 55 : 50, rows: oneLine(cap, `600 9px ${MONO}`, rgba(c, 0.95), 10) });
       }
-      const cl = list.filter(x => x.f.cat === "cluster").map(x => x.q);
-      if (cl.length > 1) text(ctx, "CLUSTER", cl.reduce((a, q) => a + q[0], 0) / cl.length, Math.min(...cl.map(q => q[1])) - GROUP_RISE, `600 9px ${MONO}`, rgba(CAT.cluster, 0.95));
+      if (cl.length > 1) groupName("CLUSTER", "CLUSTER", cl, rgba(CAT.cluster, 0.95), clClose);
     }
 
     /** From each L1 monitor in the frame to the bow shock's nose, with the solar wind's travel time (drawL1Propagation). */
@@ -1196,7 +1466,7 @@
       const v = G.w.v;
       if (!(v > 100)) return;
       const nose = aberrate([G.B.bsR0, 0, 0], G.B.ab), qn = P.pt(nose), reach = frameReach();
-      for (const f of S.fleet) {
+      for (const f of inFlight(S.fleet)) {
         if (f.cat !== "l1" || !showsFleet(f)) continue;
         const p = posAt(f, time);
         if (len3(p) > reach) continue;
@@ -1204,29 +1474,47 @@
         if (!onCanvas(q0)) continue;
         ctx.beginPath(); ctx.moveTo(...q0); ctx.lineTo(...qn); stroke(ctx, rgba(DS.gold, 0.26), 0.8, [2, 4]);
         const lag = (p[0] - nose[0]) * 6371.2 / v / 60;
-        if (lag > 0) text(ctx, `→ ≈${Math.round(lag)} min`, (q0[0] + qn[0]) / 2, (q0[1] + qn[1]) / 2 - 7, `8px ${MONO}`, rgba(DS.gold, 0.75));
+        // its time stands on the line, where it is free nearest the middle
+        const on = (u, dy) => [q0[0] + (qn[0] - q0[0]) * u, q0[1] + (qn[1] - q0[1]) * u + dy];
+        if (lag > 0) names.add({ key: `lag-${f.id}`, q: on(0.5, 0), r: 0, prio: 30, rows: oneLine(`→ ≈${Math.round(lag)} min`, `9px ${MONO}`, rgba(DS.gold, 0.85), 10),
+                                 at: [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74].flatMap(u => [on(u, -7), on(u, 8)]) });
       }
     }
+
+    // [zoom] While the view moves, the Sun keeps the globe it has: a new one takes Safari 65 ms, and it was made for every frame, also with the Sun
+    // off the figure. Zooming, its size is taken again once it is twice too small or too large. A change of view keeps it, and sees it as the Sun
+    // view does at rest (30 px of it are on the way).
+    let sunMade = 0;
+    function sunSize(want) {
+      const keep = sunMade && (through.glide || (zooming && want < 2 * sunMade && want > sunMade / 2));
+      return keep ? sunMade : (sunMade = want);
+    }
+    const sunAxes = () => (!through.glide ? P.basis : rung === through.glide.from ? through.glide.basisFrom : viewBasis());
 
     // ── the Sun rung: the inner solar system about the Sun, its planets, the Sun as SDO saw it ×15, and the Earth ──
     function drawHelio(ctx, dpr) {
       const world = (r) => [AU + r[0], r[1], r[2]], sunQ = P.pt([AU, 0, 0]);
-      path(ctx, Array.from({ length: 241 }, (_, i) => [AU + AU * Math.cos(TAU * i / 240), AU * Math.sin(TAU * i / 240), 0]));
+      // [zoom] zooming through, the view is drawn closer in than its own range goes, and of the orbits only the parts on the figure are drawn.
+      // (Each has a corner where its planet is, so that it runs through the planet at every scale.)
+      const orbit = through.glide || (through.on && P.scale > 8 * P.base) ? pathNear : path;
+      orbit(ctx, Array.from({ length: 241 }, (_, i) => [AU + AU * Math.cos(TAU * i / 240), AU * Math.sin(TAU * i / 240), 0]));
       stroke(ctx, "rgba(255,255,255,0.16)", 0.8, [5, 5]);
       // the Sun's enlargement under zoom (Helios's CoronaFraming.sunFactor): ×15 out to 2× in, true size from 8× in, geometric between
-      const zs = clamp(Math.log(Math.max(zoomOf("sun"), 1e-6) / 2) / Math.log(4), 0, 1), sunX = Math.pow(15, 1 - zs);
+      const zs = clamp(Math.log(Math.max(P.scale / P.base, 1e-6) / 2) / Math.log(4), 0, 1), sunX = Math.pow(15, 1 - zs);
       const r = Math.max(sunX * (695700 / 6371.2) * P.scale, 3);
-      const caption = (str, q, color, size = 9, below = false) => {
-        const dx = q[0] - sunQ[0], dy = q[1] - sunQ[1], d = Math.hypot(dx, dy) || 1, ex = Math.max(42, r * 1.25 + 10);
-        let at = [q[0] + dx / d * 14, q[1] + dy / d * 14 + (below ? 10 : -10)];
-        if (d < ex) at = [sunQ[0] + dx / d * (ex + 30), sunQ[1] + dy / d * (ex + 8)];
-        text(ctx, str, at[0], at[1], `600 ${size}px ${MONO}`, color);
+      names.mark(sunQ[0], sunQ[1], r * 1.25 + 4);           // no name over the Sun
+      // a planet's name, beyond it as seen from the Sun, else the nearest free place about it
+      const caption = (str, q, color) => {
+        const dx = q[0] - sunQ[0], dy = q[1] - sunQ[1], d = Math.hypot(dx, dy) || 1;
+        names.mark(q[0], q[1], 5);
+        if (onCanvas(q)) names.add({ key: `pl-${str}`, q, r: 4, at: [[q[0] + dx / d * 14, q[1] + dy / d * 14 - 10]], gaps: [4, 16, 30], sides: "ABRLEWST", leader: "rgba(255,255,255,0.3)", prio: 80, rows: oneLine(str, `600 9px ${MONO}`, color) });
       };
       for (const pl of S.solar.planets) {
         if (!PLANET[pl.name]) continue;
         const [tint, glyph] = PLANET[pl.name];
-        path(ctx, pl.orbit.map(world)); ctx.closePath(); stroke(ctx, rgba(tint, 0.30), 0.8, [3, 3]);
+        orbit(ctx, pl.orbit.concat([pl.orbit[0]]).map(world)); stroke(ctx, rgba(tint, 0.30), 0.8, [3, 3]);
         const q = P.pt(world(pl.pos));
+        if (pl.name === "Jupiter") through.edgeSign(ctx, { key: "jupiter", name: `${glyph} ${pl.name}`, color: rgba(tint), q, from: sunQ, au: len3(pl.pos) / AU, text: (str, x, y, color, align) => text(ctx, str, x, y, `600 9px ${MONO}`, color, align) });   // [zoom]
         if (q[0] < -26 || q[0] > P.W + 26 || q[1] < -26 || q[1] > P.H + 26) continue;
         const g = ctx.createRadialGradient(q[0], q[1], 1, q[0], q[1], 6);
         g.addColorStop(0, rgba(tint, 0.55)); g.addColorStop(1, rgba(tint, 0));
@@ -1244,15 +1532,15 @@
       } else { g.addColorStop(0, "rgba(201,166,72,0.68)"); g.addColorStop(0.4, "rgba(201,166,72,0.18)"); }
       g.addColorStop(1, "rgba(201,166,72,0)");
       circle(ctx, sunQ[0], sunQ[1], r * 1.25, g);
-      askSunImages();                                      // live: SDO's images as a globe turned to the view (sunGlobe)
-      const globe = sunMap ? null : sunGlobe(Math.min(1024, Math.ceil(2 * r * Math.max(dpr, 2))), P.basis, epochMs(time));
+      if (!through.passing) askSunImages();                        // live: SDO's images as a globe turned to the view (sunGlobe)
+      const past = 1.25 * r + 60, onFigure = sunQ[0] > -past && sunQ[0] < P.W + past && sunQ[1] > -past && sunQ[1] < P.H + past;   // (with its halo and its name)
+      const globe = sunMap || !onFigure ? null : sunGlobe(sunSize(Math.min(1024, Math.ceil(2 * (through.glide ? 15 * (695700 / 6371.2) * P.base : r) * Math.max(dpr, 2)))), sunAxes(), epochMs(time));
       if (sunMap) ctx.drawImage(sunSphere(Math.min(1024, Math.ceil(2 * r * Math.max(dpr, 2))), P.basis), sunQ[0] - r, sunQ[1] - r, 2 * r, 2 * r);
       else if (globe) ctx.drawImage(globe, sunQ[0] - r, sunQ[1] - r, 2 * r, 2 * r);
       else circle(ctx, sunQ[0], sunQ[1], r, "rgb(255,249,108)");
       const sunCap = `☀ Sun ${sunX > 1.05 ? `×${sunX >= 9.95 ? sunX.toFixed(0) : sunX.toFixed(1)}` : "at true size"}${globe ? ` · ${o.sunDisc.label}` : ""}`, capY = sunQ[1] + r * 1.25 + 11;
-      text(ctx, sunCap, sunQ[0], capY, `600 10px ${MONO}`, "#FFE08A");
-      const capHW = ctx.measureText(sunCap).width / 2 + 4;     // the caption's half-width, kept clear of craft labels
-      drawCoronaMarks(ctx, corona, { q: sunQ, keep: r * 1.25 + 6, cap: [sunQ[0] - capHW, capY - 8, sunQ[0] + capHW, capY + 8] });   // their edges and captions, and DONKI's cones inside 21.5 R☉
+      names.add({ key: "sun-cap", q: sunQ, r: 0, at: [0, 15].flatMap(k => [[sunQ[0], capY + k], [sunQ[0], 2 * sunQ[1] - capY - k]]), prio: 101, must: true, rows: oneLine(sunCap, `600 10px ${MONO}`, "#FFE08A") });   // over the fronts' lines, first of all names
+      drawCoronaMarks(ctx, corona);                          // their edges and captions, and DONKI's cones inside 21.5 R☉
       sunHit = { q: sunQ, r: Math.max(r * 1.25, 12) };        // live: a click on the Sun opens SDO's images (o.sunClick)
       // Helios's heliocentric fleet on the day; a click on one opens its data window (o.onOther)
       helioHits = [];
@@ -1267,31 +1555,24 @@
         helioHits.push({ q, ring });
         circle(ctx, q[0], q[1], 4, rgba(DS.screenAlt)); circle(ctx, q[0], q[1], 2.5, rgba(c));
         ctx.beginPath(); ctx.arc(q[0], q[1], 6.85, 0, TAU); stroke(ctx, rgba(c, lit ? 1 : 0.85), lit ? 1.8 : 1.3);
-        // a craft inside the drawn Sun (Parker Solar Probe near perihelion, ~0.05 AU against the Sun drawn ×15): its
-        // label on a leader line just outside the disc, so it is not written over the Sun
-        let nameY = q[1] + 15, nameX = q[0];
-        const dS = Math.hypot(q[0] - sunQ[0], q[1] - sunQ[1]), rim = r * 1.25 + 12;
+        names.mark(q[0], q[1], RING);
+        // a craft inside the drawn Sun (Parker Solar Probe near perihelion, ~0.05 AU against the Sun drawn ×15): its name on
+        // a line just outside the disc, straight out from the Sun first, so it is not written over the Sun
+        const dS = Math.hypot(q[0] - sunQ[0], q[1] - sunQ[1]), rim = r * 1.25 + 12, at = [];
         if (dS < rim) {
-          const ux = dS > 1 ? (q[0] - sunQ[0]) / dS : 0.7071, uy = dS > 1 ? (q[1] - sunQ[1]) / dS : 0.7071;
-          // the two-line label sits beyond the line's end, on the side away from the Sun; the line grows until the
-          // label (about 50 × 22 px) is clear of the Sun's caption
-          let L = rim + 10;
-          const clash = (x, y) => Math.abs(x - sunQ[0]) < capHW + 26 && y + 17 > capY - 7 && y - 7 < capY + 7;
-          for (let k = 0; k < 40 && clash(sunQ[0] + ux * L + ux * 26, sunQ[1] + uy * L + uy * 12 - 5); k++) L += 4;
-          const end = [sunQ[0] + ux * L, sunQ[1] + uy * L];
-          ctx.save(); ctx.beginPath(); ctx.rect(0, 0, P.W, P.H); ctx.rect(sunQ[0] - capHW, capY - 7, 2 * capHW, 14); ctx.clip("evenodd");   // broken where it crosses the caption
-          ctx.beginPath(); ctx.moveTo(q[0] + ux * 7, q[1] + uy * 7); ctx.lineTo(end[0], end[1]); stroke(ctx, rgba(c, 0.7), 0.8); ctx.restore();
-          nameX = end[0] + ux * 26; nameY = end[1] + uy * 12 - 5;
+          const a0 = dS > 1 ? Math.atan2(q[1] - sunQ[1], q[0] - sunQ[0]) : Math.PI / 4;
+          for (const L of [rim + 10, rim + 24, rim + 44]) for (const t of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) at.push([sunQ[0] + Math.cos(a0 + t) * (L + 24), sunQ[1] + Math.sin(a0 + t) * (L + 10)]);
         }
-        text(ctx, h.name, nameX, nameY, `600 8px ${MONO}`, rgba(c, 0.95));
-        text(ctx, `${h.au.toFixed(2)} AU`, nameX, nameY + 10, `8px ${MONO}`, rgba(c, 0.6));
+        names.add({ key: `h-${h.name}`, q, r: RING, at, gaps: [3, 14, 28], sides: "BARLSTEW", leader: rgba(c, 0.6), prio: 60,
+                    rows: [{ s: h.name, font: `600 9px ${MONO}`, color: rgba(c, 0.95), h: 10.5 }, { s: `${h.au.toFixed(2)} AU`, font: `8.5px ${MONO}`, color: rgba(c, 0.75), h: 10 }] });
       }
       // the Earth
       const e = P.earth, ge = ctx.createRadialGradient(e[0], e[1], 1, e[0], e[1], 8);
       ge.addColorStop(0, rgba(0x8fd0ff)); ge.addColorStop(1, rgba(0x8fd0ff, 0));
       circle(ctx, e[0], e[1], 4.5, ge); circle(ctx, e[0], e[1], 2.5, rgba(0x5b9cff));
-      text(ctx, "Earth", e[0], e[1] - 11, `600 9px ${MONO}`, rgba(0x8fd0ff));
-      drawCMEFronts(ctx, sunQ, r, [sunQ[0] - capHW, capY - 8, sunQ[0] + capHW, capY + 8]);
+      names.mark(e[0], e[1], 5);
+      if (onCanvas(e)) names.add({ key: "earth", q: e, r: 4, gaps: [3, 14, 28], prio: 100, must: true, leader: rgba(0x8fd0ff, 0.5), rows: oneLine("Earth", `600 9px ${MONO}`, rgba(0x8fd0ff)) });
+      drawCMEFronts(ctx, sunQ, r);
     }
 
     // ── coronagraph pictures (js/corona.js; Helios's CoronagraphLayer): each picture hung on the plane through the Sun
@@ -1316,6 +1597,7 @@
     }
     /** Tells the View panel when its lines have changed. */
     function coronaTell(k) {
+      if (through.passing) return;
       const key = !k ? `off|${!!show.corona}|${rung}` : k.m.lines(k.chans, k.ms, craftKnown).join("|") + "#" + k.hung.length;
       if (key === coronaKey) return;
       coronaKey = key;
@@ -1326,7 +1608,7 @@
       const m = coronaLoad();
       if (!m) { coronaTell(null); return null; }
       const ms = epochMs(time), chans = CORONA.channels(coronaOpts(), ms), toward = P.basis.toward, RE = CORONA.RE_KM;
-      coronaWant(m, ms);
+      if (!through.passing) coronaWant(m, ms);
       if (!show.corona) { coronaTell(null); return null; }   // read for the Coronagraphs window only: no discs
       const pt = (p) => P.pt([AU + p[0] / RE, p[1] / RE, p[2] / RE]);      // km from the Sun → the screen
       const hung = [];
@@ -1400,29 +1682,19 @@
       ctx.restore();
     }
     /** Each picture's edge (solid from the observer's side, dashed from behind) and caption, DONKI's cones inside 21.5 R☉
-     *  (dotted: their fitted speed carried inward, an extrapolation), and one line when nothing is hung. `sun`: the drawn
-     *  Sun { q, keep, cap } (its center, the radius kept clear [px], its caption's box), which the captions keep off. */
-    function drawCoronaMarks(ctx, k, sun) {
+     *  (dotted: their fitted speed carried inward, an extrapolation), and one line when nothing is hung. */
+    function drawCoronaMarks(ctx, k) {
       if (!k) return;
       const { m, ms, chans, hung, pt } = k;
       const line = (pts) => { ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); };
-      const placed = [];                                     // the captions written: [x, y, width]
-      // what a caption must not cover, as drawCMEFronts keeps its labels off them: the drawn Sun out to its corona (`sun.q`,
-      // `sun.keep` px), its caption, each planet's name (Earth's included) and each shown craft's [x0, y0, x1, y1]. A disc
-      // seen edge-on from above has its north point on the Sun.
-      const onSun = (r) => P.pt([AU + r[0], r[1], r[2]]), box = (q) => [q[0] - 48, q[1] - 20, q[0] + 48, q[1] + 8], names = [box(P.earth)];
-      if (sun) names.push(sun.cap);
-      const onTheSun = (x, y, w) => !!sun && Math.hypot(Math.max(x - w / 2 - sun.q[0], 0, sun.q[0] - x - w / 2), Math.max(y - 6 - sun.q[1], 0, sun.q[1] - y - 6)) <= sun.keep;
-      for (const pl of S.solar.planets) if (pl.name !== "Earth") names.push(box(onSun(pl.pos)));
-      for (const h of S.solar.fleet) if (shows(HELIO_MISSION[h.name])) { const q = onSun(h.pos); names.push([q[0] - 32, q[1] - 9, q[0] + 32, q[1] + 30]); }
-      const blocked = (x, y, w) => placed.some(p => Math.abs(p[0] - x) < (p[2] + w) / 2 + 4 && Math.abs(p[1] - y) < 11)
-        || names.some(r => x + w / 2 > r[0] && x - w / 2 < r[2] && y + 6 > r[1] && y - 6 < r[3]) || onTheSun(x, y, w);
+      // (a disc seen edge-on from above has its north point on the Sun)
+      const capped = (key, cap, q, tint, way) => names.add({ key, q, r: 0, prio: 45, at: Array.from({ length: 24 }, (_, i) => [q[0], q[1] + way * (8 + 11 * i)]), rows: oneLine(cap, `600 9px ${MONO}`, rgba(tint, 0.95)) });
       for (const { ch, sh, o, facing } of hung) {
         const cap = CORONA.caption(ch, sh.frame.ms, ms, { difference: sh.before || false, facing: ch.wide ? null : facing });
         if (ch.wide) {
           const rim = Array.from({ length: 121 }, (_, i) => pt(CORONA.thomsonPoint(45 * DEG, 2 * Math.PI * i / 120, o)));
           line(rim); stroke(ctx, rgba(ch.tint, 0.6), 1);
-          text(ctx, cap, rim[30][0], rim[30][1] - 8, `600 9px ${MONO}`, rgba(ch.tint, 0.95));
+          capped(`cor-${ch.key}`, cap, rim[30], ch.tint, -1);
           continue;
         }
         const ring = CORONA.ring(ch.field, o).map(pt);
@@ -1430,14 +1702,8 @@
         // the caption at the disc's north point (K-Cor's and CCOR-1's at the south, clear of their neighbors'); C2 shares C3's.
         // Discs seen edge-on put their north points together (COR1-A's and COR2-A's from above the ecliptic): a caption that
         // would cover one already written, the Sun, or a planet's or craft's name, moves a line further out.
-        const at = ring[ch.capAt || 18], below = (ch.capAt || 18) > 36, font = `600 9px ${MONO}`;
         if (ch.key === "c2" && hung.some(h => h.ch.key === "c3")) continue;
-        ctx.font = font;
-        const w = ctx.measureText(cap).width;
-        let y = at[1] + (below ? 12 : -8);
-        for (let k = 0; k < 24 && blocked(at[0], y, w); k++) y += below ? 11 : -11;
-        placed.push([at[0], y, w]);
-        text(ctx, cap, at[0], y, font, rgba(ch.tint, 0.95));
+        capped(`cor-${ch.key}`, cap, ring[ch.capAt || 18], ch.tint, (ch.capAt || 18) > 36 ? 1 : -1);
       }
       const cm = show.cme && window.CME ? cmeModel : null;
       if (cm && cm.cmes.length) {
@@ -1452,13 +1718,13 @@
           runs(ol.limb.length ? [...ol.near, ol.limb] : ol.near); stroke(ctx, rgba(tone, 0.85), 1.3, [1.5, 3], "round");
           const nose = ptR(f.apex);
           circle(ctx, nose[0], nose[1], 2.5, rgba(tone, 0.9));
-          text(ctx, CME.short(c.start), nose[0] + 6, nose[1], `500 8.5px ${MONO}`, rgba(tone, 0.8), "left");
+          names.add({ key: `in-${c.id}`, q: nose, r: 3, sides: "RLABEWST", prio: 44, rows: oneLine(CME.short(c.start), `500 8.5px ${MONO}`, rgba(tone, 0.85)) });
         }
       }
       if (!hung.length) {
         const ls = m.lines(chans, ms, craftKnown), say = m.busy || ls.some(l => /finding/.test(l)) ? "Coronagraphs: finding the frames…"
           : ls.every(l => /did not answer/.test(l)) ? "Coronagraphs: the image servers did not answer" : "Coronagraphs: no frame within 3 h of this time";
-        text(ctx, say, 16, P.H - 106, `9px ${MONO}`, "rgba(255,255,255,0.7)", "left");
+        sceneNote(ctx, say, P.H - 106);
       }
       coronaTell(k);
     }
@@ -1473,88 +1739,95 @@
     function cmeLoad() {
       if (!window.CME || !show.cme) return null;
       if (!cmeModel) cmeModel = CME.model(() => { cmeKey = null; request(); });
-      cmeModel.want(epochMs(time));
+      if (!through.passing) cmeModel.want(epochMs(time));
       return cmeModel;
     }
     const cmeShown = (m, ms) => CME.shown(CME.fronts(m.cmes, ms, cmeMode()), !!show.cmeEarthOnly);
     /** Tells the View panel when what it lists has changed (the status, the fronts, hourly for their distances). */
     function cmeTell(m, ms, ids) {
+      if (through.passing) return;
       const key = [rung, show.cme, m ? m.status : "-", cmeMode(), show.cmeEarthOnly, Math.floor(ms / 3600e3), ids, m ? m.cmes.length + "/" + m.shocks.length : ""].join("|");
       if (key === cmeKey) return;
       cmeKey = key;
       window.dispatchEvent(new CustomEvent("hso-cme"));
     }
-    const boxHit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-    const boxDist = (p, r) => Math.hypot(Math.max(r[0] - p[0], 0, p[0] - r[2]), Math.max(r[1] - p[1], 0, p[1] - r[3]));
+    /** The fronts in the order the CMEs card lists and numbers them: Earth inside the cone, then near Earth, then away,
+     *  those past 1.2 AU (drawn faint) last. */
+    const cmeOrder = (fronts) => {
+      const all = CME.labelPriority(fronts), by = ["inCone", "glancing", "away"].flatMap(a => all.filter(f => f.aim === a));
+      return by.filter(f => f.distance_AU <= CME.FULL_AU).concat(by.filter(f => !(f.distance_AU <= CME.FULL_AU)));
+    };
+    /** A front's two lines, as the scene and the card write them: what DONKI measured, and what it means for Earth. */
+    const cmeLines = (f, ms) => [CME.shortLabel(f.cme) + (CME.sourceMismatch(f.cme) ? ` · ⚠ source ${Math.round(CME.sourceOffset(f.cme))}° off` : ""),
+                                 f.earthInCone ? CME.earthLine(f, ms) : f.aim === "glancing" ? CME.glancingLine(f) : ""];
+    // the CME picked in the card or on the scene, the one the pointer is on, the numbers and letters drawn (for a click),
+    // and the predicted arrivals drawn, for the card
+    let cmePick = "", cmeOver = "", cmeHits = [], cmeAt = [];
+    const cmeRing = new Map();                             // one object a mark, so the pointer moving on it is not news
+    function cmeMark(ctx, box, no, tone, lit, a) {
+      const x = box[0] + 8, y = (box[1] + box[3]) / 2;
+      ctx.globalAlpha = a;
+      circle(ctx, x, y, 7.5, lit ? rgba(tone) : "rgba(10,10,14,0.9)");
+      ctx.beginPath(); ctx.arc(x, y, 7.5, 0, TAU); stroke(ctx, rgba(tone, 0.95), lit ? 1.6 : 1.1);
+      text(ctx, no, x, y + 0.5, `600 ${no.length > 1 ? 8.5 : 9.5}px ${MONO}`, lit ? "#14140f" : rgba(tone));
+      ctx.globalAlpha = 1;
+      return [x, y];
+    }
+    function cmeHit(q, r, id, title, key) {
+      if (!cmeRing.has(key)) cmeRing.set(key, { kind: "cme" });
+      cmeHits.push({ q, r, ring: Object.assign(cmeRing.get(key), { name: title, id }) });
+    }
 
     /** The fronts in flight (CMELayer.drawFronts): a shell for each, the cap of DONKI's cone carried outward. Aimed at
      *  or near Earth: a dashed near rim, a dotted far rim, a faint fill (Earth inside the cone), the bands and an arrow
-     *  from the Sun. Six labels at most, aimed ones first; the rest a thin rim and a dot. `capRect`: the Sun's caption. */
-    function drawCMEFronts(ctx, sunQ, sunR, capRect) {
+     *  from the Sun. Each front carries its number in the CMEs card, and each predicted arrival its letter. With four
+     *  fronts or fewer their words stand beside the numbers. */
+    function drawCMEFronts(ctx, sunQ, sunR) {
       const m = cmeLoad();
+      cmeHits = []; cmeAt = [];
       if (!m) { cmeTell(null, epochMs(time), ""); return; }
       const ms = epochMs(time), AUr = S.solar.au_RE, toward = P.basis.toward;
       const pt = (r) => P.pt([AUr + r[0], r[1], r[2]]);
       const line = (pts) => { for (let i = 0; i < pts.length; i++) { const q = pt(pts[i]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); } };
       const fronts = cmeShown(m, ms);
-      // where a label may not go: the Sun out to its corona, its caption, each planet, Earth, each craft and its name,
-      // the axes' corner and the legend line
-      const keepR = sunR * 1.25 + 6, top = (P.top || 0) + 6, rects = [capRect, [0, P.H - 84, 150, P.H], [10, P.H - 114, 470, P.H - 80]];
-      const box = (q) => [q[0] - 48, q[1] - 20, q[0] + 48, q[1] + 8];
-      rects.push(box(P.earth));
-      for (const pl of S.solar.planets) if (pl.name !== "Earth") rects.push(box(pt(pl.pos)));
-      for (const h of S.solar.fleet) if (shows(HELIO_MISSION[h.name])) { const q = pt(h.pos); rects.push([q[0] - 32, q[1] - 9, q[0] + 32, q[1] + 30]); }
+      const keepR = sunR * 1.25 + 6;
       const drawn = fronts.map(f => ({ f, apex: pt(f.apex), depth: dot(f.axis, toward) })), byId = new Map(drawn.map(d => [d.f.id, d]));
-      const ordered = CME.labelPriority(fronts), prio = ["inCone", "glancing", "away"].flatMap(a => ordered.filter(f => f.aim === a));
-      const taken = [], labels = [], labeled = new Set();
-      for (const f of prio) {
-        if (labeled.size >= 6) break;
-        if (f.distance_AU > CME.FULL_AU) continue;
-        const d = byId.get(f.id);
-        const line1 = CME.shortLabel(f.cme) + (CME.sourceMismatch(f.cme) ? ` · ⚠ source ${Math.round(CME.sourceOffset(f.cme))}° off` : "");
-        const line2 = f.earthInCone ? CME.earthLine(f, ms) : f.aim === "glancing" ? CME.glancingLine(f) : null;
-        ctx.font = `600 9px ${MONO}`;
-        let w = ctx.measureText(line1).width;
-        if (line2) { ctx.font = `500 8.5px ${MONO}`; w = Math.max(w, ctx.measureText(line2).width); }
-        w += 8;
-        const h = line2 ? 25 : 13;
-        let dx = d.apex[0] - sunQ[0], dy = d.apex[1] - sunQ[1];
-        const l = Math.hypot(dx, dy);
-        if (l < 1) { dx = 1; dy = 0; } else { dx /= l; dy /= l; }
-        const reach = w / 2 * Math.abs(dx) + h / 2 * Math.abs(dy) + 9, side = w / 2 * Math.abs(dy) + h / 2 * Math.abs(dx) + 9;
-        // beyond the nose, beside it either way, inside it
-        for (const c of [[d.apex[0] + dx * reach, d.apex[1] + dy * reach], [d.apex[0] - dy * side, d.apex[1] + dx * side],
-                         [d.apex[0] + dy * side, d.apex[1] - dx * side], [d.apex[0] - dx * reach, d.apex[1] - dy * reach]]) {
-          const rc = [c[0] - w / 2, c[1] - h / 2, c[0] + w / 2, c[1] + h / 2];
-          if (rc[0] < 6 || rc[1] < top || rc[2] > P.W - 6 || rc[3] > P.H - 80) continue;
-          if (taken.some(t => boxHit(t, rc)) || rects.some(t => boxHit(t, rc)) || boxDist(sunQ, rc) <= keepR) continue;
-          taken.push(rc); labeled.add(f.id); labels.push({ f, c, line1, line2 });
-          break;
-        }
-      }
+      const listed = cmeOrder(fronts), near = listed.filter(f => f.distance_AU <= CME.FULL_AU), few = near.length <= 4;
+      const labeled = new Set((few ? near : near.slice(0, 15)).map(f => f.id));
+      // under the pointer or picked: drawn full, and while the pointer is on one the others step back
+      const eyed = fronts.some(f => f.id === cmeOver) ? cmeOver : "", chosen = (f) => f.id === cmeOver || f.id === cmePick;
       // far shells first, so nearer ones paint over them
       for (const d of drawn.slice().sort((a, b) => a.depth - b.depth)) {
         const f = d.f, full = f.distance_AU <= CME.FULL_AU, earth = f.earthInCone && full, aimed = f.aim !== "away" && full, tone = cmeTone(f);
         // past 1.2 AU faint; unlabeled a little fainter; a shell heading away from the viewer a little fainter
-        const s = CME.distanceFade(f.distance_AU) * (labeled.has(f.id) || aimed ? 1 : 0.55) * (0.8 + 0.2 * d.depth);
-        if (earth) {
-          const mesh = f.mesh(toward, 4, 20);
-          for (const [quads, a] of [[mesh.far, 0.06], [mesh.near, 0.14]]) {
-            ctx.beginPath();
-            for (const q of quads) { line(q); ctx.closePath(); }
-            ctx.fillStyle = rgba(tone, a * s); ctx.fill();
+        const lit = chosen(f), s = (lit ? 1 : CME.distanceFade(f.distance_AU) * (labeled.has(f.id) || aimed ? 1 : 0.55) * (0.8 + 0.2 * d.depth)) * (eyed && f.id !== eyed ? 0.4 : 1);
+        const out = f.outline(toward);
+        let seen = 1;                                       // how much of the front the figure shows whole: 1 all of it, 0 it outgrows the figure
+        if (earth || lit) {
+          // The fill says where the shell is while it can be seen whole. As its outline outgrows the figure the view is
+          // inside it, and the fill would only tint the sky: it fades from 60 % of the figure to nothing at 100 %.
+          let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+          for (const r of [...out.near, out.limb]) for (const v of r) { const q = pt(v); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+          const whole = 1 - clamp((Math.max((x1 - x0) / P.W, (y1 - y0) / P.H) - 0.6) / 0.4, 0, 1);
+          seen = whole;
+          if (whole > 0.01) {
+            const over = show.corona ? 0.35 : 1, mesh = f.mesh(toward, 4, 20);
+            for (const [quads, a] of [[mesh.far, 0.06], [mesh.near, 0.14]]) {
+              ctx.beginPath();
+              for (const q of quads) { line(q); ctx.closePath(); }
+              ctx.fillStyle = rgba(tone, (lit ? a * 1.3 : a) * s * whole * over * (earth ? 1 : 0.6)); ctx.fill();     // faint over the coronagraphs' pictures
+            }
           }
         }
-        const out = f.outline(toward);
         const nearPath = () => { ctx.beginPath(); for (const r of out.near) line(r); if (out.limb.length) line(out.limb); };
-        if (!(labeled.has(f.id) || aimed)) {                // neither labeled nor aimed: one thin rim and a dot at the nose
+        if (!(labeled.has(f.id) || aimed || lit)) {         // neither labeled nor aimed: one thin rim and a dot at the nose
           nearPath(); stroke(ctx, rgba(tone, 0.5 * s), 0.8);
           circle(ctx, d.apex[0], d.apex[1], 1.5, rgba(tone, 0.7 * s));
           continue;
         }
         ctx.beginPath(); for (const r of out.far) line(r);
         stroke(ctx, rgba(tone, (aimed ? 0.4 : 0.25) * s), 1, [1.5, 3]);
-        nearPath(); stroke(ctx, rgba(tone, (earth ? 1 : aimed ? 0.85 : 0.6) * s), earth ? 2.4 : aimed ? 1.6 : 1.1, earth ? [10, 3] : [6, 3], "round");
+        nearPath(); stroke(ctx, rgba(tone, (lit ? 1 : earth ? 0.6 + 0.4 * seen : aimed ? 0.85 : 0.6) * s), (earth ? 1.3 + 1.1 * seen : aimed ? 1.6 : 1.1) + (lit ? 0.8 : 0), earth ? [10, 3] : [6, 3], "round");
         // how far off the sketch may be (aimed shells only): the front early and late, and the cone's edge 11° out
         if (show.cmeBands && aimed) {
           for (const rk of f.bandAt(ms) || []) {
@@ -1570,21 +1843,52 @@
         const L = Math.hypot(vx, vy), [ax, ay] = d.apex;
         if (L > keepR + 14) {
           vx /= L; vy /= L;
+          // the way out and the nose, where they are near the Sun: its name stands on the other side of it
+          for (let g = keepR; g < Math.min(L, keepR + 90); g += 7) if (aimed || g > L - 12) names.mark(sunQ[0] + vx * g, sunQ[1] + vy * g, 2.5);
           if (aimed) { ctx.beginPath(); ctx.moveTo(sunQ[0] + vx * keepR, sunQ[1] + vy * keepR); ctx.lineTo(ax - vx * 6, ay - vy * 6); stroke(ctx, rgba(tone, 0.55 * s), 1); }
           ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax - vx * 9 - vy * 4.5, ay - vy * 9 + vx * 4.5); ctx.lineTo(ax - vx * 9 + vy * 4.5, ay - vy * 9 - vx * 4.5); ctx.closePath();
           ctx.fillStyle = rgba(tone, 0.95 * s); ctx.fill();
         } else {
+          names.mark(ax, ay, 6);                             // (the Sun's name goes to its other side)
           ctx.beginPath(); ctx.arc(ax, ay, 5, 0, TAU); stroke(ctx, rgba(tone, 0.9 * s), 1.2);
           if (d.depth > 0) circle(ctx, ax, ay, 1.5, rgba(tone, 0.9 * s));
           else { ctx.beginPath(); ctx.moveTo(ax - 3.5, ay - 3.5); ctx.lineTo(ax + 3.5, ay + 3.5); ctx.moveTo(ax - 3.5, ay + 3.5); ctx.lineTo(ax + 3.5, ay - 3.5); stroke(ctx, rgba(tone, 0.9 * s), 1); }
         }
       }
-      for (const { f, c, line1, line2 } of labels) {
-        const tone = cmeTone(f);
-        if (!line2) { text(ctx, line1, c[0], c[1], `600 9px ${MONO}`, rgba(tone, 0.95)); continue; }
-        text(ctx, line1, c[0], c[1] - 6, `600 9px ${MONO}`, rgba(tone, 0.95));
-        text(ctx, line2, c[0], c[1] + 6.5, `500 8.5px ${MONO}`, rgba(tone, 0.85));
-      }
+      // each front's number, beyond its nose the way it goes, else the next free place out, on a thin line to the nose. A nose
+      // past the figure has its number where its way leaves the figure. Four fronts or fewer: their words too, where they fit.
+      const xr = [48, P.W - 14], yr = [(P.top || 0) + 14, P.H - 44], within = (q) => q[0] >= xr[0] && q[0] <= xr[1] && q[1] >= yr[0] && q[1] <= yr[1];
+      listed.forEach((f, i) => {
+        const no = String(i + 1), tone = cmeTone(f), lit = chosen(f), inner = labeled.has(f.id);
+        if (!inner && !lit) return;                          // a faint front past 1.2 AU: its number comes with the pointer, on it or on its row
+        let q = byId.get(f.id).apex, dx = q[0] - sunQ[0], dy = q[1] - sunQ[1], off = 13, way = 1;
+        const l = Math.hypot(dx, dy) || 1;
+        dx /= l; dy /= l;
+        if (!within(q)) {
+          if (!within(sunQ)) return;
+          const k = Math.min(dx > 0 ? (xr[1] - sunQ[0]) / dx : dx < 0 ? (xr[0] - sunQ[0]) / dx : 1e9, dy > 0 ? (yr[1] - sunQ[1]) / dy : dy < 0 ? (yr[0] - sunQ[1]) / dy : 1e9);
+          q = [sunQ[0] + dx * k, sunQ[1] + dy * k]; off = 2; way = -1;
+        }
+        const at = l < sunR + 8 ? [1, -1].map(k => [sunQ[0] + k * (sunR + 16), sunQ[1]]) : [];   // coming or going along the line of sight: beside the Sun, off its name
+        for (const g of [off, off + 13, off + 28, off + 44]) for (const t of [0, 0.6, -0.6, 1.2, -1.2, 2, -2]) at.push([q[0] + (dx * Math.cos(t) - dy * Math.sin(t)) * g * way, q[1] + (dx * Math.sin(t) + dy * Math.cos(t)) * g * way]);
+        const [line1, line2] = cmeLines(f, ms), title = `${no} · ${CME.menuTitle(f)}`;
+        const mark = (c, box, a) => { const p = cmeMark(c, box, no, tone, lit, a * (eyed && f.id !== eyed ? 0.55 : 1)); cmeHit(p, 11, f.id, title, `n-${f.id}`); return p; };
+        const plain = { key: `cme-${f.id}`, q, r: 2, size: [16, 16], at, prio: lit ? 97 : inner ? 65 - i * 0.1 : 35 - i * 0.1, must: inner || lit, leader: rgba(tone, 0.55), draw: mark };
+        if (!(few && inner)) { names.add(plain); return; }
+        const F1 = `600 9px ${MONO}`, F2 = `500 8.5px ${MONO}`, w = 21 + Math.max(names.width(ctx, F1, line1), line2 ? names.width(ctx, F2, line2) : 0), h = line2 ? 25 : 17, words = [];
+        const reach = w / 2 * Math.abs(dx) + h / 2 * Math.abs(dy) + 9, side = w / 2 * Math.abs(dy) + h / 2 * Math.abs(dx) + 9;
+        // beyond the nose, beside it either way, inside it
+        for (const k of [0, 16]) words.push([q[0] + dx * (reach + k) * way, q[1] + dy * (reach + k) * way], [q[0] - dy * (side + k), q[1] + dx * (side + k)], [q[0] + dy * (side + k), q[1] - dx * (side + k)], [q[0] - dx * (reach + k) * way, q[1] - dy * (reach + k) * way]);
+        names.add(Object.assign({}, plain, { key: `cmew-${f.id}`, size: [w, h], at: words, must: false, or: plain, draw: (c, box, a) => {
+          mark(c, box, a);
+          const y = (box[1] + box[3]) / 2, x = box[0] + 21, dim = eyed && f.id !== eyed ? 0.55 : 1;
+          c.globalAlpha = a * dim;
+          text(c, line1, x, line2 ? y - 5.5 : y, F1, rgba(tone, 0.95), "left");
+          if (line2) text(c, line2, x, y + 6.5, F2, rgba(tone, 0.85), "left");
+          c.globalAlpha = 1;
+          cmeHits.push({ box, ring: cmeRing.get(`n-${f.id}`) });
+        } }));
+      });
       // where WSA–Enlil says a drawn CME reaches a craft or Mars: a dashed ring in the CME's color, from 36 h before to
       // 6 h after, at most two a place
       if (show.cmeArrivals) {
@@ -1597,10 +1901,15 @@
           const r = places.get(e.fleetName), dt = e.arrival - ms, k = used.get(e.fleetName) || 0;
           if (!r || dt > 36 * 3600e3 || dt < -6 * 3600e3 || k >= 2) continue;
           used.set(e.fleetName, k + 1);
-          const q = pt(r), tone = cmeTone(f), rad = 11 + 4 * k;
-          ctx.beginPath(); ctx.arc(q[0], q[1], rad, 0, TAU); stroke(ctx, rgba(tone, dt >= 0 ? 0.9 : 0.5), 1.2, [3, 3]);
-          text(ctx, `WSA–Enlil: CME ${CME.short(f.cme.start)} predicted here ${CME.short(e.arrival)} UT${e.glancing ? " (glancing)" : ""}`,
-               q[0] + rad + 5, q[1] - 12 - 11 * k, `500 8.5px ${MONO}`, rgba(tone, dt >= 0 ? 0.9 : 0.6), "left");
+          const q = pt(r), tone = cmeTone(f), rad = 11 + 4 * k, lit = chosen(f), no = String.fromCharCode(97 + cmeAt.length % 26);
+          ctx.beginPath(); ctx.arc(q[0], q[1], rad, 0, TAU); stroke(ctx, rgba(tone, lit || dt >= 0 ? 0.9 : 0.5), lit ? 2 : 1.2, [3, 3]);
+          const line = `WSA–Enlil: CME ${CME.short(f.cme.start)} predicted here ${CME.short(e.arrival)} ${clockName()}${e.glancing ? " (glancing)" : ""}`;
+          cmeAt.push({ no, id: f.id, color: rgba(tone), place: e.fleetName, line });
+          if (!onCanvas(q)) continue;
+          const at = [];
+          for (const g of [rad + 9, rad + 22, rad + 38]) for (const t of [-0.8, -2.3, 0.8, 2.3, 0, Math.PI]) at.push([q[0] + Math.cos(t) * g, q[1] + Math.sin(t) * g]);
+          names.add({ key: `arr-${e.fleetName}-${f.id}`, q, r: rad, size: [16, 16], at, prio: 63, must: true, leader: rgba(tone, 0.55),
+                      draw: (c, box, a) => cmeHit(cmeMark(c, box, no, tone, lit, a * (eyed && f.id !== eyed ? 0.55 : 1)), 11, f.id, `${no} · ${e.fleetName}. ${line}`, `a-${e.fleetName}-${f.id}`) });
         }
       }
       // the legend's short form, bottom left; the View panel says the rest
@@ -1614,8 +1923,11 @@
         const a = fronts.filter(f => f.aim !== "away").length;
         msg = `${fronts.length} CME front${fronts.length === 1 ? "" : "s"} (DONKI)` + (a ? ` · ${a} aimed at or near Earth, amber` : " · none aimed at Earth") + (show.cmeEarthOnly ? " · the others hidden" : "");
       }
-      text(ctx, msg, 16, P.H - 90, `9px ${MONO}`, "rgba(255,255,255,0.7)", "left");   // above the axes and their "GSE"
-      cmeTell(m, ms, fronts.map(f => f.id).join(","));
+      if (!through.passing) {
+        const cardSays = m.status === "unreachable" && root.querySelector(".hs-card .hv-cme-status");   // a failed catalog is said once: in the open card, else here
+        if (!(cardSays && cardSays.offsetParent)) sceneNote(ctx, msg, P.H - 90, { move: m.status === "unreachable" ? -1 : 0 });   // (a phone's folded cards lie there: over them)
+      }
+      cmeTell(m, ms, fronts.map(f => f.id).join(",") + cmeAt.map(a => a.no + a.line).join());
     }
 
     const cmeRel = (dt) => {
@@ -1632,7 +1944,7 @@
       const m = cmeLoad();
       const ms = epochMs(time);
       if (!m) { cmeTell(null, ms, ""); return; }
-      const marks = CME.arrivals(m.shocks, m.cmes, ms), stacked = new Map(), firstObs = marks.find(x => x.kind === "observed");
+      const marks = CME.arrivals(m.shocks, m.cmes, ms), stacks = new Map(), firstObs = marks.find(x => x.kind === "observed");
       for (const mk of marks) {
         const dt = mk.time - ms, near = Math.max(0.35, 1 - Math.abs(dt) / (6 * 3600e3)), observed = mk.kind === "observed", future = dt > 60e3;
         let x0 = [0, 0, 0], where = "Earth";
@@ -1651,26 +1963,39 @@
         }
         let head, sub;
         if (observed) {
-          head = `${future ? "Shock recorded at L1" : "Shock observed at L1"} · ${CME.stamp(mk.time)} UT (${cmeRel(dt)})`;
+          head = `${future ? "Shock recorded at L1" : "Shock observed at L1"} · ${CME.stamp(mk.time)} ${clockName()} (${cmeRel(dt)})`;
           sub = `DONKI IPS · ${mk.source} · ring at ${where} · time and place only, no orientation`;
         } else {
-          head = `WSA–Enlil prediction · shock at Earth ${CME.stamp(mk.time)} UT (${cmeRel(dt)})`;
+          head = `WSA–Enlil prediction · shock at Earth ${CME.stamp(mk.time)} ${clockName()} (${cmeRel(dt)})`;
           sub = mk.source.replace("WSA–Enlil prediction ", "") + " · model" + (mk.glancing ? " · glancing blow" : "");
           if (firstObs) { const d = firstObs.time - mk.time; sub += ` · observed at L1 ${d >= 0 ? `${cmeHM(d)} later` : `${cmeHM(-d)} earlier`}`; }
         }
-        const k = stacked.get(where) || 0;
-        stacked.set(where, k + 1);
-        // stacked above the mark; at Earth a little higher, clear of the names of the craft about it, on a dark backing
-        const x = clamp(c[0], 200, P.W - 200), y = Math.max(c[1] - (observed ? 48 : 95) - k * 30, (P.top || 0) + 40 + k * 30);
-        ctx.font = `600 9.5px ${MONO}`;
-        let w = ctx.measureText(head).width;
-        ctx.font = `8.5px ${MONO}`;
-        w = Math.max(w, ctx.measureText(sub).width) + 12;
-        ctx.beginPath(); ctx.roundRect(x - w / 2, y - 14, w, 28, 5); ctx.fillStyle = "rgba(8,8,12,0.72)"; ctx.fill();
-        text(ctx, head, x, y - 6, `600 9.5px ${MONO}`, rgba(color, 0.95));
-        text(ctx, sub, x, y + 6.5, `8.5px ${MONO}`, "rgba(255,255,255,0.65)");
+        const F1 = `600 9.5px ${MONO}`, F2 = `8.5px ${MONO}`, room = P.W - 24;   // in more lines on a phone, whole
+        const L = [...inLines(ctx, F1, head, room).map(t => [t, F1, rgba(color, 0.95)]), ...inLines(ctx, F2, sub, room).map(t => [t, F2, "rgba(255,255,255,0.65)"])];
+        const w = Math.max(...L.map(l => names.width(ctx, l[1], l[0]))) + 12, h = 28 + 12.5 * (L.length - 2);
+        if (!stacks.has(where)) stacks.set(where, { x: c[0], foot: c[1] - (observed ? 34 : 81), list: [] });
+        stacks.get(where).list.push({ L, w, h, dt });
       }
-      if (!marks.length && m.status === "unreachable") text(ctx, "Shocks: DONKI unreachable", 16, P.H - 90, `9px ${MONO}`, "rgba(255,255,255,0.5)", "left");
+      // The captions stand in a stack above their mark; at Earth a little higher, clear of the names of the craft about it,
+      // on a dark backing. Where the view is too low for all of them, those nearest in time are written.
+      for (const { x: cx, foot, list } of stacks.values()) {
+        const top = (P.top || 0) + 26, keep = new Set(); let sum = 0;
+        for (const e of [...list].sort((a, b) => Math.abs(a.dt) - Math.abs(b.dt))) { if (keep.size && sum + e.h + 2 > Math.max(foot - top, 62)) break; keep.add(e); sum += e.h + 2; }
+        let y = Math.max(foot, top + sum);
+        // (past the marks that stand there, as ARTEMIS's near the Moon, if there is room above them)
+        const wide = Math.max(...[...keep].map(e => e.w)), mid = clamp(cx, wide / 2 + 6, P.W - wide / 2 - 6);
+        const on = (at) => craft.map(e => P.pt(e.p)).filter(q => Math.abs(q[0] - mid) < wide / 2 + 10 && q[1] > at - sum - 10 && q[1] < at + 10);
+        let up = y, n = 0;
+        for (let q; n < 8 && (q = on(up)).length; n++) up = Math.min(...q.map(p => p[1])) - 12;
+        if (n < 8 && up - sum >= top) y = up;
+        for (const { L, w, h } of list.filter(e => keep.has(e))) {
+          const x = clamp(cx, w / 2 + 6, P.W - w / 2 - 6); y -= h + 2;
+          ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, 5); ctx.fillStyle = "rgba(8,8,12,0.72)"; ctx.fill();
+          names.block([x - w / 2, y, x + w / 2, y + h]);
+          L.forEach((l, i) => text(ctx, l[0], x, y + 8 + 12.5 * i, l[1], l[2]));
+        }
+      }
+      if (!through.passing && !marks.length && m.status === "unreachable") sceneNote(ctx, "Shocks: DONKI unreachable", P.H - (P.W < 600 ? 103 : 90), { move: -1 });
       cmeTell(m, ms, marks.map(x => x.kind + x.time).join(","));
     }
 
@@ -1734,18 +2059,32 @@
       return sc;
     }
     const lightTime = (s) => { const t = Math.round(s); return `${Math.floor(t / 3600)} h ${String(Math.floor(t % 3600 / 60)).padStart(2, "0")} m ${String(t % 60).padStart(2, "0")} s`; };
-    const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10), utcMin = (ms) => `${utcDay(ms)} at ${new Date(ms).toISOString().slice(11, 16)} UT`;
+    /** A phone's figure is smaller than these views' cards: there each stands folded to its title when first shown, as the
+     *  CMEs and Coronagraphs cards do. After that a card is as the person left it. */
+    const folded = new Set();
+    const foldCards = () => {
+      if (folded.has(rung) || !["interstellar", "jupiter", "mars", "mercury"].includes(rung) || !root.clientWidth) return;
+      folded.add(rung);
+      const upright = document.body.classList.contains("ng") && root.clientWidth <= 900 && root.clientHeight > root.clientWidth;   // the present's lines take the lower third
+      const phone = root.clientWidth < 700 || root.clientHeight < 480 || window.matchMedia("(max-width: 760px), (max-height: 520px)").matches;
+      if (!phone && !upright) return;
+      if (rung === "interstellar") { farMin = true; return; }
+      const box = rung === "jupiter" ? jupBox : rung === "mars" ? marsBox : mercuryBox, el = box && box.querySelector(".hso-jup"), b = el && el.querySelector(".jb-min");
+      if (el) { el.classList.add("min"); b.textContent = "+"; b.title = "Show"; }
+    };
+    const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10), utcMin = (ms) => `${utcDay(ms)} at ${new Date(ms).toISOString().slice(11, 16)} ${clockName()}`;
     function drawInterstellar(ctx) {
       const ms = epochMs(time);
       farMarks = [];
       if (!HS || !isFinite(ms)) return;
-      farLoad();
+      if (!through.passing) farLoad();
       const sc0 = farScene(ms), sc = Object.assign({}, sc0, { craft: sc0.craft.filter(k => shows(OUTER_MISSION[k.key])) });
       for (const k of sc0.craft) saw(OUTER_MISSION[k.key]);
       const sun = [AU, 0, 0], sunQ = P.pt(sun), ptPerAU = P.scale * AU;
       const open = 1 - Math.abs(P.basis.toward[2]);        // how far the view is from straight down on the ecliptic
       const facing = (w) => (w[0] - AU) * P.basis.toward[0] + w[1] * P.basis.toward[1] + w[2] * P.basis.toward[2] > 0;
-      const line = (pts, close) => {
+      const zoomedIn = P.scale / P.base > 2, line = (pts, close) => {
+        if (zoomedIn) { pathNear(ctx, close ? pts.concat([pts[0]]) : pts); return; }
         ctx.beginPath();
         let pen = false;
         for (const w of pts) { if (!w) { pen = false; continue; } const q = P.pt(w); if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; } }
@@ -1757,22 +2096,13 @@
       });
       const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
       // labels placed against each other: the first free of right, left, below, above (InterstellarScene.Labels)
-      const taken = [], bounds = [6, (P.top || 0) + 4, P.W - 6, P.H - 62];
-      if (farCard && !farCard.hidden) { const r = farCard.getBoundingClientRect(), b = cv.getBoundingClientRect(); taken.push([r.left - b.left, r.top - b.top, r.right - b.left, r.bottom - b.top]); }
-      const place = (rows, q, gap = 7, prefer = "RLBA") => {
-        let w = 0, h = 0;
-        for (const r of rows) { ctx.font = r.font; r.w = ctx.measureText(r.s).width; r.h = (r.size || 10) + 2; w = Math.max(w, r.w); h += r.h; }
-        for (const side of prefer) {
-          const x = side === "R" ? q[0] + gap : side === "L" ? q[0] - gap - w : q[0] - w / 2;
-          const y = side === "B" ? q[1] + gap : side === "A" ? q[1] - gap - h : q[1] - h / 2;
-          if (x < bounds[0] || y < bounds[1] || x + w > bounds[2] || y + h > bounds[3]) continue;
-          if (taken.some(t => x - 2 < t[2] && x + w + 2 > t[0] && y - 1 < t[3] && y + h + 1 > t[1])) continue;
-          taken.push([x, y, x + w, y + h]);
-          let yy = y;
-          for (const r of rows) { text(ctx, r.s, side === "L" ? x + w : side === "R" ? x : x + w / 2, yy + r.h / 2, r.font, r.color, side === "L" ? "right" : side === "R" ? "left" : "center"); yy += r.h; }
-          return true;
-        }
-        return false;
+      // (the first asked for goes down first; a name also tries the corners about its mark, and a craft's stands farther out on a line)
+      let asked = 0;
+      const place = (rows, q, gap = 7, prefer = "RLBA", more) => {
+        if (q[0] < -40 || q[1] < -40 || q[0] > P.W + 40 || q[1] > P.H + 40) return;
+        const it = Object.assign({ key: `far-${rows[0].s}`, q, r: 0, gaps: [gap], sides: prefer + "EWST".slice(0, prefer.length === 4 ? 4 : 0), prio: 50 - asked++ * 0.1, rows: rows.map(r => ({ s: r.s, font: r.font, color: r.color, h: (r.size || 10) + 2 })) }, more);
+        if (rows.length > 1) it.or = Object.assign({}, it, { key: it.key + "-alone", rows: it.rows.slice(0, 1) });   // no room for both rows: the name alone
+        names.add(it);
       };
       const mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`;
 
@@ -1795,7 +2125,7 @@
         }
         const r = HS.MODEL.shock * ptPerAU;                   // a sphere, so a circle from any side
         circle(ctx, sunQ[0], sunQ[1], r, rgba(FAR.shock, 0.05));
-        ctx.beginPath(); ctx.arc(sunQ[0], sunQ[1], r, 0, TAU); stroke(ctx, rgba(FAR.shock, 0.5), 0.9, [3, 3]);
+        arcNear(ctx, sunQ[0], sunQ[1], r); stroke(ctx, rgba(FAR.shock, 0.5), 0.9, [3, 3]);
       }
       if (show.bodies) {                                     // the Kuiper belt's classical region, a band in the ecliptic
         ctx.beginPath();
@@ -1807,6 +2137,7 @@
         line(pl.orbit, true); stroke(ctx, rgba(FAR.planet, 0.7), 0.7);
         const q = P.pt(pl.w);
         circle(ctx, q[0], q[1], 1.5, rgba(FAR.planet));
+        if (ptPerAU >= 6 || pl.name === "Neptune") names.mark(q[0], q[1], 3);
         farMarks.push({ q, title: `${pl.name} · ${(len3([pl.w[0] - AU, pl.w[1], pl.w[2]]) / AU).toFixed(2)} AU from the Sun` });
         if (ptPerAU >= 6 || (pl.name === "Neptune" && ptPerAU * 30 >= 36)) place([{ s: pl.name, font: mono(9), color: rgba(FAR.planet), size: 9 }], q, 4);
       }
@@ -1818,6 +2149,7 @@
           const q = P.pt(b.w);
           if (iso) { ctx.beginPath(); ctx.moveTo(q[0], q[1] - 3.5); ctx.lineTo(q[0] + 3.5, q[1]); ctx.lineTo(q[0], q[1] + 3.5); ctx.lineTo(q[0] - 3.5, q[1]); ctx.closePath(); ctx.fillStyle = rgba(FAR.iso); ctx.fill(); }
           else circle(ctx, q[0], q[1], 2.2, rgba(FAR.body));
+          names.mark(q[0], q[1], 4);
           farMarks.push({ q, title: `${b.name} · ${b.sun.toFixed(2)} AU from the Sun` });
         }
       }
@@ -1825,12 +2157,13 @@
         // one light-day from Earth: a sphere, so its outline is a circle from any side; two great circles (the ecliptic's
         // plane, and the plane through the wind's longitude and the pole) make it read as a sphere once tilted
         const R = HS.LIGHT_DAY_AU, c = P.pt(sc.earth), rr = R * ptPerAU;
-        ctx.beginPath(); ctx.arc(c[0], c[1], rr, 0, TAU); stroke(ctx, rgba(FAR.lightDay, 0.9), 1.2, [7, 5]);
+        arcNear(ctx, c[0], c[1], rr); stroke(ctx, rgba(FAR.lightDay, 0.9), 1.2, [7, 5]);
         if (open > 0.05) {
           const a = 0.35 * Math.min(1, (open - 0.05) / 0.25);
           for (const [u, v] of [[X, Y], [X, Z]]) { line(ring(sc.earth, R, u, v)); stroke(ctx, rgba(FAR.lightDay, a), 0.7, [2, 4]); }
         }
-        place([{ s: `One light-day from Earth · ${R.toFixed(1)} AU`, font: mono(10, 500), color: rgba(FAR.lightDay), size: 10 }], [c[0], c[1] - rr], 5, "BA");
+        for (let t = -0.6; t <= 0.6; t += 0.03) names.mark(c[0] + rr * Math.sin(t), c[1] - rr * Math.cos(t), 2);   // no name on its upper edge
+        place([{ s: `One light-day from Earth · ${R.toFixed(1)} AU`, font: mono(10, 500), color: rgba(FAR.lightDay), size: 10 }], [c[0], c[1] - rr], 5, "AB");
       }
       // the interstellar wind, outside the sphere on the side it comes from
       {
@@ -1845,6 +2178,7 @@
       const gs = ctx.createRadialGradient(sunQ[0], sunQ[1], 1, sunQ[0], sunQ[1], 7);
       gs.addColorStop(0, rgba(0xffe9a8, 0.6)); gs.addColorStop(1, rgba(0xffe9a8, 0));
       circle(ctx, sunQ[0], sunQ[1], 7, gs); circle(ctx, sunQ[0], sunQ[1], 2.5, rgba(0xffe9a8));
+      names.mark(sunQ[0], sunQ[1], 6);
       farMarks.push({ q: sunQ, title: "The Sun" });
       // the craft: the silent ones first, so the ones that still answer draw over them
       const order = sc.craft.slice().sort((a, b) => (b.silent ? 1 : 0) - (a.silent ? 1 : 0));
@@ -1854,7 +2188,8 @@
         const q = P.pt(k.w);
         if (open > 0.05) {                                  // a stalk to the ecliptic plane: how far above or below it the craft is
           const foot = P.pt([k.w[0], k.w[1], 0]);
-          ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(foot[0], foot[1]); stroke(ctx, rgba(k.color, 0.35), 0.7, [2, 2]);
+          if (zoomedIn) pathNear(ctx, [k.w, [k.w[0], k.w[1], 0]]); else { ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(foot[0], foot[1]); }
+          stroke(ctx, rgba(k.color, 0.35), 0.7, [2, 2]);
           circle(ctx, foot[0], foot[1], 1.2, rgba(k.color, 0.5));
         }
         for (const ev of k.events) { const m = P.pt(ev.w); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fillRect(m[0] - 2.5, m[1] - 2.5, 5, 5); }
@@ -1864,12 +2199,16 @@
           circle(ctx, q[0], q[1], 8, g);
         }
         circle(ctx, q[0], q[1], k.silent ? 2 : 3, rgba(k.color));
+        names.mark(q[0], q[1], 5);
         farMarks.push({ q, title: `${k.name} · ${k.sun.toFixed(2)} AU from the Sun · ecliptic longitude ${k.lon.toFixed(1)}°, latitude ${k.lat >= 0 ? "+" : "−"}${Math.abs(k.lat).toFixed(1)}° · ${k.upwind.toFixed(0)}° from the upwind direction` });
       }
       // names after every marker is down, the ones that still answer first
       for (const k of order.slice().reverse()) {
+        const at = P.pt(k.w), back = P.pt(k.flown.length > 1 ? k.flown[Math.max(0, k.flown.length - 6)] : k.w), dx = back[0] - at[0], dy = back[1] - at[1];
+        const clear = Math.abs(dy) < 0.12 * Math.abs(dx) ? (dx > 0 ? "L" : "R") : dx > 0 ? (dy > 0 ? "E" : "S") : (dy > 0 ? "W" : "T");   // off the path it came by
         place([{ s: k.name, font: mono(10.5, 600), color: rgba(k.color), size: 10.5 },
-               { s: k.silent ? `${k.sun.toFixed(1)} AU from the Sun · silent` : `${k.earth.toFixed(1)} AU from Earth · ${lightTime(k.light)}`, font: mono(9), color: rgba(k.color, 0.85), size: 9 }], P.pt(k.w), 9);
+               { s: k.silent ? `${k.sun.toFixed(1)} AU from the Sun · silent` : `${k.earth.toFixed(1)} AU from Earth · ${lightTime(k.light)}`, font: mono(9), color: rgba(k.color, 0.85), size: 9 }], at, 9, clear + "RLBA".replace(clear, "") + "EWST".replace(clear, ""),
+              { prio: k.silent ? 70 : 90, gaps: [9, 24], leader: rgba(k.color, 0.5) });
       }
       if (show.bodies) {
         for (const b of sc.bodies) if (b.w) place([{ s: b.name, font: mono(9), color: rgba(b.kind === "interstellar" ? FAR.iso : FAR.body), size: 9 }], P.pt(b.w), 5);
@@ -1879,7 +2218,7 @@
         // each named on its own outline: the flank point that projects highest, and the top of the shock's circle
         let top = null;
         for (let m = 0; m < 24; m++) { const p = HS.heliopausePoint(Math.PI / 2, TAU * m / 24), q = p && P.pt(farWorld(p)); if (q && (!top || q[1] < top[1])) top = q; }
-        if (top) place([{ s: "Heliopause (model)", font: mono(9), color: rgba(FAR.model), size: 9 }], top, 4, "ARLB");
+        if (top) place([{ s: "Heliopause (model)", font: mono(9), color: rgba(FAR.model), size: 9 }], top, 4, "ARLB", { gaps: [4, 16, 30] });
         place([{ s: "Termination shock (model)", font: mono(9), color: rgba(FAR.shock), size: 9 }], [sunQ[0], sunQ[1] - HS.MODEL.shock * ptPerAU], 4, "BARL");
       }
       // the measured crossings, named last: they give way to everything else
@@ -1965,14 +2304,7 @@
     function texOf(key, src) {                              // an equirectangular map's pixels, fetched when first wanted
       if (key in jupTex) return jupTex[key];
       jupTex[key] = null;
-      const im = new Image();
-      im.onload = () => {
-        const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
-        const g = c.getContext("2d"); g.drawImage(im, 0, 0);
-        jupTex[key] = { w: im.width, h: im.height, d: g.getImageData(0, 0, im.width, im.height).data };
-        jupGlobeKey = ""; request();
-      };
-      im.src = src;
+      mapOf(src, { wait: 15000 }).then((T) => { jupTex[key] = T; jupGlobeKey = marsGlobeKey = mercuryGlobeKey = ""; request(); }, noMap);
       return null;
     }
     /** The stars are kept in GSE at the page's moment; this rung's axes are JSO. The camera's axes go to the ecliptic of
@@ -2021,8 +2353,7 @@
       jupHits = [];
       const ms = epochMs(time);
       if (!JV || !isFinite(ms)) return;
-      jupLoad();
-      JV.loadWind(epochMs(S.epoch), request);
+      if (!through.passing) { jupLoad(); JV.loadWind(epochMs(S.epoch), request); }
       const sc = jupShown(jupSceneAt(ms)), b = P.basis, c0 = P.earth, s = P.scale, pole = sc.pole, ratio = JV.RP / JV.RJ, kk = 1 - 1 / (ratio * ratio), b2j = sc.bodyToJso;
       const mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`;
       const onGlobe = (q) => {                               // inside Jupiter's oblate outline on screen
@@ -2139,7 +2470,7 @@
         }
       }
       // names: the two rings' first, then the moons' and Juno's, then the boundaries'
-      const taken = [], inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
+      const taken = overScene().slice(), inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
       if (jupBox && !jupBox.hidden) { const cr = cv.getBoundingClientRect(); for (const el of jupBox.children) { const r = el.getBoundingClientRect(); if (r.width) taken.push([r.left - cr.left, r.top - cr.top, r.right - cr.left, r.bottom - cr.top]); } }
       const turned = (str, x, y, ang, color, dy = 0) => { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); text(ctx, str, 0, dy, mono(9), color); ctx.restore(); };
       const boxOf = (p, ang, halfW) => { const w = 2 * halfW, h = 16, bw = Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * h, bh = Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * h; return [p[0] - bw / 2, p[1] - bh / 2, p[0] + bw / 2, p[1] + bh / 2]; };
@@ -2200,7 +2531,7 @@
         const boxAt = (sp) => [sp[2] ? m.q[0] + sp[0] : m.q[0] + sp[0] - w, m.q[1] + sp[1] - h / 2, sp[2] ? m.q[0] + sp[0] + w : m.q[0] + sp[0], m.q[1] + sp[1] + h / 2];
         const sp = spots.find(x => !over(boxAt(x)));
         if (!sp) continue;                                  // no free place (zoomed far out, the moons on top of each other): hovering still names it
-        text(ctx, str, m.q[0] + sp[0], m.q[1] + sp[1], font, rgba(m.color, m.behind ? 0.7 : 1), sp[2] ? "left" : "right");
+        text(ctx, str, m.q[0] + sp[0], m.q[1] + sp[1], font, rgba(m.color, m.behind ? 0.7 : 1), sp[2] ? "left" : "right", true);
         taken.push(boxAt(sp));
       }
       if (show.jBounds) {
@@ -2402,11 +2733,6 @@
         `The gray rings are the orbits of Phobos and Deimos. The globe is the Viking map, turned to the moment by the IAU 2015 rotation model.</p>` +
         `<p class="jc-f">Globe: Viking MDIM 2.1 (USGS). MAVEN: SPICE positions in its key parameters, via CDAWeb. MRO, Phobos and Deimos: JPL Horizons, bundled with the page, because Horizons does not answer a web page directly. Tianwen-1: orbits derived from the Tianwen-1/MOMAG team's data files (USTC), bundled with the page. Rovers: NASA's MMGIS traverse maps.</p></div>`;
       root.appendChild(marsBox);
-      // on a phone, where the open card would lie over Mars itself, it starts folded to its title
-      if (window.matchMedia("(max-width: 760px), (max-height: 520px)").matches) {
-        const b = marsBox.querySelector(".jb-min");
-        b.closest(".hso-mars").classList.add("min"); b.textContent = "+"; b.title = "Show";
-      }
       marsBox.addEventListener("pointerdown", (e) => e.stopPropagation());
       marsBox.addEventListener("click", (e) => {
         const b = e.target.closest("button");
@@ -2506,9 +2832,9 @@
       marsHits = [];
       const ms = epochMs(time);
       if (!MV || !isFinite(ms)) return;
-      marsLoad(ms);
+      if (!through.passing) marsLoad(ms);
       // MAVEN's positions for the page's hours and half an orbit beyond them, through the page's queue (hso-live.js)
-      if (o.mavenTrack) { const at = epochMs(S.epoch); MV.loadMaven(o.mavenTrack, at - 4.5 * 3600e3, at + 4.5 * 3600e3, () => { marsCache = null; request(); }); }
+      if (o.mavenTrack && !through.passing) { const at = epochMs(S.epoch); MV.loadMaven(o.mavenTrack, at - 4.5 * 3600e3, at + 4.5 * 3600e3, () => { marsCache = null; request(); }); }
       const sc = marsShown(marsSceneAt(ms)), mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`, hidden = (p) => P.hidden(p);
       const trail = (pts, close) => {
         ctx.beginPath();
@@ -2600,7 +2926,7 @@
         ctx.strokeStyle = rgba(MC.mro, 0.9); ctx.lineWidth = 1; ctx.setLineDash([]); ctx.strokeRect(q[0] - 3, q[1] - 3, 6, 6);
       }
       // names: the card's box first, then the moons and the craft, then the boundaries
-      const taken = [], inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
+      const taken = overScene().slice(), inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
       if (marsBox && !marsBox.hidden) { const cr = cv.getBoundingClientRect(); for (const el of marsBox.children) { const rb = el.getBoundingClientRect(); if (rb.width) taken.push([rb.left - cr.left, rb.top - cr.top, rb.right - cr.left, rb.bottom - cr.top]); } }
       taken.push([0, P.H - 84, 150, P.H]);                  // the axes and the ruler's corner
       if (show.mMoons) for (const m of sc.moons) {
@@ -2650,6 +2976,8 @@
         marsHits.push({ q, r: 14, ring: { kind: "mars", name: m.name, title: m.title, act: m.act } });
         taken.push([q[0] - 9, q[1] - 9, q[0] + 9, q[1] + 9]);
       }
+      const tracks = [sc.tianwenOrbit, sc.mroOrbit, ...(show.mMaven ? sc.mavenOrbit : []), ...(show.mMoons ? sc.moons.map(m => m.orbit) : [])].filter(r => r.length > 2).map(r => r.map(p => P.pt(p)));
+      const crossed = (b) => tracks.some(r => r.some((p, i) => { if (!i) return false; const a = r[i - 1]; for (let t = 0; t <= 1; t += 0.25) { const x = a[0] + (p[0] - a[0]) * t, y = a[1] + (p[1] - a[1]) * t; if (x > b[0] && x < b[2] && y > b[1] && y < b[3]) return true; } return false; }));
       for (const m of marks) {
         const q = m.q, str = m.behind ? `${m.name} (behind Mars)` : m.name, font = m.behind ? mono(9, 600) : mono(10, 700);
         ctx.font = font;
@@ -2657,8 +2985,8 @@
         // right of the ring, then below or above it, then the same on the left
         const spots = [[12, 0, 1], [11, 11, 1], [11, -11, 1], [-12, 0, 0], [-11, 11, 0], [-11, -11, 0]];
         const boxAt = (sp) => [sp[2] ? q[0] + sp[0] : q[0] + sp[0] - wd, q[1] + sp[1] - ht / 2, sp[2] ? q[0] + sp[0] + wd : q[0] + sp[0], q[1] + sp[1] + ht / 2];
-        const sp = spots.find(x => !over(boxAt(x))) || spots[1];
-        text(ctx, str, q[0] + sp[0], q[1] + sp[1], font, rgba(m.color, m.behind ? 0.7 : 1), sp[2] ? "left" : "right");
+        const sp = spots.find(x => !over(boxAt(x)) && !crossed(boxAt(x))) || spots.find(x => !over(boxAt(x))) || spots[1];
+        text(ctx, str, q[0] + sp[0], q[1] + sp[1], font, rgba(m.color, m.behind ? 0.7 : 1), sp[2] ? "left" : "right", true);
         taken.push(boxAt(sp));
       }
       // the names along the outlines (labelAlong), each turned with its curve and kept clear of those already placed
@@ -2824,9 +3152,9 @@
       mercuryHits = [];
       const ms = epochMs(time);
       if (!HG || !isFinite(ms)) return;
-      mercuryLoad();
+      if (!through.passing) mercuryLoad();
       // MESSENGER's PDS positions in orbit for the page's hours and most of an orbit beyond them, through the page's queue
-      if (o.messengerTrack) { const at = epochMs(S.epoch); HG.loadMessenger(o.messengerTrack, at - 8 * 3600e3, at + 8 * 3600e3, () => { mercuryCache = null; request(); }); }
+      if (o.messengerTrack && !through.passing) { const at = epochMs(S.epoch); HG.loadMessenger(o.messengerTrack, at - 8 * 3600e3, at + 8 * 3600e3, () => { mercuryCache = null; request(); }); }
       const sc = mercuryShown(mercurySceneAt(ms)), mono = (px, wt = "") => `${wt ? wt + " " : ""}${px}px ${MONO}`, hidden = (p) => P.hidden(p);
       const trail = (pts) => {
         ctx.beginPath();
@@ -2894,7 +3222,7 @@
       }
       mercuryGlobe(ctx, dpr, sc);
       // the names placed so far: the card's box first (then the equator's, the craft's and the boundaries')
-      const taken = [], inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
+      const taken = overScene().slice(), inset = 28, over = (x) => taken.some(t => x[0] < t[2] && x[2] > t[0] && x[1] < t[3] && x[3] > t[1]);
       if (mercuryBox && !mercuryBox.hidden) { const cr = cv.getBoundingClientRect(); for (const el of mercuryBox.children) { const rb = el.getBoundingClientRect(); if (rb.width) taken.push([rb.left - cr.left, rb.top - cr.top, rb.right - cr.left, rb.bottom - cr.top]); } }
       taken.push([0, P.H - 84, 150, P.H]);                  // the axes and the ruler's corner
       // the magnetic equator, dotted on the visible face. A circle at z = Z_d projects with an axis ratio of |toward.z|:
@@ -2958,7 +3286,7 @@
         const spots = [[12, 0, 1], [11, 11, 1], [11, -11, 1], [-12, 0, 0], [-11, 11, 0], [-11, -11, 0]];
         const boxAt = (sp) => [sp[2] ? q[0] + sp[0] : q[0] + sp[0] - wd, q[1] + sp[1] - ht / 2, sp[2] ? q[0] + sp[0] + wd : q[0] + sp[0], q[1] + sp[1] + ht / 2];
         const sp = spots.find(x => !over(boxAt(x))) || spots[1];
-        text(ctx, str, q[0] + sp[0], q[1] + sp[1], font, rgba(k.color, behind ? 0.7 : 1), sp[2] ? "left" : "right");
+        text(ctx, str, q[0] + sp[0], q[1] + sp[1], font, rgba(k.color, behind ? 0.7 : 1), sp[2] ? "left" : "right", true);
         taken.push(boxAt(sp));
       }
       // the names along the outlines, each turned with its curve and kept clear of those already placed and of the globe
@@ -3016,6 +3344,8 @@
        [-12.53, -9.33, -3.01, -4.73, -5.80, 0.34, -5.87], [2.15, 1.24, 0.25, 0.91, 1.19, -0.38, 0.98]],
       [[1.61, -9.59, -12.07, -6.56, -2.22, -23.98, -20.07], [23.21, 17.78, 17.49, 11.44, 1.50, 42.79, 36.67],
        [-10.97, -7.20, -7.96, -6.73, -0.58, -26.96, -24.20], [2.03, 0.96, 1.15, 1.31, 0.08, 5.56, 5.11]],
+      [[3.44, -2.41, -0.74, -2.12, -1.68, 8.69, 8.61], [29.77, 7.89, 3.94, 3.24, -2.48, -20.73, -5.34],            // the diffuse aurora's edge
+       [-16.38, -4.32, -3.09, -1.67, 1.58, 13.03, -1.36], [3.35, 0.87, 0.72, 0.31, -0.28, -2.14, 0.76]],
     ];
     const AL_LIMIT = [10, 780];                             // the |AL| the curves are used over [nT]
     function starkovColat(m, t, kp, alNT) {                 // Starkov (1994), Sigernes et al. (2011)'s coefficients
@@ -3029,6 +3359,7 @@
     const DAY = 864e5, hhmmOf = (ms) => new Date(ms).toISOString().slice(11, 16), dateOf = (ms) => new Date(ms).toISOString().slice(0, 10);
     /** The all-sky stations of the UTC day holding ms: { day, list, listed, nets, waiting, open }. */
     function stationsOn(ms) {
+      if (through.passing && S.stationsHeld) return S.stationsHeld(ms);   // (as far as they are known: asks nothing)
       return S.stationsOn ? S.stationsOn(ms) : { day: S.asiDay ?? (o.epochMs ? Math.floor(ms / DAY) * DAY : null), list: S.asi, listed: S.asiListed || null, waiting: [], open: false,
                                                  nets: S.asiNets || NETS_ALL.filter(k => S.asi.some(s => (s.inService || s.nets).includes(k))) };
     }
@@ -3058,14 +3389,15 @@
       cardsAgain(); request();
     }
     window.addEventListener("hso-fleet", craftCame);
+    /** A wind comes: from an assumed one the boundaries go to it, and do not jump (settling). */
+    function windCame() { if (G && !(G.w.n > 0 && G.w.v > 0) && !calm() && !through.passing) settle = performance.now(); }
     window.addEventListener("hso-wind", () => {
-      if (G && !(G.w.n > 0 && G.w.v > 0) && !calm()) settle = performance.now();
-      winds = Winds(o.omni); G = null; cardsAgain(); request();
+      windCame(); winds = Winds(o.omni); G = null; cardsAgain(); request();
     });
     /** The two cards of the pointer, where one is open, on the new data. */
     function cardsAgain() {
       if (!P) return;
-      if (!card.hidden && !card.classList.contains("st")) showCard(over && nearestOrbit(...over));
+      if (!card.hidden && !card.classList.contains("st")) showCard(hoverAt && nearestOrbit(...hoverAt));
       if (craftCard && !craftCard.hidden && carded) showCraftCard(...carded);
     }
     const leoCv = document.createElement("canvas");
@@ -3075,7 +3407,7 @@
     // step. (Each step used to redraw up to 2 MP with the tile lookup: zooming stuttered, user report 2026-12-18.)
     let zooming = 0;
     const zoomQuick = (ms = 180) => {
-      if (rung !== "leo") return;
+      if (rung !== "leo" && !through.on) return;           // [zoom] (the Magnetosphere view's Earth gets as large)
       clearTimeout(zooming);
       zooming = setTimeout(() => { zooming = 0; request(); }, ms);
     };
@@ -3087,17 +3419,7 @@
       if (texFineAsked) return;
       texFineAsked = true;
       if (Math.max(screen.width, screen.height) < 900 || (navigator.deviceMemory || 8) < 4) return;
-      const im = new Image();
-      im.onload = () => {
-        try {
-          const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
-          const g = c.getContext("2d"); g.drawImage(im, 0, 0);
-          texFine = { w: im.width, h: im.height, d: g.getImageData(0, 0, im.width, im.height).data };
-          c.width = c.height = 0;
-          leoCache = null; request();
-        } catch (e) { console.warn("[leo] finer Earth map not used:", e); }
-      };
-      im.src = "assets/img/earth-equirect-4k.jpg";
+      mapOf("assets/img/earth-equirect-4k.jpg", { tries: 3, wait: Infinity }).then((T) => { texFine = T; leoCache = null; request(); }, noMap);
     }
     // Deep zoom: the same map at its full 1-arcminute grid (21600 × 10800, about 1.9 km a pixel), toned like the 4K map,
     // as 512 tiles of 675 px (11.25°) in assets/img/earth-tiles/RR-CC.jpg. Once the 4K map is magnified, the tiles under
@@ -3107,7 +3429,9 @@
     const DT = 675, DCOLS = 32, DROWS = 16, DW = DT * DCOLS, DH = DT * DROWS, DKEEP = 48, DMAX = 36;
     const detail = new Array(DCOLS * DROWS).fill(null), detailUsed = new Int32Array(DCOLS * DROWS);
     let detailAsked = new Set(), detailInFlight = 0, detailGen = 0, detailTick = 0;
-    const detailQueue = [];
+    const detailQueue = [], detailMissed = new Map();
+    /** A tile that did not come, or could not be read, may be asked for again by the next drawing: three times in all. */
+    const tileMissed = (k) => { const n = (detailMissed.get(k) || 0) + 1; detailMissed.set(k, n); if (n < 3) { detailAsked.delete(k); setTimeout(() => { leoCache = null; request(); }, 1500 * n); } };
     function pumpDetail() {
       while (detailInFlight < 6 && detailQueue.length) {
         const k = detailQueue.shift();
@@ -3128,10 +3452,10 @@
               for (const i of held.slice(0, held.length - DKEEP)) { detail[i] = null; detailAsked.delete(i); }
             }
             detailGen++; leoCache = null; request();
-          } catch (e) { console.warn("[leo] map tile not used:", e); }
+          } catch (e) { tileMissed(k); }                      // (as js/stage-wait.js pixels)
           pumpDetail();
         };
-        im.onerror = () => { detailInFlight--; pumpDetail(); };
+        im.onerror = () => { detailInFlight--; tileMissed(k); pumpDetail(); };
         im.src = `assets/img/earth-tiles/${String(Math.floor(k / DCOLS)).padStart(2, "0")}-${String(k % DCOLS).padStart(2, "0")}.jpg`;
       }
     }
@@ -3200,68 +3524,157 @@
         }
         const lit = clamp((n0 + 0.10) / 0.35, 0, 1), shade = night + (1 - night) * lit;
         let cr = mr / 255 * shade, cg = mg / 255 * shade, cb = mb / 255 * shade;
-        if (lit > 0.05) { const air = 0.35 * (1 - wz) * (1 - wz) * lit; cr += air * 0.35; cg += air * 0.55; cb += air; }
+        if (lit > 0.05 && night < 1) { const air = 0.35 * (1 - wz) * (1 - wz) * lit; cr += air * 0.35; cg += air * 0.55; cb += air; }
         const o2 = 4 * (y * cw + x);
         d[o2] = cr * 255; d[o2 + 1] = cg * 255; d[o2 + 2] = cb * 255;
         d[o2 + 3] = 255 * clamp((1 - Math.sqrt(rr)) * rp + 0.5, 0, 1);
       }
       gc.putImageData(img, 0, 0);
     }
+    /** No sky pictures at a time that has none yet, or while the strip of time is being moved. */
+    function skyRest() { skyNow = null; skyShown = null; return false; }
+    /** What a layer needs to draw on the globe: its disc, the Earth-fixed axes of the view, and a place's point on it. */
+    function leoView(e, r) {
+      const M = frameAt("geo", time), B = earthFixed(P.basis);   // (while the view changes into another the camera is on its way: not leoCam's)
+      return {
+        W: P.W, H: P.H, e, r, time, zoom: leoCam.zoom, lat: Math.asin(clamp(B.toward[2], -1, 1)) / DEG, lon: Math.atan2(B.toward[1], B.toward[0]) / DEG, moving: leoMoving(), passing: through.passing,
+        right: B.right, down: B.down, toward: B.toward,
+        sun: [M[0], M[1], M[2]],                             // the Sun's direction in GEO (GSE's X̂ through the frame's transpose)
+        sm: frameAt("sm", time), geo: M,
+        at(lat, lon, lift = 1) {
+          const a = lat * DEG, b = lon * DEG, c = Math.cos(a), p = [c * Math.cos(b), c * Math.sin(b), Math.sin(a)];
+          return [e[0] + r * lift * dot(p, this.right), e[1] + r * lift * dot(p, this.down), dot(p, this.toward)];
+        },
+        sunElev(lat, lon) { const a = lat * DEG, b = lon * DEG, c = Math.cos(a); return Math.asin(clamp(c * Math.cos(b) * this.sun[0] + c * Math.sin(b) * this.sun[1] + Math.sin(a) * this.sun[2], -1, 1)) / DEG; },
+      };
+    }
+    /** The place on the ground under a point of the figure, or null off the globe. */
+    function groundAt(x, y) {
+      if (!P || rung !== "leo") return null;
+      const u = (x - P.earth[0]) / P.scale, v = (y - P.earth[1]) / P.scale, rr = u * u + v * v;
+      if (rr >= 1) return null;
+      const B = P.basis, w = Math.sqrt(1 - rr), M = frameAt("geo", time), p = [0, 1, 2].map(i => B.right[i] * u + B.down[i] * v + B.toward[i] * w);
+      const g = [0, 1, 2].map(c => M[c] * p[0] + M[3 + c] * p[1] + M[6 + c] * p[2]);
+      return { lat: Math.asin(clamp(g[2], -1, 1)) / DEG, lon: Math.atan2(g[1], g[0]) / DEG };
+    }
     // the station card's: the footpoints each camera sees (drawFeet), and the card's last contents
     let feetNotes = new Map(), stationKey = "";
+    // ── the Earth as a lit globe, one for every view: drawn by the graphics card (js/globe-gl.js) with the light of js/globe-light.js. At rest
+    //    the LEO view draws it here instead where its picture needs the map's tiles; and so does every view in a browser without WebGL 2 ──
+    const globeLight = window.GlobeLight ? GlobeLight.create({ onReady: request, mapOf }) : null;
+    /** The Sun's direction (GSE +X) on the camera's axes: right, down, toward. */
+    const sunOn = (b) => [b.right[0], b.down[0], b.toward[0]];
+    /** The camera's axes in the Earth's own frame (GEO). */
+    const earthFixed = (b) => { const M = frameAt("geo", time), fix = (v) => [0, 1, 2].map(j => M[j] * v[0] + M[3 + j] * v[1] + M[6 + j] * v[2]); return { right: fix(b.right), down: fix(b.down), toward: fix(b.toward) }; };
+    const lampsOn = () => show.cityLights !== false;
+    let globeGL = null, globeT = 0;                         // js/globe-gl.js; made with the zoom, further down
+    let stationLift = 1;                                    // [zoom] how far from the Earth's center the stations' marks are drawn [R_E]
+    /** The globe from the graphics card, r px about e, with the lit air off its limb where `leo` (the other views have a glow of their own about it).
+     *  In those views it takes on LEO's city lights and warm terminator as it grows to LEO's size. False: not to be had. */
+    function cardGlobe(ctx, dpr, e, r, leo) {
+      if (!globeGL || !globeGL.ready) return false;
+      const m = (leo ? GlobeLight.REACH : 1) * r + 1, x0 = Math.max(0, Math.floor(e[0] - m)), y0 = Math.max(0, Math.floor(e[1] - m)), w = Math.min(P.W, Math.ceil(e[0] + m)) - x0, h = Math.min(P.H, Math.ceil(e[1] + m)) - y0;
+      if (w <= 0 || h <= 0) return true;                    // (nothing of it is on the figure)
+      const res = Math.min(dpr, 2, Math.sqrt((leoMoving() || through.passing ? 2.5e6 : 6e6) / (w * h))), cw = Math.ceil(w * res), ch = Math.ceil(h * res), u = leo ? 1 : clamp((r - 60) / 160, 0, 1);
+      const c = globeGL.draw({ w: cw, h: ch, x: (e[0] - x0) * res, y: (e[1] - y0) * res, r: r * res, b: P.basis, F: earthFrame(), near: u * u * (3 - 2 * u), lamps: lampsOn(), halo: !!leo });
+      if (!c) return false;
+      ctx.drawImage(c, 0, 0, cw, ch, x0, y0, cw / res, ch / res);
+      return true;
+    }
+    /** The Earth's map goes to the graphics card: the small one at once, the 4K one and the city lights once nothing has moved for a while. */
+    function globeReady() {
+      if (!globeGL || !tex || globeT) return;
+      if (!globeGL.ready) globeGL.prepare(tex);
+      if (globeGL.has(texFine || tex, globeLight && globeLight.map)) return;
+      globeT = setTimeout(() => { globeT = 0; if (through.passing || leoMoving()) globeReady(); else if (globeGL.prepare(texFine || tex, globeLight && globeLight.map)) request(); }, 600);
+    }
+    /** The LEO view's globe, r px about e. */
+    function leoGlobe(ctx, dpr, e, r) {
+      globeReady();
+      // only the part of the disc on the canvas, at up to 2 MP (0.35 MP while the globe moves)
+      const x0 = Math.max(0, Math.floor(e[0] - r - 1)), y0 = Math.max(0, Math.floor(e[1] - r - 1));
+      const w = Math.min(P.W, Math.ceil(e[0] + r + 1)) - x0, h = Math.min(P.H, Math.ceil(e[1] + r + 1)) - y0;
+      if (w <= 0 || h <= 0) return;
+      const quick = leoMoving(), T = texFine || tex, cap = quick ? 0.35e6 : 2e6;   // (0.6 MP in motion drew at 30 frames a second, 2026-12-18)
+      const res = Math.min(quick ? 1 : Math.min(dpr, 2), Math.sqrt(cap / (w * h)));
+      // the tile map once a 4K map pixel would cover more than about 1.3 screen pixels, and not while it moves
+      const F = earthFrame(), sun = sunOn(P.basis);
+      const useD = !quick && r * res > 1.3 * 4096 / TAU && wantDetail(x0, y0, w, h, e, r, P.basis, F.axis, F.prime, F.east);
+      if (!useD && cardGlobe(ctx, dpr, e, r, true)) return;
+      globeLight.halo(ctx, e, r, sun, quick);
+      // The camera is fixed to the Earth: while the clock runs the map stays where it is on the disc, and only its light changes.
+      const B = earthFixed(P.basis), box = [x0, y0, w, h];
+      const key = [...box, r.toFixed(2), res.toFixed(3), T.w, quick ? 0 : 1, useD ? detailGen : -1, e[0].toFixed(2), e[1].toFixed(2), ...B.toward.concat(B.right).map(v => v.toFixed(5))].join("|");
+      if (!leoCache || leoCache.key !== key) {
+        if (quick) globeLight.quickMap({ cv: leoCv, box, res, e, r, b: P.basis, F, T });
+        else globeWindow(leoCv, x0, y0, w, h, res, e, r, P.basis, F.axis, F.prime, F.east, T, 1, true, useD ? detail : null);
+        leoCache = { key };
+      }
+      const lamps = lampsOn() ? globeLight.lights({ box, res: res * (quick ? 0.4 : 0.7), e, r, b: P.basis, F, key }) : null;
+      ctx.drawImage(globeLight.apply({ base: leoCv, box, e, r, sun, lamps, quick, key }), x0, y0, w, h);
+    }
+    /** The magnetometers' key of a past moment: its place ("keyPlace") or itself ("drawKey"), clear of the Sun's mark at the limb. */
+    function magKey(what) {
+      const k = o.ground.key ? o.ground.key() : [12, 84]; if (!k) return null;
+      const e = P.earth, r = P.scale, q = P.pt([1, 0, 0]), dx = q[0] - e[0], dy = q[1] - e[1], ln = Math.hypot(dx, dy), s = (d) => [e[0] + dx / ln * (r * 1.16 + d), e[1] + dy / ln * (r * 1.16 + d)];
+      return ground[what](k[0], P.H - k[1], ln > r * 0.6 ? [s(-14), s(14)] : null);
+    }
     function drawLEO(ctx, dpr) {
-      const e = P.earth, r = P.scale, lift = 1 + 110 / 6371.2, ms = o.epochMs ? o.epochMs(time) : 0;
+      const e = P.earth, r = P.scale, lift = 1 + 110 / 6371.2, ms = Math.min(o.epochMs ? o.epochMs(time) : 0, leoLayer ? leoLayer.newest() : Infinity);
       leoDay = stationsOn(ms);
-      const glow = ctx.createRadialGradient(e[0], e[1], r * 0.98, e[0], e[1], r * 1.12);
-      glow.addColorStop(0, "rgba(111,192,255,0.30)"); glow.addColorStop(1, "rgba(111,192,255,0)");
-      circle(ctx, e[0], e[1], r * 1.12, glow);
-      if (tex) {
-        askFineMap();
-        // only the part of the disc on the canvas, at up to 2 MP (0.35 MP while the globe is being dragged or zoomed)
-        const x0 = Math.max(0, Math.floor(e[0] - r - 1)), y0 = Math.max(0, Math.floor(e[1] - r - 1));
-        const w = Math.min(P.W, Math.ceil(e[0] + r + 1)) - x0, h = Math.min(P.H, Math.ceil(e[1] + r + 1)) - y0;
-        if (w > 0 && h > 0) {
-          const quick = dragging || !!zooming;
-          const T = texFine || tex, cap = quick ? 0.35e6 : 2e6;   // (0.6 MP in motion drew at 30 frames a second, 2026-12-18)
-          const res = Math.min(quick ? 1 : Math.min(dpr, 2), Math.sqrt(cap / (w * h)));
-          // the tile map once a 4K map pixel would cover more than about 1.3 screen pixels, and not while dragging
-          const F0 = earthFrame();
-          const useD = !quick && r * res > 1.3 * 4096 / TAU && wantDetail(x0, y0, w, h, e, r, P.basis, F0.axis, F0.prime, F0.east);
-          const key = [x0, y0, w, h, r.toFixed(2), res.toFixed(3), T.w, quick ? 0 : 1, useD ? detailGen : -1, e[0].toFixed(2), e[1].toFixed(2), P.basis.toward.map(v => v.toFixed(5)).join(), P.basis.right.map(v => v.toFixed(5)).join()].join("|");
-          if (!leoCache || leoCache.key !== key) {
-            const F = earthFrame();
-            globeWindow(leoCv, x0, y0, w, h, res, e, r, P.basis, F.axis, F.prime, F.east, T, 0.16, !quick, useD ? detail : null);
-            leoCache = { key };
-          }
-          ctx.drawImage(leoCv, x0, y0, w, h);
-        }
-      } else circle(ctx, e[0], e[1], r, "#1d3b66");
+      if (tex && globeLight) {
+        if (!through.passing) { askFineMap(); if (lampsOn()) globeLight.want(); }
+        leoGlobe(ctx, dpr, e, r);
+      } else circle(ctx, e[0], e[1], r, leoLayer ? "#0a1220" : "#1d3b66");   // until the map is here (the present looks at the night side)
+      const at = o.epochMs ? o.epochMs(time) : 0;          // (the moment itself: the stations and their pictures stay those of the present where it lies ahead)
+      if (ground) ground.begin({ ctx, dpr, W: P.W, H: P.H, ms: at, e, r, basis: P.basis, geo: frameAt("geo", time), zoom: leoCam.zoom, hovered: hover && hover.mag });   // GROUND
+      if (air) air.begin(at);                              // GROUND
       // live: the all-sky mosaic over the map, under the oval and the marks (Helios lays it in the globe's own pass)
-      const mosaicOn = drawMosaic(ctx, dpr);
-      ctx.beginPath(); ctx.arc(e[0], e[1], r, 0, TAU); stroke(ctx, rgba(0x9fd0ff, 0.45), 0.8);
+      // (the present: OVATION's forecast or the statistical oval as light, under the cameras' pictures)
+      const layerView = leoLayer && leoView(e, r);
+      if (leoLayer) leoLayer.under(ctx, layerView, show.oval !== false);
+      const mosaicOn = leoLayer && leoLayer.noSky() ? skyRest() : drawMosaic(ctx, dpr);
+      if (globeLight) GlobeLight.rim(ctx, e, r, sunOn(P.basis), (a) => rgba(0x9fd0ff, a), 0.6, 0.26, 0.8);
       // the auroral oval at the minute's AL, or Kp, both hemispheres, in the dipole's own frame (off when the Aurora card
       // says Off or Observed)
       const SM = frameAt("sm", time), ov = ovalNow();
-      if (show.oval !== false) for (const sg of [1, -1]) {
+      if (show.oval !== false && !(leoLayer && leoLayer.forecast(time))) for (const sg of [1, -1]) {
         const edge = (m) => Array.from({ length: 97 }, (_, i) => {
           const t = i / 4, c = starkovColat(m, t, ov.kp, ov.al) * DEG, ph = (t - 12) * 15 * DEG;
           return mul(SM, [Math.sin(c) * Math.cos(ph), Math.sin(c) * Math.sin(ph), sg * Math.cos(c)]).map(v => v * lift);
         });
-        const pole = edge(0), eq = edge(1);                // its two edges alone, so the sky pictures keep their color
-        for (const ed of [pole, eq]) {
+        // Helios's oval: a model, so faint white and not a camera's color. Its two edges, the diffuse aurora's edge dashed, and
+        // the band between them, brighter toward its middle. With the sky pictures on, the lines alone: the pictures keep their color.
+        // (the present draws that oval as light, js/now-light.js: its two edges alone, for its own dashed line means something else)
+        const pole = edge(0), eq = edge(1), dif = leoLayer ? null : edge(2);
+        if (!mosaicOn) for (let k = 0; k < 0.46; k += 0.05) {
+          ctx.beginPath();
+          for (let i = 0; i < pole.length - 1; i++) {
+            const mixed = (a, b, f) => a.map((v, j) => v + (b[j] - v) * f), qd = [mixed(pole[i], eq[i], k), mixed(pole[i + 1], eq[i + 1], k), mixed(eq[i + 1], pole[i + 1], k), mixed(eq[i], pole[i], k)];
+            if (qd.some(v => P.depth(v) < 0.02)) continue;
+            qd.forEach((v, j) => { const q = P.pt(v); if (j) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+            ctx.closePath();
+          }
+          ctx.fillStyle = "rgba(255,255,255,0.0135)"; ctx.fill();
+        }
+        for (const [ed, a, dash] of [[pole, 0.5, []], [eq, 0.5, []], [dif, 0.28, [4, 3]]]) {
+          if (!ed) continue;
           ctx.beginPath();
           let pen = false;
           for (const v of ed) { if (P.depth(v) < 0.02) { pen = false; continue; } const q = P.pt(v); if (pen) ctx.lineTo(...q); else { ctx.moveTo(...q); pen = true; } }
-          stroke(ctx, "rgba(150,245,190,0.55)", 0.9);
+          stroke(ctx, `rgba(255,255,255,${a})`, 0.8, dash);
         }
       }
-      // what is missing, one line over the other (above the folded Aurora card on a narrow screen)
-      const no = S.lacks ? S.lacks() : {}, w = S.waits || {}, cameras = no.cameras;
-      let lineAt = P.H - (P.W < 800 ? 132 : 90);
-      const say = (s, again = false) => { lineAt = sceneNote(ctx, s, lineAt, undefined, again) - 18; };
-      // (a moment without an index: a storm would have the oval of a quiet day, so the view says so, as it does of an assumed wind; of the present the Now panel says it)
-      if (show.oval !== false && o.epochMs && S.kpSrcNow === undefined && ov.al == null && ov.kpFrom === "assumed")
-        say(`${w.kp || w.mec ? "The Kp and AL of this time have not come yet." : no.kp ? "No Kp or AL: OMNI did not send them." : "No Kp or AL for this time."} The oval is drawn for an assumed Kp of 2.`, !!no.kp);
+      // what is missing, one line over the other: above the magnetometers' key, and above the folded Aurora card on a narrow screen. (The present's globe has rows of its own.)
+      const no = S.lacks ? S.lacks() : {}, w = S.waits || {}, cameras = no.cameras, tells = !leoLayer && !through.passing, magnets = tells && ground ? magKey("keyPlace") : null;
+      // (on a phone on its side: beside the cards)
+      const flat = P.H < 420, lineAt = Math.min(P.H - (P.W < 800 && !flat ? 132 : 90), magnets ? magnets.top - 10 : Infinity), right = Math.min(P.W - 14, ...(flat ? overScene().map(b => b[0] - 6).filter(x => x > P.W / 2) : []));
+      const say = (s, again = false) => { if (tells) sceneNote(ctx, s, Math.min(lineAt, noteTop - 18), { right, again, low: again, move: -1 }); };
+      // (a moment without an index: a storm would have the oval of a quiet day, so the view says so, as it does of an assumed wind; of the present, on a view in a tab of its own, with NOAA's reason)
+      if (show.oval !== false && o.epochMs && ov.al == null && kpGuessed(ov)) {
+        const past = S.kpSrcNow === undefined, why = !past ? ov.kpSaid || "No Kp for this time." : w.kp || w.mec ? "The Kp and AL of this time have not come yet." : no.kp ? (no.kp === "OMNI" ? "No Kp or AL: OMNI did not send them." : `No Kp: ${no.kp} did not send it.`) : "No Kp or AL for this time.";
+        say(`${why} The oval is drawn for an assumed Kp of 2.`, past && !!no.kp);
+      }
       if (o.feet && fieldModel !== "off") { const s = craftLine(); if (s) say(s, /did not /.test(s)); }   // (their feet)
       if (cameras === "failed") say("The list of sky cameras did not load.", true);
       if (mosaicOn) {
@@ -3292,8 +3705,8 @@
       // rim bright where it is dark enough. Else a site takes the color of the first of its cameras that ran (`nets`).
       const M = frameAt("geo", time), taken = [];
       stationMarks = [];
-      // with the mosaic, on the surface where the mosaic is laid (Helios, 2026-12-12); else at 110 km
-      const markLift = mosaicOn ? 1 : lift, listed = leoDay.listed;
+      // with the mosaic, on the surface where the mosaic is laid (Helios, 2026-12-12), and with the magnetometers, which stand on it (GROUND); else at 110 km
+      const markLift = stationLift = mosaicOn || (ground && ground.on) ? 1 : lift, listed = leoDay.listed;
       const hovered = hover && hover.station;
       for (const s of leoDay.list) {
         const p = mosaicOn && window.LeoSky ? LeoSky.position(s, s.nets.includes(skyNetFor(s)) ? skyNetFor(s) : s.nets[0], ms)
@@ -3331,7 +3744,11 @@
       }
       // Over the pictures the marks are small, and their codes wait until a camera's circle (13.4° across) is 150 px wide or the
       // mark is hovered: at the opening zoom it is 75 px, and marks, codes and "cloudy" hid the arcs beneath them (2026-12-22).
-      const across = P.scale * 13.4 * DEG, named = !imagesShown || across >= 150, small = imagesShown ? clamp(across * 0.03, 2.2, 4.2) : 4.2;
+      // On the present's larger globe from 125 px on, and while its button "Cameras" is pressed.
+      const across = P.scale * 13.4 * DEG, named = leoLayer ? across >= 125 || !!(leoLayer.codes && leoLayer.codes()) : !imagesShown || across >= 150, small = imagesShown ? clamp(across * 0.03, 2.2, 4.2) : 4.2;
+      // GROUND, under the camera marks: a ring at each camera for the sky by the nearest airport's report, and the magnetometers' arrows
+      const ringed = air ? air.draw(ctx, stationMarks.map(m => ({ code: m.s.code, x: m.q[0], y: m.q[1], r: m.s.code === hovered ? 6 : small })), taken) : null;
+      if (ground) { ground.drawArrows(); ground.hold(taken); }
       for (const m of stationMarks) {
         const rr = m.s.code === hovered ? 6 : small;
         ctx.beginPath(); ctx.arc(m.q[0], m.q[1], rr, 0, TAU);
@@ -3342,15 +3759,17 @@
       // codes, greedily: the hovered site, then imaging and THEMIS sites claim their places first; a label that would
       // overlap a marker or an earlier label tries the other side, then above and below, and is otherwise left out — the
       // hover card names every site anyway
+      if (leoLayer && leoLayer.hold) leoLayer.hold(ctx, layerView, taken);
       ctx.font = `600 8.5px ${MONO}`;
       const rank = (m) => (m.s.code === hovered ? 0 : 4) + (m.imaging ? 0 : 2) + (m.nets[0] === "themis" ? 0 : 1);
       const order = stationMarks.slice().sort((a, b) => rank(a) - rank(b) || (a.s.code < b.s.code ? -1 : a.s.code > b.s.code ? 1 : 0));
       for (const m of order) {
         if (!named && m.s.code !== hovered) continue;
-        const code = m.s.code.toUpperCase() + (m.tag === "cloudy" || m.tag === "saturated" || m.tag === "bright sky" ? " " + m.tag : ""), w = ctx.measureText(code).width, h = 9, p = m.q;
-        for (const rc of [[p[0] + 7, p[1] - h / 2], [p[0] - 7 - w, p[1] - h / 2], [p[0] - w / 2, p[1] - 7 - h], [p[0] - w / 2, p[1] + 7]]) {
+        const code = m.s.code.toUpperCase() + (m.tag === "cloudy" || m.tag === "saturated" || m.tag === "bright sky" ? " " + m.tag : ""), w = ctx.measureText(code).width, h = 9, p = m.q, off = (ringed && ringed.get(m.s.code)) || 7;   // (GROUND: clear of its ring)
+        for (const rc of [[p[0] + off, p[1] - h / 2], [p[0] - off - w, p[1] - h / 2], [p[0] - w / 2, p[1] - off - h], [p[0] - w / 2, p[1] + off]]) {
           if (rc[0] < 4 || rc[1] < 4 || rc[0] + w > P.W - 4 || rc[1] + h > P.H - 4) continue;
           if (taken.some(t => rc[0] < t[0] + t[2] && rc[0] + w > t[0] && rc[1] < t[1] + t[3] && rc[1] + h > t[1])) continue;
+          if (leoLayer) { ctx.beginPath(); ctx.roundRect(rc[0] - 2.5, rc[1] - 1.5, w + 5, h + 3, 3); ctx.fillStyle = "rgba(5,5,7,0.62)"; ctx.fill(); }   // over ice in daylight
           ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.95)"; ctx.shadowBlur = 3;
           text(ctx, code, rc[0], rc[1] + h / 2, `600 8.5px ${MONO}`, m.imaging || m.s.code === hovered ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)", "left");
           ctx.restore();
@@ -3360,17 +3779,29 @@
       }
       feetNotes = new Map();
       if (o.feet && window.FieldLines && fieldModel !== "off") { drawFeet(ctx, taken); const s = feetLine(); if (s) say(s, !!windSays().again); }
+      if (ground) ground.drawMarks(taken, small, named, stationMarks.map(m => m.q));   // GROUND
+      if (leoLayer) {                                          // the present's line, towns and place; the spacecraft's names keep off them
+        const n = taken.length;
+        leoLayer.over(ctx, layerView, taken, show.oval !== false);
+        for (const t of taken.slice(n)) names.block([t[0], t[1], t[0] + t[2], t[1] + t[3]]);
+      }
       stationCard();
       // the way to the Sun, at the limb
       const sq = P.pt([1, 0, 0]), dx = sq[0] - e[0], dy = sq[1] - e[1], ln = Math.hypot(dx, dy);
       if (ln > r * 0.6) {
         const ux = dx / ln, uy = dy / ln, tip = r * 1.16, shaft = Math.min(r * 0.11, 14), b2 = [e[0] + ux * tip, e[1] + uy * tip];
-        ctx.beginPath(); ctx.moveTo(e[0] + ux * (tip - shaft), e[1] + uy * (tip - shaft)); ctx.lineTo(...b2);
-        ctx.moveTo(...b2); ctx.lineTo(b2[0] - ux * 5 - uy * 3, b2[1] - uy * 5 + ux * 3);
-        ctx.moveTo(...b2); ctx.lineTo(b2[0] - ux * 5 + uy * 3, b2[1] - uy * 5 - ux * 3);
-        stroke(ctx, rgba(DS.gold, 0.7), 1.1);
-        text(ctx, "Sun", b2[0] + ux * 14, b2[1] + uy * 14, `600 9px ${MONO}`, rgba(DS.gold, 0.85));
+        // the word beyond the tip; beside the arrow where a card or the time bar lies there; neither where both places are taken
+        const spots = [[b2[0] + ux * 14, b2[1] + uy * 14], [b2[0] - ux * shaft / 2 + Math.abs(uy) * 17, b2[1] - uy * shaft / 2 + Math.abs(ux) * 12]];
+        const w = spots.find(w => !overScene().some(q => w[0] + 9 > q[0] && w[0] - 9 < q[2] && w[1] + 6 > q[1] && w[1] - 6 < q[3]));
+        if (w) {
+          ctx.beginPath(); ctx.moveTo(e[0] + ux * (tip - shaft), e[1] + uy * (tip - shaft)); ctx.lineTo(...b2);
+          ctx.moveTo(...b2); ctx.lineTo(b2[0] - ux * 5 - uy * 3, b2[1] - uy * 5 + ux * 3);
+          ctx.moveTo(...b2); ctx.lineTo(b2[0] - ux * 5 + uy * 3, b2[1] - uy * 5 - ux * 3);
+          stroke(ctx, rgba(DS.gold, 0.7), 1.1);
+          text(ctx, "Sun", w[0], w[1], `600 9px ${MONO}`, rgba(DS.gold, 0.85));
+        }
       }
+      if (ground && !leoLayer) magKey("drawKey");             // GROUND (the present has one key for all marks, js/now-globe.js)
       // the legend: Helios's LEO legend, the two marks, the networks in service that day, the day's keograms
       // (LEOGlobe.statusLine) and what a click does; then the web's oval line, and with the mosaic its captions. On
       // app.html it is the Aurora card at the lower right (js/hso.js viewOptions), told here; elsewhere it is drawn.
@@ -3389,7 +3820,7 @@
         const rows = [status, hint].filter(Boolean), marks = markWords();
         const feetBy = fieldModel === "t89" ? `T89 ${kpTraced()}` : fieldModel === "igrf" ? "feet IGRF alone" : "no feet traced";
         const foot = ov.al != null ? `oval AL ${nT(ov.al)}, mean over the hour${ov.used != null ? ` (${ov.used} nT used)` : ""} · ${o.feet ? feetBy : "drag to turn"}`
-          : o.feet ? `${kpText(ov.kp, ov.kpFrom)}: oval Starkov · ${feetBy}` : `${kpText(ov.kp, ov.kpFrom)} oval (Starkov 1994) · drag to turn`;
+          : o.feet ? `${kpText(ov)}: oval Starkov · ${feetBy}` : `${kpText(ov)} oval (Starkov 1994) · drag to turn`;
         const dy = 16 * rows.length;
         // each caption wrapped to the box
         ctx.font = `8.5px ${MONO}`;
@@ -3471,27 +3902,14 @@
     const FEET_LIFT = 1 + 110 / 6371.2, FOV_DEG = 4.5079, TRACK_STEP = 300, TRACK_HALF = 3600;
     const FAMILY = { cluster: ["C", CAT.cluster], rbsp: ["RBSP-", CAT.rbsp], geotail: ["", CAT.geotail], goes: ["G", CAT.goes], arase: ["", CAT.arase] };
     const FAMILY_ORDER = ["MMS", "TH", "G", "", "C", "RBSP-"];
-    // What is kept is the traced lines alone, each under all it was traced for: the field, the craft, its minute and where it
-    // was then. A line does not depend on the solar wind, so none is dropped when the wind changes, and none is wrong when an
-    // answer of the worker's comes late: one for the Kp before lands under that Kp's key. Whether a craft is inside the
-    // magnetopause is asked at every draw, of the one drawn then. (Until 2026-12-25 that was kept with the lines, and the
-    // tracks and the reference lines had no Kp in their keys: at the present they stayed those of the Kp and the wind that
-    // the page had opened with.)
-    let feetNow = null, feetWorker = null, feetJob = 0;
+    // What is kept is the traced lines alone, each under all it was traced for: the field, the craft, its minute and where it was then. A line does not
+    // depend on the solar wind, so none is dropped when the wind changes, and none is wrong when an answer of the worker's comes late. Whether a craft is
+    // inside the magnetopause is asked at every draw, of the one drawn then. (Until 2026-12-24 that was kept with the lines: a craft near the magnetopause
+    // had its line, or had none, by the wind of the draw before, and a page played to a minute showed another picture than one opened there.)
+    let feetNow = null, feetWorker = null, feetJob = 0, framesOf = null, framesNo = 0;
     const trackCache = new Map();                          // `${field}|${craft}|${grid t}|${place}` → line, or "pending"
-    const gridSeeds = new Map();                           // grid t → its craft, until the missions shown change
-    function mpTails(B) {
-      if (B.tails) return B.tails;
-      const tails = [];
-      for (let k = 0; k < 72; k++) {
-        const phi = k / 72 * TAU, n = 240, r1 = Lin.radius(Math.PI / 2, phi, B.lin), th0 = Math.PI / 2 * (n - 1) / n, r0 = Lin.radius(th0, phi, B.lin);
-        const dx = 0 - r0 * Math.cos(th0);
-        tails.push({ rhoT: r1, alpha: Math.abs(dx) > 1e-9 ? -(r1 - r0 * Math.sin(th0)) / dx : 0 });
-      }
-      return (B.tails = tails);
-    }
+    const gridSeeds = new Map();                           // grid t → its craft, until the craft of the scene or the missions shown change
     function newSeeds() { gridSeeds.clear(); if (feetNow) feetNow.seeds = null; }
-    let framesOf = null, framesNo = 0;
     /** The field that lines are traced through, for the keys: the model, T89's interval of Kp, and the frames (MEC's can take the place of the computed ones). */
     function fieldKey() {
       if (S.frames !== framesOf) { framesOf = S.frames; framesNo++; trackCache.clear(); refCache.clear(); }
@@ -3500,9 +3918,9 @@
     /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t, all) {
-      const mms = (all && hasMMS) || shows("mms") ? orbitAt(t) : null, out = mms ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: mms }] : [];
-      if (all || shows("themis")) for (const x of S.themis) out.push({ id: `th${x.id}`, m: "themis", label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
-      for (const f of S.fleet) {
+      const mms = (all ? hasMMS : shows("mms")) ? orbitAt(t) : null, out = mms ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: mms }] : [];
+      if (all || shows("themis")) for (const x of inFlight(S.themis, t)) out.push({ id: `th${x.id}`, m: "themis", label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
+      for (const f of inFlight(S.fleet, t)) {
         const fm = FAMILY[f.cat];
         if (!fm || !(all || showsFleet(f))) continue;
         const tag = f.cat === "cluster" ? f.id.slice(-1) : f.cat === "rbsp" ? f.id.slice(-1) : f.cat === "goes" ? f.id.replace(/\D/g, "") : f.id;
@@ -3510,13 +3928,11 @@
       }
       return out;
     }
-    /** Helios's magnetopauseMargin_RE > 0: inside Shue (1998) at the drawn solar wind, in its aberrated frame. (Track samples
-     *  too: the boundary is that of the minute on screen, not of each sample's own.) */
+    /** Helios's magnetopauseMargin_RE > 0: inside Shue (1998) at the drawn solar wind, in its aberrated frame. (Track samples too: the boundary is that of
+     *  the minute on screen, not of each sample's own.) */
     const insideShue = (p, B) => { const m = deaberrate(p, B.ab), r = len3(m); if (r < 1e-6) return true; return shueR(Math.acos(clamp(m[0] / r, -1, 1)), B.mpR0, B.mpAlpha) - r > 0; };
-    const inside = (p) => insideShue(p, geometry(time).B);
     const seedsAt = (t) => feetSeeds(t).filter(c => c.p && len3(c.p) > 1.05);
-    /** The craft inside the magnetopause drawn now (G), with their lines at the minute on screen, traced here (~1 ms a line)
-     *  when first asked for. */
+    /** The craft inside the magnetopause drawn now (G), with their lines at the minute on screen, traced here (~1 ms a line) when first asked for. */
     function feetAt(t) {
       const key = Math.round(t / 60), field = fieldKey();
       if (!feetNow || feetNow.key !== key || feetNow.field !== field) {
@@ -3533,9 +3949,8 @@
       }
       return now;
     }
-    /** The ±1 h tracks about t: a craft's id → its lines at the grid's minutes from the k-th on, null where it is outside the
-     *  magnetopause drawn now (G) or its line has not come. Those not traced yet go to the worker in one batch; the layer
-     *  redraws when they land. */
+    /** The ±1 h tracks about t: a craft's id → its lines at the grid's minutes from the k-th on, null where it is outside the magnetopause drawn now (G) or
+     *  its line has not come. Those not traced yet go to the worker in one batch; the layer redraws when they land. */
     function tracksAt(t) {
       const a = Math.ceil((t - TRACK_HALF) / TRACK_STEP), b = Math.floor((t + TRACK_HALF) / TRACK_STEP), field = fieldKey(), T = S.frames.t, of = new Map(), jobs = [];
       for (let k = a; k <= b; k++) {
@@ -3713,13 +4128,18 @@
     //    and builds the minute's mosaic from UCalgary's full frames and hourly montages, js/leo-sky-gl.js draws it per
     //    screen pixel. Without WebGL2 no sky picture is drawn, and the legend says why (skyMissing). SKY: white light (THEMIS),
     //    color (TREx RGB and SMILE) or the red line (REGO); seams blended by default, as in Helios. ──
-    let skyLine = "all", playing = false, skyModel = null, skyGL, skyNow = null;
+    let skyLine = "all", playing = false, skyModel = null, skyGL, skyIn = 2, skyNow = null;
+    // ── GROUND (live): magnetometers (js/ground.js), and the sky at each camera by the nearest airport's report (js/airsky.js) ──
+    const ground = o.ground && o.epochMs && window.Ground ? Ground.layer({ request, span: o.ground.span, playing: () => playing || !!(leoLayer && leoLayer.moving()), canOpen: !!o.onMagnetometer }) : null;
+    const air = o.ground && o.epochMs && window.AirSky ? AirSky.layer({ request, span: o.ground.span, playing: () => playing || !!(leoLayer && leoLayer.moving()), verdict: (at) => (skyShown && window.LeoSkyData ? LeoSkyData.cloudHour(at) : null) }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;
     const skyNetFor = (s) => (skyDrawn === "all" ? ((skyNow && skyNow.cams.find(c => c.site === s.code)) || { net: ["trexRGB", "smile", "themis"].find(n => s.nets.includes(n)) || "themis" }).net : skyDrawn === "red" ? "rego" : skyDrawn === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");
     function drawMosaic(ctx, dpr) {
       skyNow = null; skyShown = null;
       if (!o.sky || skyLine === "off" || !window.LeoSky || !window.SkyMosaic || !window.LeoSkyData || !window.LeoSkyGL || !o.epochMs) return false;
+      if (through.passing) return skyPassing(ctx, dpr);
+      if (skyGL === undefined && skyIn-- > 0) { skyShown = new Map(); request(); return true; }   // (its renderer takes 20 ms to make: in the third frame, as the first two have enough to do)
       if (skyGL === undefined) skyGL = LeoSkyGL.create({ onRestored: request });
       if (!skyGL) return false;
       if (!skyModel) { skyModel = LeoSky.create({ request }); LeoSkyData.configure({ onChange: request }); }
@@ -3749,16 +4169,33 @@
       skyDrawn = skyNow.line || skyLine;
       const m = skyNow.mosaic;
       skyShown = new Map();
-      if (m && m.cams.length) {
+      skyLast = m && m.cams.length ? { now: skyNow, ms, line: skyLine } : null;
+      if (skyLast) {
         const B = SkyMosaic.basis(leoCam.lat, leoCam.lon);      // the view's axes, Earth-fixed (leoBasis without the frame)
-        const c = skyGL.draw({ W: Math.round(P.W * dpr), H: Math.round(P.H * dpr), cx: P.earth[0] * dpr, cy: P.earth[1] * dpr, r: P.scale * dpr,
-                               right: B.e, down: B.n.map(v => -v), toward: B.s, blend: show.skyBlend !== false, skipCloudy: show.skySkipCloudy === true,
-                               correct: show.skyCorrect === true, light: show.skyLight !== false,
-                               tables: skyNow.tables, cams: m.cams });
-        if (c) {                                             // null while the GPU context is lost (redrawn when restored)
-          ctx.drawImage(c, 0, 0, P.W, P.H);
-          for (const cam of m.cams) skyShown.set(cam.site, cam.network);
-        }
+        laySky(ctx, dpr, { right: B.e, down: B.n.map(v => -v), toward: B.s });
+      }
+      return true;
+    }
+    /** skyNow's pictures over the globe, by the camera's axes in the Earth's own frame. */
+    function laySky(ctx, dpr, B) {
+      const m = skyNow.mosaic;
+      const c = skyGL.draw({ W: Math.round(P.W * dpr), H: Math.round(P.H * dpr), cx: P.earth[0] * dpr, cy: P.earth[1] * dpr, r: P.scale * dpr,
+                             right: B.right, down: B.down, toward: B.toward, blend: show.skyBlend !== false, skipCloudy: show.skySkipCloudy === true,
+                             correct: show.skyCorrect === true, light: show.skyLight !== false,
+                             tables: skyNow.tables, cams: m.cams });
+      if (!c) return;                                        // null while the GPU context is lost (redrawn when restored)
+      ctx.drawImage(c, 0, 0, P.W, P.H);
+      for (const cam of m.cams) skyShown.set(cam.site, cam.network);
+    }
+    let skyLast = null;                                      // the pictures drawn last with the view at rest: { now, ms, line }
+    /** The sky while the LEO view is only being passed: the pictures drawn last, if they are of the ten minutes around the time on show, by the
+     *  camera on its way. Nothing is asked for. (Until 2026-12-22 they went with the first frame of a change and came back 0.3 s after its end.) */
+    function skyPassing(ctx, dpr) {
+      if (skyGL === null) return false;
+      skyShown = new Map();
+      if (skyGL && skyLast && skyLast.line === skyLine && Math.abs(skyLast.ms - o.epochMs(time)) < 600e3) {
+        skyNow = skyLast.now;
+        laySky(ctx, dpr, earthFixed(P.basis));
       }
       return true;
     }
@@ -3777,9 +4214,10 @@
     /** The oval's line (Helios's ovalCaption), for the minute on show: AL where OMNI has it for the hour around it, else Kp,
      *  and where that came from. */
     function ovalCaption(x = ovalNow()) {
+      if (leoLayer && leoLayer.forecast(time)) return leoLayer.words();   // the present: the forecast drawn as light
       if (x.al != null) return `Starkov 1994 · AL ${nT(x.al)} (OMNI, mean over the hour${o.epochMs ? ` around ${hhmmOf(o.epochMs(time))} UT` : ""})` + (x.used != null ? ` · ${x.used} nT used, the model's limit` : "");
-      const from = x.kpFrom === "NOAA" ? S.kpSrcNow || "NOAA SWPC" : KP_FROM[x.kpFrom];
-      return `Starkov 1994 · ${kpText(x.kp, x.kpFrom)}${from && !kpGuessed(x.kpFrom) ? ` (${from})` : ""}`;
+      const from = x.kpFrom === "NOAA" ? x.kpSaid || S.kpSrcNow || "NOAA SWPC" : KP_FROM[x.kpFrom];   // (NOAA's words call a forecast one)
+      return `Starkov 1994 · ${from && !kpGuessed(x) ? `Kp ${x.kp.toFixed(1)} (${from})` : kpText(x)}`;
     }
     /** What a filled and an open station mark mean (the marks' key): a picture on show there, with sky pictures on. */
     const markWords = () => (skyShown ? ["image shown", "no image shown"] : ["dark now, has a keogram", leoDay.open ? "not dark, or no keogram yet" : "not dark, or no keogram"]);
@@ -3796,17 +4234,21 @@
     /** The listings are in without a keogram and the day is still open: UCalgary posts them as the day goes, so "did not record" is
      *  not said. */
     const stillToCome = (state, found) => leoDay.open && state === "ready" && !found;
+    /** The present's page says UTC everywhere (js/now-globe.js); the rest of the site and the app say UT. oneClock: a line made elsewhere, in the page's word. */
+    const clockName = () => (window.NOW_GLOBE ? "UTC" : "UT"), oneClock = (s) => (window.NOW_GLOBE && typeof s === "string" ? s.replace(/\bUT\b/g, "UTC") : s);
     function auroraTell(nets, status, hint, cap) {
-      const sky = skyLine !== "off" && cap ? { sky: cap.sky || null, scale: cap.scale || null, condition: cap.condition || null, ramp: cap.ramp || null, nets: cap.nets || [] } : null;
+      if (through.passing) return;
+      const sky = skyLine !== "off" && cap ? { sky: oneClock(cap.sky) || null, scale: cap.scale || null, condition: oneClock(cap.condition) || null, ramp: cap.ramp || null, nets: cap.nets || [] } : null;
       const ov = ovalNow();
       const info = {
         nets: NETS_ALL.filter(k => nets.includes(k)).map(k => ({ k, name: NET_NAME[k], color: rgba(NET[k]) })), marks: markWords(),
-        status, hint, oval: ovalCaption(ov), sky, line: skyDrawn,
-        stations: !o.onStation ? [] : leoDay.list.map(s => { const m = stationMarks.find(m => m.s.code === s.code); return { code: s.code, name: s.name, on: !!m && m.imaging, color: rgba(m ? m.color : NET[s.nets[0]] ?? NET.themis) }; })
+        status: oneClock(status), hint: oneClock(hint), oval: oneClock(ovalCaption(ov)), diffuse: !leoLayer, sky, line: oneClock(skyDrawn),
+        stations: !o.onStation ? [] : leoDay.list.map(s => { const m = stationMarks.find(m => m.s.code === s.code); return { code: s.code, name: s.name, on: !!m && m.imaging, color: rgba(m ? m.color : NET[s.nets[0]] ?? NET.themis), sky: air ? oneClock(air.spoken(s.code)) : "" }; })
           .sort((a, b) => (a.code < b.code ? -1 : 1)),
+        air: air ? air.info() : null,                      // GROUND: the state of the airport reports, for the card
         // the source of the index that sizes the oval, for the credits
         ovalFrom: ov.al != null ? `AL: OMNI${ov.from ? ` ${ov.from}` : ""}, through NASA CDAWeb.` : ov.kpFrom === "NOAA" ? "Kp: NOAA SWPC." : ov.kpFrom === "OMNI2" ? "Kp: OMNI2, through NASA CDAWeb."
-          : ov.kpFrom === "MEC" ? "Kp: MMS MEC, through NASA CDAWeb." : S.kpSrcNow === null ? "Kp: assumed. NOAA has no current one." : "Kp: assumed. No index loaded.",
+          : ov.kpFrom === "MEC" ? "Kp: MMS MEC, through NASA CDAWeb." : `Kp: assumed. ${(S.kpSrcNow !== undefined && ov.kpSaid) || "No index loaded."}`,
         // the scale's ramp: gray for white light, gist_heat for the red line, none for true color
         ramp: (sky && sky.scale && sky.ramp) || null,
         feet: !o.feet ? null : !window.FieldLines || fieldModel === "off" ? "No spacecraft feet are traced. Field lines are off in View."
@@ -3820,7 +4262,7 @@
     }
     // ── the field lines in the Magnetosphere view (live), as Helios's FieldLineHeroLayer draws them: the line through
     //    each mapped craft in its color over a dark casing (solid closed, dashed open, dash-dot a winding line, faint
-    //    dots past the drawn magnetopause, where the model describes nothing), and the optional noon–midnight reference
+    //    dots past Shue's magnetopause, where the model describes nothing), and the optional noon–midnight reference
     //    family in faint white (traced in the worker per two-minute bucket). The part behind the Earth's disc is not drawn. ──
     const REF_BUCKET = 120, WIND_DASH = [7, 3, 1.5, 3];
     const refCache = new Map();                            // `${field}:r${bucket}` → { ref, model }, or "pending"
@@ -3835,10 +4277,10 @@
       for (const d of [0, -1, 1, -2, 2]) { const c = refCache.get(`${field}:r${b + d}`); if (c && c !== "pending") return c; }
       return null;                                         // the nearest bucket traced stands in until this one lands
     }
-    /** Whether each point is inside the magnetopause drawn now, kept on the line until the boundary changes. */
-    function maskOf(l) {
-      const g = geometry(time);
-      if (l._mk !== g.B.key) { l._mask = l.line.map(p => insideShue(p, g.B)); l._mk = g.B.key; }
+    /** Whether each point is inside the magnetopause drawn now (G), kept on the line until that one changes. */
+    function insideOf(l) {
+      const B = G.B;
+      if (l._mp !== B.key) { l._mask = l.line.map(p => insideShue(p, B)); l._mp = B.key; }
       return l._mask;
     }
     /** The part of a polyline on one side of the magnetopause (want), one subpath per run so the dashes run on; a
@@ -3862,7 +4304,7 @@
         const fam = refFamily();
         if (fam) for (const r of fam.ref) {
           if (!(r.line.length > 1)) continue;
-          const m = maskOf(r), odd = r.winds || r.topology === "incomplete";
+          const m = insideOf(r), odd = r.winds || r.topology === "incomplete";
           linePath(ctx, r.line, m, true);
           stroke(ctx, `rgba(255,255,255,${r.topology === "closed" ? 0.30 : 0.24})`, 0.7, odd ? WIND_DASH : r.topology === "closed" ? [] : [5, 4], "round");
           linePath(ctx, r.line, m, false);
@@ -3872,13 +4314,20 @@
       if (!show.lines) return;
       const list = feetAt(time).craft.filter(c => c.line.line && c.line.line.length > 1).sort((a, b) => (a.id === "mms") - (b.id === "mms"));
       for (const c of list) {
-        const l = c.line, m = maskOf(l), odd = l.winds || l.topology === "incomplete";
+        const l = c.line, m = insideOf(l), odd = l.winds || l.topology === "incomplete";
         linePath(ctx, l.line, m, true);
         stroke(ctx, rgba(DS.well, 0.65), 3, [], "round");
         stroke(ctx, rgba(c.color, odd ? 0.7 : 0.9), 1.3, odd ? WIND_DASH : l.topology === "closed" ? [] : [6, 4], "round");
         linePath(ctx, l.line, m, false);
         stroke(ctx, rgba(c.color, 0.32), 1, [1.5, 3.5], "round");
       }
+    }
+    /** The present: another Kp is drawn, or another time's ("hso-kp"): the View panel's sentence says it (js/hso.js). */
+    let kpTold = "";
+    function tellKp() {
+      if (S.kpSrcNow === undefined) return;
+      const x = kpShown(), is = `${x.kp}|${x.kpSaid}`;
+      if (is !== kpTold) { kpTold = is; window.dispatchEvent(new Event("hso-kp")); }
     }
     /** The live page's key under the View menu's lines, on the Magnetosphere rung only. */
     function lineKey() {
@@ -3890,34 +4339,50 @@
       const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpTraced()}`;
       if (el.dataset.kp !== t) {
         el.dataset.kp = t;
-        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's magnetopause · ${t}`;
+        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's (1998) magnetopause · ${t}`;
       }
     }
 
-    // ── the boundary captions, laid along the curves (labelAlong) ──
-    function labelAlong(ctx, pts, s, color, frac, away) {
+    // ── the boundary captions, laid along the curves (labelAlong), after the names: each slides along its curve to the free
+    //    place nearest its own, and stays there while that is free ──
+    const slid = new Map();
+    function labelAlong(ctx, pts, s, color, frac, away, kind = "") {
       const n = pts.length;
       if (n <= 8) return;
-      const want = clamp(Math.floor(frac * (n - 1)), 0, n - 1), inset = 28;
-      const vis = (k) => { const q = P.pt([pts[k][0], pts[k][1], 0]); return q[0] > inset && q[0] < P.W - inset && q[1] > inset + 40 && q[1] < P.H - inset; };
-      let i = want;
-      if (!vis(i)) {
-        let found = -1;
-        for (let d = 1; d < n; d++) {
-          if (want + d < n && vis(want + d)) { found = want + d; break; }
-          if (want - d >= 0 && vis(want - d)) { found = want - d; break; }
-        }
-        if (found < 0) return;
-        i = found;
-      }
-      const a = P.pt([pts[i][0], pts[i][1], 0]), j = Math.min(n - 1, i + 6), b = P.pt([pts[j][0], pts[j][1], 0]);
-      let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      if (ang > Math.PI / 2) ang -= Math.PI;
-      if (ang < -Math.PI / 2) ang += Math.PI;
-      let dy = -5;
-      if (away) { const e = P.earth, out = -Math.sin(ang) * (a[0] - e[0]) + Math.cos(ang) * (a[1] - e[1]); dy = out >= 0 ? away : -away; }
-      ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang);
-      text(ctx, s, 0, dy, `9px ${MONO}`, color);
+      const want = frac * (n - 1), font = `9px ${MONO}`, half = names.width(ctx, font, s) / 2, lead = Math.max(1, Math.round(n / 147));
+      const on = (u) => { const i = clamp(Math.floor(u), 0, n - 2), t = u - i, a = pts[i], b = pts[i + 1]; return P.pt([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * t]); };
+      const at = (u) => {
+        const a = on(u), b = on(Math.min(n - 1, u + lead));
+        let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        if (ang > Math.PI / 2) ang -= Math.PI;
+        if (ang < -Math.PI / 2) ang += Math.PI;
+        let dy = -6;
+        if (away) { const e = P.earth, out = -Math.sin(ang) * (a[0] - e[0]) + Math.cos(ang) * (a[1] - e[1]); dy = out >= 0 ? away : -away; }
+        return { a, ang, dy };
+      };
+      const boxes = (c) => { const co = Math.cos(c.ang), si = Math.sin(c.ang), hx = Math.abs(co) * half / 5 + Math.abs(si) * 5, hy = Math.abs(si) * half / 5 + Math.abs(co) * 5;
+        return [-0.8, -0.4, 0, 0.4, 0.8].map(t => { const x = c.a[0] + t * half * co - c.dy * si, y = c.a[1] + t * half * si + c.dy * co; return [x - hx, y - hy, x + hx, y + hy]; }); };
+      const free = (u) => u >= 0 && u <= n - 1 && names.free(boxes(at(u))), now = performance.now();
+      let k = slid.get(s), to = -1;
+      if (k && (k.n !== n || k.kind !== kind)) k = null;
+      const home = () => { const step = Math.max(1, n / 110); for (let d = 0; d < n; d += step) { if (free(want + d)) return want + d; if (d && free(want - d)) return want - d; } return -1; };
+      if (k && free(k.to)) {
+        to = k.to;
+        if (Math.abs(to - want) > 1 && now - k.asked > 900) { k.asked = now; const h = home(); if (h >= 0 && Math.abs(h - want) < Math.abs(to - want) - 3) to = h; }
+      } else to = home();
+      if (to < 0) { slid.delete(s); return; }
+      if (!k) k = { u: to, asked: now, last: now, n, kind };
+      const e = 1 - Math.exp(-Math.min(now - k.last, 100) / 90);
+      k.last = now; k.to = to;
+      k.u = calm() || Math.abs(to - k.u) < 0.3 ? to : k.u + (to - k.u) * e;
+      if (k.u !== to) request();
+      slid.set(s, k);
+      const c = at(k.u);
+      names.take(boxes(at(to)));
+      ctx.save(); ctx.translate(c.a[0], c.a[1]); ctx.rotate(c.ang);
+      ctx.font = font; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.setLineDash([]); ctx.lineJoin = "round";
+      ctx.lineWidth = 2.6; ctx.strokeStyle = "rgba(10,10,14,0.7)"; ctx.strokeText(s, 0, c.dy);
+      ctx.fillStyle = color; ctx.fillText(s, 0, c.dy);
       ctx.restore();
     }
 
@@ -3960,21 +4425,26 @@
     /** The ticks k·step along axis v that land on the figure (screen coordinate i between 20 and L − 20), from wherever the
      *  origin is: on screen or not, as a zoomed view's rulers need (Helios's rulers off-origin). [k, point, sign] with
      *  |k| ≥ 1, at most 400. */
-    function rulerTicks(v, step, i, L) {
-      const o0 = P.pt([0, 0, 0])[i], d = P.pt(v.map(x => x * step))[i] - o0;
+    function rulerTicks(v, step, i, L, at = (v, k) => v.map(x => x * k)) {
+      const o0 = P.pt(at(v, 0))[i], d = P.pt(at(v, step))[i] - o0;
       if (!(Math.abs(d) > 1e-9)) return [];
       let a = (20 - o0) / d, b = (L - 20 - o0) / d;
       if (a > b) [a, b] = [b, a];
       const out = [];
       for (let k = Math.ceil(a); k <= Math.floor(b) && out.length < 400; k++) {
         if (k === 0) continue;
-        out.push([Math.abs(k), P.pt(v.map(x => x * k * step)), k > 0 ? "+" : "−"]);
+        out.push([Math.abs(k), P.pt(at(v, k * step)), k > 0 ? "+" : "−"]);
       }
       return out;
     }
-    function drawRulers(ctx, unit) {
-      const W = P.W, H = P.H, c = P.earth, leftSkipX = 46 + 42, bottomSkipY = 76, font = `500 8.5px ${MONO}`;
-      const px = (v, horiz) => { const p = P.pt(v); return Math.abs(horiz ? p[0] - c[0] : p[1] - c[1]); };
+    /** `from`: where the rulers read 0, and `per` how many of the scene's units one labeled unit is: on the Sun view the
+     *  Sun and 1 AU, as in Helios; elsewhere the center and 1. */
+    function drawRulers(ctx, unit, from = [0, 0, 0], per = 1) {
+      const at = (v, k) => [from[0] + v[0] * k * per, from[1] + v[1] * k * per, from[2] + v[2] * k * per];
+      const W = P.W, H = P.H, c = P.pt(from), leftSkipX = 46 + 42, bottomSkipY = 76, font = `500 8.5px ${MONO}`, over = overScene();
+      // no number under the title, the buttons or a card
+      const clear = (x, y, w) => !over.some(b => x + w > b[0] && x - w < b[2] && y + 5 > b[1] && y - 5 < b[3]);
+      const px = (v, horiz) => { const p = P.pt(at(v, 1)); return Math.abs(horiz ? p[0] - c[0] : p[1] - c[1]); };
       const step = (per, minPx) => { if (!(per > 0.02)) return null; const s = niceStep(minPx / per); return isFinite(s) && s > 0 && s * per <= 4000 ? s : null; };
       const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v, i) => ({ v, col: AXES[i][2] }));
       let hIdx = 0;
@@ -3982,14 +4452,14 @@
       const hA = axes[hIdx], perX = px(hA.v, true), stepX = step(perX, 54);
       if (stepX) {
         const yB = H - 8, minorPx = stepX * perX / 2;
-        for (const [k, p, s] of rulerTicks(hA.v, stepX, 0, W)) {
+        for (const [k, p, s] of rulerTicks(hA.v, stepX, 0, W, at)) {
           {
             ctx.beginPath(); ctx.moveTo(p[0], yB); ctx.lineTo(p[0], yB - 5); stroke(ctx, rgba(hA.col, 0.6), 1);
             if (minorPx >= 13) {
               const hx = p[0] - (p[0] - c[0]) / (2 * k);
               if (hx > 20 && hx < W - 20) { ctx.beginPath(); ctx.moveTo(hx, yB); ctx.lineTo(hx, yB - 3); stroke(ctx, rgba(hA.col, 0.32), 1); }
             }
-            if (p[0] > leftSkipX && p[0] < W - 152) text(ctx, `${s}${fmtTick(k * stepX, stepX)}`, p[0], yB - 12, font, rgba(hA.col, 0.85));
+            if (p[0] > leftSkipX && p[0] < W - 152 && clear(p[0], yB - 12, 12)) text(ctx, `${s}${fmtTick(k * stepX, stepX)}`, p[0], yB - 12, font, rgba(hA.col, 0.85));
           }
         }
         if (c[0] > leftSkipX && c[0] < W - 152) {
@@ -4002,19 +4472,19 @@
       const vA = axes[vIdx], perV = px(vA.v, false), stepV = step(perV, 44);
       if (stepV) {
         const xL = 9, minorPx = stepV * perV / 2;
-        for (const [k, p, s] of rulerTicks(vA.v, stepV, 1, H)) {
+        for (const [k, p, s] of rulerTicks(vA.v, stepV, 1, H, at)) {
           {
             ctx.beginPath(); ctx.moveTo(xL, p[1]); ctx.lineTo(xL + 5, p[1]); stroke(ctx, rgba(vA.col, 0.6), 1);
             if (minorPx >= 13) {
               const hy = p[1] - (p[1] - c[1]) / (2 * k);
               if (hy > 20 && hy < H - 20) { ctx.beginPath(); ctx.moveTo(xL, hy); ctx.lineTo(xL + 3, hy); stroke(ctx, rgba(vA.col, 0.32), 1); }
             }
-            if (p[1] > 100 && p[1] < H - bottomSkipY) text(ctx, `${s}${fmtTick(k * stepV, stepV)}`, xL + 9, p[1], font, rgba(vA.col, 0.85), "left");
+            if (p[1] > 60 && p[1] < H - bottomSkipY && clear(xL + 22, p[1], 13)) text(ctx, `${s}${fmtTick(k * stepV, stepV)}`, xL + 9, p[1], font, rgba(vA.col, 0.85), "left");
           }
         }
-        if (c[1] > 100 && c[1] < H - bottomSkipY) {
+        if (c[1] > 60 && c[1] < H - bottomSkipY && clear(xL + 22, c[1], 13)) {
           ctx.beginPath(); ctx.moveTo(xL, c[1]); ctx.lineTo(xL + 6, c[1]); stroke(ctx, rgba(vA.col, 0.75), 1);
-          text(ctx, "0", xL + 9, c[1], font, rgba(vA.col, 0.85), "left");
+          text(ctx, unit && per !== 1 ? `0 ${unit}` : "0", xL + 9, c[1], font, rgba(vA.col, 0.85), "left");
         }
       }
     }
@@ -4037,57 +4507,25 @@
       const mean = e.reduce((p, q) => p + q, 0) / 6;
       return { v, maxR: Math.max(...v.map(x => len3(x[1])), 1e-4), tqf: mean > 0 ? clamp(vol / (mean ** 3 / (6 * Math.SQRT2)), 0, 1) : 0, sep: mean };
     }
-    /** A line of the scene's own at its lower left, above the axes and right of the ruler, in as many rows as there is room for before `right`, the last at y.
-     *  `again`: with "Ask again" after it, in a row of its own where the last has no room for it. Returns the top row's y. */
-    function sceneNote(ctx, s, y, right = P.W - 14, again = false) {
-      const font = `9px ${MONO}`, x = 56, rows = inLines(ctx, font, s, right - x), wide = (r) => { ctx.font = font; return ctx.measureText(r).width; };
-      const link = again && !asked ? askLink() : 0, end = x + wide(rows[rows.length - 1]), own = link > 0 && end + link > right, last = own ? y - 14 : y, top = last - 13 * (rows.length - 1);
-      rows.forEach((r, i) => text(ctx, r, x, top + 13 * i, font, "rgba(255,255,255,0.7)", "left"));
-      if (link) { asked = true; askBtn.style.left = `${Math.round(own ? x - 5 : end + 3)}px`; askBtn.style.top = `${Math.round(y - askBtn.offsetHeight / 2)}px`; }
-      return top;
-    }
-    /** "Ask again", a button of the page's behind the first line of a frame that names what did not come: that is asked for once more (S.askAgain). It lies under the
-     *  cards, as the line does. Returns its width. */
-    let askBtn = null, asked = false;                      // asked: this frame has the link already
-    function askLink() {
-      if (!S.askAgain) return 0;
-      if (!askBtn) {
-        askBtn = Object.assign(document.createElement("button"), { type: "button", className: "hso-again", textContent: "Ask again", title: "Ask the archives once more for what did not come" });
-        askBtn.addEventListener("click", () => { S.askAgain(); request(); });
-        cv.after(askBtn);
-      }
-      askBtn.hidden = false;
-      return askBtn.offsetWidth;
-    }
-    /** A text in lines no wider than `max`: broken after a sentence where that is enough, at a space where not. */
-    function inLines(ctx, font, s, max) {
-      const out = [], wide = (t) => { ctx.font = font; return ctx.measureText(t).width; };
-      for (let rest = s; rest;) {
-        if (wide(rest) <= max) { out.push(rest); break; }
-        let cut = null;
-        for (const re of [/\. /g, / /g]) {
-          for (const m of rest.matchAll(re)) { const head = rest.slice(0, m.index + (m[0] === ". " ? 1 : 0)); if (wide(head) <= max) cut = [head, rest.slice(m.index + m[0].length)]; }
-          if (cut) break;
-        }
-        if (!cut) { out.push(rest); break; }
-        out.push(cut[0]); rest = cut[1];
-      }
-      return out;
-    }
+    /** The formation at the time shown, where MMS is shown and all four have a position, else null. */
+    const formationNow = () => (shows("mms") ? formationAt(time) : null);
+    /** The insets' foot: on a narrow figure they stand above the time bar, which reaches under them there. */
+    const insets = () => P.W >= 520 && P.H >= 420, insetsLeft = () => P.W - 12 - (formationNow() ? 176 : 48);   // whether the formation and the clock angle have room, and where they begin
+    const insetFoot = () => P.H - (P.W < 800 ? 80 : 46);
     function drawInsets(ctx, w) {
-      const W = P.W, H = P.H, F = shows("mms") ? formationAt(time) : null;
-      // the TQF and the mean separation, bottom right
-      if (F) {
+      const W = P.W, H = P.H, foot = insetFoot(), F = formationNow();
+      // the TQF and the mean separation, bottom right; not under a time bar that reaches there (a phone)
+      if (F && !overScene().some(b => b[2] > W - 90 && b[0] < W - 12 && b[3] > H - 42 && b[1] < H - 12)) {
         text(ctx, `${F.sep.toFixed(0)} km sep`, W - 12, H - 18, `11px ${MONO}`, rgba(DS.textSecondary2), "right");
         text(ctx, `TQF ${F.tqf.toFixed(2)}`, W - 12, H - 34, `600 13px ${MONO}`, rgba(DS.green), "right");
       }
       formDots = [];
-      if (W < 520 || H < 420) return;
-      if (!F) { imfDial(ctx, w, W - 12 - 44, H - 46 - 56); return; }
+      if (!insets()) return;
+      if (!F) { imfDial(ctx, w, W - 12 - 44, foot - 56); return; }
       // the formation, magnified, in the figure's own orientation
       const label = `Formation · ${F.maxR.toFixed(0)} km`;
       ctx.font = `8px ${MONO}`;
-      const bw = Math.max(56, ctx.measureText(label).width) + 10, bh = 56 + 2 + 10 + 10, bx = W - 12 - bw, by = H - 46 - bh;
+      const bw = Math.max(56, ctx.measureText(label).width) + 10, bh = 56 + 2 + 10 + 10, bx = W - 12 - bw, by = foot - bh;
       roundRect(ctx, bx, by, bw, bh, 7); ctx.fillStyle = rgba(DS.screenAlt, 0.6); ctx.fill(); stroke(ctx, rgba(DS.hairline, 0.10), 1);
       const s = (56 / 2 - 7) / F.maxR, ca = Math.cos(P.az), sa = Math.sin(P.az), ct = Math.cos(P.tilt), st = Math.sin(P.tilt);
       const icx = bx + bw / 2, icy = by + 5 + 28;
@@ -4098,6 +4536,11 @@
       for (const [n, v] of F.v) { const q = ipt(v); circle(ctx, q[0], q[1], 2.5, rgba(PROBE[n])); formDots.push({ n, q }); }
       text(ctx, label, icx, by + bh - 9, `8px ${MONO}`, rgba(DS.textMuted));
       imfDial(ctx, w, bx - 8 - 44, by + bh - 56);
+    }
+    /** Where the insets stand, bottom right: no name goes there. */
+    function insetsBlock() {
+      names.block([P.W - 104, P.H - 44, P.W, P.H]);
+      if (insets()) names.block([insetsLeft(), insetFoot() - 84, P.W, P.H - 40]);
     }
     /** The IMF clock angle, from the Sun: 0° north, 180° south; a 44 × 56 box with its top left at (dx, dy). */
     function imfDial(ctx, w, dx, dy) {
@@ -4117,13 +4560,14 @@
     }
 
     // ── one frame ──
-    let pending = false;
+    let pending = false, swOpen = true, mixCv = null;      // (swOpen: whether the solar wind's card was up when the view last stood still)
     function request() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } }
     function draw() {
       if (!cv.clientWidth || !cv.clientHeight) return;
       seen = new Set(); asked = false;
       drawFrame();
       if (askBtn && !asked) askBtn.hidden = true;
+      if (through.passing) return;                                 // (the missions in view are told once the view stands still)
       const key = [...seen].sort().join(",");
       if (key !== seenKey) { seenKey = key; window.dispatchEvent(new CustomEvent("hso-missions", { detail: key ? key.split(",") : [] })); }
     }
@@ -4135,46 +4579,83 @@
       const top = root.querySelector(".hso-head") ? Math.min(92, root.querySelector(".hso-head").offsetHeight + 14) : 0;
       P = project(W, H, top);
       geometry(time);
-      lineKey();
-      const B = G.B;
-      rings = [];
-
-      drawStars(ctx, dpr);
-      root.classList.toggle("far", rung === "sun" || rung === "leo" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury");
-      if (jupBox) jupBox.hidden = rung !== "jupiter";
+      lineKey(); tellKp();
+      // (a view's own cards open once it stands still; between the Magnetosphere, Moon and L1 views the solar wind's stays)
+      root.classList.toggle("far", rung === "sun" || rung === "leo" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury" || (through.passing && !swOpen));
+      if (!through.passing) swOpen = !root.classList.contains("far");
+      if (jupBox) jupBox.hidden = through.passing || rung !== "jupiter";
       root.classList.toggle("jup", rung === "jupiter");
       // every rung's card and class are set before any rung draws and returns (set after the Jupiter rung's return, the
       // Interstellar card stayed up on Jupiter, as the Mars card did)
-      if (marsBox) marsBox.hidden = rung !== "mars";
+      if (marsBox) marsBox.hidden = through.passing || rung !== "mars";
       root.classList.toggle("mars", rung === "mars");
-      if (mercuryBox) mercuryBox.hidden = rung !== "mercury";
+      if (mercuryBox) mercuryBox.hidden = through.passing || rung !== "mercury";
       root.classList.toggle("mercury", rung === "mercury");
-      if (farCard) farCard.hidden = rung !== "interstellar";
+      if (farCard) farCard.hidden = through.passing || rung !== "interstellar";
+      if (!through.passing) foldCards();
       root.classList.toggle("ism", rung === "interstellar");
-      if (rung === "jupiter") { drawJupiter(ctx, dpr); drawAxes(ctx, AXES, "JSO"); drawJupPole(ctx); drawRulers(ctx, "R♃"); updateSW(); return; }
-      if (rung === "mars") { drawMars(ctx, dpr); drawAxes(ctx, AXES, "MSO"); drawRulers(ctx, "Rₘ"); updateSW(); return; }
-      if (rung === "mercury") { drawMercury(ctx, dpr); drawAxes(ctx, AXES, "MSO"); drawRulers(ctx, "R☿"); updateSW(); return; }
-      if (rung === "interstellar") { drawInterstellar(ctx); drawAxes(ctx, FAR_AXES, "ECLIPTIC"); updateSW(); return; }
+      if (through.glide && through.glide.mix < 1) {
+        // [zoom] the view left at the scale on screen, and this one over it as far as it has come. The two are whole pictures,
+        // so that a line drawn in three strokes fades as one. Each keeps the places of its own names
+        const mine = [rung, P, names];
+        if (namesOf !== through.glide) { namesOf = through.glide; namesLeft = names; names = mine[2] = newNames(); }
+        rung = through.glide.from; P = project(W, H, top, through.glide.old); names = namesLeft;
+        try { drawView(ctx, dpr); drawFurniture(ctx); } finally { [rung, P, names] = mine; }
+        if (through.glide.mix > 0) {
+          if (!mixCv) mixCv = document.createElement("canvas");
+          if (mixCv.width !== cv.width || mixCv.height !== cv.height) { mixCv.width = cv.width; mixCv.height = cv.height; }
+          const over = mixCv.getContext("2d");
+          over.setTransform(dpr, 0, 0, dpr, 0, 0);
+          drawView(over, dpr); drawFurniture(over);
+          ctx.globalAlpha = through.glide.mix; ctx.drawImage(mixCv, 0, 0, W, H); ctx.globalAlpha = 1;
+        }
+      } else { drawView(ctx, dpr); drawFurniture(ctx); }
+      updateSW();
+      if (through.glide) { through.drawWay(ctx, (str, x, y, color) => text(ctx, str, x, y, `9px ${MONO}`, color)); through.drawn(); }   // [zoom]
+    }
+    /** A view's axes, rulers and insets: part of its picture, so that they fade with it while the views change. */
+    function drawFurniture(ctx) {
+      if (rung === "interstellar") drawAxes(ctx, FAR_AXES, "ECLIPTIC");
+      else if (rung === "jupiter") { drawAxes(ctx, AXES, "JSO"); drawJupPole(ctx); drawRulers(ctx, "R♃"); }
+      else if (rung === "mars" || rung === "mercury") { drawAxes(ctx, AXES, "MSO"); drawRulers(ctx, rung === "mars" ? "Rₘ" : "R☿"); }
+      else if (rung === "sun") { drawAxes(ctx); drawRulers(ctx, "AU", [AU, 0, 0], AU); }
+      else if (rung === "leo") { if (!leoLayer) drawAxes(ctx); }   // (the strip of time stands there at the present)
+      else { drawAxes(ctx); drawRulers(ctx, "Rₑ"); drawInsets(ctx, G.w); }
+    }
+    /** The sky, and a view's own drawing over it, by the camera P. */
+    function drawView(ctx, dpr) {
+      const B = G.B;
+      rings = [];
+      drawStars(ctx, dpr);
+      namesBegin();
+      if (rung === "jupiter") { drawJupiter(ctx, dpr); return; }
+      if (rung === "mars") { drawMars(ctx, dpr); return; }
+      if (rung === "mercury") { drawMercury(ctx, dpr); return; }
+      if (rung === "interstellar") { drawInterstellar(ctx); namesEnd(ctx); return; }
       if (rung === "sun") {
-        drawHelio(ctx, dpr); drawAxes(ctx);
+        drawHelio(ctx, dpr);
         // (clear of the cards at the lower right: over them on a phone, where they are as wide as the view)
-        const say = sunCraftLine(), phone = P.W < 700; if (say) sceneNote(ctx, say, phone ? 118 : P.H - 106, P.W - (phone ? 14 : 312), /did not /.test(say));
-        updateSW(); return;
+        const say = through.passing ? "" : sunCraftLine(), phone = P.W < 700;
+        if (say) sceneNote(ctx, say, phone ? 118 : Math.min(P.H - 106, noteTop - 16), { right: P.W - (phone ? 14 : 312), again: /did not /.test(say), low: true, move: phone ? 1 : -1 });
+        namesEnd(ctx); return;
       }
       const sun = skySun();
       if (sun) drawSkySun(ctx, sun);
       drawSkyPlanets(ctx);
       if (rung === "leo") {
         drawLEO(ctx, dpr);
-        if (o.feet && window.FieldLines && fieldModel !== "off") for (const c of feetSeeds(time, true)) if (c.p && len3(c.p) > 1.05 && inside(c.p)) saw(c.m);
+        if (o.feet && window.FieldLines && fieldModel !== "off") for (const c of feetSeeds(time, true)) if (c.p && len3(c.p) > 1.05 && insideShue(c.p, B)) saw(c.m);
         if (sun) text(ctx, "☀ Sun", sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6, `600 10px ${MONO}`, "#FFE08A");
-        drawAxes(ctx); updateSW();
+        namesEnd(ctx);
         return;
       }
 
       // the magnetosheath between the shock and the magnetopause, the magnetosphere's body, the shock and the
       // magnetopause's soft three-stroke rim, gold under a southward IMF
-      const rim = B.south ? DS.gold : 0x9fd6ff;
+      const rim = B.south ? DS.gold : 0x9fd6ff, vis = Math.sin(P.tilt);
+      // A boundary has one strong line, as in the app: its cut through the GSE X–Y plane, over a faint mesh as the view
+      // tilts. Seen from the side that cut is one line through the Earth, and the surface's outline takes its place.
+      const edgeOn = clamp((vis - 0.90) / 0.09, 0, 1), bold = edgeOn * edgeOn * (3 - 2 * edgeOn), flat = 1 - 0.75 * bold;
       if (show.bs && show.mp) {
         path(ctx, G.bs, true);
         const q = G.mp;
@@ -4182,33 +4663,36 @@
         ctx.fillStyle = tailShade(ctx, 0x2a4a6e, 0.20); ctx.fill("evenodd");
       }
       if (show.mp) { path(ctx, G.mp, true); ctx.fillStyle = tailShade(ctx, 0x14365f, 0.20); ctx.fill(); }
-      if (show.bs) { path(ctx, G.bs, true); stroke(ctx, tailShade(ctx, 0x6fb0e0, 0.5), 1, [5, 4]); }
+      if (show.bs) { path(ctx, G.bs, true); stroke(ctx, tailShade(ctx, 0x6fb0e0, 0.5 * flat), 1, [5, 4]); }
       if (show.mp) {
         path(ctx, G.mp, true);
-        stroke(ctx, tailShade(ctx, rim, 0.10), 6); stroke(ctx, tailShade(ctx, rim, 0.22), 3); stroke(ctx, tailShade(ctx, rim, 0.85), 1.2);
-        for (const g of earlier(time)) { path(ctx, g.pts, true); stroke(ctx, tailShade(ctx, rim, 0.26 * g.alpha), 1, [2, 3]); }
+        stroke(ctx, tailShade(ctx, rim, 0.10 * flat), 6); stroke(ctx, tailShade(ctx, rim, 0.22 * flat), 3); stroke(ctx, tailShade(ctx, rim, 0.85 * flat), 1.2);
+        for (const g of earlier(time)) { path(ctx, g.pts, true); stroke(ctx, tailShade(ctx, rim, 0.26 * g.alpha * flat), 1, [2, 3]); }
       }
       // the 3-D shells and the plasma sheet, fading in as the view tilts
-      const vis = Math.sin(P.tilt);
+      let mpEdge = null, bsEdge = null;
       if (vis > 0.02) {
         const Wf = wireframe(), mpC = B.south ? DS.gold : 0x8fd0ff;
-        const sets = [];
-        if (show.bs) sets.push([Wf.bs, Wf.bsRings, 0x6fb0e0, 0.24 * vis, [4, 4]]);
-        if (show.mp) sets.push([Wf.mp, Wf.mpRings, mpC, 0.30 * vis, []]);
-        for (const [mer, rngs, col, a, dash] of sets) {
-          for (const m of mer) { path(ctx, m); stroke(ctx, tailShade(ctx, col, a), 0.7, dash); }
-          for (const [x, r] of rngs) { const ta = tailAlpha(x); if (ta <= 0.02) continue; path(ctx, r); stroke(ctx, rgba(col, a * 0.7 * ta), 0.7, dash); }
-        }
+        if (show.bs && Wf.bs) bsEdge = drawShell(ctx, Wf.bs, 0x6fb0e0, 0.24, [4, 4], [[1, 0.5, [5, 4]]], vis, bold);
+        if (show.mp) mpEdge = drawShell(ctx, Wf.mp, mpC, 0.30, [], [[6, 0.08], [3, 0.18], [1.2, 0.75]], vis, bold);
       }
       if (vis > 0.05) {
         const psi = clamp(B.lin.tilt, -0.6, 0.6), zNS = (x) => Math.tan(psi) * Math.min(-x, 12);
         const xs = Array.from({ length: 26 }, (_, i) => -10 - 50 * i / 25);
         // the sheet is GSM's: a point z_GSM above the Sun–Earth line is at GSE (z sin θ, z cos θ) in Y–Z
         const sT = Math.sin(B.lin.theta || 0), cT = Math.cos(B.lin.theta || 0), ns = (x, z) => [x, z * sT, z * cT];
-        path(ctx, xs.map(x => ns(x, zNS(x) + 2.5)).concat(xs.slice().reverse().map(x => ns(x, zNS(x) - 2.5))));
-        ctx.closePath(); ctx.fillStyle = tailShade(ctx, 0xffa050, 0.10 * vis); ctx.fill();
+        // its edges are not sharp, nor drawn so: five slabs on each other, the innermost thinnest, faint at its near end
+        const a0 = P.pt(ns(-8, zNS(-8))), a1 = P.pt(ns(-60, zNS(-60))), long = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]) >= 1;
+        const along = (a) => { if (!long) return rgba(0xffa050, a); const g = ctx.createLinearGradient(a0[0], a0[1], a1[0], a1[1]); g.addColorStop(0, rgba(0xffa050, 0)); g.addColorStop(0.22, rgba(0xffa050, a)); g.addColorStop(0.55, rgba(0xffa050, a)); g.addColorStop(1, rgba(0xffa050, 0)); return g; };
+        for (const h of [3, 2.4, 1.8, 1.2, 0.6]) {
+          path(ctx, xs.map(x => ns(x, zNS(x) + h)).concat(xs.slice().reverse().map(x => ns(x, zNS(x) - h))));
+          ctx.closePath(); ctx.fillStyle = along(0.034 * vis); ctx.fill();
+        }
         path(ctx, xs.map(x => ns(x, zNS(x)))); stroke(ctx, tailShade(ctx, 0xff8c4d, 0.5 * vis), 0.9, [5, 4]);
-        if (vis > 0.3) { const q = P.pt(ns(-30, zNS(-30) + 4.5)); text(ctx, "plasma sheet", q[0], q[1], `8px ${MONO}`, rgba(0xffa050, 0.6 * vis)); }
+        if (vis > 0.3) {
+          const on = (x, up) => P.pt(ns(x, zNS(x) + up));
+          names.add({ key: "sheet", q: on(-30, 0), r: 0, prio: 12, at: [[-30, 4.5], [-30, -4.5], [-38, 4.5], [-38, -4.5], [-22, 4.5], [-22, -4.5], [-46, 4.5]].map(([x, u]) => on(x, u)), rows: oneLine("plasma sheet", `9px ${MONO}`, rgba(0xffa050, 0.9 * vis)) });
+        }
       }
       // the dipole's L = 4, 6.5 and 9 shells where they cross its equator, and the noon–midnight lines when tilted
       const SM = frameAt("sm", time), dip = (x, y, z) => mul(SM, [x, y, z]);
@@ -4256,31 +4740,35 @@
       drawEarth(ctx, dpr);
       if (o.feet && window.FieldLines && fieldModel !== "off") drawLines(ctx);
 
-      const flAll = fleetNow(), fl = flAll.filter(x => showsFleet(x.f)), thNow = S.themis.map(x => P.pt(posAt(x, time)));
+      const flAll = fleetNow(), fl = flAll.filter(x => showsFleet(x.f)), thNow = inFlight(S.themis).map(x => P.pt(posAt(x, time)));
       for (const x of flAll) saw(fleetMission(x.f));
       const mmsNow = hasMMS ? orbitAt(time) : null;
       if (mmsNow && onCanvas(P.pt(mmsNow))) saw("mms");
       if (thNow.some(onCanvas)) saw("themis");
-      const mmsMarks = drawMMS(ctx, fl.map(x => x.q).concat(thNow));
-      const thMarks = drawThemis(ctx, fl.map(x => x.q).concat(mmsMarks));
-      drawFleet(ctx, fl, thMarks.concat(mmsMarks));
+      names.mark(P.earth[0], P.earth[1], P.scale * earthR(P.scale) + 2);
+      drawMMS(ctx); drawThemis(ctx); drawFleet(ctx, fl);
       drawL1Lags(ctx);
       if (rung === "l1") drawCMEArrivals(ctx, flAll);
-      if (sun) text(ctx, "☀ Sun", sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6, `600 10px ${MONO}`, "#FFE08A");
-      if (show.mp) labelAlong(ctx, G.mp, "MAGNETOPAUSE", B.south ? rgba(DS.gold, 0.9) : rgba(0x8fd0ff, 0.9), 0.30);
-      if (show.bs) labelAlong(ctx, G.bs, "BOW SHOCK", rgba(0x34d27b, 0.85), 0.265);
-      if (show.mp) labelAlong(ctx, G.mp, "magnetosheath", rgba(0x5b8cff, 0.6), 0.165, 11);
-      { const q = P.pt([-18, 0, 0]); text(ctx, "magnetotail", q[0], q[1], `9px ${MONO}`, "rgba(255,255,255,0.32)"); }
-      drawAxes(ctx);
-      drawRulers(ctx, "Rₑ");
-      // the clickable rings over each spacecraft
+      if (sun) names.add({ key: "sky-Sun", q: sun.q, r: Math.max(12, 3 * sun.r), gaps: [1], sides: "BARL", prio: 21, rows: oneLine("☀ Sun", `600 10px ${MONO}`, "#FFE08A") });
+      // the clickable rings over each spacecraft; the one the pointer is on is drawn full
       for (const r of rings) {
-        ctx.beginPath(); ctx.arc(r.q[0], r.q[1], 7.5 - 0.65, 0, TAU);
-        stroke(ctx, rgba(r.color, hover && hover.ring === r ? 1 : 0.85), 1.3);
+        const lit = hover && hover.ring && hover.ring.name === r.name;
+        ctx.beginPath(); ctx.arc(r.q[0], r.q[1], RING - 0.65, 0, TAU);
+        stroke(ctx, rgba(r.color, lit ? 1 : 0.85), lit ? 2 : 1.3);
       }
-      drawInsets(ctx, G.w);
-      { const say = lateLine(); if (say) sceneNote(ctx, say, P.H - (rung === "l1" ? 106 : P.W < 600 ? 103 : 90), P.W < 520 || P.H < 420 ? P.W - 14 : P.W - (shows("mms") && formationAt(time) ? 180 : 76), missed()); }
-      updateSW();
+      insetsBlock();
+      // before the names, which leave it its room
+      if (!through.passing) {
+        const say = lateLine(), y = Math.min(P.H - (rung === "l1" ? 106 : P.W < 600 ? 103 : 90), noteTop - 16, window.NOW_GLOBE ? barY - 20 : Infinity);   // on a phone clear of the time bar's mark; the present's rows of readings lie over the view's foot: above its bar
+        if (say) sceneNote(ctx, say, y, { right: insets() ? insetsLeft() - 10 : P.W - 14, again: missed(), low: true, move: -1 });
+      }
+      { const at = [[-18, 0], [-26, 0], [-34, 0], [-18, 7], [-18, -7], [-30, 8], [-30, -8]].map(([x, y]) => P.pt([x, y, 0])); names.add({ key: "tail", q: at[0], r: 0, at, prio: 10, rows: oneLine("magnetotail", `9px ${MONO}`, "rgba(255,255,255,0.5)") }); }
+      namesEnd(ctx);
+      // the boundaries' names, along their cuts from above, along their outlines from the side
+      const side = bold > 0.5, mpL = side && mpEdge ? mpEdge : G.mp, bsL = side && bsEdge ? bsEdge : G.bs, kind = side ? "limb" : "cut";
+      if (show.mp) labelAlong(ctx, mpL, "MAGNETOPAUSE", B.south ? rgba(DS.gold, 0.9) : rgba(0x8fd0ff, 0.9), 0.30, 0, kind);
+      if (show.bs) labelAlong(ctx, bsL, "BOW SHOCK", rgba(0x34d27b, 0.85), 0.265, 0, kind);
+      if (show.mp) labelAlong(ctx, mpL, "magnetosheath", rgba(0x5b8cff, 0.85), 0.165, 11, kind);
     }
 
     // ── the solar-wind card (SolarWindCallout) ──
@@ -4299,6 +4787,7 @@
 
     // ── pointing: drag to turn the view (azimuth, tilt), click a spacecraft, hover the orbit ──
     const hit = (x, y) => {
+      if (through.glide) return null;                       // [zoom] (nothing to point at on the way)
       if (rung === "interstellar") return null;             // nothing opens from this rung; its markers name themselves on hover
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") {
         let near = null;
@@ -4307,20 +4796,25 @@
       }
       if (rung === "leo") {
         for (const L of legendLinks) if (x >= L.x && x <= L.x + L.w && y >= L.y && y <= L.y + L.h) return { link: L };
-        for (const m of stationMarks) if (Math.hypot(m.q[0] - x, m.q[1] - y) < 8) return { ring: { kind: "station", name: m.s.name, code: m.s.code, m } };
-        return null;
+        // the nearer of a camera and a magnetometer; at one place the camera, whose window shows both (GROUND)
+        let cam = null;
+        for (const m of stationMarks) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < 8 && (!cam || d < cam.d)) cam = { m, d }; }
+        const g = ground && ground.on ? ground.hit(x, y) : null;
+        if (cam && !(g && !g.shaft && g.d < cam.d - 1)) return { ring: { kind: "station", name: cam.m.s.name, code: cam.m.s.code, m: cam.m } };
+        return g ? { ring: { kind: "mag", name: g.code, mag: g.code } } : null;
       }
       if (rung === "sun") {
         let near = null;
-        for (const m of helioHits) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < 11 && (!near || d < near.d)) near = { ring: m.ring, d }; }
+        for (const m of helioHits.concat(cmeHits.filter(h => h.q))) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < (m.r || 11) && (!near || d < near.d)) near = { ring: m.ring, d }; }
         if (near) return { ring: near.ring };
+        for (const m of cmeHits) if (m.box && x >= m.box[0] && x <= m.box[2] && y >= m.box[1] && y <= m.box[3]) return { ring: m.ring };
         return o.sunClick && sunHit && Math.hypot(sunHit.q[0] - x, sunHit.q[1] - y) < sunHit.r ? { ring: { kind: "sun", name: "Sun" } } : null;
       }
       for (const d of formDots) if (Math.hypot(d.q[0] - x, d.q[1] - y) < 6.5) return { dot: d };
       let best = null;
       for (const r of rings) { const d = Math.hypot(r.q[0] - x, r.q[1] - y); if (d < 14 && (!best || d < best.d)) best = { ring: r, d }; }
       if (!best && o.onEarth && P) {                       // the Earth itself: the host's solar-wind window
-        const e = P.earth, rr = Math.max(9, P.scale * (rung === "mag" ? earthR() : 1) * 1.1);
+        const e = P.earth, rr = Math.max(9, P.scale * (rung === "mag" ? earthR(P.scale) : 1) * 1.1);
         if (Math.hypot(e[0] - x, e[1] - y) < rr) return { earth: true };
       }
       return best;
@@ -4334,15 +4828,18 @@
       }
       return best && best.d < 26 ? best : null;
     }
+    /** Whose magnetopause a region's name goes by, and whose is drawn: near the cusps the two are up to a few R_E apart, and a craft can be inside the one and
+     *  outside the other. Nothing for the names the bow shock decides: that one is drawn as it is judged. */
+    const mpWhose = (name) => (/^(—|Solar wind|Bow shock)$/.test(name) ? [] : [`Region: Shue 1998.${show.mp ? " Drawn: Lin 2010." : ""}`]);
     function showCard(h) {
       if (card.classList.contains("st")) { card.classList.remove("st"); stationKey = ""; }
       if (!h) { card.hidden = true; return; }
-      const p = trackP[h.i], [[name, col], why] = settled(() => [region(p, geometry(time).B), windWhy()]), hh = 58 + 14 * why.length;
-      card.innerHTML = `<p class="hc-r" style="--c:${rgba(col)}"><i></i>${name}</p>` + why.map(s => `<p class="hc-p">${s}</p>`).join("") +
+      const p = trackP[h.i], [[name, col], wind] = settled(() => [region(p, geometry(time).B), windWhy()]), whose = mpWhose(name), more = wind.length + whose.length, hh = 58 + 14 * more;
+      card.innerHTML = `<p class="hc-r" style="--c:${rgba(col)}"><i></i>${name}</p>` + wind.map(s => `<p class="hc-p">${s}</p>`).join("") + whose.map(s => `<p class="hc-t">${s}</p>`).join("") +
         `<p class="hc-p">GSE  ${p.map(v => (v >= 0 ? "+" : "") + v.toFixed(1)).join("  ")}</p>` +
         `<p class="hc-t">|r| ${len3(p).toFixed(1)} Rₑ · ${o.stamp(trackT[h.i])}</p>`;
       card.style.borderColor = rgba(col, 0.45); card.hidden = false;
-      const w = why.length ? card.offsetWidth : 158;
+      const w = more ? card.offsetWidth : 158;
       let x = h.q[0] + 16;
       if (x + w > P.W - 6) x = h.q[0] - 16 - w;
       card.style.left = `${clamp(x, 6, P.W - w - 6)}px`;
@@ -4351,6 +4848,7 @@
     /** The station hover card (Helios's LEOStationCard): which site, which cameras, and why its marker is filled or not.
      *  Redrawn with the globe, so it follows the mark while the view turns or plays. */
     function stationCard() {
+      if (rung === "leo" && hover && hover.mag && ground && ground.on) { groundCard(hover.mag); return; }   // GROUND
       const code = rung === "leo" && hover && hover.station, m = code ? stationMarks.find(x => x.s.code === code) : null;
       if (!m || !window.Keogram) {
         if (card.classList.contains("st")) { card.classList.remove("st"); card.hidden = true; stationKey = ""; }
@@ -4369,12 +4867,15 @@
         notes.push({ text: `Conjugate: ${f.label} ${f.hemi} foot in view — ${f.g.toFixed(1)}° from its zenith, at ${el.toFixed(0)}° elevation (${fieldModel === "t89" ? "T89" : "IGRF"})`, color: rgba(f.color) });
       }
       if (feet.length > 4) notes.push({ text: `…and ${feet.length - 4} more footpoints`, color: rgba(DS.textMuted) });
+      // GROUND: the airport's report, before UCalgary's own word on the sky where both are there, and the magnetometer nearby
+      if (air) notes.unshift(...air.cardLines(code, m.lat, m.lon, skyShown && m.imaging ? of : null, sky || "").map(text => ({ text, color: "rgba(224,224,232,1)" })));
+      if (ground) notes.push(...ground.cameraNotes(m.lat, m.lon, o.epochMs(time)).map(text => ({ text, color: "rgba(199,199,199,1)" })));
       const found = !!m.have && m.have.length > 0, state = listState(m.nets, found), date = day != null ? dateOf(day) : "";
       const lines = Keogram.cardLines({
         site: { code, cams: m.s.cams || [] }, lat: m.lat, lon: m.lon, elev: m.elev, nets: m.nets, have: m.have, status: state, day: date, notes, clickable: !!o.onStation });
       if (stillToCome(state, found)) lines.find(l => l.k === "data").text = `No keogram posted yet for ${date} UT`;
       const html = `<p class="st-h"><i style="background:${rgba(m.color)}"></i><b>${esc(code.toUpperCase())}</b><span>${esc(m.s.name)}</span></p>` +
-        lines.map(l => `<p class="st-${l.k}"${l.k === "sun" ? ` style="color:${rgba(l.dark ? DS.green : DS.gold)}"` : l.color ? ` style="color:${l.color}"` : ""}>${esc(l.text)}</p>`).join("");
+        lines.map(l => `<p class="st-${l.k}"${l.k === "sun" ? ` style="color:${rgba(l.dark ? DS.green : DS.gold)}"` : l.color ? ` style="color:${l.color}"` : ""}>${esc(oneClock(l.text))}</p>`).join("");
       if (html !== stationKey) { card.innerHTML = html; stationKey = html; }
       card.classList.add("st"); card.style.borderColor = rgba(m.color, 0.5); card.hidden = false;
       // right of the mark, or left where that leaves the view; kept 8 px inside it (LEOGlobe.cardPosition)
@@ -4384,7 +4885,25 @@
       card.style.left = `${clamp(x, 8, Math.max(8, P.W - w - 8))}px`;
       card.style.top = `${clamp(m.q[1] - h / 2, 8, Math.max(8, P.H - h - 8))}px`;
     }
-    let drag = null, toastTimer = 0, over = null, carded = null;   // over: where the pointer is on the figure; carded: what the spacecraft card shows, and where
+    /** GROUND: nothing is asked for while another view is on, nor while views are only being passed. */
+    function restGround(on) { if (ground) ground.pause(on); if (air) air.pause(on); }
+    /** GROUND: the hover card of a magnetometer (js/ground.js), in the camera card's style and place. */
+    function groundCard(code) {
+      const m = ground.drawn.find(m => m.code === code), s = ground.stationOf(code);
+      if (!m || !s) { if (card.classList.contains("st")) { card.classList.remove("st"); card.hidden = true; stationKey = ""; } return; }
+      const html = `<p class="st-h"><i class="sq${m.n == null ? " off" : ""}"></i><b>${esc(code)}</b><span>${esc(s.name)}</span></p>` + ground.cardLines(code).map(l => `<p class="st-${l.k}">${esc(oneClock(l.text))}</p>`).join("");
+      if (html !== stationKey) { card.innerHTML = html; stationKey = html; }
+      card.classList.add("st"); card.style.borderColor = "rgba(240,240,250,0.4)"; card.hidden = false;
+      const w = card.offsetWidth, h = card.offsetHeight, left = m.tip && m.tip[0] > m.x;       // on the side its arrow does not take
+      let x = left ? m.x - 16 - w : m.x + 16;
+      if (x < 8) x = m.x + 16; else if (x + w > P.W - 8) x = m.x - 16 - w;
+      card.style.left = `${clamp(x, 8, Math.max(8, P.W - w - 8))}px`;
+      card.style.top = `${clamp(m.y - h / 2, 8, Math.max(8, P.H - h - 8))}px`;
+    }
+    // clicked: where the pointer stands since it opened a station's window; hoverAt: where it is on the figure; carded: what the spacecraft card shows, and where
+    let drag = null, toastTimer = 0, clicked = null, hoverAt = null, carded = null;
+    /** The hover card goes: what it says stands in the window that opens. */
+    function cardAway(x, y) { card.hidden = true; card.classList.remove("st"); stationKey = ""; hover = null; clicked = [x, y]; request(); }
     function say(msg, ms = 2600) {
       toast.textContent = msg; toast.hidden = false;
       clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
@@ -4431,6 +4950,8 @@
           return;
         }
         if (rung === "leo") {                               // grab the globe: the ground follows the pointer
+          leoHeld = null;
+          if (leoLook || leoTurn || !dragging) { leoLook = leoTurn = null; if (leoLayer && leoLayer.turned) leoLayer.turned(false); }   // (also from a place reached, which holds the globe no more: "Cameras")
           const k = 1 / Math.max(P.scale, 1) / DEG;
           leoCam.lat = clamp(drag.lat + dy * k, -85, 85);
           leoCam.lon = ((drag.lon - dx * k / Math.max(Math.cos(leoCam.lat * DEG), 0.2)) + 540) % 360 - 180;
@@ -4444,22 +4965,33 @@
         return;
       }
       if (!P || e.pointerType === "touch") return;
-      over = [x, y];
+      if (clicked) { if (Math.hypot(x - clicked[0], y - clicked[1]) < 6) return; clicked = null; }   // its window has opened: no card until the pointer moves on
+      hoverAt = [x, y];
       const h = hit(x, y);
       cv.style.cursor = h ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
       cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? modelText(feetNow.model) : ""}`
         : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
+        : h.ring.kind === "cme" ? h.ring.name
+        : h.ring.kind === "mag" ? ""                        // (so does the magnetometer's: GROUND)
         : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images") : `Open ${h.ring.name} data window`) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
+      if (rung === "sun" && !h) { const m = through.signUnder(x, y); if (m) cv.title = m.title; }   // [zoom]
       const prev = hover;
-      hover = h && h.ring ? { ring: h.ring, station: h.ring.code } : null;
+      hover = h && h.ring ? { ring: h.ring, station: h.ring.code, mag: h.ring.mag } : null;
       if (rung === "leo" && hover) stationCard();          // the station card (redrawn with the globe too)
       else showCard(h || rung === "leo" || rung === "sun" || rung === "interstellar" || rung === "jupiter" || rung === "mars" || rung === "mercury" ? null : nearestOrbit(x, y));
       if ((prev && prev.ring) !== (hover && hover.ring)) request();
+      cmeLook(hover && hover.ring.kind === "cme" ? hover.ring.id : "", true);
     });
+    /** The CME under the pointer, on the scene or in the card's list: lit in both. `tell`: the scene says so to the card. */
+    function cmeLook(id, tell) {
+      if (id === cmeOver) return;
+      cmeOver = id; request();
+      if (tell) window.dispatchEvent(new CustomEvent("hso-cme-over", { detail: id }));
+    }
     const end = (e) => {
       if (!drag) return;
       const was = drag;
@@ -4467,20 +4999,22 @@
       if (dragging) { dragging = false; request(); }
       if (was.moved || e.type === "pointercancel") return;
       const h = hit(was.px, was.py);
-      if (!h) return;
+      if (!h) { const g = leoLayer && leoLayer.ground && groundAt(was.px, was.py); if (g) leoLayer.ground(g); return; }
       if (h.link) { window.open(h.link.url, "_blank", "noopener"); return; }
       if (h.ring && (h.ring.kind === "jup" || h.ring.kind === "mars" || h.ring.kind === "mercury")) { if (h.ring.act) h.ring.act(); return; }
+      if (h.ring && h.ring.kind === "cme") { window.dispatchEvent(new CustomEvent("hso-cme-pick", { detail: h.ring.id })); return; }
       if (h.earth) o.onEarth(time);
       else if (h.dot) o.onMMS(h.dot.n, time);
       else if (h.ring.kind === "mms") o.onMMS(1, time);
-      else if (h.ring.kind === "station") { if (o.onStation) o.onStation(h.ring.m.s, time, skyShown ? skyShown.get(h.ring.m.s.code) : undefined); else say(`In Helios, this opens ${h.ring.name}'s keogram for the day.`); }
+      else if (h.ring.kind === "station") { if (o.onStation) { cardAway(was.px, was.py); o.onStation(h.ring.m.s, time, skyShown ? skyShown.get(h.ring.m.s.code) : undefined); } else say(`In Helios, this opens ${h.ring.name}'s keogram for the day.`); }
+      else if (h.ring.kind === "mag") { if (o.onMagnetometer) { cardAway(was.px, was.py); o.onMagnetometer(h.ring.mag); } }   // GROUND
       else if (!(o.onOther && o.onOther(h.ring.name, time))) say(`In Helios, this opens ${h.ring.name}'s data. The demo carries MMS1–4, THEMIS-A and Cluster 4.`);
     };
     cv.addEventListener("pointerup", end);
     cv.addEventListener("pointercancel", end);
 
     // ── right-click a spacecraft (live; Helios's CraftReadout): its dipole L-shell, MLT, MLAT and invariant latitude in SM,
-    //    the region the view puts it in, and — inside the drawn magnetopause — its IGRF-14 + T89 line: topology, apex L and
+    //    the region the view puts it in, and — inside Shue's magnetopause — its IGRF-14 + T89 line: topology, apex L and
     //    both footpoints with their MLAT and MLT. A copy button takes it all as text. ──
     const craftCard = o.feet ? Object.assign(document.createElement("div"), { className: "craft-card", hidden: true }) : null;
     if (craftCard) root.appendChild(craftCard);
@@ -4492,8 +5026,8 @@
     function craftAt(name) {
       if (name === "MMS" || /^MMS[1-4]$/.test(name)) { const p = hasMMS ? orbitAt(time) : null; return p && { label: name === "MMS" ? "MMS1–4" : name, p, seed: "mms" }; }
       const th = /^THEMIS-([A-Z])$/.exec(name);
-      if (th) { const x = S.themis.find(t => t.id === th[1]); return x ? { label: name, p: posAt(x, time), seed: `th${x.id}` } : null; }
-      const f = S.fleet.find(f => f.id === name);
+      if (th) { const x = inFlight(S.themis).find(t => t.id === th[1]); return x ? { label: name, p: posAt(x, time), seed: `th${x.id}` } : null; }
+      const f = inFlight(S.fleet).find(f => f.id === name);
       return f ? { label: name, p: posAt(f, time), seed: f.id } : null;
     }
     const hm = (h) => { const m = Math.round(h * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
@@ -4501,7 +5035,7 @@
       const c = craftAt(name);
       if (!c || !c.p) return false;
       carded = [name, x, y];
-      const traces = window.FieldLines && fieldModel !== "off", [[reg, regCol], why, hit] = settled(() => [region(c.p, geometry(time).B), windWhy(), traces && feetAt(time).craft.find(k => k.id === c.seed)]), m = magOf(c.p), L = m.r / Math.cos(m.mlat * DEG) ** 2;
+      const traces = window.FieldLines && fieldModel !== "off", [[reg, regCol], why, hit] = settled(() => [region(c.p, geometry(time).B), windWhy(), traces && feetAt(time).craft.find(k => k.id === c.seed)]), followed = traces && feetNow.seeds.some(k => k.id === c.seed), m = magOf(c.p), L = m.r / Math.cos(m.mlat * DEG) ** 2;
       const inv = L >= 1 ? Math.acos(Math.sqrt(1 / L)) / DEG : NaN;
       const rows = [[`L (dipole)`, isFinite(L) ? L.toFixed(2) : "—"], ["MLT", `${m.mlt.toFixed(2)} h  (${hm(m.mlt)})`], ["MLAT (SM)", `${m.mlat >= 0 ? "+" : ""}${m.mlat.toFixed(1)}°`],
                     ["Invariant lat.", isFinite(inv) ? `${inv.toFixed(1)}°` : "—"], ["r", `${m.r.toFixed(2)} Rₑ`], ["GSE", c.p.map(v => (v >= 0 ? "+" : "") + v.toFixed(2)).join("  ")]];
@@ -4511,9 +5045,9 @@
         const foot = (f, hemi) => { if (!f) return `${hemi}  —`; const mg = magOf(geoToGSE(f.geo)); return `${hemi}  ${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? "N" : "S"} ${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? "E" : "W"} · MLAT ${mg.mlat >= 0 ? "+" : ""}${mg.mlat.toFixed(1)}° · MLT ${mg.mlt.toFixed(1)} h`; };
         const topo = { closed: "closed", openNorth: "open — north foot only", openSouth: "open — south foot only", unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
         traced = `<p class="cc-t">FIELD LINE · ${esc(modelText(feetNow.model))}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
-      } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced (T89 means nothing there)." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
+      } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : followed || reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
       craftCard.innerHTML = `<div class="cc-h"><b>${esc(c.label)}</b><span>${o.clock(time)} UTC</span><button class="cc-copy" title="Copy as text">Copy</button><button class="cc-x" aria-label="Close">×</button></div>
-        <p class="cc-r" style="--c:${rgba(regCol)}"><i></i>${reg}</p>${why.map(s => `<p class="cc-w">${s}</p>`).join("")}
+        <p class="cc-r" style="--c:${rgba(regCol)}"><i></i>${reg}</p>${[...why, ...mpWhose(reg)].map(s => `<p class="cc-w">${s}</p>`).join("")}
         <p class="cc-t">L-SHELL · MLT <span>IGRF-14 centered dipole, SM</span></p>${rows.map(([k, v]) => `<p class="cc-k"><span>${k}</span><b>${v}</b></p>`).join("")}${traced}`;
       craftCard.hidden = false;
       const W_ = root.clientWidth, H_ = root.clientHeight, w = craftCard.offsetWidth, h = craftCard.offsetHeight;
@@ -4538,7 +5072,7 @@
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") craftCard.hidden = true; });
       cv.addEventListener("pointerdown", () => { craftCard.hidden = true; });
     }
-    cv.addEventListener("pointerleave", () => { if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } } });
+    cv.addEventListener("pointerleave", () => { if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
 
     // ── the view presets (Top · XY, Side · XZ, Front · YZ, 3D), eased like the app's ──
     const PRESETS = { top: [0, 0], side: [0, Math.PI / 2], front: [Math.PI / 2, Math.PI / 2], "3d": [-0.5, 0.95] };
@@ -4550,13 +5084,15 @@
       }
     }
     function goTo(key) { turnTo(...PRESETS[key]); }
-    function turnTo(az1, tl1) {
+    /** The camera to (az, tilt) in `ms`; at once for a reader who asked for less motion. */
+    function turnTo(az1, tl1, ms = 450) {
+      if (calm()) { anim = null; view.az = az1; view.tilt = tl1; presetSync(); draw(); return; }
       const az0 = view.az, tl0 = view.tilt;
-      const daz = Math.atan2(Math.sin(az1 - az0), Math.cos(az1 - az0)), t0 = performance.now(), me = {};
+      const daz = Math.atan2(Math.sin(az1 - az0), Math.cos(az1 - az0)), t0 = performance.now(), me = { az: az1, tilt: tl1 };
       anim = me;
       const step = (now) => {
         if (anim !== me) return;
-        const u = clamp((now - t0) / 450, 0, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+        const u = clamp((now - t0) / ms, 0, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
         view.az = az0 + daz * e; view.tilt = tl0 + (tl1 - tl0) * e;
         if (u >= 1) { view.az = az1; view.tilt = tl1; anim = null; }
         presetSync(); draw();
@@ -4571,19 +5107,26 @@
       if (key === rung || !Object.hasOwn(RUNGS, key) || (key === "interstellar" && !farCard) || (key === "jupiter" && !jupBox) || (key === "mars" && !marsBox) || (key === "mercury" && !mercuryBox)) return;
       const near = (k) => k === "mag" || k === "moon" || k === "l1";
       if (P && near(key) && near(rung)) zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() };
+      else if (P && !calm() && cv.animate) cv.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });   // a view with another center: a short fade, no jump
       // The Interstellar rung opens tilted 62° (the app's): the Voyagers are 35° above and 39° below the ecliptic, and
       // seen from straight above Voyager 1 looks well inside the light-day sphere. Leaving puts the view back.
+      through.stop();                                       // [zoom] (a button's change is told, and loads, at once)
       if (key === "interstellar") { farLoad(); if (view.tilt < 0.35) { tiltBefore = [view.az, view.tilt]; turnTo(view.az, 62 * DEG); } }
       else if (rung === "interstellar" && tiltBefore) { turnTo(...tiltBefore); tiltBefore = null; }
       if (key === "jupiter") jupLoad();
       if (key === "mars") marsLoad();
       if (key === "mercury") mercuryLoad();
+      nowOn(key);
+      if (o.onRung) o.onRung(key);
+      request();
+    }
+    /** The view is `key` now: its button, and nothing left from the one before. */
+    function nowOn(key) {
       rung = key;
+      restGround(key !== "leo");
       for (const b of rungBtns) { const on = b.dataset.rung === key; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
       card.hidden = true; hover = null; cv.title = "";
       zoomSync(); planetsSync();
-      if (o.onRung) o.onRung(key);
-      request();
     }
     for (const b of rungBtns) b.addEventListener("click", () => setRung(b.dataset.rung));
     // The planet-centered views in one menu (Helios's Planets ▾, user request 2026-11-27): "Planets", or "Planets · Mars"
@@ -4597,8 +5140,15 @@
       for (const b of planetMenu.querySelectorAll("[data-rung]")) b.setAttribute("aria-checked", String(b === item));
       planetMenu.hidden = true; planetPill.setAttribute("aria-expanded", "false");
     }
+    /** An open menu moved back into the view, where a phone's width would cut it. */
+    const keepIn = (el) => {
+      if (el.hidden) return;
+      el.style.translate = "";
+      const r = el.getBoundingClientRect(), v = root.getBoundingClientRect(), dx = Math.max(v.left + 8 - r.left, Math.min(0, v.right - 8 - r.right));
+      if (dx) el.style.translate = `${Math.round(dx)}px 0`;
+    };
     if (planets) {
-      planetPill.addEventListener("click", () => { planetMenu.hidden = !planetMenu.hidden; planetPill.setAttribute("aria-expanded", String(!planetMenu.hidden)); });
+      planetPill.addEventListener("click", () => { planetMenu.hidden = !planetMenu.hidden; planetPill.setAttribute("aria-expanded", String(!planetMenu.hidden)); keepIn(planetMenu); });
       planetMenu.addEventListener("click", () => planetsSync());       // (a pick of the view already on screen just closes it)
       document.addEventListener("pointerdown", (e) => { if (!planets.contains(e.target) && !planetMenu.hidden) planetsSync(); }, true);
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !planetMenu.hidden) planetsSync(); });
@@ -4609,6 +5159,66 @@
     presetSync();
 
     new ResizeObserver(() => { skyCache = null; request(); }).observe(root);
+    // ── [zoom] what js/zoomview.js asks of the figure ──
+    const hasView = (k) => Object.hasOwn(RUNGS, k) && !(k === "interstellar" && !farCard) && !(k === "jupiter" && !jupBox) && !(k === "mars" && !marsBox) && !(k === "mercury" && !mercuryBox);
+    /** Where a planet with a view of its own is on the Sun view. */
+    const onSunView = (k) => { const p = S.solar && S.solar.planets.find(x => x.name.toLowerCase() === k); return p ? [AU + p.pos[0], p.pos[1], p.pos[2]] : null; };
+    const seat = (k) => seatOf(k, P.W, P.H, P.top), figH = () => seat(rung).h, own = (k) => baseFraming(seat(k), k);
+    /** The camera's axes as asked for (P's are the last redraw's). */
+    function viewBasis() {
+      if (rung === "leo") return leoBasis();
+      const ca = Math.cos(view.az), sa = Math.sin(view.az), ct = Math.cos(view.tilt), st = Math.sin(view.tilt);
+      return { right: [-ca, sa, 0], down: [sa * ct, ca * ct, -st], toward: [sa * st, ca * st, ct] };
+    }
+    /** The first picture of a planet's view takes 60 to 110 ms: its scene has to be worked out, and the browser looks for a font that has the
+     *  sign of its unit. Both are done here once, while the zoom stands at the end, not in the middle of the change. */
+    let warmed = "";
+    function warm(to) {
+      const [V, scene, unit] = { jupiter: [JV, jupSceneAt, "R♃"], mars: [MV, marsSceneAt, "Rₘ"], mercury: [HG, mercurySceneAt, "R☿"] }[to] || [];
+      if (!V || !V.ready || warmed === to) return;
+      warmed = to;
+      scene(epochMs(time));
+      if (!mixCv) mixCv = document.createElement("canvas");
+      text(mixCv.getContext("2d"), `0 ${unit}`, 0, 0, `500 8.5px ${MONO}`, "#fff");
+    }
+    const zoomHost = {
+      get P() { return P; }, get rung() { return rung; }, get sky() { return skyCache; }, set sky(c) { skyCache = c; },
+      words: () => frameEl.querySelector(".ng-top"),
+      get tiltBefore() { return tiltBefore; }, set tiltBefore(v) { tiltBefore = v; },
+      cv, view, leoCam, focus: zoomFocus, AU, linked: () => !!show.zoomThrough, has: hasView,
+      range: zoomRange, zoomOf, setZoom: setZoomOf, own, figH, framing: () => framing(seat(rung)), axes: viewBasis,
+      /** The middle of view k on the figure: the present's globe stands beside its lines (seatOf). */
+      mid: (k) => { const q = seat(k); return [q.ox, q.oy]; },
+      /** The present's globe: whether the camera may follow a zoom to a place of it (leoLetGo), and that it has a place and a side of its own to come back to. */
+      letGo: leoLetGo, get kept() { return !!leoFrame; },
+      earthR, earthFixed: () => frameAt("geo", time), arc: arcNear,
+      /** km in a view's unit of length: Jupiter, Mars or Mercury radii, else Earth radii. */
+      unitKm: (k) => (k === "jupiter" ? JV.RJ : k === "mars" ? MV.RM : k === "mercury" ? HG.RM : 6371.2),
+      onSun: onSunView, farJupiter: () => (HS && isFinite(epochMs(time)) ? farScene(epochMs(time)).planets[0].w : null),
+      marks: () => (rung === "sun" ? helioHits : rings),
+      /** LEO: the radius [R_E] at which what is under (x, y) is drawn: a station's mark, or the ground. */
+      radiusAt: (x, y) => (stationMarks.some(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 14) ? stationLift : 1),
+      skies: { interstellar: farSkyBasis, jupiter: jupSkyBasis, mars: marsSkyBasis, mercury: mercurySkyBasis },   // the views whose axes are not GSE's
+      /** P for the camera asked for. */
+      settle() { P = project(P.W, P.H, P.top); },
+      /** A drag or a preset's turn that is going on ends here, the turn at its aim. Whether there was one. */
+      still() {
+        const was = anim;
+        if (was) { view.az = was.az; view.tilt = was.tilt; anim = null; presetSync(); }
+        drag = null; dragging = false; cv.classList.remove("grabbing");
+        return !!was;
+      },
+      /** What the next view needs of the page's own files, fetched while the zoom stands at the end: its map and its tables. */
+      ahead(to) {
+        if (to === "interstellar") farLoad();
+        if (to === "jupiter") { jupLoad(); texOf("jupiter", "assets/img/jupiter-equirect.jpg"); }
+        if (to === "mars" && MV) { texOf("mars", "assets/img/mars-equirect.jpg"); if (!MV.ready && !marsFailed) MV.load(o.mars || "assets/data/mars.json").then(() => { marsCache = null; request(); }, () => { marsFailed = true; }); }
+        if (to === "mercury") { mercuryLoad(); texOf("mercury", "assets/img/mercury-equirect.jpg"); }
+        warm(to);
+      },
+      show: nowOn, passed: (k) => { restGround(true); if (o.onPass) o.onPass(k); }, told: (k) => { restGround(k !== "leo"); if (o.onRung) o.onRung(k); },
+      quick: () => zoomQuick(), sync: () => zoomSync(), redraw: request, reset: resetZoom,
+    };
     /** Zoom by `mult` about the point (ax, ay) on the figure: the world point under it stays under it. */
     function zoomAt(mult, ax, ay) {
       if (!P) return;
@@ -4632,8 +5242,10 @@
       return true;
     }
     function resetZoom() {
+      if (through.glide) return;                            // [zoom]
       if (P) zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() };   // eased back, as a change of view is
       delete zoomFocus[rung]; setZoomOf(rung, 1);
+      if (rung === "leo") leoLetGo(false);
       if (rung === "mag") held = null;                      // (and widened to what has come since)
       zoomQuick(450);
       zoomSync(); request();
@@ -4648,15 +5260,16 @@
         if (!(pinch || o.plainWheel)) return;              // (the demo pages keep their scrolling; the app's page has none)
         e.preventDefault();
         if (gesture && e.ctrlKey) return;                  // Safari may send both for one pinch
+        if (through.on) { const r = cv.getBoundingClientRect(), z = ZoomThrough.reading(e); through.zoom(z.ln, e.clientX - r.left, e.clientY - r.top, z.kind, { t: ZoomThrough.eventTime(e, performance.now()) }); return; }   // [zoom]
         const r = cv.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
         zoomAt(Math.exp(-dy * (pinch ? 0.01 : 0.002)), e.clientX - r.left, e.clientY - r.top);
       }, { passive: false });
-      cv.addEventListener("gesturestart", (e) => { e.preventDefault(); gesture = 1; });
+      cv.addEventListener("gesturestart", (e) => { e.preventDefault(); gesture = 1; if (through.on) through.begin(); });
       cv.addEventListener("gesturechange", (e) => {
         e.preventDefault();
-        if (!(e.scale > 0)) return;
-        const r = cv.getBoundingClientRect();
-        zoomAt(e.scale / gesture, e.clientX - r.left, e.clientY - r.top);
+        if (!(e.scale > 0) || touches.size) return;        // (on an iPhone or iPad the fingers themselves come too, as pointers: below)
+        const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+        if (through.on) through.zoom(Math.log(e.scale / gesture), x, y, "trackpad"); else zoomAt(e.scale / gesture, x, y);   // [zoom]
         gesture = e.scale;
       });
       cv.addEventListener("gestureend", (e) => { e.preventDefault(); gesture = 0; });
@@ -4668,13 +5281,13 @@
         if (e.pointerType !== "touch") return;
         const r = cv.getBoundingClientRect();
         touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
-        if (touches.size === 2) { pinchD = spread().d; drag = null; }
+        if (touches.size === 2) { pinchD = spread().d; drag = null; if (through.on) through.begin(); }
       });
       cv.addEventListener("pointermove", (e) => {
         if (!touches.has(e.pointerId)) return;
         const r = cv.getBoundingClientRect();
         touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
-        if (touches.size === 2 && pinchD > 0) { const s2 = spread(); if (s2.d > 0) { zoomAt(s2.d / pinchD, s2.x, s2.y); pinchD = s2.d; } }
+        if (touches.size === 2 && pinchD > 0) { const s2 = spread(); if (s2.d > 0) { if (through.on) through.zoom(Math.log(s2.d / pinchD), s2.x, s2.y, "touch"); else zoomAt(s2.d / pinchD, s2.x, s2.y); pinchD = s2.d; } }
       });
       const lift = (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinchD = 0; };
       cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
@@ -4684,10 +5297,12 @@
       const rungRow = root.querySelector(".hso-row.rungs");
       if (rungRow) rungRow.after(chip); else root.appendChild(chip);
       chip.addEventListener("click", resetZoom);
+      if (window.GlobeGL && o.plainWheel) globeGL = GlobeGL.create();   // [zoom]
+      if (window.ZoomView && o.plainWheel) through = ZoomView.create(Object.assign(zoomHost, { rows: chip.parentElement }));   // [zoom]
       zoomSync = () => {
         const f = zoomOf(rung), name = (rungBtns.find(b => b.dataset.rung === rung) || {}).textContent || "this";
-        chip.hidden = zoomIdentity(rung);
-        chip.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7 5 11 1M11 1H8M11 1v3M5 7 1 11M1 11h3M1 11V8"/></svg>${f >= 10 ? f.toFixed(0) : f.toFixed(1)}× · Reset view`;
+        chip.hidden = zoomIdentity(rung) || !!through.glide;
+        chip.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7 5 11 1M11 1H8M11 1v3M5 7 1 11M1 11h3M1 11V8"/></svg>${f >= 10 ? f.toFixed(0) : f < 1 ? +f.toFixed(2) : f.toFixed(1)}× · Reset view`;
         chip.title = `Back to the ${name} view's own framing. Scroll or pinch to zoom about the pointer; Shift-drag moves the view.`;
       };
       zoomSync();
@@ -4696,8 +5311,22 @@
       get time() { return time; },
       setTime(t) { time = t; request(); },
       /** Checks (live): the LEO view's station marks as last drawn — code, canvas x/y (CSS px), filled or not, Sun elevation, color. */
-      get stationMarks() { return stationMarks.map(m => ({ code: m.s.code, x: m.q[0], y: m.q[1], imaging: m.imaging, dark: m.dark, elev: m.elev, color: m.color })); },
-      setView(key, on) { show[key] = on; request(); },
+      get stationMarks() { return stationMarks.map(m => ({ code: m.s.code, x: m.q[0], y: m.q[1], imaging: m.imaging, dark: m.dark, elev: m.elev, color: m.color, ink: rgba(m.color) })); },   // (ink: as auroraInfo() writes its networks' colors)
+      setView(key, on) {
+        const was = show[key];
+        show[key] = on;
+        if (key === "zoomThrough" && !!was !== !!on) {        // [zoom] a change on its way is dropped, and the views go back within the ranges they have without it
+          if (through.stop() && o.onRung) o.onRung(rung);
+          if (!on) for (const r of ["sun", "mag", "moon"]) {
+            const f = zoomOf(r), g = clamp(f, ...zoomRange(r));
+            if (f === g) continue;
+            if (r === rung && P) { zoomFrom = { scale: P.scale, c: P.c, t0: performance.now() }; zoomQuick(450); }
+            setZoomOf(r, g);
+          }
+          zoomSync();
+        }
+        request();
+      },
       /** The LEO view's sky images: "off", "all" (THEMIS, TREx RGB and SMILE as one sky), "white" (THEMIS), "color" (TREx RGB and SMILE) or "red" (REGO). */
       setSkyLine(l) { if (["off", "all", "white", "color", "red"].includes(l) && l !== skyLine) { skyLine = skyDrawn = l; request(); } },
       get skyLine() { return skyLine; },
@@ -4707,6 +5336,15 @@
        *  captions { sky, scale, condition } (null with the sky off), the ramp ("gray", "heat" or null), the line drawn and
        *  the feet line; null before the LEO view's first frame. */
       auroraInfo() { return auroraNow; },
+      /** GROUND: the magnetometers (js/ground.js), or null where the page has none; whether they are drawn and what their arrows show, "field" (the change)
+       *  or "current" (turned 90° clockwise); what their card says; and opening a station's record by its code. */
+      get ground() { return ground; },
+      setGround(on, arrows) { if (ground) ground.set(on, arrows); },
+      groundInfo() { return ground ? ground.info() : null; },
+      openMagnetometer(code) { if (ground && o.onMagnetometer) o.onMagnetometer(code); },
+      /** GROUND: whether the sky at each camera is marked from the airport reports (js/airsky.js). */
+      setAirSky(on) { if (air) air.set(on); },
+      get airSky() { return air; },
       /** Opens a station's keogram by its code, as a click on its mark does (the Aurora card's list). */
       openStation(code) { const s = leoDay.list.find(s => s.code === code); if (s && o.onStation) o.onStation(s, time, skyShown ? skyShown.get(code) : undefined); },
       /** Whether the time bar is playing: tiles only, and the next hour fetched ahead (Helios's pumpSky). */
@@ -4747,8 +5385,9 @@
        *  so Earth's disc and STEREO-A's are both seen obliquely. The Sun is at true size from 8× in. */
       coronaFraming() {
         if (rung !== "sun") return;
+        if (P) zoomFrom = { scale: P.scale, c: P.c, t0: performance.now(), ms: 800 };   // in and round in one movement
         setZoomOf("sun", 10); delete zoomFocus.sun; zoomSync();
-        turnTo(240 * DEG, 65 * DEG);
+        turnTo(240 * DEG, 65 * DEG, 800);
       },
       /** What the View panel's CMEs (DONKI) group lists: a status sentence, and on the Sun view each front shown, in
        *  label order (aimed at Earth first), with its fit and its WSA–Enlil runs in plain lines. */
@@ -4760,7 +5399,7 @@
         else if (!m || m.status === "idle" || m.status === "loading") status = "Reading DONKI…";
         else if (m.status === "beforeCatalog") status = "Nothing shown: DONKI's CME analyses begin in 2010.";
         else if (m.status === "unreachable" && !m.cmes.length && !m.shocks.length) status = "DONKI unreachable: nothing shown.";
-        const fronts = m && m.cmes.length && rung === "sun" && !status ? CME.labelPriority(cmeShown(m, ms)) : [];
+        const fronts = m && m.cmes.length && rung === "sun" && !status ? cmeOrder(cmeShown(m, ms)) : [];
         if (!status) {
           const span = m.span ? ` (DONKI ${m.span})` : "";
           if (!m.cmes.length && !m.shocks.length) status = `No CME analyses for this period${span}.`;
@@ -4775,9 +5414,16 @@
             if (m.status === "unreachable") status += " A month could not be read.";
           }
         }
-        return { status, fronts: fronts.map(f => ({ id: f.id, title: CME.menuTitle(f), aim: f.aim, color: rgba(cmeTone(f)), detail: CME.detail(f), link: (f.cme && f.cme.link) || "",
+        // (no, lines: a front's number on the scene and its two lines there; arrivals: the predicted arrivals drawn, by letter)
+        return { status, arrivals: fronts.length ? cmeAt.slice() : [], fronts: fronts.map((f, i) => ({ id: f.id, no: String(i + 1), lines: cmeLines(f, ms), title: CME.menuTitle(f), aim: f.aim, color: rgba(cmeTone(f)), detail: CME.more(f), link: (f.cme && f.cme.link) || "",
                                                     enlil: CME.enlilLines(f).filter(l => f.aim !== "away" || !/^(Kp:|Smallest|Duration:)/.test(l)) })) };
       },
+      /** The CME picked in the card ("" for none), and the one under the pointer there: lit on the Sun view. */
+      cmeSelect(id) { if (id !== cmePick) { cmePick = id || ""; request(); } },
+      cmeLook(id) { cmeLook(id || "", false); },
+      /** Checks (live): the names on the scene and where they stand, and the rectangles they keep out of (CSS px). */
+      get namesPlaced() { return names.placed; },
+      get namesOver() { return over.slice(); },
       /** The missions switched off in View's Missions list (Helios's HSOMission raw values). */
       setHiddenMissions(list) { hiddenM = new Set(list); newSeeds(); request(); },
       get hiddenMissions() { return [...hiddenM]; },
@@ -4789,14 +5435,44 @@
       /** "off", "igrf" or "t89": what the spacecraft lines, the reference family and the footpoints are traced through. */
       setFieldModel(m) { if (!["off", "igrf", "t89"].includes(m) || m === fieldModel) return; fieldModel = m; request(); },
       get fieldModel() { return fieldModel; },
-      get kp() { return S.kp ?? 2; },
+      get kp() { return kpShown().kp; },
+      /** The same in a legend's words; and, of the present, whose it is, or why it is assumed ("" for a past moment). */
+      get kpWords() { return kpText(); },
+      get kpSaid() { return (S.kpSrcNow !== undefined && kpShown().kpSaid) || ""; },
       /** Whether that Kp is an assumed one, at any time; and the time it is of, "06:00 UTC" (null at the present). */
       get kpAssumed() { return kpGuessed(); },
       /** Of a past moment, why its Kp is an assumed one, in a sentence. */
-      get kpWhy() { return { wait: "The Kp of this time has not come yet.", error: "OMNI did not send it." }[S.kpWhy ? S.kpWhy() : ""] || "No Kp was found for this moment."; },
+      get kpWhy() { return { wait: "The Kp of this time has not come yet.", error: "OMNI did not send it.", noaa: "NOAA SWPC did not send it." }[S.kpWhy ? S.kpWhy() : ""] || "No Kp was found for this moment."; },
       get kpTime() { return kpTime(); },
       setTopology(d) { topo = d; clipTopology(); request(); },
+      /** The Earth's disc on the Earth-centered views, px ({ x, y, r }); null where the view has another center (js/stage-wait.js). */
+      get earthDisc() { if (!P) draw(); return P && (rung === "mag" || rung === "moon" || rung === "l1" || rung === "leo") ? { x: P.earth[0], y: P.earth[1], r: P.scale * (rung === "leo" ? 1 : earthR(P.scale)) } : null; },
       setRung, get rung() { return rung; },
+      /** The present's globe (js/now-globe.js): its frame (W, H) → { x, y, r }, its layers, and where it looks: { lat } over
+       *  the midnight meridian, { lat, lon } at a place, null where the reader left it; still: there at once, without the turn. */
+      setLeo({ frame, layer, look, still = false } = {}) {
+        if (frame !== undefined) { leoFrame = frame; leoCache = null; }
+        if (layer !== undefined) leoLayer = layer;
+        if (look !== undefined) { leoTurnTo(look, still); if (look) { setZoomOf("leo", 1); zoomSync(); } }
+        request();
+      },
+      get leoCam() { return { ...leoCam, follow: !!leoLook }; },
+      ovalAt: (t) => { const was = time; time = t; const x = ovalNow(); time = was; return x; },
+      starkov: starkovColat,
+      /** Checks (live): the camera as last drawn: the view, its scale (px per 1000 km), the places of the bodies the views share (CSS px), whether
+       *  views are only being passed, and the change being drawn: how far it is (u), how much of the picture is the new view's (mix), how long it takes (ms), and
+       *  how far apart the two cameras have the body they share (px) and the scale (parts of 1). */
+      cameraCheck() {
+        if (!P) return null;
+        const at = {}, g = through.glide;
+        if (rung === "mercury" || rung === "mars" || rung === "jupiter") at[rung] = P.pt([0, 0, 0]); else if (rung !== "interstellar") at.earth = P.pt([0, 0, 0]);
+        if (rung === "sun" || rung === "interstellar") at.sun = P.pt([AU, 0, 0]);
+        if (rung === "sun") for (const k of ["mercury", "mars", "jupiter"]) { const w = onSunView(k); if (w) at[k] = P.pt(w); }
+        let apart = null;
+        if (g && g.old) { const q = g.a().map((v, i) => v - g.old.c[i]), n = P.pt(g.b()); apart = { px: Math.hypot(P.ox + dot(q, g.old.basis.right) * g.old.scale - n[0], P.oy + dot(q, g.old.basis.down) * g.old.scale - n[1]), scale: g.old.scale * g.ratio / (P.scale * g.k) - 1 }; }
+        return { rung, zoom: P.scale / P.base, pxPerMm: P.scale / zoomHost.unitKm(rung) * 1000, discPx: (rung === "mag" || rung === "moon" || rung === "l1" ? earthR(P.scale) : 1) * P.scale, W: P.W, H: P.H, top: P.top, at,
+                 lat: leoCam.lat, lon: leoCam.lon, right: P.basis.right, down: P.basis.down, passing: through.passing, glide: g && { from: g.from, to: g.to, u: g.u, mix: g.mix, ms: g.ms, at: g.at, apart } };
+      },
       say,
       redraw: request,
       /** Checks (live): the Sun's globe at `size` px seen from azimuth `az` and tilt `tilt` (rad, the view's angles; Earth
@@ -4814,8 +5490,7 @@
       },
       /** A new solar-wind set (the OMNI shape: t in s, b, bx, by, bz, v, n, p): the boundaries are drawn from it. */
       setWind(om) {
-        if (G && !(G.w.n > 0 && G.w.v > 0) && !calm()) settle = performance.now();
-        winds = Winds(om); G = null; cardsAgain(); request();
+        windCame(); winds = Winds(om); G = null; cardsAgain(); request();
       },
       /** The drawn boundaries' numbers at t (s): the wind sample they use, Shue's standoff, Jelínek's nose and the nose of
        *  Lin's surface, R_E; dpAssumed and bzAssumed where the sample has none and the default (2 nPa, 0 nT) stands in. */
@@ -4828,9 +5503,9 @@
       regionsAt(t) {
         const B = boundary(winds.at(t), tiltAt(t), gsmAt(t)), out = [];
         const add = (nm, p) => { if (!p) return; const [reg, col] = region(p, B); out.push({ name: nm, region: reg, color: rgba(col), r: len3(p) }); };
-        if (hasMMS) add("MMS1–4", orbitAt(t));
-        for (const th of S.themis) add(`THEMIS-${th.id}`, posAt(th, t));
-        for (const f of S.fleet) if (f.cat !== "moon") add(f.id, posAt(f, t));
+        if (mmsHere(t)) add("MMS1–4", orbitAt(t));
+        for (const th of inFlight(S.themis, t)) add(`THEMIS-${th.id}`, posAt(th, t));
+        for (const f of inFlight(S.fleet, t)) if (f.cat !== "moon") add(f.id, posAt(f, t));
         return out;
       },
     };

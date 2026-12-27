@@ -3356,4 +3356,10 @@
   root.SkyMosaic = api;
   root.LunarSky = LunarSky;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
+  // As a worker (js/leo-sky-data.js's `table`): a camera's lookup from its skymap file, { id, buf, meta, opts } → { id, l: null where it does not decode }
+  if (typeof importScripts === "function" && typeof window === "undefined") root.onmessage = ({ data: { id, buf, meta, opts } }) => {
+    let l = null;
+    try { l = lookup(decodeSkymap(buf, meta), opts); } catch (e) { /* null */ }
+    root.postMessage({ id, l }, l ? [l.uv.buffer, l.frameElevation.buffer] : []);
+  };
 })(typeof window !== "undefined" ? window : globalThis);
