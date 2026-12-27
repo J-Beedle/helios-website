@@ -1,0 +1,309 @@
+/* What the present says in words (app.html?t=now): the sentence, the quiet lines, the card of a place, the strip of time and the
+ * opened parts. Numbers in, plain text out: no drawing, no markup, no request, no clock of its own. tools/conditions_check.js
+ * holds every text against the numbers it stands for.
+ *
+ * The state m is js/now-state.js's. The view v is { south: the globe shows the southern side, forecast: what js/now-light.js knows
+ * of OVATION's forecast ({ at, obs, reach }) or null, had: a forecast came, but it is too old, away: another view than the globe is
+ * in front, far: one that is not of the Earth }. clock(ms) is the reader's own clock ("03:06"), "" where that is UTC; clock(ms, true)
+ * has the day with it where it is another one than in UTC ("Dec 25 16:25").
+ *
+ * Kept to throughout:
+ *   - One fact a sentence. Measured, estimated, forecast and modeled are told apart in the words.
+ *   - The aurora "may be seen": the rule (js/aurora-now.js) speaks of a clear dark sky, and cloud is not in it.
+ *   - What nobody has answered is not claimed, and never looks like "nothing happens".
+ *   - Every time says UTC. NOAA's Kp stands for three hours, and those hours are named.
+ *   - A CME has its day. The hour stands only where "give or take 12 hours" (15 before its first model run) stands beside it.
+ *
+ * In a text, "_z" and "_E" after a letter are subscripts, as in the app: B_z, R_E. A value is a list of parts, each a text or
+ * a level of NOAA's scales { scale: "G", level: 3 }, which the page draws as a pill in NOAA's color.
+ */
+(function (root) {
+  "use strict";
+  const R = root.NowRules || require("./now-rules.js"), A = root.AURORA_NOW || require("./aurora-now.js");
+  const MIN = 60e3, H = 3600e3, DAY = 24 * H;
+  const { hm, day, when, upper, thousands, minus, kpLabel, kpG, kpWord, WORD } = R;
+  /** "05:42 UTC", kept on one line. */
+  const utc = (ms) => `${hm(ms)}\u00a0UTC`;
+  /** A signed number as it stands beside B_z: "+3", "−25", "0". */
+  const signed = (x) => (isFinite(x) ? R.signed(x, 0) : "—");
+  const whole = (x) => (isFinite(x) ? String(Math.round(x)) : "—");
+  const side = (lat) => (lat < 0 ? "S" : "N");
+  /** How long ago: "3 min", "5 h 32 min". */
+  const ago = (ms) => { const n = Math.max(0, Math.round(ms / MIN)); return n < 90 ? `${n} min` : `${Math.floor(n / 60)} h ${String(n % 60).padStart(2, "0")} min`; };
+  const FORECAST_OLD = 45 * MIN;                               // OVATION comes every five minutes
+  const old = (m, g) => !!g && m.t - g.obs > FORECAST_OLD;
+  /** NOAA's Kp and the hours it stands for: "Kp 4− from 21 to 00 UTC", "Kp 5 so far since 18 UTC" while they run, "estimated" where NOAA has
+   *  not listed the ended hours yet. run: the running hours' own { t, k }, said too where the full ones before them stand higher. */
+  function kpHours(q, run = null) {
+    if (q.so) return `Kp ${kpLabel(q.kp)} so far since ${hm(q.from).slice(0, 2)}\u00a0UTC`;
+    return `Kp ${kpLabel(q.kp)} from ${R.hours(q.from)}${q.by === "estimate" ? " (estimated)" : ""}${run && run.t === q.to ? `, ${kpLabel(run.k)} so far since` : ""}`;
+  }
+  /** "a" or "an" before a whole number: an 8, an 11, an 18, an 80. */
+  const an = (n) => (/^(8|11$|18$)/.test(String(n)) ? "an" : "a");
+  /** A word of the state in the middle of a sentence: "active", but "Kp" and "NOAA" keep their capitals. */
+  const lower = (s) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
+  // ───────────────────────── the sentence ─────────────────────────
+  /** What the forecast gives for the side of the globe in front, or null: { low, top, any } (js/aurora-now.js, reach). */
+  const reachOf = (v) => (v.forecast ? v.forecast.reach[v.south ? -1 : 1] : null);
+  /** The present in one sentence for its state and one for the aurora. The first that fits is used.
+   *  waited: ms since the page was opened. v.away: another view than the globe is in front, so nothing is said of what the globe shows.
+   *  v.far: beside the Sun or a planet the sentence says whose state it is. */
+  function sentence(m, v, waited = Infinity) {
+    const s = stateNow(m, v, waited);
+    return v.far && !m.asking && !m.silent ? `At Earth: ${lower(s)}` : s;
+  }
+  function stateNow(m, v, waited) {
+    const drawn = v.away ? "" : " The globe shows the night side and a typical oval.", r = reachOf(v);
+    if (m.asking) return waited < 8000 ? "Asking NOAA for the present." : `NOAA has not answered yet.${drawn}`;
+    if (m.silent) return `NOAA does not answer.${drawn}`;
+    const seen = r && r.low !== null && !old(m, v.forecast) ? `The aurora may be seen as far ${v.south ? "north" : "south"} as ${Math.round(r.low)}° ${v.south ? "S" : "N"}.` : "";
+    // a level of NOAA's scales leads; flares do nothing for the aurora
+    const st = R.state({ kp: m.kp, G: m.G || null, S: m.S, R: m.R, answered: true });
+    if (st.level) return [`${[st.head, ...st.same].join(" and ")}.`, st.kind === "R" ? "" : seen].filter(Boolean).join(" ");
+    const word = isFinite(m.kp) ? `${st.head}.` : m.kpLast ? R.kpOld(m.kpLast, m.t) : m.kpWait ? "Asking NOAA for Kp." : "NOAA's Kp does not answer.";
+    // else what is on its way from L1
+    if (m.front) {
+      const f = m.front, south = f.bz <= -5;
+      if (f.kind === "turn" && again(m)) return `${word} The magnetic field turns south again about ${utc(f.arr)} and may brighten the aurora.`;
+      const what = f.kind === "turn" ? "A southward magnetic field" : south ? "Faster wind with a southward field" : "Faster wind";
+      return `${word} ${what} reaches Earth about ${utc(f.arr)}${south ? " and may brighten the aurora" : ""}.`;
+    }
+    // no line: the aurora is too faint for one, or it stands where the sky is not dark. An old forecast says nothing of now
+    if (old(m, v.forecast)) return word;
+    const lit = r && r.top.p < A.AURORA_AT && r.any.p >= A.AURORA_AT;
+    return `${word} ${seen || (!r ? "" : lit ? "The aurora is in daylight." : r.top.p >= DIM ? "The aurora is faint." : `The aurora is faint and stays far ${v.south ? "south" : "north"}.`)}`.trim();
+  }
+  /** Percent, where it is dark: from here on a faint aurora is not said to stay in the far north. */
+  const DIM = 10;
+  /** Percent: less than this is a stray value of OVATION's grid, and no aurora. */
+  const SOME = 3;
+  /** Whether a southward turn on its way finds the field at Earth southward already. */
+  const again = (m) => !!m.wind && m.wind.bz <= -2;
+  /** The sentence for another time of the strip. kp: { kp, what } of that time, or null. (The reader's own clock is on the strip's flag.) */
+  function sentenceAt(ms, kp, v = {}) {
+    const at = `${day(ms)}, ${utc(ms)}.`;
+    if (!kp) return `${at} Kp is not known for this time.`;
+    const said = `${kpWord(kp.kp)}${kp.what === "forecast" ? " in NOAA's forecast" : ""}, Kp ${kpLabel(kp.kp)}${kp.what === "estimated" ? " (estimated)" : ""}.`;
+    return `${at} ${v.far ? `At Earth: ${said}` : upper(said)}`;
+  }
+
+  // ───────────────────────── the quiet lines ─────────────────────────
+  /** A dash while a feed is asked for (the sentence says so, once), and that it does not answer. */
+  const WAIT = "–", waiting = (m, feed) => (m.asked(feed) ? WAIT : "no answer");
+  function auroraLine(m, v, said) {
+    const g = v.forecast, r = reachOf(v);
+    if (!g) return { value: [v.had ? "forecast is old" : waiting(m, "aurora")], small: v.away || (!v.had && m.asked("aurora")) ? "" : "the typical oval is drawn" };
+    // the highest chance where it is dark; else the highest there is, which then stands in daylight
+    const lit = r.top.p < SOME, top = lit ? r.any : r.top, no = top.p < SOME, town = !no ? A.townNear(top.lat, top.lon, 500) : null;
+    const where = no ? "" : town ? `near ${town.name}` : `near ${Math.abs(top.lat)}° ${side(top.lat)}, ${Math.abs(Math.round(top.lon))}° ${top.lon < 0 ? "W" : "E"}`;
+    const late = old(m, g);
+    const dark = !lit && r.any.p - top.p >= 5 ? ", in the dark" : "";   // (a higher chance stands in daylight)
+    const small = [where && `${where}${dark}.`, r.low !== null && !late && !/as far/.test(said) ? `In sight from ${Math.round(r.low)}° ${v.south ? "S" : "N"}.` : "", `${late ? "Old forecast, for" : "Forecast for"} ${utc(g.at)}`];
+    return { value: [no ? "none forecast" : lit ? "only in daylight" : `up to ${top.p}\u00a0% chance overhead`], small: small.filter(Boolean).join(" "), warn: late };
+  }
+  function windLine(m) {
+    if (m.wind && m.windOK) {
+      const f = m.front, small = !f ? `now at Earth, measured at L1${isFinite(m.wind.t) ? ` at ${utc(m.wind.t)}` : ""}`
+        : `${f.kind === "turn" ? `${again(m) ? "south again" : "turning south"}, to ${signed(f.bz)} nT,` : `faster, ${whole(f.v)} km/s,`} about ${utc(f.arr)}, an estimate`;
+      return { value: [`${whole(m.wind.v)} km/s, B_z ${signed(m.wind.bz)} nT`], small };
+    }
+    if (m.comes) return { value: [`${whole(m.l1.v)} km/s, B_z ${signed(m.l1.bz)} nT`], small: `at L1 at ${utc(m.l1.t)}. The first of it reaches Earth about ${utc(m.comes.arr)}` };
+    if (m.untimed === "asked") return { value: [WAIT], small: "" };
+    if (m.untimed) return { value: [`${whole(m.l1.v)} km/s, B_z ${signed(m.l1.bz)} nT`], small: `at L1 at ${utc(m.l1.t)}. ${m.untimed === "speed" ? "Its speed is missing, so when" : "When"} it reaches Earth is not known` };
+    if (m.l1) return { value: ["old data"], small: `the last minute from L1 is ${ago(m.t - m.l1.t)} old`, warn: true };
+    return { value: [waiting(m, "rtsw")], small: "" };
+  }
+  /** NOAA's forecast reaches three days; a CME of DONKI's list may be due up to five days ahead (js/cme.js, AHEAD). */
+  const aheadName = (m) => (m.cmes.some(x => x.arrival > m.t + 3 * DAY) ? "Next five days" : "Next three days");
+  /** NOAA's warning, else its watch, else a storm in its forecast, else a radiation storm it warns of, else the CMEs on their way. */
+  function aheadLine(m) {
+    const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), cmes = R.cmesText(m.cmes, m.t), p = m.kpNext, w = m.protonWarning;
+    const until = (ms) => `until ${when(ms, m.t)}\u00a0UTC`, S = w ? `Radiation storm (S${w.s} or more) expected ${until(w.until)}` : "";
+    const small = (...a) => a.filter(Boolean).join(". ");
+    if (c) return { value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} ${until(c.until)}`],
+      small: small(`${upper(WORD[c.level])} storm${c.more ? " or stronger" : ""}, NOAA's ${c.by.toLowerCase()}`, S, cmes) };
+    if (p && kpG(p.k)) return { value: [{ scale: "G", level: kpG(p.k) }, `forecast ${day(p.t)}`], small: small(`Kp ${kpLabel(p.k)}, NOAA`, S, cmes) };
+    const none = p ? `No geomagnetic storm in NOAA's forecast, Kp at most ${kpLabel(p.k)}` : "";
+    if (w) return { value: [{ scale: "S", level: w.s }, `or more ${until(w.until)}`], small: small(`${upper(WORD[w.s])} radiation storm or stronger, NOAA's warning`, none, cmes) };
+    if (cmes) return { value: [cmes], small: small(m.cmes.every(x => !x.runs) ? "NASA DONKI, by its speed and drag" : "NASA DONKI, a model's estimate", none) };
+    return p ? { value: ["no geomagnetic storm"], small: `in NOAA's forecast, Kp at most ${kpLabel(p.k)}` } : { value: [waiting(m, "kpFc")], small: "" };
+  }
+  /** looked: when this page was last looked at [ms], NaN where that is not a visit of the last day. */
+  function dayLine(m, looked) {
+    const k = m.kpMax, said = [];
+    if (k) said.push(kpG(k.k) ? `Kp reached ${kpLabel(k.k)}` : `Kp at most ${kpLabel(k.k)}${k.whole ? "" : k.from > m.t - DAY ? ` since ${when(k.from, m.t)}\u00a0UTC` : ` until ${when(k.to, m.t)}\u00a0UTC`}`);
+    if (m.flaresKnown) said.push(m.flare ? `${m.flare.max} flare` : "no flare listed");
+    const more = isFinite(looked) ? m.events.filter(e => e.t > looked).length : 0, now = m.kpHours ? kpHours(m.kpHours, m.kpRun) : "";
+    return { value: [said.length ? said.join(", ") : waiting(m, "kp")], small: [now, isFinite(looked) && said.length ? `${more || "nothing"} new since you looked, ${utc(looked)}` : ""].filter(Boolean).join(". ") };
+  }
+  function sunLine(m) {
+    const x = m.xray, p = m.protons;
+    if (!x && !p) return { value: [waiting(m, "xray")], small: "" };
+    const blackout = { scale: "R", level: m.R }, storm = { scale: "S", level: m.S };
+    const value = m.R && m.S ? [blackout, "blackout", storm, "storm"] : m.R ? [blackout, `${WORD[m.R]} blackout`] : m.S ? [storm, `${WORD[m.S]} radiation storm`]
+      : [x && p ? "both quiet" : x ? "no radio blackout" : "no radiation storm"];
+    const by = Math.min(...[x, p].filter(q => q && isFinite(q.t)).map(q => q.t));
+    return { value, small: `${[x ? `X-rays ${R.flareClass(x.v)}` : "X-rays not known", p ? `protons ${p.v < 10 ? p.v.toFixed(1) : whole(p.v)}\u00a0pfu` : "protons not known"].join(", ")}${isFinite(by) ? `, ${utc(by)}` : ""}` };
+  }
+  /** The satellites at 6.6 R_E, by the model magnetopause's nose. Others (MMS, those at L1) can be outside at any time. */
+  function craftLine(m) {
+    if (!isFinite(m.standoff)) {
+      const no = m.wind ? R.noPressure(m.wind) : m.untimed === "speed" ? "speed" : "";
+      return { value: [(m.asked("rtsw") && !m.l1) || m.untimed === "asked" ? WAIT : no ? `not known without the wind's ${no}` : m.comes ? "not known until the wind arrives" : "not known without the wind"], small: "" };
+    }
+    const inside = m.standoff < m.geo, nose = `${m.standoff.toFixed(1)} R_E`, noBz = m.wind && !isFinite(m.wind.bz) ? ". B_z is missing: 0 is used" : "";
+    if (!m.windOK) return { value: ["not known now"], small: `model magnetopause at ${nose} for the last wind measured${noBz}`, warn: true };
+    return { value: [inside ? "some may be outside the magnetosphere" : "inside the magnetosphere"], warn: inside, small: `model magnetopause at ${nose}, these satellites at ${m.geo}${noBz}` };
+  }
+  /** The six lines, in the order of the questions they answer: [{ key, name, value: [parts], small, warn }].
+   *  said: the sentence, so that the line of the aurora does not repeat it. */
+  function lines(m, v, said, looked = NaN) {
+    return [
+      { key: "aurora", name: "Aurora", ...auroraLine(m, v, said) },
+      { key: "wind", name: "Solar wind", ...windLine(m) },
+      { key: "ahead", name: aheadName(m), ...aheadLine(m) },
+      { key: "day", name: "Last 24 hours", ...dayLine(m, looked) },
+      { key: "sun", name: "Radio, radiation", ...sunLine(m) },
+      { key: "craft", name: "Geosynchronous", ...craftLine(m) },
+    ];
+  }
+
+  /** When NOAA last answered. */
+  const updated = (m) => (isFinite(m.updated) ? `updated ${utc(m.updated)}` : "");
+
+  // ───────────────────────── one place ─────────────────────────
+  /** From this Kp on (G3) the typical oval says too little: NOAA's storm scale names places far beyond it. No place is told then that none is in sight by Kp alone. */
+  const STRONG = 6.66, FARTHER = "In a strong storm it can reach farther.";
+  /** A distance on the ground, no finer than the forecast's grid: "120 km", "1,400 km". */
+  const distance = (km) => { const d = Math.round(km / 10) * 10; return `${d >= 1000 ? thousands(Math.round(km / 100) * 100) : d} km`; };
+  /** What an airport near the place reports of its sky, { sky, limit: what its station cannot see, station, km, t }, or that nobody has said (null): of the
+   *  place, or of this time alone (then). */
+  function cloud(rep, then = false) {
+    return rep ? `${upper(rep.sky)} at ${utc(rep.t)}, reported by ${rep.station}, ${rep.km < 1 ? "less than 1" : Math.round(rep.km)} km away.${rep.limit ? ` ${rep.limit}` : ""}` : `Cloud is not known here${then ? " for this time" : ""}.`;
+  }
+  /** What the sky holds for a place. q: js/aurora-now.js's place(); at: the forecast's time, or null without one; t: the time shown;
+   *  clock(ms); rep: as cloud(). Without a forecast typical = { kp, what, o: js/aurora-now.js's ovalPlace } speaks, by Kp alone.
+   *  night: js/aurora-now.js's tonight(), at the present.
+   *  → { head, where, cloud (a report alone), light, moon, tonight, note, toward }: a sentence or two each, and the way to look [degrees east of north] */
+  function place(q, { at, t, clock = () => "", rep = null, then = false, typical = null, night = null }) {
+    const pole = q.lat < 0 ? "south" : "north", o = at === null && typical ? typical.o : null, state = o ? o.state : at === null ? null : q.aurora, some = at !== null && q.chance >= SOME;
+    const high = (h) => (h < 1 ? "on the horizon" : `up to ${Math.round(h)}° above the horizon`);
+    const time = (ms) => `${utc(ms)}${Math.abs(ms - t) > 18 * H ? `, ${day(ms)}` : ""}${clock(ms) ? `, ${clock(ms)} on your clock` : ""}`;
+    const out = {}, bright = q.light === "bright", lit = bright || q.light === "day", but = q.light === "day" ? "but in daylight" : "but the sky is too bright";
+    const moon = !lit && q.moon.lit > 0.7 && q.moon.height > 10;   // its light hides a faint aurora
+    if (state === null) out.head = q.light === "day" ? "Daylight." : "";
+    else if (o && state === "far" && typical.kp >= STRONG) out.head = "Far from the typical oval.";
+    else if (lit) out.head = state === "over" ? `Aurora above, ${but}.` : state === "sight" ? `Aurora near, ${but}.` : some ? `A faint aurora is possible, ${but}.` : "No aurora in sight.";
+    else out.head = state === "over" ? "Aurora may be overhead." : state === "sight" ? "Aurora may be in sight." : some ? `A faint aurora is possible${moon ? ", but the Moon is bright" : ""}.` : "No aurora in sight.";
+    if (o) out.where = `For Kp ${kpLabel(typical.kp)}${typical.what === "forecast" ? ", NOAA's forecast," : ""} the typical oval ${o.state === "over" ? "is overhead" : `has its edge ${distance(o.km)} to the ${o.toward}${o.state === "sight" ? `, ${high(o.high)}` : ""}`}.${o.state === "faint" ? " At so low a Kp it is faint." : typical.kp >= STRONG ? ` ${FARTHER}` : ""}`;
+    else if (at === null) out.where = "Kp is not known for this time.";
+    else if (some) out.where = `OVATION gives ${an(Math.round(q.chance))} ${Math.round(q.chance)} % chance overhead.`;
+    else if (q.near) out.where = q.aurora === "sight" ? `Its edge is ${distance(q.near.km)} to the ${q.near.toward}, ${high(q.near.high)}.` : `A chance of ${A.AURORA_AT} % or more begins ${distance(q.near.km)} to the ${q.near.toward}.`;
+    else out.where = `The forecast aurora is faint and far to the ${pole}.`;
+    const n = q.next, dark = n && n.down ? ` Dark from ${time(n.ms)}.` : "";
+    out.light = q.light === "dark" ? (n ? `Dark until ${time(n.ms)}.` : "Dark all day.")
+      : q.light === "day" && !dark ? "It does not get dark there in the next two days." : `${{ dusk: "Twilight.", bright: "Bright twilight.", day: "Daylight." }[q.light]}${dark}`;
+    // (by day the Moon does not matter; low over the horizon its light is weak)
+    out.moon = lit ? "" : q.moon.height > 0 ? `The Moon is ${Math.round(q.moon.height)}° up, ${Math.round(q.moon.lit * 100)} % lit.${moon && (state === null || state === "over" || state === "sight") ? " Faint aurora is lost in its light." : ""}` : "The Moon is below the horizon.";
+    out.tonight = night ? tonight(night, clock, t) : "";
+    out.note = `The sky above is drawn from ${at !== null ? `the forecast for ${utc(at)}` : o ? `the typical oval for Kp ${kpLabel(typical.kp)}` : "the stars and the Moon alone"}, not a picture.${rep ? "" : ` ${cloud(null, then)}`}`;
+    out.cloud = rep ? cloud(rep) : "";
+    const look = o || (q.near && { state: q.aurora, km: q.near.km, bearing: q.near.bearing });
+    out.toward = look && look.state !== "far" && look.km > 150 ? look.bearing : q.lat < 0 ? 180 : 0;
+    return out;
+  }
+  /** The night that runs or comes, by NOAA's Kp forecast and the typical oval alone. n: js/aurora-now.js's tonight(). It is "tonight" where it begins
+   *  on the day the reader's own clock has now (the clock's UTC day where that is the reader's). */
+  function tonight(n, clock, t) {
+    const localDay = (ms) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms));
+    const name = n.all ? "In the next 24 hours" : n.now ? "Until it gets light" : localDay(n.from) === localDay(t) ? "Tonight" : "Next night";
+    if (!n.best) return `${name}: NOAA's Kp forecast does not reach there.`;
+    // no Kp is "too little" for a place: near the auroral zone the hour decides as much as Kp
+    if (n.best.state === "far" && n.kp >= STRONG) return `${name}, by NOAA's Kp alone (${kpLabel(n.kp)}): far from the typical oval. ${FARTHER}`;
+    if (n.best.state === "faint" || n.best.state === "far") return `${name}, by NOAA's Kp alone (${kpLabel(n.kp)}): ${n.best.state === "faint" ? "at most a faint aurora" : "no aurora in sight"}.`;
+    const kp = `${name}, by NOAA's Kp alone (${kpLabel(n.best.kp)}):`, near = Math.abs(n.best.a - n.best.b) < 30 * MIN, on = n.now && n.best.a === n.from && !near;
+    const hours = near ? `about ${utc(n.best.a)}` : on ? `until about ${utc(n.best.b)}` : `between ${hm(n.best.a)} and ${utc(n.best.b)}`;
+    const own = clock(n.best.a) ? ` (${near ? clock(n.best.a) : on ? clock(n.best.b) : `${clock(n.best.a)} to ${clock(n.best.b)}`} on your clock)` : "";
+    return n.best.state === "over" ? `${kp} it may stand overhead ${hours}${own}.` : `${kp} it may come in sight ${hours}${own}.`;
+  }
+
+  // ───────────────────────── the opened parts ─────────────────────────
+  /** The Aurora part. towns: names of towns in the dark within sight; power: OVATION's hemispheric power { n, s, tf } or null;
+   *  other: where the globe shows another time, { ms, kp, forecast: whether OVATION's still stands for it }. */
+  function auroraPart(m, v, towns, power, other = null) {
+    const g = v.forecast, r = reachOf(v), first = towns.slice(0, 8), rest = towns.length - first.length;
+    return {
+      time: !other ? "" : `The present, ${utc(m.t)}. The globe shows ${day(other.ms)}, ${utc(other.ms)}${other.forecast ? "" : `: the typical oval for ${other.kp ? `Kp ${kpLabel(other.kp.kp)}` : "an assumed Kp 2"}`}.`,
+      sight: !g ? `${v.had ? "The last OVATION forecast is too old." : m.asked("aurora") ? "Asking NOAA for OVATION's forecast." : "NOAA's OVATION forecast does not answer."} The oval drawn is the typical one for ${isFinite(m.kp) ? "the Kp" : "an assumed Kp 2"} (Starkov 1994).`
+        : r.low === null ? (!r.top.p ? "OVATION gives no aurora where it is dark on this side." : r.top.p < A.AURORA_AT ? `OVATION gives at most ${r.top.p} % where it is dark on this side, too little for the line.`
+          : `OVATION gives ${r.top.p} % where it is dark on this side, but in too small an area for the line.`)
+        : `In sight of it, dark or in twilight: ${first.length ? `${first.join(", ")}${rest ? ` and ${rest} more of the page's towns` : ""}` : "none of the towns drawn"}.`,
+      power: power ? `OVATION puts ${whole(power.n)} GW into the northern aurora and ${whole(power.s)} GW into the southern at ${utc(power.tf)}.` : "",
+      green: g ? `Green: the chance of aurora overhead, NOAA SWPC's OVATION model, made from the wind measured at ${utc(g.obs)} for ${utc(g.at)}.` : "Green: that oval, brighter for a higher Kp. It is not a forecast.",
+    };
+  }
+  /** The CMEs on their way: [{ text, runs, link }], and a sentence about them. */
+  function cmePart(m) {
+    const list = m.cmes.slice(0, 5).map(x => ({
+      text: `The CME of ${day(x.cme.start)}, ${thousands(x.cme.analysis.speed)} km/s, ${x.glancing ? "may graze" : "may reach"} Earth ${day(x.arrival)} about ${utc(x.arrival)}, give or take ${x.band_h} hours`,
+      runs: x.runs > 1 ? `${x.runs} WSA–Enlil runs` : x.runs ? "a WSA–Enlil run" : "no WSA–Enlil run yet, timed by its speed and drag", link: x.cme.link || null }));
+    const read = isFinite(m.donkiRead) ? ` DONKI, read at ${when(m.donkiRead, m.t)}\u00a0UTC.` : "";
+    const note = list.length ? `Of the CMEs that came, two in three came within those hours. Many never arrive, glancing ones most of all.${read}` : m.donki === "ready" ? `No CME that DONKI has measured is due at Earth in the next five days.${read}`
+      : m.donki === "unreachable" ? "NASA's DONKI does not answer, so CMEs on their way are not known here." : "Asking NASA's DONKI for CMEs.";
+    return { list, note };
+  }
+  /** A day without a line. Only what somebody has answered for is said to be absent. */
+  function quietDay(m) {
+    const no = [m.kpKnown && "no geomagnetic storm", m.flaresKnown && "no flare", m.windKnown && "no marked change in the wind"].filter(Boolean);
+    if (!no.length) return m.asked("kp") ? "Asking NOAA for the last day." : "NOAA does not answer, so the last day is not known here.";
+    const list = no.length > 1 ? `${no.slice(0, -1).join(", ")} and ${no[no.length - 1]}` : no[0];
+    return `${upper(list)} in these 24 hours.${m.donki === "ready" ? ` DONKI lists no shock at L1 in them${m.cmes.length ? "" : " and no CME due at Earth"}.` : ""}`;
+  }
+  /** Where the last look falls in the list of the day. */
+  const lookedText = (looked, t) => `You looked at ${when(looked, t)}\u00a0UTC`;
+
+  // ───────────────────────── the strip of time ─────────────────────────
+  /** The heads of its three parts and the texts of its empty rows; each in full and, where there is no room for that, short. */
+  function strip(m) {
+    const by = m.cmes, since = m.l1 ? hm(m.l1.t) : "", still = !!m.comes && m.fresh("rtsw");   // still: none is at Earth, and what L1 measures now is on its way
+    return {
+      past: ["Last 24 hours"],
+      next: isFinite(m.lag) && (m.windOK || m.comes) ? [`On its way, ${Math.round(m.lag)} min from L1`, "On its way"] : ["Next hour"],
+      days: ["Next three days, NOAA's forecast", "Next three days"],
+      wind: m.rows.length && (m.windOK || !m.l1 || still) ? null : m.untimed === "speed" ? ["no wind speed from L1", "no speed"] : m.untimed === "none" ? ["wind from L1 not timed", "not timed"] : m.rows.length ? [`no wind since ${since} UTC`, "no wind"] : m.asked("rtsw") ? [""] : ["NOAA's L1 wind does not answer", "no wind"],
+      cmes: by.length ? [R.cmesText(by, m.t), `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ${R.days(by.map(x => x.arrival))}`, by.length > 1 ? `${by.length} CMEs` : "CME"]
+        : m.donki === "ready" ? ["no CME due at Earth, DONKI", "no CME due"] : m.donki === "unreachable" ? ["DONKI does not answer"] : [""],
+      end: ["forecast ends"],
+    };
+  }
+  /** The B_z that reaches Earth at a time: that of the last minute to have arrived by then, within ten minutes of it, or NaN. */
+  function bzAt(m, ms) {
+    let best = null;
+    for (const r of m.rows) if (isFinite(r.bz) && r.arr <= ms + R.HERE && ms - r.arr < 10 * MIN && (!best || r.arr > best.arr)) best = r;
+    return best ? best.bz : NaN;
+  }
+  /** One time of the strip: on the flag under the pointer, and in full words for a screen reader. kp as sentenceAt's. */
+  function stripAt(m, ms, kp, clock = () => "") {
+    const bz = bzAt(m, ms), forecast = kp && kp.what === "forecast", now = Math.abs(ms - m.t) < MIN;
+    const rest = [kp && `Kp ${kpLabel(kp.kp)}${forecast ? " forecast" : ""}`, isFinite(bz) && `Bz ${signed(bz)} nT`], join = (a) => a.filter(Boolean).join(" · ");
+    const flag = join([`${day(ms)} ${hm(ms)} UTC${clock(ms) ? ` (${clock(ms, true)} your time)` : ""}`, ...rest]), short = join([`${day(ms)} ${hm(ms)}`, ...rest]);
+    const words = kp ? kpWord(kp.kp).replace(/ \(G\d\)/, "") : "";
+    const spoken = [`${now ? "Now, " : ""}${day(ms)}, ${hm(ms)} UTC.`, kp ? `Kp ${kpLabel(kp.kp).replace("−", " minus").replace("+", " plus")}${forecast ? " in NOAA's forecast" : ""}, ${words}.` : "Kp is not known.",
+      isFinite(bz) ? `Bz ${minus(bz, 0).replace("−", "minus ")} nanotesla.` : ""].filter(Boolean).join(" ");
+    return { flag, short, spoken };
+  }
+
+  // ───────────────────────── the key of the globe ─────────────────────────
+  /** What the light on the globe is. oval: { kp, assumed } of the statistical oval where it stands in. */
+  const HOLLOW = "no picture";                                 // an open mark among the cameras', in the key
+  const keyText = (v, oval) => (v.forecast ? { chance: "chance of aurora overhead, ", time: `forecast for ${utc(v.forecast.at)}`, short: `green: chance of aurora, ${utc(v.forecast.at)}` }
+    : { oval: `typical oval for ${oval.assumed ? "an assumed " : ""}Kp ${kpLabel(oval.kp)}` });
+
+  /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
+  const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
+
+  const api = { RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, bzAt, keyText, FORECAST_OLD };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.NowWords = api;
+})(typeof window !== "undefined" ? window : globalThis);
