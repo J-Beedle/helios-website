@@ -9,13 +9,13 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Helios · The models">
   <meta property="og:description" content="The published models behind Helios's views, with live figures.">
-  <meta property="og:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg">
+  <meta property="og:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg?v=2">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Helios home page: Earth's magnetosphere with the bow shock, MMS, Cluster and THEMIS, under the title A virtual observatory for the Sun–Earth system">
   <meta property="og:url" content="https://j-beedle.github.io/helios-website/models.html">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg">
+  <meta name="twitter:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg?v=2">
   <!-- chrome:meta -->
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="assets/img/favicon-64.png">
@@ -25,7 +25,7 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
   <script src="js/fonts.js?v=1" data-href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" async></script>
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap"></noscript>
-  <link rel="stylesheet" href="css/site.css?v=101">  <!-- /chrome:meta -->
+  <link rel="stylesheet" href="css/site.css?v=102">  <!-- /chrome:meta -->
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -75,8 +75,9 @@
 
   <main id="main">
     <section class="panel subhero" id="top" aria-label="The models">
-      <div class="media"><canvas data-gfx="classic" id="fig-boundaries" role="img" aria-label="The magnetopause and bow shock for the solar wind set with the sliders"></canvas><canvas data-gfx="new" id="fig-boundaries2" role="img" aria-label="The magnetopause and bow shock for the solar wind set with the sliders, with the solar wind flowing around them and its field draped over the nose"></canvas>
-        <p class="caption" data-gfx="classic">Dashed: 2&nbsp;nPa and B<sub>z</sub> = 0, for comparison.</p><p class="caption" data-gfx="new">Dashed: 2&nbsp;nPa and B<sub>z</sub> = 0, for comparison. Streaks: the solar wind, taking the Rankine–Hugoniot jump at the shock. Gold: its field, carried with the flow.</p></div>
+      <div class="media"><canvas data-gfx="classic" id="fig-boundaries" role="img" aria-label="The magnetopause and bow shock for the solar wind set with the sliders"></canvas><canvas data-gfx="new" id="fig-boundaries2" role="img" aria-label="The magnetopause and bow shock for the solar wind set with the sliders, with the solar wind flowing around them, its field draped over the nose, and the dipole's field lines inside"></canvas></div>
+      <p class="caption" data-gfx="classic">Dashed: 2&nbsp;nPa and B<sub>z</sub> = 0, for comparison.</p>
+      <p class="caption" data-gfx="new">Dotted: 2&nbsp;nPa and B<sub>z</sub> = 0, for comparison. Streaks: the solar wind, taking the Rankine–Hugoniot jump at the shock. Gold: its field, carried with the flow. Pale blue: the dipole's field lines, closed in by the magnetopause.</p>
       <div class="copy">
         <h1 class="reveal d1">The physics</h1>
         <p class="lede reveal d2">Helios draws the magnetosphere from published models, written from studies and checked against reference code. Below, move the sliders to change the solar wind: the magnetopause and bow shock respond as Shue et al. (1998) and Jelínek et al. (2012) predict.</p>
@@ -94,13 +95,14 @@
         <div class="copy">
           <span class="eyebrow reveal">Boundaries</span>
           <h2 class="reveal d1">Magnetopause, magnetotail and bow shock</h2>
-          <p class="reveal d2">The magnetopause in Helios's views is Lin et al. (2010), a three-dimensional surface that leans with the dipole tilt and dips in at the cusps. Shue et al. (1998) gives the stand-off distance in the readouts. Down the tail, the magnetosphere's surface flares as described by Petrinec &amp; Russell (1996).</p>
+          <p class="reveal d2">The magnetopause in Helios's views is Lin et al. (2010), a three-dimensional surface that leans with the dipole tilt and dips in at the cusps. Shue et al. (1998) gives the stand-off distance in the readouts. Region names, footpoints and dotted field lines go by Shue's surface too. Down the tail, the magnetosphere's surface flares as described by Petrinec &amp; Russell (1996).</p>
           <p class="reveal d2">The bow shock is Jelínek et al. (2012), widening into a Mach cone far downstream. Every boundary follows the solar wind of the moment and turns with the aberration from Earth's orbital motion.</p>
           <p class="cite reveal d2">Lin et al. 2010, <a href="https://doi.org/10.1029/2009JA014235">doi:10.1029/2009JA014235</a> · Shue et al. 1998, <a href="https://doi.org/10.1029/98JA01103">doi:10.1029/98JA01103</a> · Petrinec &amp; Russell 1996, <a href="https://doi.org/10.1029/95JA02834">doi:10.1029/95JA02834</a> · Jelínek et al. 2012, <a href="https://doi.org/10.1029/2011JA017252">doi:10.1029/2011JA017252</a></p>
         </div>
         <figure class="figure reveal d1">
-          <div class="frame"><img src="assets/img/magnetosphere-3d.jpg" alt="A tilted 3-D view of the magnetopause and bow shock, with the orbits of MMS, Cluster, THEMIS and the Van Allen Probes" width="1600" height="1221" loading="lazy"></div>
-          <figcaption>The magnetopause (gold, with its faint wireframe) and bow shock (dashed) in 3-D, at 13:07 UT on 16 October 2015 for that minute's solar wind, the Sun to the left.<span class="credit">Helios's magnetosphere view · HSO demo</span></figcaption>
+          <div class="frame" data-gfx="new"><picture><source media="(max-width: 700px)" srcset="assets/img/magnetosphere-3d-phone.jpg" width="1100" height="1175"><img src="assets/img/magnetosphere-3d-live.jpg" alt="A tilted 3-D view of the magnetopause and bow shock, with the orbits of MMS, Cluster, THEMIS and the Van Allen Probes" width="1600" height="1221" loading="lazy"></picture></div>
+          <div class="frame" data-gfx="classic"><img src="assets/img/magnetosphere-3d.jpg" alt="A tilted 3-D view of the magnetopause and bow shock, with the orbits of MMS, Cluster, THEMIS and the Van Allen Probes" width="1600" height="1221" loading="lazy"></div>
+          <figcaption>The magnetopause (gold, with its faint wireframe) and bow shock (dashed) in 3-D, at 13:07 UT on 16 October 2015 for that minute's solar wind, the Sun to the left.<span class="credit">Helios's magnetosphere view · Helios Live</span></figcaption>
         </figure>
       </div>
     </section>
@@ -122,7 +124,7 @@
         <figure class="figure reveal d1">
           <div class="frame wide"><canvas data-gfx="classic" id="fig-t89" role="img" aria-label="IGRF plus T89 field lines in the noon–midnight plane"></canvas><canvas data-gfx="new" id="fig-t89b" role="img" aria-label="IGRF plus T89 field lines in the noon–midnight plane, moving as Kp changes, beside the dipole's lines from the same footpoints"></canvas></div>
           <figcaption data-gfx="classic">IGRF + T89 in the noon–midnight plane at zero dipole tilt. Pale blue lines are closed; violet lines are open.<span class="credit">Traced by Helios</span></figcaption>
-          <figcaption data-gfx="new">IGRF + T89 in the noon–midnight plane at zero dipole tilt. Pale blue lines are closed; violet lines are open (they pass 60&nbsp;R<sub>E</sub>). Dotted: a dipole's line from the same footpoint. The gold mark follows the last closed line drawn on the night side.<span class="credit">Traced by Helios</span></figcaption>
+          <figcaption data-gfx="new">IGRF + T89 in the noon–midnight plane at zero dipole tilt. Pale blue lines are closed; violet lines are open (they pass 60&nbsp;R<sub>E</sub>). Dotted: a dipole's line from the same footpoint. T89 is used with the coefficients of the 1989 paper. The gold mark shows how far the 67° line reaches down the tail.<span class="credit">Traced by Helios</span></figcaption>
         </figure>
       </div>
     </section>
@@ -147,7 +149,7 @@
         <figure class="figure reveal d1">
           <div class="frame wide"><canvas data-gfx="classic" id="fig-belts" role="img" aria-label="A cut through the radiation belts in a magnetic meridian"></canvas><canvas data-gfx="new" id="fig-belts2" role="img" aria-label="A cut through the radiation belts in a magnetic meridian, with the orbits that cross them and trapped particles bouncing along the field"></canvas><p class="readout" id="belts-readout"></p></div>
           <figcaption data-gfx="classic">Integral flux through a magnetic meridian. The thin lines are dipole field lines at L = 2, 4 and 6.<span class="credit">Computed by Helios's AE-8/AP-8 code</span></figcaption>
-          <figcaption data-gfx="new">Integral flux through a magnetic meridian, with the orbits of the Space Station, GPS and geosynchronous satellites to scale. The thin lines are dipole field lines at L = 2, 4 and 6. The moving points are trapped particles bouncing between their mirror points, more of them where the flux is higher and slowed many times over: a 1&nbsp;MeV electron at L&nbsp;=&nbsp;4 bounces about three times a second.<span class="credit">Flux computed by Helios's AE-8/AP-8 code</span></figcaption>
+          <figcaption data-gfx="new">Integral flux through a magnetic meridian, with the orbits of the Space Station, GPS and geosynchronous satellites to scale. The thin lines are dipole field lines at L = 2, 4 and 6; the map ends at L = 8. The moving points are trapped particles bouncing between their mirror points, more of them where the flux is higher and slowed many times over: a 1&nbsp;MeV electron at L&nbsp;=&nbsp;4 bounces about three times a second.<span class="credit">Flux computed by Helios's AE-8/AP-8 code</span></figcaption>
         </figure>
       </div>
     </section>
@@ -167,7 +169,7 @@
         <figure class="figure reveal d1">
           <div class="frame square"><canvas data-gfx="classic" id="fig-oval" role="img" aria-label="The northern auroral oval"></canvas><canvas data-gfx="new" id="fig-oval2" role="img" aria-label="The northern auroral oval over the turning Earth, seen from above the geomagnetic pole"></canvas><p class="readout" id="oval-readout"></p></div>
           <figcaption data-gfx="classic">The northern oval seen from above, noon at the top: the discrete oval in green, the diffuse aurora beyond it. AL comes from Kp by Starkov's own relation.<span class="credit">Starkov (1994) with Sigernes et al. (2011)'s coefficients, ported from Helios</span></figcaption>
-          <figcaption data-gfx="new">The northern oval from above the geomagnetic pole, the Sun at the top, on an equinox day: the discrete oval in green, the diffuse aurora beyond it. The oval stays fixed to the Sun while the Earth turns under it once in forty seconds; a place is ringed while it is under the oval. Places are put in magnetic coordinates with a centered dipole (pole at 80.8°&nbsp;N, 72.7°&nbsp;W), a few degrees from the corrected coordinates Starkov's model is defined in. AL comes from Kp by Starkov's own relation.<span class="credit">Starkov (1994) with Sigernes et al. (2011)'s coefficients, ported from Helios · Earth: NASA Blue Marble</span></figcaption>
+          <figcaption data-gfx="new">The northern oval from above the geomagnetic pole, the Sun at the top, on an equinox day: the discrete oval in green, the diffuse aurora beyond it out to the dotted line. The edges are the model's; the glow between them is an illustration. The oval stays fixed to the Sun while the Earth turns under it once in forty seconds; a place is ringed while it is under the oval. Places are put in magnetic coordinates with a centered dipole (pole at 80.8°&nbsp;N, 72.7°&nbsp;W), a few degrees from the corrected coordinates Starkov's model is defined in. AL comes from Kp by Starkov's own relation.<span class="credit">Starkov (1994) with Sigernes et al. (2011)'s coefficients, ported from Helios · Earth: NASA Blue Marble and Black Marble</span></figcaption>
         </figure>
       </div>
     </section>
@@ -230,12 +232,12 @@
     <div class="credits">
       <div>
         <h4>Data</h4>
-        <p><a href="https://lasp.colorado.edu/mms/sdc/public/">MMS Science Data Center</a> (LASP) · <a href="https://cdaweb.gsfc.nasa.gov/">CDAWeb</a> and <a href="https://sscweb.gsfc.nasa.gov/">SSCWeb</a> (NASA SPDF) · <a href="https://www.swpc.noaa.gov/">NOAA SWPC</a> and <a href="https://www.ncei.noaa.gov/">NCEI</a> · <a href="https://www.cosmos.esa.int/web/csa">ESA Cluster Science Archive</a> · <a href="https://ssd.jpl.nasa.gov/horizons/">JPL Horizons</a> · <a href="https://amda.irap.omp.eu/">AMDA</a> (CDPP) · <a href="https://helioviewer.org/">Helioviewer</a> · <a href="https://themis.ssl.berkeley.edu/">UC Berkeley</a> · <a href="https://data.phys.ucalgary.ca/">University of Calgary</a> · <a href="https://space.physics.uiowa.edu/">University of Iowa</a> · <a href="https://wdc.kugi.kyoto-u.ac.jp/">WDC for Geomagnetism, Kyoto</a></p>
+        <p><a href="https://lasp.colorado.edu/mms/sdc/public/">MMS Science Data Center</a> (LASP) · <a href="https://cdaweb.gsfc.nasa.gov/">CDAWeb</a> and <a href="https://sscweb.gsfc.nasa.gov/">SSCWeb</a> (NASA SPDF) · <a href="https://www.swpc.noaa.gov/">NOAA SWPC</a> and <a href="https://www.ncei.noaa.gov/">NCEI</a> · <a href="https://www.cosmos.esa.int/web/csa">ESA Cluster Science Archive</a> · <a href="https://ssd.jpl.nasa.gov/horizons/">JPL Horizons</a> · <a href="https://amda.irap.omp.eu/">AMDA</a> (CDPP) · <a href="https://helioviewer.org/">Helioviewer</a> · <a href="https://themis.ssl.berkeley.edu/">UC Berkeley</a> · <a href="https://data.phys.ucalgary.ca/">University of Calgary</a> · <a href="https://space.physics.uiowa.edu/">University of Iowa</a> · <a href="https://wdc.kugi.kyoto-u.ac.jp/">WDC for Geomagnetism, Kyoto</a> · <a href="https://intermagnet.org/">INTERMAGNET</a> · <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a></p>
         <p>Available products and dates vary by mission. <a href="app.html">Helios Live</a> names its sources under About the data.</p>
       </div>
       <div>
         <h4>Methods and imagery</h4>
-        <p>Analysis methods are adapted from <a href="https://github.com/spedas/pyspedas">PySPEDAS</a> and SPEDAS using Claude Code. The <a href="models.html">Models page</a> names the models and their papers. Earth imagery from NASA's Blue Marble. Artemis II photographs from the NASA Image and Video Library.</p>
+        <p>Analysis methods are adapted from <a href="https://github.com/spedas/pyspedas">PySPEDAS</a> and SPEDAS using Claude Code. The <a href="models.html">Models page</a> names the models and their papers. Earth imagery from NASA's Blue Marble and Black Marble. Artemis II photographs from the NASA Image and Video Library.</p>
       </div>
       <div>
         <h4>About</h4>
@@ -246,7 +248,7 @@
     <p class="fine">© 2026 Helios · Helios 1.0 public beta for macOS</p>
   </footer>  <!-- /chrome:foot -->
 
-  <script src="js/site.js?v=39"></script>
-  <script src="js/gfx/switch.js?v=45" data-new="js/figkit.js js/gfx/core.js js/gfx/meridian.js js/gfx/models.js" data-classic="js/figkit.js js/models.js"></script>
+  <script src="js/site.js?v=47"></script>
+  <script src="js/gfx/switch.js?v=81" data-new="js/figkit.js js/gfx/core.js js/gfx/bodies.js js/gfx/models.js" data-classic="js/figkit.js js/models.js"></script>
 </body>
 </html>

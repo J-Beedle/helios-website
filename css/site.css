@@ -46,6 +46,7 @@ sub, sup { font-size: 0.72em; line-height: 0; }
 
 .skip { position: absolute; left: var(--gutter); top: -60px; z-index: 50; background: var(--ink); color: var(--bg); padding: 10px 16px; text-decoration: none; }
 .skip:focus { top: 12px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* read out, not shown */
 
 /* ── type ── */
 h1, h2 {
@@ -59,6 +60,8 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
   display: block; margin: 0 0 18px; color: var(--ink-3);
   font: 500 12px/1.3 var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
 }
+.panel:has(> .media) > .copy > .eyebrow { color: rgba(244, 245, 247, 0.68); }   /* over a picture: lighter, so it reads on the brightest part behind it */
+p, li, figcaption { text-wrap: pretty; }           /* no last line of one short word */
 .lede { margin: 22px 0 0; color: var(--ink-2); font-size: clamp(17px, 1.3vw, 19px); line-height: 1.6; max-width: var(--measure); }
 .copy p { margin: 20px 0 0; color: var(--ink-2); max-width: var(--measure); }
 .copy p + p { margin-top: 14px; }
@@ -124,6 +127,7 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
 }
 .media { position: absolute; inset: 0; z-index: -2; background: var(--bg); }
 .media > video, .media > img, .media > canvas { width: 100%; height: 100%; object-fit: cover; }
+.media > canvas[data-draw="gpu"] { position: absolute; inset: 0; }   /* where js/gfx/space.js puts it: in its place from the start, nothing moves */
 .panel::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: linear-gradient(90deg, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.42) 36%, rgba(0, 0, 0, 0) 64%),
@@ -137,9 +141,9 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
 .panel.plain::before { display: none; }
 .panel.top { align-items: flex-start; }
 .copy { max-width: 540px; }
-.media .caption {
-  position: absolute; right: var(--gutter); bottom: 22px; z-index: 2; max-width: 440px; margin: 0; text-align: right;
-  color: var(--ink-3); font-size: 12px; line-height: 1.5;
+.panel > .caption {                               /* over the shade, so that it can be read */
+  position: absolute; right: var(--gutter); bottom: 22px; max-width: 440px; margin: 0; text-align: right;
+  color: rgba(244, 245, 247, 0.62); font-size: 12px; line-height: 1.5;
 }
 
 /* ── actions: one outlined button (SpaceX), and text links with a ringed arrow (NASA) ── */
@@ -175,12 +179,17 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
   color: var(--ink-2); font-size: 14px; line-height: 1.6; max-width: var(--measure);
 }
 
+.note p + p { margin-top: 0; padding-top: 0; }                   /* one panel, in short paragraphs */
+
 /* things fade into place as they come into view */
 .reveal { opacity: 0; transform: translateY(12px); transition: opacity 0.8s ease, transform 0.8s cubic-bezier(0.2, 0.7, 0.1, 1); }
 .reveal.in { opacity: 1; transform: none; }
 .reveal.d1 { transition-delay: 0.08s; }
 .reveal.d2 { transition-delay: 0.16s; }
+.reveal.now { transition: none; }                 /* above the screen, or where a link leads: there at once */
 @media (prefers-reduced-motion: reduce) { .reveal { transform: none; transition: opacity 0.3s ease; } }
+@media (scripting: none) { .reveal { opacity: 1; transform: none; } }
+@media print { .reveal { opacity: 1; transform: none; } }
 
 /* ── the home page ── */
 .hero::before {
@@ -204,7 +213,11 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
   .fleet .media { background: #000; }
   .fleet .media img { position: absolute; left: -4%; top: -6vh; width: auto; height: 96vh; max-width: none; object-fit: contain; transform-origin: 37% 56%;
     -webkit-mask-image: radial-gradient(118% 92% at 34% 46%, #000 55%, transparent 80%); mask-image: radial-gradient(118% 92% at 34% 46%, #000 55%, transparent 80%); }
+  .fleet .media { --to: calc(100% - var(--gutter) - 500px);   /* the orbits fade out as the words begin, so no orbit or label runs through them */
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--to) - 150px), rgba(0, 0, 0, var(--behind, 0.16)) var(--to)); mask-image: linear-gradient(90deg, #000 calc(var(--to) - 150px), rgba(0, 0, 0, var(--behind, 0.16)) var(--to)); }
 }
+.fleet .media:has(> canvas) { --behind: 0.7; }   /* the drawn figure steps back behind each line of words by itself (js/gfx/fleet.js): its field and orbits go on under them */
+@media (min-width: 901px) and (min-height: 501px) { .fleet .copy { max-width: 556px; } }   /* a line fewer: the last one is not two words alone */
 /* the fleet's data panels, in a row under the words that scrolls when it runs out of room */
 .fleet { flex-direction: column; align-items: flex-end; justify-content: flex-end; }
 #fleet::before {                                 /* darker under the data panels, so the picture's labels stay behind them */
@@ -231,8 +244,9 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
 
 /* ── built for the Mac ── */
 .desk { background: radial-gradient(60% 70% at 72% 45%, #0c1426 0%, #04060b 68%, #000 100%); }
-.features { list-style: none; margin: 32px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; border-top: 1px solid var(--line); }
+.features { list-style: none; margin: 32px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
 .features li { padding: 18px 0 20px; border-bottom: 1px solid var(--line); }
+.features li:nth-child(odd) { padding-right: 32px; }
 .features h3 { margin: 0 0 6px; font-size: 15px; line-height: 1.35; }
 .features p { margin: 0; color: var(--ink-3); font-size: 14px; line-height: 1.55; }
 
@@ -269,28 +283,26 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
 .actions .soon { color: var(--ink-3); font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
 .btn[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
 .analysis .wrap { width: 100%; display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: clamp(32px, 5vw, 80px); align-items: center; }
-.shots { position: relative; aspect-ratio: 1.36; }
-.shot { position: absolute; margin: 0; border-radius: 10px; overflow: hidden; background: #111; box-shadow: 0 30px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.12); }
-.shot img { width: 100%; height: auto; }
+.shots { position: relative; aspect-ratio: 1.3; }
+.shot { position: absolute; margin: 0; }
+.shot img { width: 100%; height: auto; border-radius: 10px; background: #111; box-shadow: 0 30px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.12); }
 .shot.back { right: 0; top: 0; width: 88%; }
 .shot.front { left: 0; bottom: 0; width: 42%; }
-.shot figcaption {
-  position: absolute; left: 12px; bottom: 12px; padding: 5px 8px; background: rgba(0, 0, 0, 0.72); border-radius: 3px;
-  font: 500 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2);
-}
-.shot.back figcaption { left: auto; right: 12px; }
+.shot figcaption { margin-top: 11px; color: var(--ink-3); font: 500 11px/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.shot.back figcaption { text-align: right; }
 
 .numbers { padding: clamp(80px, 13vh, 140px) var(--gutter); border-top: 1px solid var(--line); background: var(--bg-2); }
-.numbers > .eyebrow { display: block; max-width: 1280px; margin: 0 auto 28px; }
-.numbers ul { list-style: none; margin: 0 auto; padding: 0; max-width: 1280px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px; }
+.numbers > .eyebrow { max-width: 1320px; margin: 0 auto 28px; }
+.numbers ul { list-style: none; margin: 0 auto; padding: 0; max-width: 1320px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px; }
 .numbers li { border-top: 1px solid var(--line-2); padding-top: 22px; }
 .numbers strong { display: block; font: 600 clamp(48px, 5.4vw, 84px)/1 var(--display); letter-spacing: -0.005em; }
-.numbers span { display: block; margin-top: 14px; color: var(--ink-2); font-size: 15px; line-height: 1.45; max-width: 15em; }
-.numbers small { display: block; max-width: 1280px; margin: 44px auto 0; color: var(--ink-3); font-size: 12.5px; line-height: 1.6; }
+.numbers li span { display: block; margin-top: 14px; color: var(--ink-2); font-size: 15px; line-height: 1.45; max-width: 15em; }
+.numbers small { display: block; max-width: 1320px; margin: 44px auto 0; color: var(--ink-3); font-size: 12.5px; line-height: 1.6; }
 
 .section-head { max-width: 1320px; margin: 0 auto; }
 .section-head.row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 40px; }
 .section-head p { color: var(--ink-2); max-width: var(--measure); margin: 18px 0 0; }
+.section-head p.cite { color: var(--ink-3); }
 .more { padding: clamp(90px, 14vh, 150px) var(--gutter); border-top: 1px solid var(--line); }
 .tiles { max-width: 1320px; margin: 44px auto 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; list-style: none; padding: 0; }
 .tile { position: relative; display: block; aspect-ratio: 4 / 5; overflow: hidden; text-decoration: none; color: var(--ink); background: var(--panel); isolation: isolate; border-radius: 4px; }
@@ -308,6 +320,10 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
 .tiles .feature img { left: 36%; width: 64%; object-position: 0 0; }
 .tiles .feature .tile::after { background: linear-gradient(90deg, #000 0%, #000 36%, rgba(0, 0, 0, 0.45) 41%, rgba(0, 0, 0, 0) 52%); }
 .tiles .feature .tile-body { top: 50%; bottom: auto; right: auto; max-width: min(420px, 31%); transform: translateY(-50%); }
+@media (min-width: 1101px) and (max-width: 1300px) {   /* the words set the height where they need more than the picture's shape gives */
+  .tiles .feature .tile { display: grid; align-items: center; overflow: clip; }
+  .tiles .feature .tile-body { position: relative; top: auto; left: auto; padding: 24px 0 24px 26px; max-width: 34%; transform: none; }
+}
 .tile.live .link::after { content: ""; position: absolute; inset: -100vh -100vw; }
 .tile.live { cursor: pointer; }
 .tile.live .tile-body { z-index: 1; }
@@ -335,12 +351,67 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
 .subhero { min-height: 90vh; min-height: 90svh; }
 .subhero h1 { max-width: 12em; }
 .subhero.top { padding-bottom: 88px; }
+/* Worlds, under the Mars picture: the planets on a scale of their distance from the Sun. --at is the place on the scale
+   in percent, on a logarithmic scale from 0.3 to 200 AU (tools/planets_check.js works each one out again from data-au).
+   A name leads to its view; the names without a view are gray. */
+.planets { padding: 46px var(--gutter) 34px; border-top: 1px solid var(--line); }
+.planets .wrap { max-width: 1320px; margin: 0 auto; }
+.orbits { position: relative; height: 108px; margin: 0; padding: 0; list-style: none; }
+.orbits li { position: absolute; left: calc(var(--at) * 1%); top: 0; bottom: 0; width: 0; color: var(--ink-3); }
+.orbits li > * { position: absolute; left: 0; top: 0; bottom: 0; display: grid; grid-template-rows: 28px 58px 1fr; justify-items: center; transform: translateX(-50%); color: inherit; text-decoration: none; white-space: nowrap; }
+.orbits li > * { pointer-events: none; }        /* the boxes overlap where the planets are close: only the name and the globe take a click */
+.orbits a b, .orbits a > .globe, .orbits a > .edge { pointer-events: auto; }
+.orbits b { font: 500 14.5px/22px var(--text); letter-spacing: -0.003em; }
+.orbits a b { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--line-2); text-underline-offset: 5px; }
+.orbits a:hover b, .orbits a:focus-visible b { text-decoration-color: var(--ink); }
+.orbits li > ::after { content: ""; grid-area: 2 / 1 / -1 / 2; align-self: end; width: 1px; height: calc(100% - 29px - var(--r, 3px)); background: var(--line-2); transition: background 0.2s; }
+.orbits a:hover::after, .orbits a:focus-visible::after { background: var(--ink-2); }
+.orbits li > :has(> .globe) { min-width: 46px; }
+.globe, .orbits .dot, .orbits .edge { grid-area: 2 / 1; align-self: center; z-index: 1; }
+.globe { position: relative; width: calc(2 * var(--r)); height: calc(2 * var(--r)); background: url("../assets/img/planets-strip.webp") calc(var(--k) * 20%) 0 / 600% 100% no-repeat; }
+.globe .globe { position: absolute; left: calc(100% + 5px); top: -6px; }
+.orbits .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
+.orbits .edge { justify-self: center; width: 14px; height: 48px; margin-left: -14px; border-right: 1.5px solid #7fb8ff; border-radius: 50%; }   /* the heliopause, in the color its view gives it */
+.au { position: relative; height: 36px; border-top: 1px solid var(--line-2); color: var(--ink-3); font: 500 12px/1 var(--mono); }
+.au i { position: absolute; left: calc(var(--at) * 1%); top: 0; padding-top: 17px; font-style: normal; transform: translateX(-50%); white-space: nowrap; }
+.au i::before { content: ""; position: absolute; left: calc(50% - 0.5px); top: 0; width: 1px; height: 5px; background: var(--line-2); }
+.au i.m::before { height: 8px; }
+.au i.l::before { height: 12px; }
+.au i:first-child { transform: none; }
+.au i:first-child::before { left: 0; }
+.au span { position: absolute; right: 0; top: 17px; }
+.planets .note-s { margin: 8px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+@media (max-width: 1420px) {                    /* the Moon's name a line above Venus's and Mars's, the unit under the numbers */
+  .orbits { height: 128px; }
+  .orbits li > * { grid-template-rows: 48px 58px 1fr; align-items: end; }
+  .orbits b { margin-bottom: 6px; }
+  .orbits .moon b { margin-bottom: 27px; }
+  .orbits .globe, .orbits .dot, .orbits .edge { align-self: center; }
+  .au span { top: 43px; }
+}
+@media (max-width: 960px) { .orbits li[data-au="30.07"] b { margin-bottom: 27px; } }   /* Neptune's name a line above Uranus's */
+@media (max-width: 700px) {                     /* a phone: the names on flags over the scale, in rows, so that each has its room */
+  .planets { padding: 40px var(--gutter) 34px; }
+  .orbits { height: 252px; }
+  .orbits li > * { top: calc(var(--lv) * 40px); display: block; min-width: 0 !important; padding-left: 9px; transform: none; }
+  .orbits b, .orbits li[data-au] b { display: block; margin: 0; line-height: 40px; }
+  .orbits li > ::after { position: absolute; left: 0; top: 20px; bottom: 0; height: auto; align-self: stretch; }
+  .orbits .last > * { left: auto; right: -1px; padding: 0 10px 0 0; }
+  .orbits .last > ::after { left: auto; right: 0; }
+  .orbits .globe, .orbits .dot, .orbits .edge { position: absolute; left: 0; bottom: 20px; transform: translate(-50%, 50%); }
+  .orbits .globe { width: var(--r); height: var(--r); }
+  .orbits .globe .globe { left: calc(100% + 3px); top: -3px; bottom: auto; width: 4px; height: 4px; transform: none; }
+  .au { height: 64px; }
+  .au span { right: auto; left: 0; top: 43px; }
+  .orbits .edge { left: auto; right: 0; width: 10px; height: 34px; margin: 0; transform: translate(0, 50%); }
+}
 /* Other Worlds: the Mars picture is framed to the right of the text (assets/img/mars-view-hero.jpg); on a narrow
    screen it is moved so Mars stays in view above the text */
 @media (max-width: 700px) { .media img.mars-hero { object-position: 64% 40%; } }
 .split { padding: clamp(84px, 13vh, 140px) var(--gutter); border-top: 1px solid var(--line); }
 .split > .wrap { max-width: 1320px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr); gap: clamp(36px, 5.5vw, 96px); align-items: center; }
 .split.flip > .wrap > .copy { order: 2; }
+@media (min-width: 1101px) { .split.flip:not(:has(.frame.square)) > .wrap { grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr); } }
 .tags { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 18px; }
 .tags .eyebrow { margin: 0; }
 .status { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3); font: 500 12px/1.3 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
@@ -364,7 +435,10 @@ h3 { margin: 0; font: 600 19px/1.3 var(--text); letter-spacing: -0.01em; }
 .readout b { color: var(--ink); font-weight: 500; }
 
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; margin-top: 28px; }
-.seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 3px; overflow: hidden; }
+.seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 3px; }
+.seg button:first-child { border-radius: 2px 0 0 2px; }
+.seg button:last-child { border-radius: 0 2px 2px 0; }
+.seg button:focus-visible { position: relative; z-index: 1; }
 .seg button {
   min-width: 42px; height: 36px; padding: 0 12px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer;
   font: 500 12px/1 var(--mono); letter-spacing: 0.04em;
@@ -394,8 +468,10 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 0.5s ease, transform 0.5s ease;
 }
 .photo-card.on { opacity: 1; transform: none; pointer-events: auto; }
+.photo-card:not(.on) .credit { visibility: hidden; }   /* no stop for the Tab key while the card is away */
 .photo-card img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
 .photo-card figcaption { padding: 10px 14px 12px; }
+@media (min-width: 701px) { .photo-card figcaption { min-height: 146px; } }   /* the longest caption's height, so the page keeps still as the photographs change */
 .photo-card .when { display: block; color: var(--ink); font: 500 11px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
 .photo-card .cap { display: block; margin-top: 4px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
 .photo-card .credit { display: inline-block; margin-top: 6px; color: var(--ink-3); font: 500 11px/1.4 var(--mono); letter-spacing: 0.04em; text-decoration: none; }
@@ -465,9 +541,13 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   .panel.right { justify-content: flex-start; }
   #observatory .media, #aurora .media { left: 0; right: 0; }
   #observatory::before, #fleet::before { background: linear-gradient(0deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.74) 62%, rgba(0, 0, 0, 0.4) 100%); }
+  [data-gfx-mode="new"] #observatory::before { background: linear-gradient(0deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.74) 60%, rgba(0, 0, 0, 0.12) 78%, rgba(0, 0, 0, 0) 100%); }   /* the pull-back's globe stands above the words */
   .hero { flex-direction: column; align-items: flex-start; justify-content: flex-end; }
   .hero-note { position: static; width: auto; align-items: flex-start; margin-top: 14px; }
-  .media .caption { position: static; text-align: left; }
+  .subhero:has(> .caption) { flex-direction: column; align-items: flex-start; justify-content: flex-end; }
+  .panel > .caption { position: static; margin-top: 26px; text-align: left; }
+  #top:has(> .caption[data-gfx]) { padding-bottom: 30px; }
+  #top > .caption { order: 2; }   /* under the sliders, not between the picture and the title */
   .videos { grid-template-columns: 1fr; }
   .timeline li { grid-template-columns: 1fr; gap: 2px; }
   .player-bar { bottom: 14px; flex-wrap: wrap; gap: 10px 12px; }
@@ -477,11 +557,12 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   .player-bar .sep { display: none; }
   .player-bar label > span > span, .player-bar output > span { display: block; }
   .player-bar output { text-align: right; }
-  .photo-card { position: absolute; left: var(--gutter); right: var(--gutter); bottom: 92px; width: auto; margin: 0; display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; }
+  .photo-card { position: absolute; left: var(--gutter); right: var(--gutter); bottom: 114px; width: auto; margin: 0; display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; }
   .photo-card img { width: 116px; height: 87px; }
   .photo-card figcaption { padding: 8px 12px; }
   .photo-card .cap { display: none; }
   .features { grid-template-columns: 1fr; }
+  .features li:nth-child(odd) { padding-right: 0; }
   .devline .axis { display: none; }
   .months { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 30px; }
   .beta-wrap { grid-template-columns: 1fr; }
@@ -576,7 +657,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .hso-chips { display: grid; justify-items: end; gap: 6px; }
 .hso-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; pointer-events: auto; }
 .hso-row button { padding: 4px 9px; border: 0; border-radius: 999px; background: rgba(240, 240, 250, 0.09); color: #cdcdd5; font: 600 11px/1.15 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
-.hso-row button:hover:not(:disabled) { background: rgba(240, 240, 250, 0.16); color: #f2f2fa; }
+@media (hover: hover) { .hso-row button:hover:not(:disabled, [aria-pressed="true"], .on) { background: rgba(240, 240, 250, 0.16); color: #f2f2fa; } }
 .hso-row button[aria-pressed="true"] { background: #f0f0fa; color: #0b0b0e; }
 .hso-row.rungs button.on { background: #ffc44d; color: #16161a; cursor: default; }
 .hso-row button:disabled { background: rgba(240, 240, 250, 0.05); color: rgba(205, 205, 213, 0.45); cursor: default; }
@@ -691,6 +772,8 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .tl-z { background: #28c840; }
 .fw-pick, .fw-range { position: relative; }
 .fw-range { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.fw-pick { min-width: 0; } .fw-pick .pick { max-width: 100%; } .fw-pick .pick > :not(span) { flex: none; } .fw-pick .pick > span { min-width: 0; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; }   /* a long name gives way, not the range at the bar's other end */
+.fw-bar > :is(.tl, .fw-ic, .fw-range, .fw-pin) { flex: none; }
 .fw-reset { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: #f7c55c; cursor: pointer; }
 .fw-reset[hidden] { display: none; }
 .fw-reset:hover { color: #ffd98a; }
@@ -1054,8 +1137,8 @@ p.tk-sup { margin: 0; }
 .hso-zoom button { width: 30px; height: 30px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; background: rgba(11, 11, 14, 0.82); color: #e9ebf0; font: 600 16px/1 ui-monospace, Menlo, monospace; cursor: pointer; }
 .hso-zoom button:hover { border-color: rgba(255, 255, 255, 0.4); }
 
-/* live: one window in a tab of its own (?solo=…) */
-body.solo-win > *:not(#solo-win) { display: none !important; }
+/* live: one window in a tab of its own (?solo=…): the page's own parts are away, the window and the editor it opens beside itself are not */
+body.solo-win > *:not(#solo-win):not(.sp-ed) { display: none !important; }
 #solo-win.fw { position: fixed; inset: 0; border-radius: 0; box-shadow: none; }
 #solo-win .fw-bar { cursor: default; }
 #solo-win .fw-grip { display: none; }
@@ -1106,6 +1189,14 @@ body.solo-hso #stage { position: fixed; inset: 0; height: auto; min-height: 0; m
 .fw-banner { flex: none; margin: 0; padding: 6px 12px; background: #2b2d32; color: #e3e3eb; border-left: 3px solid #ffc44d; font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; text-align: left; border-top: 1px solid rgba(255, 255, 255, 0.06); }   /* a caution, as the tools sidebar's (.tk-caution): light text by an amber bar, not gold text */
 .fw-banner { display: flex; align-items: flex-start; gap: 10px; }
 .fw-banner[hidden] { display: none; }
+.fw-banner.plain { border-left-color: rgba(255, 255, 255, 0.16); color: #c9c9d2; }   /* which data these are, and no caution */
+.fw-again { flex: none; margin: -2px 0; padding: 2px 10px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 5px; background: rgba(255, 255, 255, 0.08); color: #e3e3eb; font: 500 11.5px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+.fw-again[hidden] { display: none; }
+.fw-again:hover { background: rgba(255, 255, 255, 0.14); }
+.fw-again:focus-visible { outline: 2px solid #8fd3ff; outline-offset: 1px; }
+.panel-loading .fw-again { margin: 12px 0 0; padding: 4px 13px; border-color: rgba(0, 0, 0, 0.22); background: #fff; color: #1d1d22; }
+.panel-loading .fw-again:hover { background: rgba(0, 0, 0, 0.05); }
+.panel-loading .fw-again:focus-visible { outline-color: #1f6fd8; }
 .fw-bt { flex: 1; margin: 0; }
 .fw-bx { flex: none; width: 20px; height: 20px; margin: -1px -4px 0 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #aeaeb6; font: 400 17px/20px -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
 .fw-bx:hover { background: rgba(255, 255, 255, 0.1); color: #f2f2fa; }
@@ -1124,23 +1215,47 @@ body.solo-hso #stage { position: fixed; inset: 0; height: auto; min-height: 0; m
 .fw-info-card .fi-l { padding-left: 9px; text-indent: -9px; }
 .fw-info-card .fi-l::before { content: "• "; color: rgba(29, 29, 34, 0.5); }
 .fw-info-card .fi-h { color: rgba(29, 29, 34, 0.62); }
-.fw-info-card .fi-go { margin: 3px 0 5px; padding: 5px 10px; border: 0; border-radius: 6px; background: #008000; color: #fff; font: 600 11px/1.2 inherit; cursor: pointer; }
+.fw-info-card .fi-go { margin: 3px 0 5px; padding: 5px 10px; border: 0; border-radius: 6px; background: #008000; color: #fff; font: 600 11px/1.2 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
 .fw-info-card .fi-go:hover { background: #006a00; }
 .fw-info-card p:last-child { margin-bottom: 0; }
 
 /* ── two generations of figures (js/gfx/switch.js): the set not shown is removed; until then the first is hidden ── */
 [data-gfx="classic"] { display: none; }
+/* the stills for a browser without WebGL 2 stay out until js/gfx/switch.js asks for them, so nobody else loads them */
+[data-draw="plain"] { display: none; }
+html[data-draw-mode="plain"] [data-draw="plain"] { display: revert; }
+@media (scripting: none) { [data-draw="plain"] { display: revert; } }
 html[data-gfx-mode="classic"] [data-gfx="classic"] { display: revert; }
 html[data-gfx-mode="classic"] [data-gfx="new"] { display: none; }
-.gfx-switch-row { margin: 18px 0 0; color: var(--muted, #8b8d98); font: 500 12px/1.5 "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+.gfx-switch-row { max-width: 1320px; margin: 18px auto 0; color: var(--muted, #8b8d98); font: 500 12px/1.5 "IBM Plex Mono", ui-monospace, Menlo, monospace; }
 .gfx-switch-row a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .gfx-switch-row a:hover { color: #f4f5f7; }
 
-/* The comparison of magnetospheres (worlds.html), second generation: five bodies need the page's width, so the
-   words sit over the figure and not beside it. */
-html[data-gfx-mode="new"] #scale > .wrap { grid-template-columns: 1fr; row-gap: 36px; }
-html[data-gfx-mode="new"] #scale .frame.wide { aspect-ratio: 21 / 9; }
-@media (max-width: 700px) { html[data-gfx-mode="new"] #scale .frame.wide { aspect-ratio: 4 / 5; } }
+/* The comparison of magnetospheres (worlds.html): five bodies need the page's width. The words stand over the figure in
+   two parts, the choice of scale directly above it, the notes under it. */
+#scale > .wrap { grid-template-columns: minmax(0, 1fr); row-gap: clamp(30px, 4.5vh, 44px); }
+#scale .copy { max-width: none; }
+#scale .copy, #scale figcaption { display: grid; grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr); column-gap: clamp(36px, 5.5vw, 96px); align-items: start; }
+#scale .copy > p { margin: 28px 0 0; max-width: 40rem; }
+#scale .frame.wide { aspect-ratio: auto; height: clamp(440px, 41vw, 580px); }
+html[data-gfx-mode="classic"] #scale .frame.wide { height: auto; aspect-ratio: 21 / 10; }
+#scale figcaption { margin-top: 16px; }
+#scale figcaption .credit { margin: 1px 0 0; max-width: 30rem; }
+#scale figcaption div { max-width: 40rem; }
+#scale figcaption p { margin: 0; }
+#scale figcaption p.cite { margin-top: 12px; }
+.fig-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 12px; }
+.fig-bar .seg { margin-left: auto; }
+.fig-say { display: flex; gap: 18px; margin: 0; color: var(--ink-3); font: 500 12px/1.4 var(--mono); }
+.fig-say .sunward { color: rgba(255, 206, 140, 0.9); }
+@media (max-width: 900px) {                     /* two rows: the three small ones over Earth and Jupiter */
+  #scale .copy, #scale figcaption { grid-template-columns: minmax(0, 1fr); }
+  #scale .copy > p { margin-top: 20px; }
+  #scale .frame.wide { height: clamp(560px, 92vw, 760px); }
+  html[data-gfx-mode="classic"] #scale .frame.wide { aspect-ratio: 4 / 3; }
+  #scale figcaption div { margin-top: 12px; }
+}
+@media (max-width: 560px) { .fig-bar .seg { flex: 1 1 100%; } .fig-bar .seg button { flex: 1; } }
 
 
 /* ── what a picture is: archive data, a model or an illustration (2026-12-17). The mark's shape says which, so the
@@ -1171,5 +1286,70 @@ html[data-gfx-mode="new"] #scale .frame.wide { aspect-ratio: 21 / 9; }
 .citeblock p { margin: 12px 0 0; color: var(--ink-2); max-width: var(--measure); }
 .citeblock a { text-underline-offset: 3px; text-decoration-color: var(--line-2); }
 .citeblock a:hover { text-decoration-color: var(--ink); }
+.citeblock a[href^="mailto:"] { white-space: nowrap; }
+.citeblock .cite-text .url, .tile .whole { white-space: nowrap; }
 .citeblock .cite-text { padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font-size: 14.5px; line-height: 1.55; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 @media (max-width: 800px) { .citeblock-wrap { grid-template-columns: 1fr; } }
+
+/* ── words over pictures on small screens (2026-12-22). Upright screens: the picture stands at the top, --pic tall, and
+   fades into the ground under the words, which begin over its lower part; the words no longer cover all of it. ── */
+@media (max-width: 900px) and (min-height: 501px) {
+  #observatory, #fleet, #about { --pic: min(112vw, 62svh); }
+  #reconnection { --pic: min(108vw, 60svh); }
+  #observatory, #about { padding-top: calc(var(--pic) * 0.76); }
+  #fleet { padding-top: calc(var(--pic) * 0.84); }   /* below the last name in the picture */
+  #reconnection { padding-top: calc(var(--pic) * 0.64); }
+  #observatory .media, #fleet .media, #reconnection .media, #about .media { left: 0; right: 0; bottom: auto; height: var(--pic); }
+  #observatory::before, #fleet::before, #reconnection::before, #about::before {
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) calc(var(--pic) * 0.5), rgba(0, 0, 0, 0.78) calc(var(--pic) * 0.8), #000 var(--pic)); }
+  #fleet .media img { object-position: 57% 50%; }
+  #fleet .media img[data-draw="plain"] { object-position: 8% 50%; }   /* this still has the Earth farther left, so MMS clears the words */
+  #about .media img { object-position: 80% 50%; opacity: 0.95; }
+  #about { min-height: 0; }
+  .panel.right { justify-content: flex-start; }
+  .fleet { align-items: flex-start; }
+}
+@media (max-width: 700px) and (min-height: 501px) {
+  .hero { --pic: min(100vw, 46svh); }
+  .hero .media { bottom: auto; height: var(--pic); }
+  .hero { padding-top: calc(var(--pic) * 0.68); }
+  .hero::before { background: linear-gradient(180deg, rgba(0, 0, 0, 0) calc(var(--pic) * 0.5), rgba(0, 0, 0, 0.76) calc(var(--pic) * 0.76), #000 var(--pic)); }
+  .subhero:not(.top) { --tall: max(100svh, 780px); min-height: var(--tall); }
+  .media img.mars-hero { height: calc(var(--tall) * 0.82); margin-top: calc(var(--tall) * -0.19); object-position: 63% 50%; -webkit-mask-image: linear-gradient(#000 66%, transparent); mask-image: linear-gradient(#000 66%, transparent); }
+}
+/* A phone on its side: smaller words in half of the width, beside the picture. */
+@media (min-width: 701px) and (max-width: 1000px) and (max-height: 500px) {
+  .panel { padding-top: calc(var(--head) + 16px); padding-bottom: 40px; }
+  .panel .copy { max-width: 48vw; }
+  .subhero .copy { max-width: 43vw; }
+  .panel h1 { font-size: 34px; }
+  .panel h2 { font-size: 27px; }
+  .panel .lede, .panel .copy p { font-size: 15px; line-height: 1.55; }
+  .panel .copy p.cite, .hero .copy p.hero-try { font-size: 13px; }
+  #observatory .media { left: -34%; }
+  .fleet .media { --to: calc(50% + 20px); -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--to) - 120px), rgba(0, 0, 0, var(--behind, 0.16)) var(--to)); mask-image: linear-gradient(90deg, #000 calc(var(--to) - 120px), rgba(0, 0, 0, var(--behind, 0.16)) var(--to)); }
+  .hero::before { background: linear-gradient(90deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.66) 42%, rgba(0, 0, 0, 0) 62%), linear-gradient(0deg, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0) 40%); }
+  .panel > .caption { right: var(--gutter); left: var(--gutter); bottom: 10px; max-width: none; text-align: left; }
+  .subhero:has(> .caption) { padding-bottom: 62px; }
+}
+@media (min-width: 901px) and (max-width: 1240px) { .subhero .lede { max-width: 42vw; } }   /* clear of the boundaries' names */
+
+/* ── a finger's size: what is pressed on a touch screen is at least 44 px tall ── */
+@media (pointer: coarse), (max-width: 700px) {
+  .seg button { min-width: 46px; height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
+  .link { min-height: 44px; }
+  .site-foot nav { gap: 6px 26px; }
+  .site-foot nav a { padding: 16px 0; }
+  .site-foot .wordmark { padding: 14px 0; }
+  .site-foot .credits .foot-links a, .gfx-switch-row a { display: inline-block; padding: 12px 0; }
+  .live-try a { display: inline-block; padding: 11px 0; }
+  input[type="range"] { height: 44px; }
+  input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -11px; }
+  input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
+}
+@media (max-width: 700px) {
+  .tile { aspect-ratio: 1 / 1; }                  /* room for the picture over the words */
+  .tile-body { left: 22px; right: 22px; bottom: 16px; }
+  .tile p { margin-bottom: 6px; }
+}

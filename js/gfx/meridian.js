@@ -33,6 +33,48 @@
     return (f) => { queue.push(f); ch.port2.postMessage(0); };
   })();
 
+  // ── the inner loops of the field's relaxation and of the rounding of its sheet ──
+  function setOutside(phi, psi0, ext, at, A, e0) {
+    for (let q = 0; q < at.length; q++) { const k = at[q]; phi[k] = A + e0 * ext[k] - psi0[k]; }
+  }
+  function sweepRow(phi, run, nx, omega) {
+    for (let q = 0; q < run.length; q += 2)
+      for (let k = run[q], end = run[q + 1]; k <= end; k++) phi[k] += omega * (0.25 * (phi[k - 1] + phi[k + 1] + phi[k - nx] + phi[k + nx]) - phi[k]);
+  }
+  function sweepSheet(phi, kind, base, nx, omega, w, to) {
+    for (let i = 1; i < nx - 1; i++) {
+      const k = base + i, kd = kind[k];
+      if (kd !== 0 && kd !== 2) continue;
+      const v = 0.25 * (phi[k - 1] + phi[k + 1] + phi[k - nx] + phi[k + nx]);
+      if (kd === 0) phi[k] += omega * (v - phi[k]); else phi[k] = (1 - w[i]) * (phi[k] + omega * (v - phi[k])) + w[i] * to[i];
+    }
+  }
+  function add(out, a, b) { for (let k = 0; k < out.length; k++) out[k] = a[k] + b[k]; }
+  function roundColumn(psi, kind, tmp, wts, i, nx, mid, span, reach) {
+    for (let j = mid - span; j <= mid + span; j++) {
+      const k0 = j * nx + i, own = psi[k0];
+      if (kind[k0] === 1) { tmp[j] = own; continue; }
+      let sum = 0, wsum = 0;
+      for (let d = -reach, kk = k0 - reach * nx; d <= reach; d++, kk += nx) {
+        if (kind[kk] === 1) continue;
+        const w = wts[d < 0 ? -d : d];
+        sum += w * psi[kk]; wsum += w;
+      }
+      const fade = smooth(span, span - reach, Math.abs(j - mid));
+      tmp[j] = wsum > 0 ? fade * sum / wsum + (1 - fade) * own : own;
+    }
+    for (let j = mid - span; j <= mid + span; j++) psi[j * nx + i] = tmp[j];
+  }
+  function sweepEdge(phi, at, r, nx, omega, A, e0) {
+    for (let q = 0, c = 0; q < at.length; q++, c += 12) {
+      const k = at[q], aE = r[c], aW = r[c + 1], aN = r[c + 2], aS = r[c + 3], tE = r[c + 4], tW = r[c + 5], tN = r[c + 6], tS = r[c + 7];
+      const uE = tE === tE ? A + e0 * tE - r[c + 8] : phi[k + 1], uW = tW === tW ? A + e0 * tW - r[c + 9] : phi[k - 1];
+      const uN = tN === tN ? A + e0 * tN - r[c + 10] : phi[k + nx], uS = tS === tS ? A + e0 * tS - r[c + 11] : phi[k - nx];
+      const v = (uE / (aE * (aE + aW)) + uW / (aW * (aE + aW)) + uN / (aN * (aN + aS)) + uS / (aS * (aN + aS))) / (1 / (aE * aW) + 1 / (aN * aS));
+      phi[k] += omega * (v - phi[k]);
+    }
+  }
+
   /** cfg: mp [[x, z ≥ 0], …] the magnetopause from the nose tailward; bs { R, lam, mach }; grid { x0, x1, zmax, h };
    *  thetaD, thetaN the open–closed boundary's colatitudes at noon and midnight [deg]; dPsi the flux between drawn
    *  lines; dx the solar wind's line spacing [R_E]; v0 the outflow speed at the nose (fraction of the wind's). */
@@ -218,30 +260,40 @@
       if (P.bump) R += P.bump * Math.exp(-(((x - P.bumpX) / P.bumpW) ** 2));
       return R;
     };
+    // What a sweep visits, worked out once: the runs of free nodes in each row, first and last; the sheet's nodes; the
+    // nodes beside the magnetopause as plain numbers. The loops over them are short functions of their own (below),
+    // which every browser's compiler handles: written as one loop over all nodes this took ten times as long in Safari.
+    const rows = [], sheetFrom = kind.indexOf(2), outside = [], earth = [];
+    let sheetTo = -1;
+    for (let k = 0; k < N; k++) if (kind[k] === 1) outside.push(k); else if (kind[k] === 4) earth.push(k);
+    for (let j = 1; j < nz - 1; j++) {
+      const run = [];
+      for (let i = 1; i < nx - 1; i++) {
+        const k = j * nx + i;
+        if (kind[k] === 2 && k > sheetTo) sheetTo = k;
+        if (kind[k] !== 0) continue;
+        if (run.length && run[run.length - 1] === k - 1) run[run.length - 1] = k; else run.push(k, k);
+      }
+      rows.push(Int32Array.from(run));
+    }
+    const outAt = Int32Array.from(outside), edgeAt = Int32Array.from(irr, r => r[0]), edge = Float64Array.from(irr.flatMap(r => r.slice(1)));
+    const ridgeW = new Float64Array(nx), ridgeV = new Float64Array(nx);
     /** n sweeps of successive over-relaxation on φ; the sheet's nodes are drawn to the profile over a ramp. */
     E.relax = (n, omega = 1.9) => {
       const A = P.psiXd, e0 = P.e0;
-      for (let k = 0; k < N; k++) if (kind[k] === 1) phi[k] = A + (cfg.closed ? 0 : e0 * ext[k]) - psi0[k]; else if (kind[k] === 4) phi[k] = 0;
+      setOutside(phi, psi0, ext, outAt, A, cfg.closed ? 0 : e0);
+      for (const k of earth) phi[k] = 0;
+      const i0 = sheetFrom < 0 ? 0 : Math.max(1, sheetFrom - nzh * nx), i1 = sheetFrom < 0 ? -1 : sheetTo - nzh * nx;
+      for (let i = i0; i <= i1; i++) { const x = xOf(i); ridgeW[i] = smooth(P.xIn, P.xIn - 3 * U, x); ridgeV[i] = E.ridge(x) - psi0[nzh * nx + i]; }
       for (let s = 0; s < n; s++) {
         for (let j = 1; j < nz - 1; j++) {
           const base = j * nx;
-          for (let i = 1; i < nx - 1; i++) {
-            const k = base + i, kd = kind[k];
-            if (kd === 0) { phi[k] += omega * (0.25 * (phi[k - 1] + phi[k + 1] + phi[k - nx] + phi[k + nx]) - phi[k]); continue; }
-            if (kd !== 2) continue;
-            const x = xOf(i), w = smooth(P.xIn, P.xIn - 3 * U, x), v = 0.25 * (phi[k - 1] + phi[k + 1] + phi[k - nx] + phi[k + nx]);
-            phi[k] = (1 - w) * (phi[k] + omega * (v - phi[k])) + w * (E.ridge(x) - psi0[k]);
-          }
+          // the sheet's row: its nodes lie tailward of the free ones there, and are visited in the same order
+          if (j === nzh && i1 >= i0) sweepSheet(phi, kind, base, nx, omega, ridgeW, ridgeV); else sweepRow(phi, rows[j - 1], nx, omega);
           if (kind[base] !== 1) phi[base] = phi[base + 1];                                  // the tail end: lines leave level
           if (kind[base + nx - 1] !== 1) phi[base + nx - 1] = phi[base + nx - 2];
         }
-        for (const r of irr) {
-          const k = r[0], aE = r[1], aW = r[2], aN = r[3], aS = r[4];
-          const uE = r[5] === r[5] ? A + e0 * r[5] - r[9] : phi[k + 1], uW = r[6] === r[6] ? A + e0 * r[6] - r[10] : phi[k - 1];
-          const uN = r[7] === r[7] ? A + e0 * r[7] - r[11] : phi[k + nx], uS = r[8] === r[8] ? A + e0 * r[8] - r[12] : phi[k - nx];
-          const v = (uE / (aE * (aE + aW)) + uW / (aW * (aE + aW)) + uN / (aN * (aN + aS)) + uS / (aS * (aN + aS))) / (1 / (aE * aW) + 1 / (aN * aS));
-          phi[k] += Math.min(omega, 1.5) * (v - phi[k]);
-        }
+        sweepEdge(phi, edgeAt, edge, nx, Math.min(omega, 1.5), A, e0);
         for (let i = 0; i < nx; i++) {                                                       // top and bottom, where the tail is wider than the grid
           if (kind[i] !== 1) phi[i] = phi[i + nx];
           const k = (nz - 1) * nx + i; if (kind[k] !== 1) phi[k] = phi[k - nx];
@@ -276,7 +328,7 @@
     const cTmp = new Float32Array(nz), cW = new Float32Array(42);
     /** Ψ = Ψ₀ + φ, with the neutral sheet's corner rounded over its half-thickness (a Harris-like sheet). */
     E.compose = () => {
-      for (let k = 0; k < N; k++) psi[k] = psi0[k] + phi[k];
+      add(psi, psi0, phi);
       const tmp = cTmp, wts = cW;
       for (let i = 0; i < nx; i++) {
         const x = xOf(i);
@@ -285,20 +337,7 @@
         if (sg < 0.35) continue;
         const span = Math.min(nzh - reach - 1, Math.ceil(4 * sg) + reach);
         for (let d = 0; d <= reach; d++) wts[d] = Math.exp(-0.5 * (d / sg) * (d / sg));
-        for (let j = nzh - span; j <= nzh + span; j++) {
-          const k0 = j * nx + i;
-          if (kind[k0] === 1) { tmp[j] = psi[k0]; continue; }
-          let sum = 0, wsum = 0;
-          for (let d = -reach; d <= reach; d++) {
-            const kk = k0 + d * nx;
-            if (kind[kk] === 1) continue;
-            const w = wts[d < 0 ? -d : d];
-            sum += w * psi[kk]; wsum += w;
-          }
-          const fade = smooth(span, span - reach, Math.abs(j - nzh));
-          tmp[j] = wsum > 0 ? fade * sum / wsum + (1 - fade) * psi[k0] : psi[k0];
-        }
-        for (let j = nzh - span; j <= nzh + span; j++) psi[j * nx + i] = tmp[j];
+        roundColumn(psi, kind, tmp, wts, i, nx, nzh, span, reach);
       }
       for (const q of ghosts) { const gB = P.psiXd + P.e0 * q[1]; psi[q[0]] = gB + (gB - E.at(q[3], q[4])) * q[5]; }
     };

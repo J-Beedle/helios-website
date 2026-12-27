@@ -47,7 +47,7 @@
     const canvas = $("#fig-artemis");
     if (!canvas) return;
     const [D, photos, tex] = await Promise.all([
-      fetch("assets/data/artemis2.json?v=3").then(r => r.json()),
+      fetch("assets/data/artemis2.json?v=4").then(r => r.json()),
       fetch("assets/data/artemis2-photos.json").then(r => r.json()),
       window.FK.pixels("assets/img/earth-equirect.jpg"),
     ]);

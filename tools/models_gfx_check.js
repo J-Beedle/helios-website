@@ -6,6 +6,11 @@
  *     from what is drawn (lineMover), with the gold mark's opacity shared between the lines (farMarks);
  *   - the oval: the Earth-fixed picture turned by ovalFrame's `rot` lands every place where the direct projection
  *     puts it, and nightAlpha is HX.globe's day and night.
+ *   - the boundaries' solar wind (windFlow): its parcels start and end on streamlines between Shue's magnetopause and
+ *     Jelínek's bow shock, reach the nose when js/gfx/meridian.js's do, and halving its step moves them little;
+ *   - the dipole held in by the magnetopause: hardly any field through the boundary, and a plain dipole near the Earth;
+ *   - the last closed line reaches as far as the traced points in the file say, and a belt map read between its cells
+ *     gives each cell's own value at its center.
  * Run: node tools/models_gfx_check.js      (exit status 1 on any failure)
  */
 "use strict";
@@ -135,6 +140,40 @@ console.log("the oval's frame");
   const A = X.earthAxes(Date.UTC(2026, 2, 20, 12));
   near(Math.hypot(...A.axis), 1, 1e-12, "the axis is a unit vector"); near(dot(A.axis, A.prime), 0, 1e-9, "the prime meridian is on the equator");
   near(Math.abs(A.axis[0]), 0, 0.02, "at the equinox the axis leans neither toward nor away from the Sun");
+}
+
+console.log("the last closed line reaches where the traced points do");
+for (const key of KEYS) for (const l of data.lines[key]) {
+  if (l.open || l.noon) continue;
+  const e = X.evenLine(l.p, false, 150), far = (q) => { let m = 0; for (let i = 0; i < 150; i++) m = Math.min(m, q[2 * i]); return -m; };
+  const raw = -Math.min(...l.p.map(p => p[0]));
+  near(far(e), raw, 0.012 * raw + 0.02, `${key} ${l.lat}°: how far down the tail`);
+}
+
+console.log("the solar wind round the boundaries");
+require("../js/gfx/meridian.js");
+for (const [p, bz] of [[2, 0], [8, -12], [0.6, 8]]) {
+  const mp = HX.M.shue(p, bz), B = HX.M.jelinek(p), F = X.windFlow(24); F.set(mp, B, -25);
+  const pts = []; for (let k = 0; k <= 400; k++) { const th = 2.98 * k / 400, r = HX.M.shueR(th, mp.r0, mp.alpha); pts.push([r * Math.cos(th), r * Math.sin(th)]); }
+  const E = HX.Meridian({ mp: pts, bs: B, grid: { x0: -26, x1: 26, zmax: 8, h: 2 }, closed: true, q0: 0.22, rIn: 0.5, rCut: 0.5, thetaD: 13, thetaN: 19, dPsi: 0.02, dx: 9 });
+  near(F.tauX, E.tauX, 0.05, `${p} nPa, ${bz} nT: the wind reaches the nose when the first model's does`);
+  let out = 0, back = 0, n = 0;
+  for (let k = 0; k <= 64; k++) { let last = -1; for (let i = 0; ; i += 2) { const q = F.sample(k, i); if (!q) break; n++; const r = Math.hypot(q[0], q[1]), th = Math.atan2(q[1], q[0]);
+    if (th < 2.9 && (r < HX.M.shueR(th, mp.r0, mp.alpha) * 0.995 || r > HX.M.bsRadius(th, B) * 1.005)) out++;
+    if (q[2] < last) back++; last = q[2]; } }
+  ok(n > 2000 && out === 0, `${p} nPa, ${bz} nT: no parcel leaves the sheath (${out} of ${n})`); ok(back === 0, `${p} nPa, ${bz} nT: time runs forward along every streamline`);
+  const D = X.confinedDipole(mp);
+  ok(D.leak < 0.03, `${p} nPa, ${bz} nT: ${(100 * D.leak).toFixed(1)}% of the field at most goes through the magnetopause`);
+  const d = D.B(1.2, 0); near(d[1] * 1.2 ** 3, 1, 0.03, "near the Earth it is the dipole"); near(d[0], 0, 1e-9, "and it stands upright on the equator");
+  const nose = D.B(mp.r0 * 0.995, 0)[1] * mp.r0 ** 3; ok(nose > 2 && nose < 3.2, `the field at the nose is ${nose.toFixed(2)} times the dipole's there (image dipole 2, sphere 3)`);
+}
+
+console.log("a belt map read at a cell's center gives the cell");
+{
+  const w = 8, h = 6, v = Uint8Array.from({ length: w * h }, (_, i) => (i % 7 === 0 ? 0 : 10 + 3 * i)), s = { halfWidth: 4, halfHeight: 3 }, m = X.fillEdge({ w, h, v });
+  let kept = 0, bad = 0; for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const i = y * w + x; if (!v[i]) continue; kept++; if (Math.abs(X.beltAt(m, s, (x + 0.5) * 1 - 4, 3 - (y + 0.5) * 1) - v[i]) > 1e-3) bad++; }
+  ok(kept > 20 && bad === 0, `every cell with a value keeps it (${bad} of ${kept} changed)`);
+  ok(Array.from(m.v).every(q => q > 0), "the edge is carried outward, so no 0 is mixed in");
 }
 
 console.log(`\n${passes} passed, ${fails} failed`);

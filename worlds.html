@@ -9,13 +9,13 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Helios · Other worlds">
   <meta property="og:description" content="Mars, the Moon, Jupiter and Mercury in Helios.">
-  <meta property="og:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg">
+  <meta property="og:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg?v=2">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Helios home page: Earth's magnetosphere with the bow shock, MMS, Cluster and THEMIS, under the title A virtual observatory for the Sun–Earth system">
   <meta property="og:url" content="https://j-beedle.github.io/helios-website/worlds.html">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg">
+  <meta name="twitter:image" content="https://j-beedle.github.io/helios-website/assets/img/og-home.jpg?v=2">
   <!-- chrome:meta -->
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="assets/img/favicon-64.png">
@@ -25,7 +25,7 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
   <script src="js/fonts.js?v=1" data-href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" async></script>
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap"></noscript>
-  <link rel="stylesheet" href="css/site.css?v=101">  <!-- /chrome:meta -->
+  <link rel="stylesheet" href="css/site.css?v=102">  <!-- /chrome:meta -->
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -75,33 +75,54 @@
 
   <main id="main">
     <section class="panel subhero" id="top" aria-label="Other worlds">
-      <div class="media"><img class="mars-hero" src="assets/img/mars-view-hero.jpg" alt="Helios's Mars view: Mars inside its bow shock and magnetic pileup boundary, with MAVEN's orbit and Phobos" decoding="async">
-        <p class="caption">The Mars view: the bow shock and magnetic pileup boundary, MAVEN's orbit and Phobos, on 11 May 2024.</p></div>
+      <div class="media"><img data-gfx="new" class="mars-hero" src="assets/img/mars-view-live.jpg" width="2560" height="1240" alt="Helios Live's Mars view: Mars inside its bow shock and magnetic pileup boundary, with MAVEN's orbit and Phobos" decoding="async" fetchpriority="high"><img data-gfx="classic" class="mars-hero" src="assets/img/mars-view-hero.jpg" width="2560" height="1240" alt="Helios's Mars view: Mars inside its bow shock and magnetic pileup boundary, with MAVEN's orbit and Phobos" loading="lazy" decoding="async"></div>
       <div class="copy">
         <span class="eyebrow reveal">Other worlds</span>
         <h1 class="reveal d1">Beyond Earth's magnetosphere</h1>
         <p class="lede reveal d2">Every planet meets the solar wind in its own way. Mercury has a magnetic field of its own. Venus and Mars have small, induced magnetospheres. The Moon has neither, and passes through Earth's magnetotail. Jupiter's magnetosphere is the largest, and its moons shape it. Helios has views of Mercury, Mars, the Moon and the Jupiter system. Its <a href="app.html#rung=interstellar">Interstellar view</a> follows the Voyagers past the heliopause.</p>
       </div>
+      <p class="caption">The Mars view: the bow shock and magnetic pileup boundary, MAVEN's orbit and Phobos, on 11 May 2024.</p>
+    </section>
+
+    <section class="planets" id="distances">
+      <nav class="wrap" id="orbits" aria-label="The views, by distance from the Sun">
+        <ol class="orbits">
+          <li data-au="0.387" style="--at:3.92;--lv:0"><a href="#mercury"><b>Mercury</b><span class="vh">, 0.387 AU</span><i class="globe" style="--k:0;--r:13px"></i></a></li>
+          <li data-au="0.723" style="--at:13.53;--lv:1"><span><b>Venus</b><span class="vh">, 0.723 AU</span><i class="globe" style="--k:1;--r:15px"></i></span></li>
+          <li class="moon" data-au="1" style="--at:18.52;--lv:2"><a href="#moon"><b>The Moon</b><span class="vh">, with Earth, 1 AU</span><i class="globe" style="--k:2;--r:17px"><i class="globe" style="--k:5;--r:4px"></i></i></a></li>
+          <li data-au="1.524" style="--at:25.00;--lv:3"><a href="#mars"><b>Mars</b><span class="vh">, 1.524 AU</span><i class="globe" style="--k:3;--r:14px"></i></a></li>
+          <li data-au="5.203" style="--at:43.88;--lv:1"><a href="#jupiter"><b>Jupiter</b><span class="vh">, 5.203 AU</span><i class="globe" style="--k:4;--r:24px"></i></a></li>
+          <li data-au="9.54" style="--at:53.20;--lv:2"><span><b>Saturn</b><span class="vh">, 9.54 AU</span><i class="dot"></i></span></li>
+          <li data-au="19.19" style="--at:63.95;--lv:3"><span><b>Uranus</b><span class="vh">, 19.19 AU</span><i class="dot"></i></span></li>
+          <li data-au="30.07" style="--at:70.86;--lv:4"><span><b>Neptune</b><span class="vh">, 30.07 AU</span><i class="dot"></i></span></li>
+          <li class="last" data-au="121.6" style="--at:92.35;--lv:0"><a href="app.html#rung=interstellar"><b>Interstellar view</b><span class="vh">, the heliopause, 121.6 AU</span><i class="edge"></i></a></li>
+        </ol>
+        <div class="au" aria-hidden="true"><i style="--at:0.00">0.3</i><i style="--at:4.42"></i><i class="m" style="--at:7.86"></i><i style="--at:10.66"></i><i style="--at:13.03"></i><i style="--at:15.08"></i><i style="--at:16.90"></i><i class="l" style="--at:18.52">1</i><i style="--at:29.18"></i><i style="--at:35.41">3</i><i style="--at:39.84"></i><i class="m" style="--at:43.27"></i><i style="--at:46.07"></i><i style="--at:48.44"></i><i style="--at:50.50"></i><i style="--at:52.31"></i><i class="l" style="--at:53.93">10</i><i style="--at:64.59"></i><i style="--at:70.82">30</i><i style="--at:75.25"></i><i class="m" style="--at:78.68"></i><i style="--at:81.48"></i><i style="--at:83.85"></i><i style="--at:85.91"></i><i style="--at:87.72"></i><i class="l" style="--at:89.34">100</i><i style="--at:100.00"></i><span>AU from the Sun</span></div>
+        <p class="note-s">Mean distances; the heliopause where Voyager 1 crossed it. The globes are not to scale.</p>
+      </nav>
     </section>
 
     <section class="split" id="scale">
       <div class="wrap">
         <div class="copy">
-          <span class="eyebrow reveal">Side by side</span>
-          <h2 class="reveal d1">Magnetospheric comparisons</h2>
+          <div>
+            <span class="eyebrow reveal">Side by side</span>
+            <h2 class="reveal d1">Magnetospheric comparisons</h2>
+          </div>
           <p class="reveal d2">Earth's magnetic field holds the solar wind off about ten Earth radii upstream. Mercury's much weaker field manages less than half a Mercury radius above the surface. Venus and Mars have no global field at all, so the solar wind piles up against their upper atmospheres, a few hundred to about a thousand kilometers above the ground.<span data-gfx="new"> Jupiter's field holds it off about 83 Jupiter radii out, nearly six million kilometers.</span></p>
-          <div class="controls reveal d2">
+        </div>
+        <figure class="figure reveal d1">
+          <div class="fig-bar">
+            <p class="fig-say" data-gfx="new"><span class="sunward">← Sun</span><span id="scale-say">Each scaled to fit its panel</span></p>
             <div class="seg" id="seg-scale" role="group" aria-label="Scale">
               <button data-mode="radii" aria-pressed="true">Each to fit</button><button data-mode="km" aria-pressed="false">True size</button>
             </div>
           </div>
-          <p class="cite reveal d2" data-gfx="classic">Subsolar distances as Helios draws them: Mercury, Winslow et al. 2013 · Venus, Martinecz et al. 2008 · Earth, Shue et al. 1998 and Jelínek et al. 2012 at 2&nbsp;nPa · Mars, Vignes et al. 2000. The shapes are schematic.</p>
-          <p class="cite reveal d2" data-gfx="new">Mercury: Winslow et al. 2013, <a href="https://doi.org/10.1002/jgra.50237">doi:10.1002/jgra.50237</a> · Venus: Martinecz et al. 2008, <a href="https://doi.org/10.1016/j.pss.2007.07.007">doi:10.1016/j.pss.2007.07.007</a> · Earth: Shue et al. 1998 and Jelínek et al. 2012 at 2&nbsp;nPa · Mars: Trotignon et al. 2006, <a href="https://doi.org/10.1016/j.pss.2006.01.003">doi:10.1016/j.pss.2006.01.003</a> · Jupiter: Joy et al. 2002 at 0.071&nbsp;nPa, <a href="https://doi.org/10.1029/2001JA009146">doi:10.1029/2001JA009146</a>. The solar wind's field is drawn across the flow at every planet.</p>
-        </div>
-        <figure class="figure reveal d1">
           <div class="frame wide"><canvas data-gfx="classic" id="fig-scale" role="img" aria-label="The magnetospheres of Mercury, Venus, Earth and Mars compared"></canvas><canvas data-gfx="new" id="fig-worlds" role="img" aria-label="The magnetospheres of Mercury, Venus, Earth, Mars and Jupiter compared, with the solar wind flowing around each and its magnetic field draping over them"></canvas></div>
-          <figcaption data-gfx="classic">Dashed: bow shock. Solid blue: magnetopause. Solid orange: Mars's magnetic pileup boundary.<span class="credit">Distances from Helios's research build</span></figcaption>
-          <figcaption data-gfx="new">Dashed: bow shock. Solid blue: magnetopause. Solid orange: the obstacle at Venus (the ion composition boundary) and Mars (the magnetic pileup boundary), where the solar wind's own field piles up. The distances are from each planet's center to the obstacle's nose and the shock's. Gold: the solar wind's magnetic field, carried with the flow and draped over each obstacle; at Venus and Mars the draped field is the tail. Mercury's dipole sits 479&nbsp;km north of the planet's center. Jupiter's own field is drawn as a dipole held inside its magnetopause; the real one is stretched into a disc by the plasma from Io. At one scale, Jupiter's boundaries are far off the picture.<span class="credit">Each boundary from its published fit · flow and field from this site's kinematic model · globes: MESSENGER MDIS, Magellan (USGS), Blue Marble, Viking MDIM 2.1 (USGS), Cassini ISS (NASA/JPL/SSI)</span></figcaption>
+          <figcaption data-gfx="classic"><span class="credit">Distances from Helios's research build</span><div><p>Dashed: bow shock. Solid blue: magnetopause. Solid orange: Mars's magnetic pileup boundary.</p>
+            <p class="cite">Subsolar distances as Helios draws them: Mercury, Winslow et al. 2013 · Venus, Martinecz et al. 2008 · Earth, Shue et al. 1998 and Jelínek et al. 2012 at 2&nbsp;nPa · Mars, Vignes et al. 2000. The shapes are schematic.</p></div></figcaption>
+          <figcaption data-gfx="new"><span class="credit">Each boundary from its published fit · flow and field from this site's kinematic model · globes: MESSENGER MDIS, Magellan (USGS), Blue Marble, Viking MDIM 2.1 (USGS), Cassini ISS (NASA/JPL/SSI)</span><div><p>Dashed: bow shock. Solid blue: magnetopause. Solid orange: the obstacle at Venus (the ion composition boundary) and Mars (the magnetic pileup boundary), where the solar wind's own field piles up. The distances are from each planet's center to the obstacle's nose and the shock's. Gold: the solar wind's magnetic field, carried with the flow and draped over each obstacle; at Venus and Mars the draped field is the tail. Mercury's dipole sits 479&nbsp;km north of the planet's center. Jupiter's own field is drawn as a dipole held inside its magnetopause; the real one is stretched into a disc by the plasma from Io. At one scale, Jupiter's boundaries are far off the picture.</p>
+            <p class="cite">Mercury: Winslow et al. 2013, <a href="https://doi.org/10.1002/jgra.50237">doi:10.1002/jgra.50237</a> · Venus: Martinecz et al. 2008, <a href="https://doi.org/10.1016/j.pss.2007.07.007">doi:10.1016/j.pss.2007.07.007</a> · Earth: Shue et al. 1998 and Jelínek et al. 2012 at 2&nbsp;nPa · Mars: Trotignon et al. 2006, <a href="https://doi.org/10.1016/j.pss.2006.01.003">doi:10.1016/j.pss.2006.01.003</a> · Jupiter: Joy et al. 2002 at 0.071&nbsp;nPa, <a href="https://doi.org/10.1029/2001JA009146">doi:10.1029/2001JA009146</a>. The solar wind's field is drawn across the flow at every planet.</p></div></figcaption>
         </figure>
       </div>
     </section>
@@ -116,7 +137,7 @@
           <p class="cite reveal d2">Gruesbeck et al. 2018, <a href="https://doi.org/10.1029/2018JA025366">doi:10.1029/2018JA025366</a> · Trotignon et al. 2006, <a href="https://doi.org/10.1016/j.pss.2006.01.003">doi:10.1016/j.pss.2006.01.003</a> · Mars globe: Viking MDIM 2.1 (USGS)</p>
         </div>
         <figure class="figure reveal d1">
-          <div class="frame"><img src="assets/img/mars-rover.jpg" alt="Perseverance in Jezero crater on sol 2,022, with a grid of the day's raw images" loading="lazy"></div>
+          <div class="frame"><img src="assets/img/mars-rover.jpg" width="1200" height="800" alt="Perseverance in Jezero crater on sol 2,022, with a grid of the day's raw images" loading="lazy"></div>
           <figcaption>Perseverance on sol 2,022, with the day's raw images.<span class="credit">Helios research build · rover traverse from NASA MMGIS</span></figcaption>
         </figure>
       </div>
@@ -150,9 +171,12 @@
           <p class="cite reveal d2">Joy et al. 2002, <a href="https://doi.org/10.1029/2001JA009146">doi:10.1029/2001JA009146</a> · Tao et al. 2005, <a href="https://doi.org/10.1029/2004JA010959">doi:10.1029/2004JA010959</a> · Connerney et al. 2022 (JRM33), <a href="https://doi.org/10.1029/2021JE007055">doi:10.1029/2021JE007055</a> · Connerney et al. 2020 (Con2020), <a href="https://doi.org/10.1029/2020JA028138">doi:10.1029/2020JA028138</a> · Hue et al. 2023, <a href="https://doi.org/10.1029/2023JA031363">doi:10.1029/2023JA031363</a> · Kaweeyanun et al. 2020, <a href="https://doi.org/10.1029/2019GL086228">doi:10.1029/2019GL086228</a></p>
         </div>
         <figure class="figure reveal d1">
-          <div class="frame"><img src="assets/img/jupiter-system-view.jpg" width="1760" height="1100" alt="Helios's Jupiter system view from afar: Jupiter's magnetopause and bow shock, with the current sheet and the Io plasma torus small at the center" loading="lazy"></div>
-          <div class="frame second"><img src="assets/img/jupiter-io-torus.jpg" width="1280" height="800" alt="Helios's Jupiter system view close in: Jupiter under Cassini's map, ringed by the Io plasma torus, with magnetic field lines rising from its poles" loading="lazy"></div>
-          <figcaption>The Jupiter system view on 7 June 2021. Above: the magnetopause and bow shock of Joy et al. (2002) for that day's solar wind (0.075&nbsp;nPa), 83 and 107 Jupiter radii out, around the current sheet and the Io plasma torus. Below, closer in: Jupiter under Cassini's map, the torus, and field lines traced through JRM33 and Con2020. The moons and Juno are not drawn in these pictures.<span class="credit">Helios research build · Jupiter globe: Cassini ISS (NASA/JPL/SSI)</span></figcaption>
+          <div class="frame" data-gfx="classic"><img src="assets/img/jupiter-system-view.jpg" width="1760" height="1100" alt="Helios's Jupiter system view from afar: Jupiter's magnetopause and bow shock, with the current sheet and the Io plasma torus small at the center" loading="lazy"></div>
+          <div class="frame" data-gfx="new"><picture><source media="(max-width: 700px)" srcset="assets/img/jupiter-system-2021-phone.jpg" width="1100" height="1100"><img src="assets/img/jupiter-system-2021.jpg" width="1536" height="960" alt="Helios Live's Jupiter view from afar: Jupiter's magnetopause and bow shock, with the current sheet, the four large moons and Juno near the center" loading="lazy"></picture></div>
+          <div class="frame second" data-gfx="classic"><img src="assets/img/jupiter-io-torus.jpg" width="1280" height="800" alt="Helios's Jupiter system view close in: Jupiter under Cassini's map, ringed by the Io plasma torus, with magnetic field lines rising from its poles" loading="lazy"></div>
+          <div class="frame wide second" data-gfx="new"><div class="media" style="z-index: 0"><video muted loop playsinline preload="none" data-poster="assets/img/jupiter-juno-poster.jpg" data-src="assets/video/jupiter-juno.mp4?v=2" data-src-phone="assets/video/jupiter-juno-phone.mp4" aria-label="Helios Live's Jupiter view over 20 hours: Io, Europa, Ganymede and Callisto on their orbits, the magnetic field lines turning with Jupiter, and Juno passing Ganymede and then Jupiter"></video></div></div>
+          <figcaption data-gfx="classic">The Jupiter system view on 7 June 2021. Above: the magnetopause and bow shock of Joy et al. (2002) for that day's solar wind (0.075&nbsp;nPa), 83 and 107 Jupiter radii out, around the current sheet and the Io plasma torus. Below, closer in: Jupiter under Cassini's map, the torus, and field lines traced through JRM33 and Con2020. The moons and Juno are not drawn in these pictures.<span class="credit">Helios research build · Jupiter globe: Cassini ISS (NASA/JPL/SSI)</span></figcaption>
+          <figcaption data-gfx="new">The Jupiter view in Helios Live. Above: 7 June 2021, 12:00 UTC. The magnetopause and bow shock of Joy et al. (2002) for that hour's solar wind (0.057&nbsp;nPa) stand 86 and 112 Jupiter radii out. Below, closer in: the next 20 hours. Juno passes Ganymede, then Jupiter. Jupiter turns twice, and the field lines, traced through JRM33 and Con2020, turn with it. Each moon's bright line is its Alfvén wing, along the magnetic field to Jupiter.<span class="credit">Helios Live · positions: JPL Horizons · Jupiter globe: Cassini ISS (NASA/JPL/SSI)</span></figcaption>
         </figure>
       </div>
     </section>
@@ -168,8 +192,10 @@
           <p class="cite reveal d2">Winslow et al. 2013, <a href="https://doi.org/10.1002/jgra.50237">doi:10.1002/jgra.50237</a> · Korth et al. 2015 (KT14), <a href="https://doi.org/10.1002/2015JA021022">doi:10.1002/2015JA021022</a> · Mercury globe: MESSENGER MDIS global mosaic</p>
         </div>
         <figure class="figure reveal d1">
-          <div class="frame"><img src="assets/img/mercury-view.jpg" width="1384" height="864" alt="Helios's Mercury view: Mercury under MESSENGER's mosaic, half lit, inside its magnetopause and bow shock, with the magnetic equator marked 11.3 degrees north" loading="lazy"></div>
-          <figcaption>The Mercury view on 23 November 2011: the magnetopause and bow shock about the offset dipole, and the magnetic equator 11.3° north of the geographic one. MESSENGER's orbit is not drawn in this picture.<span class="credit">Helios research build · Mercury globe: MESSENGER MDIS (USGS/PDS)</span></figcaption>
+          <div class="frame" data-gfx="new"><picture><source media="(max-width: 700px)" srcset="assets/img/mercury-view-2011-phone.jpg" width="1100" height="1100"><img src="assets/img/mercury-view-2011.jpg" width="1536" height="960" alt="Helios Live's Mercury view: Mercury under MESSENGER's mosaic, partly lit, inside its magnetopause and bow shock, with MESSENGER on its orbit and the magnetic equator marked 11.3 degrees north" loading="lazy"></picture></div>
+          <div class="frame" data-gfx="classic"><img src="assets/img/mercury-view.jpg" width="1384" height="864" alt="Helios's Mercury view: Mercury under MESSENGER's mosaic, half lit, inside its magnetopause and bow shock, with the magnetic equator marked 11.3 degrees north" loading="lazy"></div>
+          <figcaption data-gfx="classic">The Mercury view on 23 November 2011: the magnetopause and bow shock about the offset dipole, and the magnetic equator 11.3° north of the geographic one. MESSENGER's orbit is not drawn in this picture.<span class="credit">Helios research build · Mercury globe: MESSENGER MDIS (USGS/PDS)</span></figcaption>
+          <figcaption data-gfx="new">The Mercury view in Helios Live, 23 November 2011, 12:00 UTC: MESSENGER on its orbit, the magnetopause of Korth et al. (2015) and the bow shock of Winslow et al. (2013) about the offset dipole, and the magnetic equator 11.3° north of the geographic one.<span class="credit">Helios Live · MESSENGER's orbit: PDS, through CDPP/AMDA · Mercury globe: MESSENGER MDIS (USGS/PDS)</span></figcaption>
         </figure>
       </div>
     </section>
@@ -192,12 +218,12 @@
     <div class="credits">
       <div>
         <h4>Data</h4>
-        <p><a href="https://lasp.colorado.edu/mms/sdc/public/">MMS Science Data Center</a> (LASP) · <a href="https://cdaweb.gsfc.nasa.gov/">CDAWeb</a> and <a href="https://sscweb.gsfc.nasa.gov/">SSCWeb</a> (NASA SPDF) · <a href="https://www.swpc.noaa.gov/">NOAA SWPC</a> and <a href="https://www.ncei.noaa.gov/">NCEI</a> · <a href="https://www.cosmos.esa.int/web/csa">ESA Cluster Science Archive</a> · <a href="https://ssd.jpl.nasa.gov/horizons/">JPL Horizons</a> · <a href="https://amda.irap.omp.eu/">AMDA</a> (CDPP) · <a href="https://helioviewer.org/">Helioviewer</a> · <a href="https://themis.ssl.berkeley.edu/">UC Berkeley</a> · <a href="https://data.phys.ucalgary.ca/">University of Calgary</a> · <a href="https://space.physics.uiowa.edu/">University of Iowa</a> · <a href="https://wdc.kugi.kyoto-u.ac.jp/">WDC for Geomagnetism, Kyoto</a></p>
+        <p><a href="https://lasp.colorado.edu/mms/sdc/public/">MMS Science Data Center</a> (LASP) · <a href="https://cdaweb.gsfc.nasa.gov/">CDAWeb</a> and <a href="https://sscweb.gsfc.nasa.gov/">SSCWeb</a> (NASA SPDF) · <a href="https://www.swpc.noaa.gov/">NOAA SWPC</a> and <a href="https://www.ncei.noaa.gov/">NCEI</a> · <a href="https://www.cosmos.esa.int/web/csa">ESA Cluster Science Archive</a> · <a href="https://ssd.jpl.nasa.gov/horizons/">JPL Horizons</a> · <a href="https://amda.irap.omp.eu/">AMDA</a> (CDPP) · <a href="https://helioviewer.org/">Helioviewer</a> · <a href="https://themis.ssl.berkeley.edu/">UC Berkeley</a> · <a href="https://data.phys.ucalgary.ca/">University of Calgary</a> · <a href="https://space.physics.uiowa.edu/">University of Iowa</a> · <a href="https://wdc.kugi.kyoto-u.ac.jp/">WDC for Geomagnetism, Kyoto</a> · <a href="https://intermagnet.org/">INTERMAGNET</a> · <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a></p>
         <p>Available products and dates vary by mission. <a href="app.html">Helios Live</a> names its sources under About the data.</p>
       </div>
       <div>
         <h4>Methods and imagery</h4>
-        <p>Analysis methods are adapted from <a href="https://github.com/spedas/pyspedas">PySPEDAS</a> and SPEDAS using Claude Code. The <a href="models.html">Models page</a> names the models and their papers. Earth imagery from NASA's Blue Marble. Artemis II photographs from the NASA Image and Video Library.</p>
+        <p>Analysis methods are adapted from <a href="https://github.com/spedas/pyspedas">PySPEDAS</a> and SPEDAS using Claude Code. The <a href="models.html">Models page</a> names the models and their papers. Earth imagery from NASA's Blue Marble and Black Marble. Artemis II photographs from the NASA Image and Video Library.</p>
       </div>
       <div>
         <h4>About</h4>
@@ -208,7 +234,7 @@
     <p class="fine">© 2026 Helios · Helios 1.0 public beta for macOS</p>
   </footer>  <!-- /chrome:foot -->
 
-  <script src="js/site.js?v=39"></script>
-  <script src="js/gfx/switch.js?v=45" data-new="js/figkit.js js/gfx/core.js js/gfx/meridian.js js/gfx/worlds.js" data-classic="js/figkit.js js/worlds.js"></script>
+  <script src="js/site.js?v=47"></script>
+  <script src="js/gfx/switch.js?v=81" data-new="js/figkit.js js/gfx/core.js js/gfx/meridian.js js/gfx/worlds.js" data-classic="js/figkit.js js/worlds.js"></script>
 </body>
 </html>

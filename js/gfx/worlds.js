@@ -16,7 +16,8 @@
  *
  * The globes: MESSENGER MDIS (Mercury), the Magellan radar mosaic in USGS's synthetic color (Venus), Blue Marble
  * (Earth), Viking MDIM 2.1 (Mars) and Cassini ISS PIA07782 (Jupiter), each half lit from the Sun's side and turning
- * at its own rate against Earth's.
+ * at its own rate against Earth's. Their maps here are assets/img/worlds-*.webp, 640 px wide: the site's full maps
+ * reduced for this figure, where no globe is more than 200 px across.
  *
  * The flow and the draped field come from js/gfx/meridian.js: straight to the shock, the Rankine–Hugoniot jump
  * there, then round the obstacle, the field lines being the flow's isochrones. Where a line reaches an obstacle it
@@ -71,27 +72,50 @@
   ];
   const V = 0.34;                                               // the wind on screen, in units of each shock's nose distance a second
   const VIEW = { right: [-1, 0, 0], down: [0, 0, -1], toward: [0, 1, 0] };   // the noon–midnight plane from dusk, the Sun to the left
+  const PHASES = 96;                                            // the wind's field lines repeat every b.dx: they are traced once at this many steps of it
   const NIGHT = 0.3;                                            // how much of the daylight the night side keeps, so the map can be read there
 
-  function start() {
-    const canvas = document.getElementById("fig-worlds");
-    if (!canvas) return;
-    const T = window.FK.text, EARTH = BODIES.findIndex(b => b.name === "Earth");
-    let mode = "radii", blend = 0, target = 0, built = 0;
+  /** Text on the figure with a dark edge, so that the field lines behind it do not run through the letters. */
+  function edged(ctx, str, x, y, o, edge) {
+    ctx.save();
+    ctx.font = `${o.weight || 500} ${o.size}px ${o.mono ? window.FK.MONO : window.FK.SANS}`;
+    ctx.textAlign = o.align || "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 5; ctx.strokeStyle = edge;
+    ctx.strokeText(str, x, y);
+    ctx.restore();
+    window.FK.text(ctx, str, x, y, o);
+  }
+
+  function start(canvas) {
+    const T = window.FK.text, say = document.getElementById("scale-say"), EARTH = BODIES.findIndex(b => b.name === "Earth");
+    let mode = "radii", blend = 0, target = 0;
     if (/[?&]scale=km\b/.test(location.search)) {              // worlds.html?scale=km opens at one scale
       mode = "km"; blend = target = 1;
       document.querySelectorAll("#seg-scale button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.mode === "km")));
     }
-    for (const b of BODIES) { b.bsPts = b.bsJ ? null : b.bs; b.E = null; b.streaks = null; b.gcv = document.createElement("canvas"); b.gkey = ""; }
+    const tell = () => { if (say) say.textContent = mode === "km" ? "All to one scale" : "Each scaled to fit its panel"; };
+    tell();
+    for (const b of BODIES) { b.bsPts = b.bsJ ? null : b.bs; b.E = null; b.streaks = null; b.wind = []; b.step = 0; b.from = 0; b.gcv = document.createElement("canvas"); b.gkey = ""; }
+    /** Works through a generator a few milliseconds at a time, each piece a task of its own, so that the page goes on
+     *  scrolling while the models are made. */
+    function work(gen) {
+      const go = () => { const t0 = performance.now(); let r; do r = gen.next(); while (!r.done && performance.now() - t0 < 5); if (!r.done) setTimeout(go, 4); };
+      setTimeout(go, 20);
+    }
     /** The model for one body, built once the figure is near the screen. */
-    function build(b) {
+    function* build(b) {
       const bsR = b.bsJ ? null : radial(b.bs);
       const E = HX.Meridian({ mp: b.mp, bs: b.bsJ || { mach: b.mach }, bsR, mach: b.mach, grid: b.grid, unit: b.unit, xRef: b.xRef, q0: 0.22,
                               closed: true, rIn: b.rIn ?? 0.5, rCut: b.rCut ?? 0.5, thetaD: b.thetaD ?? 15, thetaN: b.thetaN ?? 20, dPsi: 0.02, dx: b.dx,
                               xIn: b.xIn ?? -1, xN: b.xN ?? -50, sheet: b.sheet });
-      if (b.own) { E.solve(420); b.lines = E.contoursAt(b.rest); }
+      yield;
+      if (b.own) {
+        for (let k = 0; k < 420; k += 20) { E.relax(20, E.omega); yield; }
+        E.compose(); yield;
+        const rest = new Path2D(); for (const l of E.contoursAt(b.rest)) line(rest, l.pts);
+        b.rest1 = rest; yield;
+      }
       const r = rng(0xC0FFEE + b.r_km), n = 150;
-      b.streaks = [];
+      const streaks = [];
       for (let s = 0; s < (b.wide ? 110 : 60); s++) {
         const rho0 = 0.02 * b.shock + b.grid.zmax * 1.02 * r(), sg = r() < 0.5 ? -1 : 1, path = E.streamline(rho0, b.grid.x1 + 0.6 * b.shock, b.grid.x0);
         const tA = path[0][2], tB = path[path.length - 1][2], pts = new Float32Array(n * 2), wt = new Float32Array(n);
@@ -103,10 +127,48 @@
           pts[2 * i] = path[j][0] + (path[j + 1][0] - path[j][0]) * f; pts[2 * i + 1] = sg * (path[j][1] + (path[j + 1][1] - path[j][1]) * f);
           wt[i] = Math.min(1, (rho0 + 0.05 * b.shock) / (Math.abs(pts[2 * i + 1]) + 0.05 * b.shock));
         }
-        b.streaks.push({ pts, wt, span: tB - tA, phase: r(), alpha: 0.25 + 0.5 * r(), trail: 0.12 + 0.1 * r(), n });
+        streaks.push({ pts, wt, span: tB - tA, phase: r(), alpha: 0.25 + 0.5 * r(), trail: 0.12 + 0.1 * r(), n });
+        yield;
       }
       if (!b.bsPts) { b.bsPts = []; for (let i = 0; i <= 400; i++) { const th = Math.PI * 0.97 * i / 400, rr = E.rBS(th); b.bsPts.push([rr * Math.cos(th), rr * Math.sin(th)]); } }
-      b.E = E;
+      b.streaks = streaks; b.E = E;
+    }
+    /** A line of the model as a path in the body's own radii, the Sun to the left and north up. */
+    function line(path, pts) { const f = new Float32Array(pts.length); for (let q = 0; q < f.length; q++) f[q] = -pts[q]; curve(path, f, true); }
+    /** The wind's field at step j of its period: the flow's isochrones, each lying along the obstacle between the points it
+     *  has reached. */
+    function trace(b, j) {
+      const E = b.E, path = new Path2D();
+      const arc = (x, z) => { const thk = Math.atan2(Math.abs(z), x), sg = z < 0 ? -1 : 1, a = []; for (let q = 1; q <= 24; q++) { const th = thk * (1 - q / 24), rr = E.rMP(th); a.push(rr * Math.cos(th), sg * rr * Math.sin(th)); } return a; };
+      for (const l of E.isochrones(b.dx * j / PHASES - E.tauX, b.dx, -E.tauX, b.xRef - b.grid.x0 + 40 * b.dx - E.tauX)) {
+        const p = l.pts, m = p.length;
+        let pts = Array.from(p);
+        if (l.b === "M") pts = pts.concat(arc(p[m - 2], p[m - 1]));
+        if (l.a === "M") { const a = arc(p[0], p[1]), r2 = []; for (let q = a.length - 2; q >= 0; q -= 2) r2.push(a[q], a[q + 1]); pts = r2.concat(pts); }
+        line(path, pts);
+      }
+      b.wind[j] = path;
+    }
+    /** The five models, then the wind's lines of each: every fourth step, with which they are shown, then those between. */
+    function* all() {
+      for (const b of BODIES) { yield* build(b); st.redraw(); yield; }
+      if (st.reduce) return;                                    // a still figure needs the one step it shows
+      for (const by of [4, 2, 1]) for (const b of BODIES) {
+        for (let j = 0; j < PHASES; j += by) if (!b.wind[j]) { trace(b, j); yield; }
+        if (!b.step) b.from = st.t;
+        b.step = by;
+      }
+    }
+    /** The map reduced to about a texel a pixel at the globe's middle, so that a small globe is smooth and does not glitter as it turns. */
+    function mapFor(b, size) {
+      const full = b.tex.width, W = Math.min(full, 64 * Math.ceil(Math.PI * size * 1.15 / 64));
+      if (W >= full) return b.tex;
+      if (!b.maps.has(W)) {
+        const c = document.createElement("canvas"); c.width = W; c.height = W / 2;
+        const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(b.img, 0, 0, W, W / 2);
+        b.maps.set(W, x.getImageData(0, 0, W, W / 2));
+      }
+      return b.maps.get(W);
     }
     /** The planet from its map: R pixels in radius, turned to time t. A dot too small for a map is a plain ball. */
     function planet(ctx, b, x, y, R, t, dpr) {
@@ -116,12 +178,13 @@
       const key = size + ":" + step;
       if (b.gkey !== key) {
         const c = Math.cos(ph), s = Math.sin(ph), east = [-axis[2] * 0 + 0, axis[2], -axis[1]];   // axis × x̂
-        HX.globe(b.gcv, b.tex, size, VIEW, axis, [c, s * east[1], s * east[2]], NIGHT);
+        HX.globe(b.gcv, mapFor(b, size), size, VIEW, axis, [c, s * east[1], s * east[2]], NIGHT);
         b.gkey = key;
       }
       ctx.drawImage(b.gcv, x - R, y - R, 2 * R, 2 * R);
     }
-    /** Where each body's panel goes: one row when there is room, two on a phone (the three small ones over the two large). */
+    /** Where each body's panel goes: one row when there is room, two where the figure is about as tall as it is wide (the
+     *  three small ones over the two large). The foot holds the names and distances. */
     function panels(w, h, narrow) {
       if (!narrow) {
         const sum = BODIES.reduce((a, b) => a + (b.wide ? 2 : 1), 0);
@@ -129,16 +192,17 @@
         return BODIES.map(b => { const cw = w * (b.wide ? 2 : 1) / sum, r = { x, y: 0, w: cw, h, foot: 76 }; x += cw; return r; });
       }
       const small = BODIES.filter(b => !b.wide), big = BODIES.filter(b => b.wide), hA = Math.round(h * 0.44);
-      return BODIES.map(b => b.wide ? { x: big.indexOf(b) * w / big.length, y: hA, w: w / big.length, h: h - hA, foot: 34 }
-                                    : { x: small.indexOf(b) * w / small.length, y: 0, w: w / small.length, h: hA, foot: 34 });
+      return BODIES.map(b => b.wide ? { x: big.indexOf(b) * w / big.length, y: hA, w: w / big.length, h: h - hA, foot: 74 }
+                                    : { x: small.indexOf(b) * w / small.length, y: 0, w: w / small.length, h: hA, foot: 74 });
     }
 
     const st = HX.stage(canvas, { stillAt: 7.3, draw(ctx, w, h, t, dt) {
-      if (built < BODIES.length && !st.building) { st.building = true; setTimeout(() => { build(BODIES[built++]); st.building = false; st.redraw(); }, 20); }
-      if (blend !== target) { blend = clamp(blend + Math.sign(target - blend) * (dt || 0.016) / 0.7, 0, 1); if (Math.abs(blend - target) < 1e-3) blend = target; if (!st.playing) st.redraw(); }
-      const u = blend * blend * (3 - 2 * blend), narrow = w < 640, R = panels(w, h, narrow), rE = R[EARTH], bE = BODIES[EARTH];
+      if (blend !== target) { blend = clamp(blend + Math.sign(target - blend) * (dt || 0.016) / 0.7, 0, 1); if (st.reduce || Math.abs(blend - target) < 1e-3) blend = target; if (!st.playing) st.redraw(); }
+      const u = blend * blend * (3 - 2 * blend), narrow = w < 1.4 * h, R = panels(w, h, narrow), rE = R[EARTH], bE = BODIES[EARTH];
       ctx.clearRect(0, 0, w, h);
       const kmScale = Math.min(rE.w * 0.3, (rE.h - rE.foot) * 0.3) / (bE.shock * bE.r_km);   // pixels per km, all to Earth's scale
+      const dist = (b, v) => { const d = v * b.r_km; return d >= 1e6 ? (d / 1e6).toFixed(2) + " million km" : (Math.round(d / 100) * 100).toLocaleString("en-US") + " km"; };
+      const roomy = BODIES.every((b, i) => R[i].w > 6.7 * `${b.innerLabel} ${dist(b, b.inner)}`.length + 10);   // each boundary by its own name, or the short words under all five
       BODIES.forEach((b, i) => {
         const { x: px0, y: py0, w: cw, h: ch, foot } = R[i], ph = ch - foot;
         const cx = px0 + cw * (b.wide ? 0.4 : 0.46), cy = py0 + ph * 0.5;
@@ -147,9 +211,11 @@
         const P = (x, z) => [cx - x * k, cy - z * k];
         ctx.save();
         ctx.beginPath(); ctx.rect(px0 + 1, py0, cw - 2, ph + 6); ctx.clip();
-        const mpP = b.mp, bsP = b.bsPts || b.bs;
         const lim = -(px0 + cw - cx) / k - 1;
-        const poly = (edge) => { ctx.beginPath(); let m = 0; for (const p of edge) { if (p[0] < lim) break; const q = P(p[0], p[1]); m++ ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); } for (let j = edge.length - 1; j >= 0; j--) { if (edge[j][0] < lim) continue; const q = P(edge[j][0], -edge[j][1]); ctx.lineTo(q[0], q[1]); } ctx.closePath(); };
+        // a boundary as far as its first point beyond the panel's edge, so that it runs to the edge and does not stop short of it
+        const cut = (edge) => { const q = edge.findIndex(p => p[0] < lim); return q < 0 ? edge : edge.slice(0, q + 1); };
+        const mpP = cut(b.mp), bsP = b.bsPts || b.bs ? cut(b.bsPts || b.bs) : null;
+        const poly = (edge) => { ctx.beginPath(); edge.forEach((p, m) => { const q = P(p[0], p[1]); m ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); for (let j = edge.length - 1; j >= 0; j--) { const q = P(edge[j][0], -edge[j][1]); ctx.lineTo(q[0], q[1]); } ctx.closePath(); };
         if (bsP) { poly(bsP); ctx.fillStyle = "rgba(120,190,255,0.075)"; ctx.fill(); }
         poly(mpP);
         if (b.own) { const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, k * b.shock * 2.4); g.addColorStop(0, "rgba(26,47,98,0.95)"); g.addColorStop(1, "rgba(10,19,45,0.9)"); ctx.fillStyle = g; }
@@ -158,20 +224,12 @@
         const E = b.E, show = b.wide ? 1 : 1 - u;                // at one scale the small ones are too small for their lines
         if (E && show > 0.02) {
           ctx.lineJoin = "round"; ctx.lineCap = "round";
-          const draw = (pts) => { const n = pts.length >> 1, f = new Float32Array(pts.length); for (let q = 0; q < n; q++) { f[2 * q] = cx - pts[2 * q] * k; f[2 * q + 1] = cy - pts[2 * q + 1] * k; } curve(ctx, f, true); };
-          if (b.lines) { ctx.beginPath(); for (const l of b.lines) draw(l.pts); ctx.lineWidth = 1; ctx.strokeStyle = rgba(PAL.closed, 0.62 * show); ctx.stroke(); }
-          // the wind's field: the flow's isochrones, each lying along the obstacle between the points it has reached
-          const vS = V * b.shock, c = ((t * vS) % b.dx + b.dx) % b.dx, lines = E.isochrones(c - E.tauX, b.dx, -E.tauX, b.xRef - b.grid.x0 + 40 * b.dx - E.tauX);
-          ctx.beginPath();
-          for (const l of lines) {
-            const p = l.pts, m = p.length;
-            let pts = p;
-            const arc = (x, z) => { const thk = Math.atan2(Math.abs(z), x), sg = z < 0 ? -1 : 1, out = []; for (let q = 1; q <= 24; q++) { const th = thk * (1 - q / 24), rr = E.rMP(th); out.push(rr * Math.cos(th), sg * rr * Math.sin(th)); } return out; };
-            if (l.b === "M") pts = Array.from(pts).concat(arc(p[m - 2], p[m - 1]));
-            if (l.a === "M") { const a = arc(p[0], p[1]), r2 = []; for (let q = a.length - 2; q >= 0; q -= 2) r2.push(a[q], a[q + 1]); pts = r2.concat(Array.from(pts)); }
-            draw(pts);
-          }
-          ctx.lineWidth = 1.1; ctx.strokeStyle = rgba(PAL.imf, 0.8 * show); ctx.stroke();
+          const vS = V * b.shock, j1 = Math.floor(((t * vS / b.dx) % 1 + 1) % 1 * PHASES) % PHASES, j = j1 - j1 % (b.step || 1);
+          if (st.reduce && !b.wind[j]) trace(b, j);
+          ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k);
+          if (b.rest1) { ctx.lineWidth = 1 / k; ctx.strokeStyle = rgba(PAL.closed, 0.62 * show); ctx.stroke(b.rest1); }
+          if (b.step || st.reduce) { ctx.lineWidth = 1.1 / k; ctx.strokeStyle = rgba(PAL.imf, 0.8 * show * (st.reduce ? 1 : smooth(0, 0.6, t - b.from))); ctx.stroke(b.wind[j]); }
+          ctx.restore();
           // the solar wind
           ctx.save(); ctx.globalCompositeOperation = "lighter";
           for (const sk of b.streaks) {
@@ -182,7 +240,7 @@
           }
           ctx.restore();
         }
-        const line = (edge, flip) => { ctx.beginPath(); let m = 0; for (const p of edge) { if (p[0] < lim) break; const q = P(p[0], flip ? -p[1] : p[1]); m++ ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); } };
+        const line = (edge, flip) => { ctx.beginPath(); edge.forEach((p, m) => { const q = P(p[0], flip ? -p[1] : p[1]); m ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); };
         for (const flip of [false, true]) {
           if (bsP) { line(bsP, flip); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2; ctx.strokeStyle = rgba(PAL.shock, 0.8); ctx.stroke(); ctx.setLineDash([]); }
           line(mpP, flip); ctx.lineWidth = 1.6; ctx.strokeStyle = b.own ? "rgba(205,222,255,0.95)" : "rgba(255,170,110,0.95)"; ctx.stroke();
@@ -192,31 +250,49 @@
           const a = 1 - smooth(0.25, 0.8, u);
           ctx.fillStyle = `rgba(255,214,150,${0.9 * a})`;
           for (const m of b.moons) for (const sd of [-1, 1]) { const q = P(sd * m, 0); ctx.beginPath(); ctx.arc(q[0], q[1], 1.3, 0, TAU); ctx.fill(); }
-          if (!narrow && a > 0.05) T(ctx, "Galilean moons", cx, cy - Math.max(11, k * 4), { size: 10, mono: true, color: `rgba(255,214,150,${0.8 * a})`, align: "center" });
+          if (a > 0.6 && cw > 210) edged(ctx, "Galilean moons", P(-b.moons[3], 0)[0] + 8, cy, { size: 11, color: `rgba(255,214,150,${0.9 * a})`, align: "left" }, "rgb(21,38,82)");   // night side: inside the magnetopause at every size, short of the tail's first closed line
         }
         // the planet; Mercury's dipole sits north of its center, so the planet is drawn below the field's origin
         const pc = P(0, b.dz);
         planet(ctx, b, pc[0], pc[1], k, t, st.dpr || 1);
-        if (b.name === "Jupiter" && u > 0.5 && !narrow) T(ctx, "At this scale its boundaries are off the picture", px0 + cw / 2, py0 + 22, { size: 10.5, mono: true, color: `rgba(180,188,204,${smooth(0.5, 1, u)})`, align: "center" });
+        if (b.name === "Jupiter" && u > 0.5) {
+          const o = { size: 11, color: `rgba(200,208,224,${smooth(0.5, 1, u)})`, align: "center" }, m = px0 + cw / 2;
+          const said = cw > 290 ? ["At this scale its boundaries are off the picture"] : ["At this scale its boundaries", "are off the picture"];
+          said.forEach((s, j) => edged(ctx, s, m, py0 + 23 + 15 * j, o, "rgb(26,46,96)"));
+        }
         ctx.restore();
         if (px0 > 1) { ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(px0, py0 + 24, 1, ph - 24); }
-        const dist = (v) => { const d = v * b.r_km; return d >= 1e6 ? (d / 1e6).toFixed(2) + " million km" : (Math.round(d / 100) * 100).toLocaleString("en-US") + " km"; }, mid = px0 + cw / 2, yb = py0 + ch;
-        T(ctx, b.name, mid, yb - (narrow ? 16 : 58), { size: narrow ? 12 : 15, weight: 600, color: "#f4f5f7", align: "center" });
-        if (!narrow) {
-          const roomy = cw > 210;
-          T(ctx, b.own ? "its own field" : "induced", mid, yb - 41, { size: 11, color: b.own ? "rgba(190,214,255,0.85)" : "rgba(255,186,140,0.85)", align: "center" });
-          T(ctx, `${roomy ? b.innerLabel : "obstacle"} ${dist(b.inner)}`, mid, yb - 25, { size: 10.5, mono: true, color: PAL.muted, align: "center" });
-          T(ctx, `${roomy ? "bow shock" : "shock"} ${dist(b.shock)}`, mid, yb - 11, { size: 10.5, mono: true, color: PAL.muted, align: "center" });
-        }
+        const mid = px0 + cw / 2, yb = py0 + ch;
+        const small = { size: cw < 122 ? 10 : 11, mono: true, color: PAL.muted, align: "center" };
+        T(ctx, b.name, mid, yb - 58, { size: 15, weight: 600, color: "#f4f5f7", align: "center" });
+        T(ctx, b.own ? "its own field" : "induced", mid, yb - 40, { size: 11.5, color: b.own ? "rgba(190,214,255,0.9)" : "rgba(255,186,140,0.9)", align: "center" });
+        T(ctx, `${roomy ? b.innerLabel : "obstacle"} ${dist(b, b.inner)}`, mid, yb - 24, small);
+        T(ctx, `${roomy ? "bow shock" : "shock"} ${dist(b, b.shock)}`, mid, yb - 9, small);
       });
-      T(ctx, "← Sun", 14, 20, { size: 12, color: PAL.sun });
-      if (!narrow) T(ctx, u < 0.5 ? "Each scaled to fit its panel" : "All to one scale", 14, 38, { size: 11, mono: true, color: PAL.muted });
     } });
-    for (const b of BODIES) window.FK.pixels(`assets/img/${b.map}-equirect.jpg`).then(tex => { b.tex = tex; b.gkey = ""; st.redraw(); }).catch(() => { /* the plain ball stays */ });
+    work(all());
+    for (const b of BODIES) {
+      const im = new Image();
+      im.onload = () => {
+        const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+        const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+        b.img = c; b.maps = new Map(); b.tex = x.getImageData(0, 0, c.width, c.height); b.gkey = ""; st.redraw();
+      };                                                        // without it the plain ball stays
+      im.src = `assets/img/worlds-${b.map}.webp`;
+    }
     document.querySelectorAll("#seg-scale button").forEach(btn => btn.addEventListener("click", () => {
       document.querySelectorAll("#seg-scale button").forEach(x => x.setAttribute("aria-pressed", String(x === btn)));
-      mode = btn.dataset.mode; target = mode === "km" ? 1 : 0; st.redraw();
+      mode = btn.dataset.mode; target = mode === "km" ? 1 : 0; tell(); st.redraw();
     }));
   }
-  window.FK.fontsReady().then(start);
+  // the five models and the maps wait until the figure is about a screen away
+  const canvas = document.getElementById("fig-worlds");
+  if (canvas) {
+    const near = new IntersectionObserver((es) => {
+      if (!es.some(e => e.isIntersecting)) return;
+      near.disconnect();
+      window.FK.fontsReady().then(() => start(canvas));
+    }, { rootMargin: "80% 0px" });
+    near.observe(canvas);
+  }
 })();

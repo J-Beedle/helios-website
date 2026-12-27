@@ -16,9 +16,17 @@
   // each page carries both sets' markup, marked data-gfx="new" or "classic": the set not shown is taken out
   document.querySelectorAll("[data-gfx]").forEach(el => { if (el.dataset.gfx !== mode) el.remove(); });
   const v = (me.src.match(/[?&]v=(\w+)/) || [])[1];
-  for (const src of (me.dataset[mode] || "").split(/\s+/).filter(Boolean)) {
+  // data-plain: the scripts for a browser that has no WebGL 2, or draws it without a graphics processor
+  const gpu = () => { try { const g = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }), x = g && g.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); return !!g; } catch (e) { return false; } };
+  const plain = mode === "new" && !!me.dataset.plain && !gpu(), list = plain ? me.dataset.plain : me.dataset[mode];
+  // what a note or a picture says of one of the two ways a new figure is drawn is marked data-draw="gpu" or "plain"
+  document.documentElement.dataset.drawMode = plain ? "plain" : "gpu";
+  document.querySelectorAll("[data-draw]").forEach(el => { if (el.dataset.draw !== (plain ? "plain" : "gpu")) el.remove(); });
+  for (const src of (list || "").split(/\s+/).filter(Boolean)) {
     document.write(`<script src="${src}${v ? "?v=" + v : ""}"><\/script>`);
   }
+  // data-fetch: what the new figures' scripts will ask for, asked for while they load
+  if (mode === "new") for (const href of (me.dataset.fetch || "").split(/\s+/).filter(Boolean)) document.head.append(Object.assign(document.createElement("link"), { rel: "preload", as: "fetch", crossOrigin: "anonymous", href }));
   // the footer's switch, once the page is in
   document.addEventListener("DOMContentLoaded", () => {
     const host = document.querySelector("footer .small, footer") || document.body;
@@ -28,7 +36,7 @@
     a.href = u.pathname.split("/").pop() + u.search + u.hash;
     a.className = "gfx-switch";
     a.textContent = mode === "new" ? "Show the original figures" : "Show the new figures";
-    a.title = "The site's figures were redrawn in November 2026; the originals are kept. compare.html shows both.";
+    a.title = "The site's figures were redrawn in November 2026 and refined in December. The originals are kept. compare.html shows both.";
     const wrap = document.createElement("p");
     wrap.className = "gfx-switch-row";
     wrap.appendChild(a);

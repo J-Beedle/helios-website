@@ -43,26 +43,33 @@
 
   // ── on the home page, the section you're in is underlined in the header ──
   const homeLinks = $$(".nav a").filter(a => (a.getAttribute("href") || "").startsWith("#"));
+  const inMiddle = new Set();                    // no line at all while no section of the menu is in the middle, as at the top
   const spy = new IntersectionObserver(entries => {
-    entries.forEach(e => {
-      if (!e.isIntersecting) return;
-      homeLinks.forEach(a => {
-        if (a.getAttribute("href") === "#" + e.target.id) a.setAttribute("aria-current", "true");
-        else a.removeAttribute("aria-current");
-      });
+    entries.forEach(e => { if (e.isIntersecting) inMiddle.add(e.target.id); else inMiddle.delete(e.target.id); });
+    homeLinks.forEach(a => {
+      if (inMiddle.has(a.getAttribute("href").slice(1))) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
     });
   }, { rootMargin: "-45% 0px -50% 0px" });
   homeLinks.forEach(a => { const s = $(a.getAttribute("href")); if (s) spy.observe(s); });
 
-  // ── things fade into place as they come into view ──
+  // ── things fade into place as they come into view; those above the screen, and those where a link leads, are there at once ──
+  const show = (el, now) => { if (now) el.classList.add("now"); el.classList.add("in"); revealer.unobserve(el); };
   const revealer = new IntersectionObserver(entries => {
     entries.forEach(e => {
-      if (!e.isIntersecting) return;
-      e.target.classList.add("in");
-      revealer.unobserve(e.target);
+      if (e.isIntersecting) show(e.target, false);
+      else if (e.boundingClientRect.bottom < 0) show(e.target, true);
     });
   }, { rootMargin: "0px 0px -6% 0px" });
   $$(".reveal").forEach(el => revealer.observe(el));
+  const showTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1)), el = id && document.getElementById(id);
+    if (el) [el, ...$$(".reveal", el)].forEach(x => { if (x.classList.contains("reveal")) show(x, true); });
+  };
+  window.addEventListener("hashchange", showTarget);
+  // what the Tab key reaches is seen at once, with the texts it belongs to
+  document.addEventListener("focusin", e => { const r = e.target.closest(".reveal"); if (r && !r.classList.contains("now")) $$(".reveal", r.parentElement).forEach(x => show(x, true)); });
+  showTarget();
 
   // ── the notes behind the pictures ──
   $$("[aria-controls^='note-']").forEach(btn => {
@@ -73,18 +80,28 @@
     });
   });
 
-  // ── background videos: loaded as they come near, playing only while on screen ──
+  // ── background videos: loaded as they come near, after the page itself, playing only while on screen ──
   const loops = $$(".media video[data-src]");
+  // a movie's first picture is asked for as it comes near, too, and never for a set of figures that is not shown
+  const posters = new IntersectionObserver(entries => { entries.forEach(e => { if (e.isIntersecting) { posters.unobserve(e.target); e.target.poster = e.target.dataset.poster; } }); }, { rootMargin: "150% 0px" });
+  loops.forEach(v => { if (v.dataset.poster) posters.observe(v); });
+  const onScreen = new Set();
+  const srcOf = (v) => (v.dataset.srcPhone && matchMedia("(max-width: 700px)").matches ? v.dataset.srcPhone : v.dataset.src);   // a phone has a smaller file where there is one
+  const run = (v) => { if (v.src && onScreen.has(v) && !still) { const p = v.play(); if (p) p.catch(() => {}); } };
   const loader = new IntersectionObserver(entries => {
-    entries.forEach(e => { const v = e.target; if (e.isIntersecting && !v.src) { v.src = v.dataset.src; v.load(); } });
+    entries.forEach(e => { const v = e.target; if (e.isIntersecting && !v.src) { v.src = srcOf(v); v.load(); run(v); } });
   }, { rootMargin: "100% 0px" });
   const playing = new IntersectionObserver(entries => {
     entries.forEach(e => {
       const v = e.target;
-      if (e.isIntersecting && !still) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause();
+      if (e.isIntersecting) { onScreen.add(v); run(v); } else { onScreen.delete(v); v.pause(); }
     });
   }, { threshold: 0.15 });
-  loops.forEach(v => { loader.observe(v); playing.observe(v); });
+  loops.forEach(v => playing.observe(v));
+  let begun = false;
+  const begin = () => { if (!begun) { begun = true; loops.forEach(v => loader.observe(v)); } };
+  window.addEventListener("scroll", begin, { passive: true, once: true });
+  if (document.readyState === "complete") setTimeout(begin, 1200); else window.addEventListener("load", () => setTimeout(begin, 1200));
 
   // ── the overview, in a player over the page ──
   const dialog = $("#player");
@@ -95,6 +112,7 @@
       const item = VIDEOS[b.dataset.play];
       if (!item || !item.src) return;
       if (!video.src.endsWith(item.src)) video.src = item.src;
+      video.controls = true;                                     // not in the page's markup: Safari then paints every link in its own blue first
       dialog.showModal();
       const p = video.play(); if (p) p.catch(() => {});
     }));

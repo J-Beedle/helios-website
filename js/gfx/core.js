@@ -104,10 +104,11 @@
     },
   };
   /** Lin's surface in the noon–midnight plane, north (sign +1) or south (−1): nose to terminator, then the P&R tail.
-   *  p = { pd [nPa], bz [nT], bt [nT], tilt [rad] }. Returns [[x, z], …] in Earth radii. */
-  M.linMeridian = (p, sign = 1, tail = 260) => {
+   *  p = { pd [nPa], bz [nT], bt [nT], tilt [rad] }. Returns [[x, z], …] in Earth radii. `at` is another plane's angle
+   *  about the Sun–Earth line: 0 the equatorial plane's dusk side, π its dawn side. */
+  M.linMeridian = (p, sign = 1, tail = 260, at = null) => {
     const q = { pd: p.pd, pm: Lin.pm(p.bt ?? Math.abs(p.bz)), bz: p.bz, tilt: p.tilt || 0 }, pr = { pd: Math.max(p.pd, 0.1), bz: p.bz };
-    const phi = sign > 0 ? Math.PI / 2 : 3 * Math.PI / 2, prof = [], nF = 240, nT = 200;
+    const phi = at ?? (sign > 0 ? Math.PI / 2 : 3 * Math.PI / 2), prof = [], nF = 240, nT = 200;
     for (let i = 0; i <= nF; i++) { const th = Math.PI / 2 * i / nF, r = Lin.radius(th, phi, q); prof.push([r * Math.cos(th), sign * r * Math.sin(th)]); }
     const last = prof[nF], prev = prof[nF - 1], rhoT = Math.abs(last[1]), dx = last[0] - prev[0];
     const alphaEff = Math.abs(dx) > 1e-9 ? -(Math.abs(last[1]) - Math.abs(prev[1])) / dx : 0;
@@ -279,5 +280,20 @@
     return [p, q];
   }
 
-  window.HX = { TAU, DEG, clamp, lerp, smooth, rgba, mixc, PAL, rng, M, stage, ball, arrow, curve, globe, trace };
+  /** A picture, asked for once however many figures use it, and decoded off the page's own thread where the browser can. */
+  const pictures = new Map();
+  function picture(src) {
+    if (!pictures.has(src)) {
+      const got = (async () => {
+        const r = await fetch(src); if (!r.ok) throw new Error(`${src}: ${r.status}`);
+        const b = await r.blob();
+        if (window.createImageBitmap) { try { return await createImageBitmap(b); } catch (e) { /* the other way */ } }
+        const im = new Image(); im.src = src; await im.decode(); return im;
+      })();
+      pictures.set(src, got); got.catch(() => pictures.delete(src));   // it may be asked for again
+    }
+    return pictures.get(src);
+  }
+
+  window.HX = { picture, TAU, DEG, clamp, lerp, smooth, rgba, mixc, PAL, rng, M, stage, ball, arrow, curve, globe, trace };
 })();
