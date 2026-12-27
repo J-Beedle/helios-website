@@ -59,6 +59,7 @@
   /** Everything the model needs at loop time u (0 ≤ u < T). */
   function stateAt(u) {
     const d = dF(u), target = PSI_XN0 + d / 2, g = gOf(u), rel = Math.max(0, u - T_EXP), vr = V_OUT * rel;
+    const free = (vr + Math.sqrt(vr * vr + 4 * vr * S_0)) / 2, ease = Math.pow(rel / (rel + 0.35), 1.5);   // the plasmoid gathers speed: it leaves from rest
     const grow = smooth(0, T_ON, u), back = smooth(T_EXP, T_EXP + 3.5, u), phiN = PHI_D * (1 - g), away = Math.max(0, u - T_REC);
     const cutv = u < T_EXP ? smooth(T_ON, T_EXP, u) : 1 - smooth(T - 2.2, T - 0.6, u);
     return {
@@ -67,7 +68,8 @@
       psiFar: u < T_EXP ? target : lerp(K_FREEZE, target, smooth(T_REC, T - 2, u)),
       // the X-line: where it forms through the expansion, then away down the tail
       xc: X_NEAR - 3 * smooth(T_EXP + 1, T_REC, u) - 4.2 * away * away / (away + 1.2),   // past the picture's edge about 4.5 s into recovery
-      sRel: (vr + Math.sqrt(vr * vr + 4 * vr * S_0)) / 2,         // how far behind the X-line the plasmoid's near end is
+      sRel: free * ease,                                         // how far behind the X-line the plasmoid's near end is
+      lag: rel > 0 ? 1 / ease : 1,                               // …and by how much the lines between the two are held back with it
       nn: closed(u),
       psiXd: PSI_XD0 - d / 2,
       q: 0.95 - 0.45 * grow * (1 - back),                        // how fast the sheet's flux falls with distance: stretching through the growth phase, then dipolarization
@@ -85,8 +87,10 @@
       this.E = null; this.fade = 0; this.pulseD = -9; this.pulseN = -9; this.lastD = 0; this.lastN = 0; this.cost = 8; this.tick = 0;
       this.jets = []; this.jr = rng(77);
       this.globeCv = document.createElement("canvas");
-      this.stage = HX.stage(canvas, { stillAt: 16, resize: (st) => this.resize(st), draw: (ctx, w, h, t, dt) => this.frame(ctx, t, dt) });
+      this.stage = HX.stage(canvas, { stillAt: 16, maxDpr: this.maxDpr, resize: (st) => this.resize(st), draw: (ctx, w, h, t, dt) => this.frame(ctx, t, dt) });
     }
+
+    get maxDpr() { return 2; }
 
     layout(W, H) {
       const wide = W >= 900, k = wide ? Math.min(W / 90, H / 46) : Math.min(W / 52, H / 62);
@@ -142,8 +146,8 @@
         const s = S.xc - x;
         if (s <= 0) return lerp(b, rX, S.cut * Math.exp(-((s / W_E) ** 2)) * smooth(X_IN - 0.5, X_IN - 5, x));
         if (S.phase === 1) return lerp(b, rX + DO * bump(s / L_P), S.cut);
-        const tau = s * s / (V_OUT * (s + S_0));                 // how long ago the line now here was cut
-        return lerp(b, tau < S.rel ? rX + S.nn - closed(S.u - tau) : rX + S.nn + DO * bump((s - S.sRel) / L_P), S.cut);
+        const sf = s * S.lag, tau = sf * sf / (V_OUT * (sf + S_0));   // how long ago the line now here was cut
+        return lerp(b, s < S.sRel ? rX + S.nn - closed(S.u - tau) : rX + S.nn + DO * bump((s - S.sRel) / L_P), S.cut);
       };
       // The sheet's half-thickness, as the field is rounded over it: thin where the X-line is and behind the
       // plasmoid, thicker earthward once the field has snapped back. It changes slowly along the tail on purpose:
@@ -398,5 +402,7 @@
     if (!canvas) return;
     Promise.all([window.FK.fontsReady(), window.FK.pixels("assets/img/earth-equirect.jpg")]).then(([, tex]) => { window.HeliosDungey = new Dungey(canvas, tex); }).catch(e => console.error("Helios reconnection figure:", e));
   }
-  start();
+  // js/gfx/dungey-gl.js draws the same loop on the GPU where the browser can; this drawing is for the others
+  HX.dungey = { Figure: Dungey, stateAt, closed, T, DX, DPSI, V, PHI_D, PSI_DS, PSI_NS, X_NEAR, L_P, GWB, CLOCK, AXIS, PRIME, VIEW_GSE, PHASES, marks: [0, T_ON, T_EXP, T_REC, T], T_EXP, OPEN0: PSI_XN0 - PSI_XD0 };
+  if (!HX.magView) start();
 })();
