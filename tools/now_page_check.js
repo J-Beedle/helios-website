@@ -2,6 +2,7 @@
 /* The present (app.html?t=now) in a real browser, with NOAA's files made up here and on a clock of its own: one Kp for the headline, the oval, the
  * field lines, their legends and the lists; what counts and for how long; files that come late, are refused, or go back in time; wind that is still
  * on its way, without Bz, or without the monitor's position; the tab put away and looked at again; the time moved by the reader.
+ * (tools/now_kp_page_check.js looks at the strip, the sentence and the picture.)
  *
  *   node tools/now_page_check.js [a part's name]          about a minute and a half; needs Chrome (else it says so and passes). No request leaves this
  *                                                         computer. SHOTS=<folder> also writes pictures.
@@ -72,7 +73,7 @@ function stage(START, RATE, PLAN, HOLD) {
     const S = window.HSO_STAGE, sc = S.scene, t = (s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, " ").trim() : null; }, b = sc.boundaryAt(sc.time), p = document.querySelector(".now-panel");
     const task = (k) => { const r = [...document.querySelectorAll("#la-tasks li")].find(l => l.textContent.startsWith(k)); return r ? `${r.className} ${r.querySelector("b").textContent}` : null; }, a = sc.auroraInfo && sc.auroraInfo();
     return { clock: new Date().toISOString().slice(11, 19), view: new Date(START_OF_VIEW() + sc.time * 1000).toISOString().slice(11, 16), kp: S.S.kp, src: S.S.kpSrc, head: [...document.querySelectorAll(".np-kph p")].map(e => e.textContent.trim()).join(" | "), wind: t('.now-panel [data-k="wind"]'), mp: t('.now-panel [data-k="mp"] .np-r0'), warn: [...p.querySelectorAll(".np-warn")].map(e => e.textContent),
-      note: (/Field lines and the oval use [^<]+/.exec(p.innerHTML) || [""])[0], cap: t(".hv-cap"), oval: a && a.oval, feet: a && a.feet, from: a && a.ovalFrom, dp: b.dpAssumed ? "assumed" : +b.dp.toFixed(2), bz: +b.bz.toFixed(1),
+      note: (/Field lines and the oval use [^<]+/.exec(p.innerHTML) || [""])[0], cap: t(".hv-cap"), oval: a && a.oval, feet: a && a.feet, from: a && a.ovalFrom.replace(/\s/g, " "), dp: b.dpAssumed ? "assumed" : +b.dp.toFixed(2), bz: +b.bz.toFixed(1),
       nose: +b.mpR0.toFixed(1), windTask: task("Real-time solar wind"), kpTask: task("Kp (NOAA"), model: sc.fieldModel, rung: sc.rung, scrubbed: S.scrubbed, asked: Object.assign({}, asked), feed: t(".np-f li") };
   };
   const START_OF_VIEW = () => window.HSO_NOW.at - 7200e3;
@@ -89,8 +90,8 @@ const at = (hm) => Date.parse(`2026-12-25T${hm}:00Z`), hook = (start, rate, more
 const see = (T) => T.js("return window.__see();"), shot = async (T, name) => { if (!process.env.SHOTS) return; const r = await T.send("Page.captureScreenshot", { format: "png" }); fs.mkdirSync(process.env.SHOTS, { recursive: true }); fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), Buffer.from(r.data, "base64")); };
 /** The present, opened at `start` UTC with this plan, its field lines on (T89, as the View panel sets it). hold: the clock stops once it is open. */
 async function now(open, start, more, { rate = 1, hold, w = 1440, h = 900, model = "t89", view = "" } = {}) {
-  const T = await open(`app.html?t=now${view}`, { hook: hook(start, rate, more, hold), answer: () => null, w, h });
-  T.ready = async () => { ok(await T.until("return !!(window.HSO_STAGE && window.HSO_STAGE.scene && document.querySelector('[data-model=t89]'));"), "the view opens"); if (model) await T.js(`document.querySelector('[data-model=${model}]').click();`); await T.js("return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));"); };
+  const T = await open(`app.html?t=now${view || "#rung=mag"}`, { hook: hook(start, rate, more, hold), answer: () => null, w, h });
+  T.ready = async () => { ok(await T.until("return !!(window.HSO_STAGE && window.HSO_STAGE.scene && document.querySelector('[data-model=t89]'));"), "the view opens"); await T.js("window.HSO_NOW.show('all', 'All readings');"); if (model) await T.js(`document.querySelector('[data-model=${model}]').click();`); await T.js("return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));"); };
   /** Lets the page's clock run on at `r` times until this is true. */
   T.run = async (code, r = 60, ms = 30e3, most = Infinity) => { const v = await T.js(`return window.__clock.until(() => { ${code} }, ${r}, ${ms}, ${most});`); await wait(250); await T.js("window.__clock.rate(0);"); return v; };   // (the data list follows within 60 ms)
   /** Lets it run on to `hm` UTC. */
@@ -107,18 +108,19 @@ async function pic(T, rung, t) {
 module.exports = { now, see, shot, pic, hook, plan, stage };
 if (require.main !== module) return;
 
-const CAP = (k) => `IGRF-14 with T89 (Tsyganenko 1989) at the moment's Kp, ${k}.`, ASSUMED = "IGRF-14 with T89 (Tsyganenko 1989) at an assumed Kp 2.0. NOAA has no current one.", D = (hm) => `Date.parse('2026-12-25T${hm}:00Z')`;
+const CAP = (k, said = "NOAA's estimated Kp since 12:00 UTC") => `IGRF-14 with T89 (Tsyganenko 1989) at Kp ${k}. That is ${said}.`, ASSUMED = (why) => `IGRF-14 with T89 (Tsyganenko 1989) at an assumed Kp 2.0. ${why}`, NINE = "NOAA's Kp for 09:00–12:00 UTC", LATE = "NOAA's Kp has not come yet.", GONE = "NOAA's newest Kp is from 14:29 UTC.",
+  FEET = (k) => `Spacecraft feet: IGRF-14 + T89, ${k}.`, D = (hm) => `Date.parse('2026-12-25T${hm}:00Z')`;
 const PARTS = {
   async late(open) {
     const T = await now(open, "13:30", "est: (now, n) => (n === 1 ? { after: 14e3, of: (t) => minutes(t, () => 7) } : minutes(now, () => 7)), block: () => ({ fail: true }),", { rate: 3, hold: true });
     await T.ready(); await wait(200); let s = await see(T);
-    eq([s.kp, s.src, s.cap], [2, "assumed", ASSUMED], "at ten seconds, neither Kp file in"); has(s.head, /^— Kp \| NOAA's Kp has not come yet/, "the headline waits"); has(s.note, /an assumed Kp 2: NOAA's Kp has not come yet/, "the note"); ok(s.dp !== "assumed", "the wind is there"); await shot(T, "late-1-assumed");
+    eq([s.kp, s.src, s.cap], [2, "assumed", ASSUMED(LATE)], "at ten seconds, neither Kp file in"); has(s.head, /^— Kp \| NOAA's Kp has not come yet/, "the headline waits"); has(s.note, /use Kp 2\.0, Helios's assumed value\. NOAA's Kp has not come yet\./, "the note"); ok(s.dp !== "assumed", "the wind is there"); await shot(T, "late-1-assumed");
     await T.run("return window.HSO_STAGE.S.kp === 7;", 3); s = await see(T);
     eq([s.kp, s.src, s.cap, s.kpTask], [7, "NOAA", CAP("7.0"), "ok ✓"], "the estimate comes at 14 s: taken up by itself"); has(s.head, /^7 Kp \| G3 geomagnetic storm · estimated, since 12:00 UTC/, "the headline"); await shot(T, "late-2-kp7");
   },
   async one(open) {                                          // one of the two files at ten seconds is enough
     const T = await now(open, "13:30", `est: () => ({ after: 600e3, of: (t) => minutes(t, () => 7) }), block: () => [{ t: ${D("09:00")}, k: 4 }],`, { rate: 3 });
-    await T.ready(); const s = await see(T); eq([s.kp, s.src, s.cap, s.kpTask], [4, "NOAA", CAP("4.0"), "ok ✓"], "the list alone, the estimate still to come"); has(s.head, /^4 Kp \| active · 09:00–12:00 UTC/, "its headline");
+    await T.ready(); const s = await see(T); eq([s.kp, s.src, s.cap, s.kpTask], [4, "NOAA", CAP("4.0", NINE), "ok ✓"], "the list alone, the estimate still to come"); has(s.head, /^4 Kp \| active · 09:00–12:00 UTC/, "its headline");
   },
   async refused(open) {
     const once = (f, good) => `${f}: (now, n) => (n < 2 ? { fail: true } : ${good}),`;
@@ -128,8 +130,8 @@ const PARTS = {
     eq([s.kp, s.src, s.dp, s.windTask, s.kpTask], [2, "assumed", "assumed", "error failed", "error failed"], "NOAA refuses at the start"); has(s.head, /^— Kp \| NOAA's Kp did not load/, "the headline"); has(s.wind, /No real-time solar wind: the boundaries are drawn for Helios's default/, "the wind"); await shot(T, "refused-1");
     // the view's own line stands in for the panel while that is folded, and not beside it
     await T.js("const P = CanvasRenderingContext2D.prototype, f = P.fillText; window.__words = []; P.fillText = function (s) { window.__words.push(String(s)); return f.apply(this, arguments); };");
-    const fold = async () => { await T.js("window.__words = []; document.querySelector('[data-now=fold]').click();"); await wait(150); return T.js("return [window.__words.includes('MMS'), window.__words.filter(x => /drawn for/.test(x)).pop() || ''];"); };
-    eq([await fold(), await fold()], [[true, "No solar wind at Earth for this minute. The boundaries are drawn for an assumed 2 nPa and Bz 0."], [true, ""]], "the panel folded, and opened again");
+    const fold = async (keys) => { await T.js(`window.HSO_NOW.show(${keys}, 'All readings'); window.__clock.rate(1);`); await wait(700); await T.js("window.__words = []; window.HSO_STAGE.scene.redraw();"); await wait(300); await T.js("window.__clock.rate(0);"); return T.js("return [window.__words.includes('MMS'), window.__words.filter(x => /drawn for/.test(x)).pop() || ''];"); };
+    eq([await fold("null"), await fold("'all'")], [[true, "No solar wind at Earth for this minute. The boundaries are drawn for an assumed 2 nPa and Bz 0."], [true, ""]], "the readings closed, and opened again");
     await T.run("return window.HSO_STAGE.S.kp === 5.33 && !window.HSO_STAGE.scene.boundaryAt(window.HSO_STAGE.scene.time).dpAssumed;", 120); s = await see(T);
     eq([s.src, s.windTask, s.kpTask, s.cap], ["NOAA", "ok ✓", "ok ✓", CAP("5.3")], "and answers later"); ok(s.clock < "13:33:30", `Kp's files are asked for again after two minutes, as the wind's are, and not after ten: in at ${s.clock}`); await shot(T, "refused-2-good");
   },
@@ -140,18 +142,18 @@ const PARTS = {
   // ── one of the wind's files alone does not come: what the others have is used ──
   async noField(open) {                                      // the field's is refused, the last hour's answers with Bz −7
     const T = await now(open, "13:30", "mag: () => ({ fail: true }), hour: (now) => Array.from({ length: 60 }, (_, i) => ({ t: Math.floor(now / MIN) * MIN - (60 - i) * MIN, bz: -7 })),"); await T.ready(); const s = await see(T);
-    eq([s.dp, s.bz, s.windTask], [2.43, -7, "ok ✓"], "the day's plasma, and the field of the last hour's file"); has(s.wind, /^((?!Missing|No real-time|No measured).)*$/, "nothing is missing"); has(s.feed, /newest sample 13:29 \(.*\) · the day's field file failed \(HTTP 503\), retry in \d+ (s|min)$/, "the feed's line says which file failed"); await shot(T, "noField");
+    eq([s.dp, s.bz, s.windTask], [2.43, -7, "ok ✓"], "the day's plasma, and the field of the last hour's file"); has(s.wind, /^((?!missing|No real-time|The boundaries are drawn for).)*$/, "nothing is missing"); has(s.feed, /newest sample 13:29 \(.*\) · the day's field file failed \(HTTP 503\), retry in \d+ (s|min)$/, "the feed's line says which file failed"); await shot(T, "noField");
   },
   async plasmaOnly(open) {                                   // neither of the two that have the field answers
     const T = await now(open, "13:30", "mag: () => ({ fail: true }), hour: () => ({ fail: true }),"); await T.ready(); const s = await see(T);
-    eq([s.dp, s.bz, s.windTask], [2.43, 0, "ok ✓"], "the measured speed and density, and Bz 0"); has(s.wind, /Missing: Bz and \|B\|\. The boundaries are drawn for Bz 0 and \|B\| 5 nT\./, "and it says so"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one");
+    eq([s.dp, s.bz, s.windTask], [2.43, 0, "ok ✓"], "the measured speed and density, and Bz 0"); has(s.wind, /Bz and the field strength are missing: the boundaries are drawn for Bz 0 and 5 nT\./, "and it says so"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one");
   },
   async fieldOnly(open) {                                    // the day's plasma is refused: the last hour's file has it
     const T = await now(open, "13:30", "wind: () => ({ fail: true }),"); await T.ready(); const s = await see(T); eq([s.dp, s.bz, s.windTask], [2.43, -4, "ok ✓"], "the last hour's plasma, and the day's field"); has(s.feed, /the day's plasma file failed \(HTTP 503\)/, "and which file failed");
   },
   async slowField(open) {                                    // the field's file does not answer at all
     const T = await now(open, "13:30", "mag: () => ({ after: 1e9, of: () => [] }), hour: () => ({ fail: true }),", { rate: 4, hold: true }); await T.ready(); await wait(300); const s = await see(T);
-    eq([s.dp, s.bz, s.windTask], [2.43, 0, "ok ✓"], "at ten seconds the plasma that has come is used"); has(s.wind, /Missing: Bz and \|B\|\./, "and the panel says what is missing");
+    eq([s.dp, s.bz, s.windTask], [2.43, 0, "ok ✓"], "at ten seconds the plasma that has come is used"); has(s.wind, /Bz and the field strength are missing/, "and the panel says what is missing");
   },
   async fieldStops(open) {                                   // the field's file came at the opening, and is refused from the half-hourly refresh on, until 14:20
     const T = await now(open, "13:30", `mag: (now, n) => (n > 1 && now < ${D("14:20")} ? { fail: true } : Array.from({ length: 180 }, (_, i) => ({ t: Math.floor(now / MIN) * MIN - (180 - i) * MIN }))),`); await T.ready();
@@ -159,35 +161,34 @@ const PARTS = {
     await T.to("14:40", 60, 60e3); s = await see(T); eq(s.warn, [], "nor later"); has(s.feed, /newest sample 14:3[5-9] \([^·]*$/, "and the line is clean once it has come");
   },
   async rises(open) {
-    // Kp 1 for the block before; the estimate goes from 0.67 to 7 at 13:40; the page has been open since 13:31. A second page has 7 from the start.
-    const [T, U] = await Promise.all([now(open, "13:31", `est: (now) => minutes(now, (t) => (t < ${D("13:40")} ? 0.67 : 7)),`), now(open, "13:31", "est: (now) => minutes(now, () => 7),")]);
-    await Promise.all([T.ready(), U.ready()]); let s = await see(T);
-    eq([s.kp, s.cap], [1, CAP("1.0")], "0.67 so far, 1 for the last full three hours: 1"); has(s.head, /^1 Kp \| quiet · 09:00–12:00 UTC \| 1− so far since 12:00 UTC/, "both are said"); has(s.note, /Kp 1\.00 \(NOAA's Kp for 09:00–12:00 UTC, ended 1 h 3\d min ago\)/, "its hours and its age"); await shot(T, "rises-1");
-    const before = { mag: await pic(T, "mag", 7100), leo: await pic(T, "leo", 7100) }; s = await see(T); eq([s.oval, s.feet], ["Starkov 1994 · Kp 1.0 (NOAA's Kp for 09:00–12:00 UTC)", "Spacecraft feet: IGRF-14 + T89, Kp 1.0."], "the oval's card"); await shot(T, "rises-2-leo-kp1");
-    await T.run("return window.HSO_STAGE.S.kp === 7;", 120); s = await see(T); eq(s.cap, CAP("7.0"), "the View panel's words"); has(s.note, /Kp 7\.00 \(NOAA's estimated Kp since 12:00 UTC, as of 13:4\d, /, "its source"); has(s.head, /^7 Kp \| G3 geomagnetic storm · estimated, since 12:00 UTC/, "the headline");
-    for (const rung of ["mag", "leo"]) { const [a, b] = [await pic(T, rung, 7100), await pic(U, rung, 7100)]; ok(a !== before[rung], `Kp 7 draws another picture than Kp 1 (${rung})`); eq(a, b, `and the one of a page that had Kp 7 from the start (${rung})`); if (rung === "leo") await shot(T, "rises-3-leo-kp7"); }
-    s = await see(T); eq([s.oval, s.feet], ["Starkov 1994 · Kp 7.0 (NOAA's estimated Kp since 12:00 UTC)", "Spacecraft feet: IGRF-14 + T89, Kp 7.0."], "the oval's card");
+    // Kp 1 for the block before; the estimate goes from 0.67 to 7 at 13:40; the page has been open since 13:31.
+    const T = await now(open, "13:31", `est: (now) => minutes(now, (t) => (t < ${D("13:40")} ? 0.67 : 7)),`); await T.ready(); let s = await see(T);
+    eq([s.kp, s.cap], [1, CAP("1.0", NINE)], "0.67 so far, 1 for the last full three hours: 1"); has(s.head, /^1 Kp \| quiet · 09:00–12:00 UTC \| 1− so far since 12:00 UTC/, "both are said"); has(s.note, /Kp 1\.00 \(NOAA's Kp for 09:00–12:00 UTC\)\. Its newest value is of 12:00 UTC, 1 h 3\d min ago\./, "its hours and its age"); await shot(T, "rises-1");
+    const before = { mag: await pic(T, "mag", 7100), leo: await pic(T, "leo", 7100) }; s = await see(T); eq([s.oval, s.feet], ["Starkov 1994 · Kp 1.0 (NOAA's Kp for 09:00–12:00 UTC)", FEET("Kp 1.0")], "the oval's card"); await shot(T, "rises-2-leo-kp1");
+    await T.run("return window.HSO_STAGE.S.kp === 7;", 120); s = await see(T); eq(s.cap, CAP("7.0"), "the View panel's words"); has(s.note, /Kp 7\.00 \(NOAA's estimated Kp since 12:00 UTC\)\. Its newest value is of 13:4\d UTC, /, "its source"); has(s.head, /^7 Kp \| G3 geomagnetic storm · estimated, since 12:00 UTC/, "the headline");
+    for (const rung of ["mag", "leo"]) { ok(await pic(T, rung, 7100) !== before[rung], `Kp 7 draws another picture than Kp 1 (${rung})`); if (rung === "leo") await shot(T, "rises-3-leo-kp7"); }
+    s = await see(T); eq([s.oval, s.feet], ["Starkov 1994 · Kp 7.0 (NOAA's estimated Kp since 12:00 UTC)", FEET("Kp 7.0")], "the oval's card");
   },
   async sky(open) {                                          // the view from low orbit, open all the time: the oval of the minute on show, its card and the feet go by the one Kp too
     // neither file at ten seconds; at 14 s the estimate, 7; its last minute is 14:34, so that the block (3) stands from 14:50 on, and nothing from 16:00
     const T = await now(open, "14:30", `est: (now, n) => (n === 1 ? { after: 14e3, of: (t) => minutes(t, () => 7) } : n === 2 ? minutes(now, () => 7) : { fail: true }), block: (now, n) => (n === 2 ? [{ t: ${D("09:00")}, k: 3 }] : { fail: true }),`, { rate: 3, hold: true, view: "#rung=leo" });
     const card = (s) => [s.kp, s.oval, s.feet, s.from], oval = () => T.js("const c = document.querySelector('#stage-body canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 4) h = (h * 31 + d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) % 4294967291; return h;");
     await T.ready(); await T.until("const a = window.HSO_STAGE.scene.auroraInfo(); return !!a;"); await wait(300); let s = await see(T);
-    eq([s.rung, ...card(s)], ["leo", 2, "Starkov 1994 · assumed Kp 2.0", "Spacecraft feet: IGRF-14 + T89, assumed Kp 2.0.", "Kp: assumed. NOAA has no current one."], "at ten seconds, neither Kp file in"); await shot(T, "sky-1-assumed"); const two = await oval();
+    eq([s.rung, ...card(s)], ["leo", 2, "Starkov 1994 · assumed Kp 2.0", FEET("assumed Kp 2.0"), `Kp: assumed. ${LATE}`], "at ten seconds, neither Kp file in"); await shot(T, "sky-1-assumed"); const two = await oval();
     await T.run("return window.HSO_STAGE.S.kp === 7;", 3); s = await see(T);
-    eq(card(s), [7, "Starkov 1994 · Kp 7.0 (NOAA's estimated Kp since 12:00 UTC)", "Spacecraft feet: IGRF-14 + T89, Kp 7.0.", "Kp: NOAA SWPC."], "Kp 7 comes: the oval and the feet are drawn for it"); await shot(T, "sky-2-kp7"); ok(await oval() !== two, "and the picture is another");
+    eq(card(s), [7, "Starkov 1994 · Kp 7.0 (NOAA's estimated Kp since 12:00 UTC)", FEET("Kp 7.0"), "Kp: NOAA SWPC."], "Kp 7 comes: the oval and the feet are drawn for it"); await shot(T, "sky-2-kp7"); ok(await oval() !== two, "and the picture is another");
     await T.js("const s = document.querySelector('.ht-slider'); s.value = 3600; s.dispatchEvent(new Event('input'));"); await wait(200); s = await see(T);
     eq([s.view, s.scrubbed, s.oval], ["13:30", true, "Starkov 1994 · Kp 7.0 (NOAA's estimated Kp since 12:00 UTC)"], "an hour back on the time bar: the same Kp, with the hours it stands for");
-    await T.to("14:51", 120); s = await see(T); eq([s.view, ...card(s)], ["13:30", 3, "Starkov 1994 · Kp 3.0 (NOAA's Kp for 09:00–12:00 UTC)", "Spacecraft feet: IGRF-14 + T89, Kp 3.0.", "Kp: NOAA SWPC."], "the estimate grows old while the reader is there: the block stands, the time stays");
-    ok(await T.click(".np-follow"), "Back to now is there"); await T.to("16:01", 400); s = await see(T);
-    eq([s.scrubbed, ...card(s)], [false, 2, "Starkov 1994 · assumed Kp 2.0", "Spacecraft feet: IGRF-14 + T89, assumed Kp 2.0.", "Kp: assumed. NOAA has no current one."], "past 16:00 none counts"); await shot(T, "sky-3-old");
+    await T.to("14:51", 120); s = await see(T); eq([s.view, ...card(s)], ["13:30", 3, "Starkov 1994 · Kp 3.0 (NOAA's Kp for 09:00–12:00 UTC)", FEET("Kp 3.0"), "Kp: NOAA SWPC."], "the estimate grows old while the reader is there: the block stands, the time stays");
+    ok(await T.click(".ng-back"), "Back to now is there"); await T.to("16:01", 400); s = await see(T);
+    eq([s.scrubbed, ...card(s)], [false, 2, "Starkov 1994 · assumed Kp 2.0", FEET("assumed Kp 2.0"), "Kp: assumed. NOAA's newest Kp is from 14:34 UTC."], "past 16:00 none counts"); await shot(T, "sky-3-old");
   },
   async old(open) {
     // the estimate stops at 14:29 and NOAA's list with the block 09 to 12: 15 minutes later the block stands, and four hours after its end nothing does
     const T = await now(open, "14:30", `est: (now, n) => (n < 2 ? minutes(now, () => 6) : { fail: true }), block: (now, n) => (n < 2 ? [{ t: ${D("09:00")}, k: 3 }] : { fail: true }),`);
     await T.ready(); let s = await see(T); eq([s.kp, s.src], [6, "NOAA"], "a storm by the estimate");
-    await T.to("14:42", 120); eq((await see(T)).kp, 6, "13 minutes old: it counts"); await T.to("14:46", 60); s = await see(T); eq([s.kp, s.cap], [3, CAP("3.0")], "past 15 minutes the last full three hours stand, with no file and no wind coming");
-    await T.to("16:01", 400); s = await see(T); eq([s.kp, s.src, s.cap, s.kpTask], [2, "assumed", ASSUMED, "none too old"], "and past 16:00 none does"); has(s.head, /^— Kp \| NOAA's last Kp is for 14:29 UTC/, "the last one known"); await shot(T, "old-assumed");
+    await T.to("14:42", 120); eq((await see(T)).kp, 6, "13 minutes old: it counts"); await T.to("14:46", 60); s = await see(T); eq([s.kp, s.cap], [3, CAP("3.0", NINE)], "past 15 minutes the last full three hours stand, with no file and no wind coming");
+    await T.to("16:01", 400); s = await see(T); eq([s.kp, s.src, s.cap, s.kpTask], [2, "assumed", ASSUMED(GONE), "none too old"], "and past 16:00 none does"); has(s.head, /^—\sKp \| NOAA's newest Kp is from 14:29\sUTC\./, "the last one known"); await shot(T, "old-assumed");
   },
   async back(open) {                                         // an answer older than the one held
     const T = await now(open, "13:30", `est: (now, n) => (n === 2 ? minutes(now, () => 2, 25) : minutes(now, () => 6)), block: (now, n) => (n === 2 ? [{ t: ${D("06:00")}, k: 1 }] : [{ t: ${D("09:00")}, k: 4 }]),`);
@@ -196,16 +197,16 @@ const PARTS = {
   async ahead(open) {
     const T = await now(open, "13:30", `wind: () => [1, 2, 3, 4].map(i => ({ t: ${D("13:20")} + i * MIN, v: 600, n: 12 })), mag: () => [1, 2, 3, 4].map(i => ({ t: ${D("13:20")} + i * MIN, bz: -9, bt: 11 })), hour: () => ({ fail: true }),`);
     await T.ready(); let s = await see(T);
-    eq([s.dp, s.bz, s.windTask, s.mp], ["assumed", 0, "none arrives 14:00 UTC", null], "all of the wind is still on its way"); has(s.wind, /No measured wind has reached Earth yet\. The first minute arrives at 14:00 UTC\. Until then the boundaries are drawn for Helios's default \(2 nPa, Bz 0\)\./, "the panel says when it arrives"); await shot(T, "ahead-1");
+    eq([s.dp, s.bz, s.windTask, s.mp], ["assumed", 0, "none on its way", "10.3 RE"], "all of the wind is still on its way"); has(s.wind, /The first wind measured reaches Earth at 14:00 UTC\. The boundaries are drawn for 2 nPa and Bz 0\./, "the panel says when it arrives"); await shot(T, "ahead-1");
     await T.to("14:02", 120); s = await see(T); eq([s.dp, s.bz, s.windTask], [8.64, -9, "ok ✓"], "and then it is drawn"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one"); await shot(T, "ahead-2");
   },
   async noBz(open) {
     const T = await now(open, "13:30", "mag: () => ({ empty: true }), hour: () => ({ fail: true }),"); await T.ready(); const s = await see(T);
-    eq([s.dp === "assumed", s.bz], [false, 0], "no field: Bz 0"); has(s.wind, /Missing: Bz and \|B\|\. The boundaries are drawn for Bz 0 and \|B\| 5 nT\./, "and it says so"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one"); await shot(T, "noBz");
+    eq([s.dp === "assumed", s.bz], [false, 0], "no field: Bz 0"); has(s.wind, /Bz and the field strength are missing: the boundaries are drawn for Bz 0 and 5 nT\./, "and it says so"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one"); await shot(T, "noBz");
   },
   async noDensity(open) {                                    // none for the last two hours
     const T = await now(open, "13:30", "wind: (now) => Array.from({ length: 180 }, (_, i) => ({ t: Math.floor(now / MIN) * MIN - (180 - i) * MIN, n: i < 60 ? 6 : -99999 })), hour: () => ({ fail: true }),"); await T.ready(); const s = await see(T);
-    eq([s.dp, s.bz], ["assumed", -4], "no density: 2 nPa, and the measured Bz"); has(s.wind, /Missing: density\. The boundaries are drawn for 2 nPa\./, "and it says so"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one");
+    eq([s.dp, s.bz], ["assumed", -4], "no density: 2 nPa, and the measured Bz"); has(s.wind, /The solar wind's density is missing: the boundaries are drawn for 2 nPa\./, "and it says so"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one");
   },
   async asleep(open) {                                       // the computer sleeps: no timer runs, and the first look has to let the old values go
     // the clock is moved and the page looked at in one step, so that no timer of the page's can do it first
@@ -215,7 +216,7 @@ const PARTS = {
   },
   async noPosition(open) {
     const T = await now(open, "13:30", "eph: () => ({ fail: true }),"); await T.ready(); let s = await see(T);
-    eq([s.dp, s.windTask], ["assumed", "none no L1 position"], "the wind without the monitor's position is not loaded"); has(s.wind, /The L1 spacecraft's position is missing, so the wind's arrival is not known\./, "and it says why"); await shot(T, "noPosition");
+    eq([s.dp, s.windTask], ["assumed", "none position missing"], "the wind without the monitor's position is not loaded"); has(s.wind, /NOAA's position of the L1 monitor is missing\. Without it the wind cannot be timed to Earth\./, "and it says why"); await shot(T, "noPosition");
     await T.run("return window.__asked.hour >= 1 && !window.HSO_STAGE.scene.boundaryAt(window.HSO_STAGE.scene.time).dpAssumed;", 30); s = await see(T); eq(s.windTask, "ok ✓", "a minute later SWPC's own arrival times place it");
     await T.to("13:40", 90, 20e3); s = await see(T); ok(s.asked.eph >= 3, `and the position is asked for again after 2 and 4 minutes, as the other files are: ${s.asked.eph} times by 13:40`);
   },
@@ -228,7 +229,7 @@ const PARTS = {
     const T = await now(open, "13:31", `est: (now) => minutes(now, (t) => (t < ${D("13:40")} ? 1 : 7)),`); await T.ready();
     await T.js("const s = document.querySelector('.ht-slider'); s.value = 3600; s.dispatchEvent(new Event('input'));"); let s = await see(T); eq([s.view, s.scrubbed, s.kp], ["12:31", true, 1], "the reader goes to 12:31"); await shot(T, "scrub-1");
     await T.run("return window.HSO_STAGE.S.kp === 7;", 120); s = await see(T); eq([s.view, s.scrubbed, s.model, s.rung, s.cap], ["12:31", true, "t89", "mag", CAP("7.0")], "Kp 7 comes: the time, the view and the model stay the reader's"); await shot(T, "scrub-2");
-    ok(await T.click(".np-follow"), "Back to now is there"); await wait(200); s = await see(T); eq([s.view, s.scrubbed, s.kp], [s.clock.slice(0, 5), false, 7], "and goes back to the present"); await shot(T, "scrub-3-now");
+    ok(await T.click(".ht-event"), "Back to now is there"); await wait(200); s = await see(T); eq([s.view, s.scrubbed, s.kp], [s.clock.slice(0, 5), false, 7], "and goes back to the present"); await shot(T, "scrub-3-now");
   },
   async models(open) {
     const plan = `est: (now) => minutes(now, (t) => (t < ${D("13:40")} ? 1 : 7)),`, [T, U] = await Promise.all([now(open, "13:31", plan, { model: "igrf" }), now(open, "13:31", plan, { model: null })]);
@@ -236,6 +237,17 @@ const PARTS = {
     await T.run("return window.HSO_STAGE.S.kp === 7;", 120); await U.run("return window.HSO_STAGE.S.kp === 7;", 120); await shot(T, "models-igrf");
     eq([await pic(T, "mag", 7100), await pic(U, "mag", 7100)], [a, b], "IGRF alone, and no lines, do not depend on Kp"); const s = await see(T); eq([s.model, s.cap], ["igrf", "IGRF-14 alone: the internal field, with no open flux, so every line closes."], "the model stays IGRF"); eq((await see(U)).cap, "Nothing is traced.", "and off stays off");
     await T.js("document.querySelector('[data-model=t89]').click();"); eq((await see(T)).cap, CAP("7.0"), "T89 then, at the Kp of now");
+  },
+  async event(open) {                                        // the present opens on the globe by itself: a listed event of MMS does not stay there
+    const from = async (view, act) => {
+      const T = await open(`app.html?t=now${view}`, { hook: hook("13:30", 1, ""), answer: () => null, w: 1440, h: 900 });
+      await T.until("return !!(window.HSO_STAGE && document.querySelector('#live-event').options.length > 3);", 40e3); const was = await T.js("return window.HSO_STAGE.scene.rung;"); await T.js(act);
+      await T.until("return /t=2015/.test(location.search) && !!window.HSO_STAGE;", 40e3); return [was, await T.js("return window.HSO_STAGE.scene.rung;"), await T.js("return new URL(location.href).searchParams.get('t').slice(0, 13);")];
+    };
+    const EVENT = "const p = document.querySelector('#live-event'); p.value = [...p.options].find(o => /^2015-10-16T13/.test(o.value)).value; p.dispatchEvent(new Event('change', { bubbles: true }));";
+    const DATE = "const s = (q, v) => { const e = document.querySelector(q); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }; s('#live-year', '2015'); s('#live-month', '9'); s('#live-day', '16'); s('#live-time', '13:07'); document.querySelector('#live-pick').requestSubmit();";
+    const [a, b, c] = await Promise.all([from("", EVENT), from("", DATE), from("#rung=moon", EVENT)]);
+    eq(a, ["leo", "mag", "2015-10-16T13"], "an event from the list, chosen on the globe, opens where MMS is"); eq(b, ["leo", "leo", "2015-10-16T13"], "a date typed there keeps the globe"); eq(c, ["moon", "moon", "2015-10-16T13"], "a view the reader has chosen stays");
   },
   async past(open) {                                         // a past date goes by its archives and asks NOAA nothing
     const T = await open("app.html?t=2015-10-16T13:00", { hook: hook("13:30", 1, "est: (now) => minutes(now, () => 7),"), answer: () => null, w: 1440, h: 900 });

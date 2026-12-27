@@ -1,0 +1,108 @@
+/* js/aurora-now.js, what Helios Live's present works out for the aurora: OVATION's grid, the line from which it can be seen,
+ * the Sun and the Moon at a place, and the typed place. Offline: node tools/aurora_now_check.js
+ */
+"use strict";
+const path = require("path"), A = require(path.join(__dirname, "../js/aurora-now.js")), sets = require("./conditions_sets.js");
+let bad = 0, n = 0;
+const ok = (name, yes, got = "") => { n++; if (!yes) bad++; console.log(`${yes ? "ok " : "NOT"}  ${name}${got === "" ? "" : `  (${got})`}`); };
+const near = (name, v, want, tol) => ok(name, Math.abs(v - want) <= tol, `${(+v).toFixed(3)}, wanted ${want} ± ${tol}`);
+
+// ── distance, direction and height: a sphere of 6371.2 km ──
+near("one degree of latitude", A.km(50, 10, 51, 10), 111.2, 0.1);
+near("London to New York, km", A.km(51.5, -0.13, 40.71, -74.0), 5570, 15);
+near("north is 0°", A.bearing(50, 10, 60, 10), 0, 1e-6);
+near("east on the equator is 90°", A.bearing(0, 0, 0, 10), 90, 1e-6);
+ok("compass", A.compass(0) === "north" && A.compass(315) === "northwest", `${A.compass(0)}, ${A.compass(315)}`);
+// aurora at 110 km, seen from d km along the ground: tan h = (cos γ − R/(R+h)) / sin γ
+{ const g = 1000 / 6371.2, want = Math.atan2(Math.cos(g) - 6371.2 / 6481.2, Math.sin(g)) * 180 / Math.PI; near("height above the horizon at 1,000 km", A.elevation(1000), want, 0.05); ok("NOAA's 1,000 km keeps it above the horizon", A.elevation(1000) > 0 && A.elevation(1250) < 0, `${A.elevation(1000).toFixed(2)}°, at 1,250 km ${A.elevation(1250).toFixed(2)}°`); }
+
+// ── the Sun and the Moon (US Naval Observatory and almanac values) ──
+near("the Sun overhead at the March equinox 2024, 12:07 UT, 0° N 0° E", A.sunHeight(0, 0, Date.UTC(2024, 2, 20, 12, 7, 30)), 90, 0.4);
+near("the Sun at Boulder, solstice noon 2024-06-20 19:02 UT", A.sunHeight(40.015, -105.27, Date.UTC(2024, 5, 20, 19, 2)), 73.4, 0.3);
+near("the full Moon of 2024-05-23 13:53 UT, lit", A.moonAt(0, 0, Date.UTC(2024, 4, 23, 13, 53)).lit, 1, 0.01);
+near("the new Moon of 2024-05-08 03:22 UT, lit", A.moonAt(0, 0, Date.UTC(2024, 4, 8, 3, 22)).lit, 0, 0.01);
+
+// ── an OVATION answer (made up, with NOAA's shape) ──
+const now = Date.UTC(2026, 11, 23, 3), g = A.ovation(sets.ovation(now, 47, 72, 17)), q = A.ovation(sets.ovation(now, 66, 14, 8));
+ok("the grid's times", g.obs === now - 3 * 60e3 && g.at === now + 38 * 60e3);
+ok("a wrong answer is refused", (() => { try { A.ovation({ coordinates: [] }); return false; } catch (e) { return true; } })());
+for (const [name, x] of [["storm", g], ["quiet", q]]) {
+  const F = A.field((i, j) => x.p[i * 181 + j]);
+  let worst = 0; for (let lon = -180; lon < 180; lon += 7) for (let lat = 45; lat < 85; lat += 5) worst = Math.max(worst, Math.abs(A.sample(F, lat, lon) - A.chance(x, lat, lon)));
+  ok(`${name}: the drawn field keeps to the grid`, worst < 9, `at most ${worst.toFixed(1)} % apart`);
+  const E = A.edge(F, 1), L = A.sightLine(E), some = [...L].some(isFinite);
+  ok(`${name}: ${name === "storm" ? "a line is drawn" : "no line is drawn below 18 %"}`, some === (name === "storm"));
+  if (!some) continue;
+  // each point of the line lies 8° (890 km) from the nearest point of the 18 % edge
+  let lo = Infinity, hi = 0;
+  for (let i = 0; i < 360; i += 5) { let d = Infinity; for (let j = 0; j < 360; j++) if (isFinite(E[j])) d = Math.min(d, A.km(L[i], i, E[j], j)); lo = Math.min(lo, d); hi = Math.max(hi, d); }
+  ok("storm: the line lies 8° from the aurora's edge", lo > 850 && hi < 930, `${lo.toFixed(0)}–${hi.toFixed(0)} km`);
+  const at = (la, lo_) => A.place(F, la, lo_, now);
+  ok("a place under it", at(50, -65).aurora === "over", `${Math.round(at(50, -65).chance)} %`);
+  const s = at(L[290] + 1, 290 - 360); ok("a place just inside the line", s.aurora === "sight" && s.near.km <= A.SIGHT_KM, `${Math.round(s.near.km)} km ${s.near.toward}`);
+  ok("a place just outside it", at(L[290] - 1, 290 - 360).aurora === "far");
+  { const N = A.field((i, j) => (j > 90 ? x.p[i * 181 + j] : 0)), h = A.place(N, -42.9, 147.3, now), y = A.place(N, 62, -114, now);     // Hobart was told of the northern oval, 16,400 km off (2026-12-24)
+    ok("a southern place is not told of the northern oval", h.near === null && h.aurora === "far" && y.near !== null && A.place(F, -42.9, 147.3, now).near.km < 9000); }
+  ok("dark, twilight, day", at(50, -65).light === "dark" && at(50, 100).light === "day", `${at(50, -65).light}, ${at(50, 100).light}`);
+}
+{ const L = [...Array(101).keys()].map(A.light);
+  ok("the light: none below 2 %, then never dimmer for a higher chance", L[1][3] === 0 && L[2][3] > 0 && L.every((c, p) => !p || c[3] >= L[p - 1][3]) && L[100][3] <= 0.9, `10 %: ${L[10][3].toFixed(2)}, 50 %: ${L[50][3].toFixed(2)}, 90 %: ${L[90][3].toFixed(2)}`);
+  ok("the light: green, paler at the top", L[10][1] > 2 * L[10][0] && L[95][0] > 150 && L.every(c => c[1] >= c[0] && c[1] >= c[2])); }
+ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 && A.SIGHT_DEG === 8 && Math.abs(A.SIGHT_KM - 889.6) < 0.2, `${A.SIGHT_KM.toFixed(1)} km`);
+{ const T = [now, g.at], d = A.darkAt(T), a = A.darkTop(g, 1, d), all = A.darkTop(g, 1, () => true);
+  ok("the highest chance where it is dark, now and at the forecast's time", a.p > 0 && a.p <= all.p && T.every(t => A.sunHeight(a.lat, a.lon, t) < A.DUSK), `${a.p} % at ${a.lat}, ${a.lon}; ${all.p} % anywhere`); }
+{ const q1 = A.along(60, 10, 0, 0.1), q2 = A.along(60, 10, 90, 0.1); near("along a bearing: north", q1[0], 60 + 0.1 * 180 / Math.PI, 1e-6); near("along a bearing: the distance", A.km(60, 10, q2[0], q2[1]), 637.1, 0.5); near("along a bearing: the way back", A.bearing(60, 10, q2[0], q2[1]), 90, 1e-6); }
+// ── the forecast as the page uses it, and from where it can be seen ──
+{ const X = A.forecast(g), r = A.reach(X, now), Y = A.reach(A.forecast(q), now), dark = A.darkAt([now, g.at]);
+  ok("a storm is in sight from both sides, a quiet oval from neither", r[1].low > 20 && r[1].low < 60 && r[-1].low > 20 && Y[1].low === null && Y[-1].low === null, `${r[1].low.toFixed(1)}° N, ${r[-1].low.toFixed(1)}° S`);
+  ok("the reach is the line's lowest point in the dark", [...X.sight[1]].every((la, i) => !(la < r[1].low - 1e-9) || !dark(la, i)));
+  ok("the highest chance in the dark is not above the highest at all", r[1].top.p <= r[1].any.p && r[-1].top.p <= r[-1].any.p, `${r[1].top.p} of ${r[1].any.p} %`);
+  const north = A.townsInSight(X, 1, now), south = A.townsInSight(X, -1, now), all = (names, sg) => names.every(k => { const t = A.TOWNS.find(x => x[0] === k); return t && (t[1] < 0) === (sg < 0) && dark(t[1], t[2]); });
+  ok("the towns named are in the dark, on that side", north.length > 0 && all(north, 1) && all(south, -1), `${north.length} in the north, ${north.slice(0, 5).join(", ")} …`); }
+
+// ── the oval typical for a Kp (Starkov 1994, js/hsoview.js's own coefficients) ──
+{ const src = require("fs").readFileSync(require("path").join(__dirname, "../js/hsoview.js"), "utf8"), a = src.indexOf("const STARKOV = ["), b = src.indexOf("// The view goes by the UTC minute on show");
+  const starkov = a > 0 && b > a ? new Function("DEG", "clamp", `${src.slice(a, b)};return starkovColat;`)(Math.PI / 180, (v, lo, hi) => Math.max(lo, Math.min(hi, v))) : null;
+  ok("the scene's Starkov function is found", !!starkov);
+  if (starkov) {
+    const t = Date.UTC(2026, 11, 24, 19), low = [1, 3, 5, 7, 9].map(k => Math.min(...A.ovalEdge(t, k, starkov, 1)));
+    ok("its edge moves toward the equator with Kp", low.every((v, i) => !i || v < low[i - 1]) && low[0] < 70 && low[4] > 50, low.map(v => v.toFixed(1)).join(", "));
+    // the edge by degree of longitude lies on the oval's edge in magnetic coordinates
+    const E = A.ovalEdge(t, 5, starkov, 1), near5 = [0, 60, 200, 290].map(i => A.ovalPlace(E[i], i, t, 5, starkov));
+    ok("a place on that edge is on it", near5.every(o => o.km < 60), near5.map(o => `${Math.round(o.km)} km`).join(", "));
+    const L = A.sightLine(E), at = A.ovalPlace(L[200] + 0.3, 200, t, 5, starkov), out = A.ovalPlace(L[200] - 0.3, 200, t, 5, starkov), quiet = A.ovalPlace(64, 200, t, 2, starkov);
+    ok("a place just inside its line has it in sight, one just outside has not", at.state === "sight" && out.state === "far", `${Math.round(at.km)} km, ${Math.round(out.km)} km`);
+    const pole = A.ovalPlace(80.79, -72.76, t, 3, starkov); ok("inside the oval it lies toward the equator", pole.state !== "over" && pole.km > 500, `${Math.round(pole.km)} km ${pole.toward}`);
+    ok("a quiet oval near by is faint, not in sight", quiet.state === "faint", `${Math.round(quiet.km)} km`);
+    ok("the south has its own", A.ovalPlace(-66.66, 140, t, 3, starkov).state !== "far" && Math.min(...A.ovalEdge(t, 5, starkov, -1).filter(isFinite)) > 45);
+    const fc = (ms) => (ms < t + 40 * 3600e3 ? { kp: ms > t + 9 * 3600e3 && ms < t + 12 * 3600e3 ? 6 : 2 } : null), n = A.tonight(53.55, -113.49, t, fc, starkov);
+    ok("the night ahead: from dusk to dawn, the best hours and the highest Kp in it", !n.now && n.kp === 6 && n.best.kp === 6 && n.best.a >= t + 9 * 3600e3 && n.best.b < t + 12 * 3600e3 && Math.abs(A.sunHeight(53.55, -113.49, n.from) - A.DARK) < 0.1, `${new Date(n.from).toISOString().slice(5, 16)} to ${new Date(n.to).toISOString().slice(5, 16)}, ${n.best.state}`);
+    { // Fairbanks on Dec 27, 2026: the night's highest Kp falls in the hours before the oval comes nearest. The oval is near all the same, and at a steady Kp 4− it stands overhead
+      const t = Date.UTC(2026, 11, 27, 0, 15), from = Date.UTC(2026, 11, 27, 6), at = (k) => A.tonight(64.84, -147.72, t, typeof k === "function" ? k : () => ({ kp: k }), starkov), early = at((ms) => ({ kp: ms < from ? 3.67 : 1.33 })), steady = at(3.67);
+      ok("a night with a faint oval near by is one with a faint aurora, not one without", early.best.state === "faint" && early.kp === 3.67, early.best.state);
+      ok("nor is it none where the oval is far in the night's first hours only (Anchorage)", A.tonight(61.22, -149.9, t, (ms) => ({ kp: ms < from ? 3.67 : 1.33 }), starkov).best.state === "faint");
+      ok("at a steady Kp 4− the oval stands over Fairbanks that night", steady.best.state === "over", steady.best.state);
+      ok("a night far from the oval has none in sight", A.tonight(40.42, -3.7, t, () => ({ kp: 2 }), starkov).best.state === "far"); }
+    ok("no night within two days", A.tonight(-77.85, 166.67, t, fc, starkov) === null);
+    ok("a night NOAA's forecast does not reach", A.tonight(53.55, -113.49, t, () => null, starkov).best === null);
+  } }
+
+// ── the light of a place: day, bright twilight, dusk, dark ──
+{ const at = (h) => { for (let t = Date.UTC(2026, 11, 24, 0); ; t += 60e3) if (Math.abs(A.sunHeight(50, 0, t) - h) < 0.1) return A.place(null, 50, 0, t).light; };
+  ok("the Sun up is day, just set is bright twilight, then dusk, then dark", at(2) === "day" && at(-0.5) === "day" && at(-3) === "bright" && at(-9) === "dusk" && at(-14) === "dark", [2, -0.5, -3, -9, -14].map(at).join()); }
+
+// ── NOAA's columns ──
+{ const g0 = sets.ovation(now, 47, 72, 17), refuses = (x) => { try { A.ovation(x); return false; } catch (e) { return /columns/.test(e.message); } };
+  ok("another order of the columns is refused, by name and by what they hold", refuses({ ...g0, "Data Format": "[Latitude, Longitude, Aurora]" }) && refuses({ ...g0, "Data Format": undefined, coordinates: g0.coordinates.map(([a, b, c]) => [b, a, c]) }));
+  ok("no name at all is taken by what the columns hold", !!A.ovation({ ...g0, "Data Format": undefined })); }
+
+// ── a town by its name ──
+{ const q = (s) => { const t = A.findTown(s); return t ? t.name : "none"; };
+  for (const [s, want] of [["Tromsø", "Tromsø"], ["tromso", "Tromsø"], ["st johns", "St. John’s"], ["Edmonton, Alberta", "Edmonton"], ["edmo", "Edmonton"], ["san", "none"], ["Atlantis", "none"], ["x", "none"]]) ok(`a town: "${s}"`, q(s) === want, q(s));
+  const all = A.TOWNS.concat(A.MORE); ok("no town twice, all on the globe", new Set(all.map(t => t[0])).size === all.length && all.every(t => Math.abs(t[1]) <= 90 && Math.abs(t[2]) <= 180), `${all.length} towns`); }
+
+// ── a typed place ──
+const p = (s) => { const r = A.parsePlace(s); return r ? `${r.lat},${r.lon}` : "none"; };
+for (const [s, want] of [["52.4, -113.5", "52.4,-113.5"], ["52.4, −113.5", "52.4,-113.5"], ["52.4 N 113.5 W", "52.4,-113.5"], ["45.9° S, 170.5° E", "-45.9,170.5"], ["abc", "none"], ["95, 10", "none"], ["", "none"]]) ok(`"${s}"`, p(s) === want, p(s));
+console.log(bad ? `${bad} of ${n} NOT met` : `all ${n} met`);
+process.exit(bad ? 1 : 0);

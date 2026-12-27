@@ -295,6 +295,39 @@ if (SHARE) (async () => {
     eq(draw([cam(b, img(553, 480))]).luts, 1, "restored: the lookup sent again");
   }
 
+  console.log("What comes in holds up no frame: a camera's lookup is made by a worker, and montages take turns");
+  if (mine(1)) {
+    const at = Date.UTC(2023, 2, 24, 12), T = require("node:worker_threads"), lookup = SM.lookup, had = {}, put = (o) => { for (const k of Object.keys(o)) { if (!(k in had)) had[k] = Object.getOwnPropertyDescriptor(globalThis, k); Object.defineProperty(globalThis, k, { value: o[k], configurable: true, writable: true }); } };
+    globalThis.fetch = serve(() => Promise.reject(new TypeError("offline")));
+    const cams = [["themis", "atha"], ["trexRGB", "atha"], ["rego", "gill"]], plain = fresh(), here = []; for (const [n, c] of cams) here.push(await plain.lookupFor(n, c, at));
+    /** A browser's Worker on a thread of Node's. `breaks`: it stops with an error at its first job, as where the script did not load. */
+    const worker = (made, breaks) => class {
+      constructor(url) {
+        made.push(url); this.t = new T.Worker(`const { parentPort: P } = require("node:worker_threads"); globalThis.importScripts = () => {}; globalThis.postMessage = (m, t) => P.postMessage(m, t); (0, eval)(require("node:fs").readFileSync(${JSON.stringify(path.join(TOP, "js/skymosaic.js"))}, "utf8")); P.on("message", (data) => { ${breaks ? "throw new Error('stopped')" : "globalThis.onmessage({ data })"}; });`, { eval: true });
+        this.t.on("message", (data) => this.onmessage({ data })); this.t.on("error", (e) => this.onerror(e)); this.t.unref();
+      }
+      postMessage(m) { this.t.ref(); this.t.postMessage(m); }
+    };
+    const same = (a, b) => JSON.stringify({ ...a, uv: 0, frameElevation: 0 }) === JSON.stringify({ ...b, uv: 0, frameElevation: 0 }) && Buffer.compare(Buffer.from(a.uv.buffer), Buffer.from(b.uv.buffer)) === 0 && Buffer.compare(Buffer.from(a.frameElevation), Buffer.from(b.frameElevation)) === 0;
+    let onThis = 0; SM.lookup = (...x) => { onThis++; return lookup(...x); };
+    for (const breaks of [false, true]) {
+      const made = []; onThis = 0; put({ Worker: worker(made, breaks), document: { querySelector: (q) => (/skymosaic/.test(q) ? { src: "http://x/js/skymosaic.js?v=1" } : null) } });
+      const D = fresh(), got = await Promise.all(cams.map(([n, c]) => D.lookupFor(n, c, at)));
+      eq([made.join(), onThis].join(" "), `http://x/js/skymosaic.js?v=1 ${breaks ? 3 : 0}`, breaks ? "a worker that stops: this thread makes them" : "one worker, at the page's own address of the script; none made on this thread");
+      ok(got.every((l, k) => l && same(l, here[k])), `${breaks ? "and" : "the worker's"} lookups are this thread's to the byte`);
+    }
+    SM.lookup = lookup;
+    // montages that arrive together: each is decoded in a frame of its own, two apart, and handed over in the next
+    let frame = 0, wants = [], still = false; const beat = setInterval(() => { if (still) return; frame++; const w = wants; wants = []; for (const f of w) f(); }, 6), read = [], given = [];
+    put({ Worker: undefined, requestAnimationFrame: (f) => wants.push(f), createImageBitmap: async () => ({ width: 640, height: 384, close() {} }), OffscreenCanvas: class { getContext() { return { drawImage() {}, getImageData: (x, y, w, h) => { read.push(frame); return { data: new Uint8ClampedArray(4 * w * h) }; } }; } } });
+    globalThis.fetch = serve(() => Promise.resolve(new Response(new Uint8Array(100), { status: 200 })));
+    const D = fresh(); await Promise.all([1, 2, 3].map((k) => D.montage(U(`turn${k}.jpg`)).then(() => given.push(frame))));
+    ok(read.length === 3 && read[1] - read[0] >= 2 && read[2] - read[1] >= 2, `three at once are decoded two frames apart or more: ${read.map(f => f - read[0])}`);
+    ok(given.length === 3 && given.every((f, k) => f > read[k] && (k === 2 || f < read[k + 1])), `each is handed over in a frame between them: ${given.map(f => f - read[0])}`);
+    still = true; const t = Date.now(); ok(await D.montage(U("hidden.jpg")) && Date.now() - t < 2500, "a page that draws no frames, in the background, gets its montage too"); clearInterval(beat);
+    for (const k of Object.keys(had)) if (had[k]) Object.defineProperty(globalThis, k, had[k]); else delete globalThis[k];
+  }
+
   console.log("The site's own files: a failure is asked again, a 404 kept");
   if (mine(1)) {
     const D = fresh();
@@ -887,9 +920,10 @@ if (SHARE) (async () => {
       ok(five.gain === null && /too few or too dark pictures at 06:03 UT, light left out: ATHA/.test(five.sky), `five tiles and no hour beside: no light, and named (${JSON.stringify(five)})`);
       ok(black.gain === null && /too few or too dark pictures at 06:10 UT, light left out: ATHA/.test(black.sky), `a sky at the bottom of the grays: none either (${JSON.stringify(black)})`);
       // what a montage will be asked for is worked out as it comes in, and not in the next mosaic for all cameras at once (355 ms at the present: a function of the same name hid the one that does it, until 2026-12-25)
-      { const own = { montageDark: SM.montageDark, hourSigns: SM.hourSigns }, when = []; let drawing = false; for (const k of Object.keys(own)) SM[k] = (...a) => { when.push(k + (drawing ? " in the mosaic" : "")); return own[k](...a); };
-        try { const { model } = stub({ montage: () => Promise.resolve(domes(arc)) }); for (let k = 0; k < 20; k++) { drawing = true; try { model.update({ ms: moonlit, playing: false, line: "white", light: true, sites: sitesFor("themis"), inView: () => true }); } finally { drawing = false; } await sleep(40); } } finally { Object.assign(SM, own); }
-        eq([...new Set(when)].sort().join(", "), "hourSigns, montageDark", "a montage's dark level and signs are worked out as it comes in, not in the next mosaic"); }
+      // (the montage before the camera's skymap, and after it)
+      for (const first of ["skymap", "montage"]) { let came; const asked = new Promise((r) => { came = r; }), own = { montageDark: SM.montageDark, hourSigns: SM.hourSigns }, when = []; let drawing = false; for (const k of Object.keys(own)) SM[k] = (...a) => { when.push(k + (drawing ? " in the mosaic" : "")); return own[k](...a); };
+        try { const { model } = stub({ montage: () => { came(); return Promise.resolve(domes(arc)); }, ...(first === "montage" ? { lookup: (site, ms, l) => asked.then(() => sleep(50)).then(() => l) } : {}) }); for (let k = 0; k < 40; k++) { drawing = true; try { model.update({ ms: moonlit, playing: false, line: "white", light: true, sites: sitesFor("themis"), inView: () => true }); } finally { drawing = false; } await sleep(40); } } finally { Object.assign(SM, own); }
+        eq([...new Set(when)].sort().join(", "), "hourSigns, montageDark", `a montage's dark level and signs are worked out as it comes in, not in the next mosaic (the ${first} first)`); }
       // a color camera under the Moon, its sky as blue as a clear one: a gold patch beside a mast is gray and dim, a green arc bright
       const patch = (rgb, w) => { const m = tinted([48, 88, 140]); for (let k = 8; k < 13; k++) for (let y = 30; y < 30 + w; y++) for (let x = 14; x < 50; x++) { const i = 4 * ((Math.floor(k / 10) * 64 + y) * 640 + (k % 10) * 64 + x); for (let c = 0; c < 3; c++) m.rgba[i + c] = Math.min(250, m.rgba[i + c] + rgb[c]); } return m; };
       const lit = async (rgb, w) => { const { r } = await drawn(moonlit, patch(rgb, w)), c = r.mosaic.cams[0], im = c.image; let top = 0, at = null; for (let y = 30; y < 30 + w; y++) for (let x = 20; x < 44; x++) { const i = 4 * (y * im.width + x), v = [0, 1, 2].map(q => im.rgba[i + q] - c.k[7 + 3 * q][0] * c.fullScale); if (Math.max(...v) > top) { top = Math.max(...v); at = v; } } return { gain: +c.k[16][0].toFixed(2), at: at && at.map(Math.round), text: r.captions.condition || "" }; };

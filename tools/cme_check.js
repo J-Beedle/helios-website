@@ -127,6 +127,28 @@ for (const [v, hours] of [[1000, 56.3096], [1553, 52.8493], [300, 78.5458], [550
   ok(glance.basis === "drag", "a glancing blow is not tied");
   ok(C.enlilEarth(cme({ v: 1000, t21, runs: [run(200, t21)] })) === null, "a run that cannot be this CME's arrival is left out");
 }
+// the one rule for "may reach Earth" (toEarth): the runs' median, 12 h on either side of the earliest and the latest, until a shock says it came
+{
+  const t21 = t("2024-05-08T09:30Z"), a = cme({ v: 1000, t21, runs: [44, 47, 58].map(h => run(h, t21)) }), g = cme({ v: 400, t21, runs: [run(70, t21, { earthGB: true })] }), n = cme({ v: 1000, t21 });
+  const at = (h, shocks = []) => C.toEarth([g, a, n], shocks.map(x => ({ time: t21 + x * H })), t21 + h * H);
+  const L = at(20);
+  ok(L.length === 3 && L[0].cme === a && L[1].cme === n && L[2].cme === g && L[2].glancing, "soonest first");
+  // found on 2026-12-24: DONKI listed a CME aimed at Earth hours before its first model run, and the page said none was due
+  const drag = C.travel(n, "drag");
+  ok(L[1].runs === 0 && L[1].band_h === 15 && L[1].arrival === drag.time1AU && !L[1].glancing, "one aimed at Earth without a run yet: the drag model's time, as its card says");
+  near((L[1].to - L[1].arrival) / H, 15, 1e-9, "awaited for the drag model's hours");
+  const away = cme({ lon: 90, w: 20, v: 1000, t21 }), past = cme({ v: 1000, t21, runs: [{ impacts: [], link: null }] }), edge = cme({ lon: 40, w: 30, v: 1000, t21 });
+  ok(C.atEarth(away) === null, "one off the limb, never run, is not named");
+  ok(C.atEarth(past) === null, "one whose runs miss Earth is not named, however its cone lies");
+  ok(C.atEarth(edge) && C.atEarth(edge).glancing, "a cone that ends just beside Earth may graze it");
+  ok(C.atEarth(a).runs === 3 && C.atEarth(a).band_h === 12, "where there are runs they decide");
+  near((L[0].from - t21) / H, 32, 1e-9, "from 12 h before the earliest run"); near((L[0].to - t21) / H, 70, 1e-9, "to 12 h after the latest");
+  ok(at(60).some(x => x.cme === a), "awaited after its time"); ok(!at(71).some(x => x.cme === a), "until 12 h after the latest run");
+  ok(!at(60, [46]).some(x => x.cme === a) && at(46.5, [46]).some(x => x.cme === a), "a shock at L1 ends the waiting once the time has passed");
+  const f = new C.Front(g, [-1, 0, 0], 0.5 * C.AU_KM, C.travel(g, "drag")), s = C.glancingLine(f);
+  ok(/at Earth 05-11 07:30 UT ± 12 h \(WSA–Enlil\)$/.test(s) && !/1 AU/.test(s), `a glancing CME names its run's time: ${s}`);
+  ok(/1 AU .* \(drag model\)$/.test(C.glancingLine(new C.Front(n, [-1, 0, 0], 0.5 * C.AU_KM, C.travel(n, "drag")))), "without a run, the drag model's");
+}
 // the band (testBand): ± 15 h at 1 AU, in proportion to the time flown
 {
   const c = cme({ v: 800 }), tr = C.travel(c, "drag"), total = tr.secondsTo(C.AU_KM);

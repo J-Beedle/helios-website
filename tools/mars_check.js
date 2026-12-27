@@ -404,13 +404,13 @@ const TW_ENDS = ["2021-12-11T14:18:09.908Z", "2022-01-08T19:59:10.184Z", "2022-0
   same("HiRISE: the small thumbnail before the unprojected one", g && `${g.thumb} ${g.browse}`, `${R}.thumb.jpg ${R}.browse.jpg`);
   yes("HiRISE: the policy allows it and its thumbnail", h && allows("img-src", h.browse) && allows("img-src", h.thumb));
   // Tianwen-1 has an orbit here and no window: ?open=tianwen1 and ?solo=tianwen1 open the page as if it were not named.
-  const opens = /\n\s*if \((.+)\) open\(key\);\n/.exec(src), none = /\n\s*if \((!Object\.hasOwn\(CRAFT, key\).+)\) return false;/.exec(src);
-  yes("addresses: the two guards are found in js/hso.js", opens && none);
-  if (opens && none) {
+  const opens = /\n  const hasWindow = \(key\) => (.+);\n/.exec(src), page = /\n  const hasPage = \(key\) => ([^;]+);/.exec(src);
+  yes("addresses: the two guards are found in js/hso.js, and used", opens && page && /if \(hasWindow\(key\)\) open\(key\);/.test(src) && /if \(!hasPage\(key\)\) return false;/.test(src));
+  if (opens && page) {
     const entry = (k) => new Function(`return ${new RegExp(`\\n    ${k}: (\\{.+?\\}),`).exec(src)[1]}`)(), CRAFT = { mro: entry("mro"), tianwen1: entry("tianwen1"), maven: { mission: "maven" } };
     const by = (cond, k) => !!new Function("CRAFT", "PANELS", "MARS_WIN", "window", "key", `return ${cond}`)(CRAFT, {}, new Set(["mro"]), {}, k);
     same("addresses: ?open= opens MRO and MAVEN, not Tianwen-1 or a name it does not know", ["mro", "maven", "tianwen1", "toString"].map(k => by(opens[1], k)).join(), "true,true,false,false");
-    same("addresses: ?solo= gives MAVEN a tab of its own, not MRO or Tianwen-1", ["maven", "mro", "tianwen1"].map(k => !by(none[1], k)).join(), "true,false,false");
+    same("addresses: ?solo= gives MAVEN a tab of its own, not MRO or Tianwen-1", ["maven", "mro", "tianwen1"].map(k => by(page[1], k)).join(), "true,false,false");
   }
   yes("the policy allows the rovers' feeds and their traverses", ["perseverance", "curiosity"].every(k => allows("connect-src", F.ROVER_FEED[k](1, 0)) && allows("connect-src", M.ROVERS[k].traverse)));
 }

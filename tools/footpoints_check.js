@@ -7,6 +7,8 @@
  * to end on the same picture as a page opened there. No network.
  *
  *   node tools/footpoints_check.js [another copy of the site]        about a minute
+ *
+ * The four cases of the audit of 2026-12-24 (played forward against jumped to, and a wind replaced, for the lines and for the tracks) are the first ones.
  */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
@@ -16,7 +18,7 @@ const ok = (c, what) => { if (c) passes++; else { fails++; console.log("FAIL", w
 const eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
 
 // ───────────────────────── the page ─────────────────────────
-const SCRIPTS = ["igrf14", "fieldlines", "heliosphere", "omni", "hsoview"].map(f => new vm.Script(read(`js/${f}.js`).toString(), { filename: `js/${f}.js` }));
+const SCRIPTS = ["igrf14", "fieldlines", "heliosphere", "omni", "scene-names", "scene-shell", "globe-light", "zoomthrough", "zoomview", "hsoview"].map(f => new vm.Script(read(`js/${f}.js`).toString(), { filename: `js/${f}.js` }));
 const HSO = "assets/data/hso/", M = JSON.parse(read(HSO + "manifest.json")), T0 = Date.parse(M.event.t0), SCENE = read(HSO + "scene.json").toString();
 const DEMO = { orbit: {}, omni: {} };
 { const dat = read(HSO + "context.bin"); for (const [k, v] of Object.entries(M.context.arrays)) { const [g, p] = k.split("."); DEMO[g][p] = Float32Array.from({ length: v.count }, (_, i) => dat.readFloatLE(v.offset + i * 4)); } }
@@ -25,8 +27,8 @@ const sec = (hms) => (Date.parse(`2015-10-16T${hms}Z`) - T0) / 1000, hms = (t) =
 
 // A trace is a pure function of the seed, the time, the frame and Kp: each is worked out once for all the pages of this check, and every one asked for is counted.
 const memo = new Map();
-/** A page with the view open on it. wind: its solar wind (see "the winds" below); kp, scene, orbit: the scene's, where not the demo's; still: reduced motion. */
-function page({ wind = demo(), kp, scene, orbit = DEMO.orbit, still = false } = {}) {
+/** A page with the view open on it. wind: its solar wind (see `wind` below); kp, scene, orbit: the scene's, where not the demo's; still: reduced motion. */
+function page({ wind = hro(), kp, scene, orbit = DEMO.orbit, still = false } = {}) {
   const S = JSON.parse(SCENE), on = {}, frames = [], box = [], made = [], own = [], clock = { t: 1e6 };
   if (kp !== undefined) S.kp = kp;
   if (scene) scene(S);
@@ -48,7 +50,7 @@ function page({ wind = demo(), kp, scene, orbit = DEMO.orbit, still = false } = 
       getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }), getContext: () => c, querySelector: () => element(), querySelectorAll: () => [], appendChild() {}, append() {}, after() {}, setAttribute() {}, setPointerCapture() {}, releasePointerCapture() {}, contains: () => false, remove() {} };
   };
   class Worker { constructor() { w = this; } postMessage(m) { box.push(m); } }
-  const win = { console, Event, CustomEvent, URL, Worker, Image: class {}, ResizeObserver: class { observe() {} }, devicePixelRatio: 1, screen: { width: 1440, height: 900 }, navigator: {}, location: { search: "", hash: "", href: "http://localhost/" },
+  const win = { console, Event, CustomEvent, URL, Worker, Image: class {}, ResizeObserver: class { observe() {} }, devicePixelRatio: 1, screen: { width: 1440, height: 900 }, navigator: {}, location: { search: "", hash: "", href: "http://localhost/" }, StageWait: { pixels: () => new Promise(() => {}) },
     document: { body: { dataset: {}, classList: { contains: () => false } }, documentElement: {}, activeElement: null, visibilityState: "visible", createElement: () => { const e = element(); made.push(e); return e; }, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
     addEventListener: (k, f) => (on[k] = on[k] || []).push(f), removeEventListener() {}, dispatchEvent: (e) => { for (const f of on[e.type] || []) f(e); return true; }, matchMedia: () => ({ matches: still, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} },
     requestAnimationFrame: (f) => frames.push(f), cancelAnimationFrame() {}, performance: { now: () => clock.t }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, fetch: () => new Promise(() => {}) };
@@ -60,7 +62,7 @@ function page({ wind = demo(), kp, scene, orbit = DEMO.orbit, still = false } = 
   FL.trace = (F, gse, line) => { const k = `${F.of}|${gse}|${!!line}`; own.push(k); if (!memo.has(k)) memo.set(k, JSON.stringify(trace(F, gse, line))); return JSON.parse(memo.get(k)); };
   const canvas = element(true), parts = {}, root = Object.assign(element(), { querySelector: (s) => (s === "canvas" ? canvas : parts[s] || (parts[s] = element())) }), omni = wind(win.Omni);
   const v = win.HSOView({ root, S, stars: new ArrayBuffer(10), orbit, omni, sun: null, epochMs: (s) => T0 + s * 1000, clock: hms, stamp: hms, feet: { epoch: (s) => T0 + s * 1000, worker: "x" } });
-  const P = { v, S, omni, Omni: win.Omni, clock, box, own, canvas, card: () => made.find(e => e.className === "craft-card"), key: () => parts["#scene-key"], info: () => v.auroraInfo && v.auroraInfo(),
+  const P = { v, S, omni, clock, box, own, canvas, win, Omni: win.Omni, key: () => parts["#scene-key"],
     /** One frame, `ms` after the last. */
     paint(ms = 0) { clock.t += ms; ops = []; v.redraw(); for (const f of frames.splice(0)) f(clock.t); return ops; },
     /** The worker's answers to the first n messages waiting, worked out as js/fieldlines.js does it in the worker (section 6 runs that one itself). */
@@ -78,16 +80,19 @@ function page({ wind = demo(), kp, scene, orbit = DEMO.orbit, still = false } = 
     },
     /** The picture once everything has come and nothing moves any more. */
     still() { for (let k = 0; k < 40; k++) { paint2(); if (box.length) P.answer(); else if (!frames.length && k > 1) break; } ops = []; return P.paint(); },
-    at(t) { v.setTime(t); return P; }, };
+    at(t) { v.setTime(t); return P; }, tell(k) { win.dispatchEvent(new win.Event(k)); return P; },
+    card: () => made.find(e => e.className === "craft-card"), hover: () => parts[".hso-card"] };
   const paint2 = () => P.paint(400);                         // (the names slide to their places over some frames)
   return P;
 }
 
-// ── the winds: the demo's minutes, thinned, made denser or shifted; none; and the same as arrivals at the nose, as the present gives them ──
+// ── the winds: the demo's minutes as OMNI's HRO or HRO2, thinned, made denser or shifted; none; and the same as arrivals at the nose, as the present gives them ──
 const make = (dense = 1, keep = () => true, shift = 0) => { const D = DEMO.omni, i = Array.from(D.t.keys()).filter(keep), of = (a, f = (x) => x) => Float32Array.from(i, k => f(a[k])); return { t: of(D.t), b: of(D.b), bx: of(D.bx || new Float32Array(D.t.length)), by: of(D.by), bz: of(D.bz, x => x + shift), v: of(D.v), n: of(D.n, x => x * dense) }; };
-/** A set of these as OMNI's HRO, as js/omni.js reads and joins it. */
-const archive = (Om, D) => Om.forView(Om.join(null, D && { params: Om.HRO.params.slice(0, 6), rows: Array.from(D.t, (t, i) => [T0 + t * 1000, D.b[i], D.bx[i], D.by[i], D.bz[i], D.v[i], D.n[i]]) }), T0);
-const demo = (...a) => (Om) => archive(Om, make(...a)), second = demo(1.4, i => i % 7 !== 0, -1.5), none = (Om) => archive(Om, null);
+const set = (Om, D) => D && { params: Om.HRO.params.slice(0, 6), rows: Array.from(D.t, (t, i) => [T0 + t * 1000, D.b[i], D.bx[i], D.by[i], D.bz[i], D.v[i], D.n[i]]) };
+/** Minutes as OMNI's HRO alone, or with HRO2's before them, as js/omni.js reads and joins them. */
+const archive = (Om, D, D2 = null) => Om.forView(Om.join(set(Om, D2), set(Om, D)), T0);
+function hro(...a) { return (Om) => archive(Om, make(...a)); }
+const both = (Om) => archive(Om, make(), make(1.4, i => i % 7 !== 0, -1.5)), none = (Om) => archive(Om, null);
 const noaa = (dense = 1) => () => ({ ...make(dense), arrives: true });
 /** A steady wind of `dp` nPa, Bz −5 nT, as the present's. */
 const steady = (dp) => ({ t: [0, 3600], b: [6, 6], bx: [0, 0], by: [1, 1], bz: [-5, -5], v: [400, 400], n: [dp / 0.32, dp / 0.32] });
@@ -112,14 +117,14 @@ function opened(t, rung, model, how = {}, name = "") {
 }
 function same(p, t, rung, model, what, how, name) { const d = differ(p.at(t).still(), opened(t, rung, model, how, name)); ok(!d.length, `${what} (${rung}, ${model}) at ${hms(t)}: ${d.length} strokes differ from a page opened there, ${d.slice(0, 3).join(" | ")}`); }
 
-module.exports = { page, demo, second, noaa, none, steady, sec, hms, mmsLine, mmsTrack, differ, opened, DEMO, T0 };
+module.exports = { page, hro, noaa, both, none, steady, sec, hms, mmsLine, mmsTrack, differ, opened, DEMO, T0 };
 if (require.main !== module) return;
 const VIEWS = [["mag", "t89"], ["mag", "igrf"], ["leo", "t89"], ["leo", "igrf"]];
 const on = (rung, model, how) => { const p = page(how); p.v.setRung(rung); p.v.setFieldModel(model); return p; };
 const asked = (p) => p.box.flatMap(m => m.jobs.flatMap(j => (j.seeds || []).map(s => `${j.ms}|${s.gse}`)));   // the lines the worker is asked for
 const alone = (S) => { S.themis = []; S.fleet = []; };      // MMS and nothing else: long plays are quick, and a line is MMS's
 
-// ───────────────────────── 1. the boundary moves over a craft ─────────────────────────
+// ───────────────────────── 1. the audit's four cases ─────────────────────────
 {
   const a = sec("12:12:45"), b = sec("12:13:15"), p = on("mag", "t89", { scene: alone });
   const before = mmsLine(p.at(a).paint()), played = mmsLine(p.at(b).paint());
@@ -179,10 +184,13 @@ for (const [rung, model] of VIEWS) {
 
 // ───────────────────────── 4. a wind that comes late, or is replaced ─────────────────────────
 const TW = ["11:35:00", "12:13:15", "12:50:00", "13:07:02"].map(sec);
+/** The wind of an open view replaced as js/hso-live.js does it, and the frames of the next 0.6 s, in which the boundaries go to their place. */
+const blow = (p, wind, busy = false) => { Object.assign(p.omni, wind(p.Omni)); p.tell("hso-wind"); for (let k = 0; k < 36; k++) { p.paint(16.7); if (k % 9 === 8 && !busy) p.answer(1); } };   // (busy: no answer of the worker's meanwhile)
 for (const [rung, model] of VIEWS) for (const t of TW) {
-  const p = on(rung, model, { wind: none }); p.at(t).paint(); p.answer(); p.paint(); p.v.setWind(demo()(p.Omni));
+  const p = on(rung, model, { wind: none }); p.at(t).paint(); p.answer(); p.paint(); blow(p, hro());
   same(p, t, rung, model, "the first wind comes to an open view");
-  p.v.setWind(second(p.Omni)); p.paint(); p.answer(1); same(p, t, rung, model, "and then another set takes its place", { wind: second }, "second");
+  blow(p, both); same(p, t, rung, model, "and then another set takes its place", { wind: both }, "both");
+  p.v.setWind(hro()(p.Omni)); same(p, t, rung, model, "and the first again, handed to the view");
   const n = on(rung, model, { wind: noaa() }); n.at(t).still(); n.v.setWind(noaa(4)()); same(n, t, rung, model, "the present's wind four times as dense", { wind: noaa(4) }, "noaa4");
   n.v.setWind(noaa(1)()); same(n, t, rung, model, "and back", { wind: noaa() }, "noaa");
 }
@@ -199,19 +207,32 @@ for (const rung of ["mag", "leo"]) for (const t of TW.slice(1, 3)) {
   same(p, t + 300, rung, "t89", "MMS and THEMIS switched off", { after: (q) => q.v.setHiddenMissions(["mms", "themis"]) }, "hidden");
   p.v.setHiddenMissions([]); same(p, t, rung, "t89", "and on again");
 }
-{ // the dotted reference lines too: those of the Kp before are not left standing, and come back at once when it does
-  const p = on("mag", "t89"), t = TW[1], faint = (o) => o.filter(x => x.style.startsWith("rgba(255,255,255,0.3") && x.width === 0.7).map(x => x.path).join();
-  p.v.setView("ref", true); const low = faint(p.at(t).still()); p.S.kp = 5; const at5 = faint(p.paint()), high = faint(p.still()); p.S.kp = 1.67; const back = faint(p.paint());
-  ok(low && high && low !== high && at5 !== low && back === low, `the reference lines are of the Kp shown: ${[low, at5, high, back].map(x => x.length)}`);
+{ // js/hso-now.js tells the view of a Kp of NOAA's
+  const code = /let shownKp = "";\n  window\.addEventListener\("hso-now", \(\) => \{[\s\S]*?\}\);\n/.exec(read("js/hso-now.js").toString())[0];
+  let hear = null, drawn = 0, k = { kp: 1.67 };
+  const stage = { S: { kp: 2, kpSrc: "assumed", kpSrcNow: null }, scene: { redraw() { drawn++; } } }, is = () => [stage.S.kp, stage.S.kpSrc, stage.S.kpSrcNow, drawn];
+  new Function("window", "stage", "kpNow", "kpSource", code)({ addEventListener: (_, f) => { hear = f; } }, stage, () => k, (q) => `NOAA's of ${q.at}`);
+  k = null; hear(); hear(); eq(is(), [2, "assumed", null, 1], "the Now page without a Kp: 2, assumed, drawn once");
+  k = { kp: 2, at: 9 }; hear(); eq(is(), [2, "NOAA", "NOAA's of 9", 2], "NOAA's own 2 takes the assumed one's place: the legends are drawn again");
+  hear(); eq(is(), [2, "NOAA", "NOAA's of 9", 2], "the same Kp again: no draw");
+  k = { kp: 5, at: 10 }; hear(); eq(is(), [5, "NOAA", "NOAA's of 10", 3], "another Kp: the view is drawn again, standing still too");
+  k = { kp: 0, at: 12 }; hear(); eq(is(), [0, "NOAA", "NOAA's of 12", 4], "Kp 0 is a value");
+  k = null; hear(); eq(is(), [2, "assumed", null, 5], "one that has grown too old does not stay: 2 is assumed, and said to be");
+}
+for (const [rung, model] of [["mag", "t89"], ["leo", "igrf"]]) { // the craft come late, and MEC's frames take the computed ones' place (js/hso-live.js: put)
+  const full = JSON.parse(SCENE), t = TW[1], turn = (F) => ({ t: F.t, sm: F.sm, geo: F.geo.map(m => { const c = Math.cos(0.02), s = Math.sin(0.02); return [m[0] * c + m[1] * s, m[1] * c - m[0] * s, m[2], m[3] * c + m[4] * s, m[4] * c - m[3] * s, m[5], m[6] * c + m[7] * s, m[7] * c - m[6] * s, m[8]]; }) });
+  const p = on(rung, model, { scene: (S) => { alone(S); S.frames = turn(S.frames); } }); p.at(t).still();
+  Object.assign(p.S, { themis: full.themis, fleet: full.fleet }); p.tell("hso-fleet"); p.at(t).paint();   // (the worker still has the computed frames' lines)
+  p.S.frames = full.frames; p.tell("hso-fleet"); p.clock.t += 5000; same(p, t, rung, model, "the craft and their frames come late");
 }
 
 // ───────────────────────── 6. answers of the worker's that come late ─────────────────────────
 for (const model of ["t89", "igrf"]) {
   const p = on("leo", model), other = model === "t89" ? "igrf" : "t89", t = TW[1];
-  p.at(TW[0]).paint(); p.at(TW[3]).paint(); p.v.setFieldModel(other); p.at(t).paint(); p.S.kp = 5; p.v.setFieldModel(model); p.paint(); p.S.kp = 1.67; p.paint(); p.v.setWind(second(p.Omni)); p.paint();
+  p.at(TW[0]).paint(); p.at(TW[3]).paint(); p.v.setFieldModel(other); p.at(t).paint(); p.S.kp = 5; p.v.setFieldModel(model); p.paint(); p.S.kp = 1.67; p.paint(); blow(p, both, true);
   const waiting = p.box.length; ok(waiting > 3, `${waiting} messages wait, for two models, two values of Kp, three times and two winds (${model})`);
   p.answer(1); p.paint(); p.answer(waiting - 2); p.paint();
-  same(p, t, "leo", model, "all of them answered at the end", { wind: second }, "second");
+  same(p, t, "leo", model, "all of them answered at the end", { wind: both }, "both");
 }
 { // the lines the worker really gives, by the keys it is asked with (js/fieldlines.js run as the page's worker)
   const p = on("leo", "t89", { scene: alone }), got = []; p.at(TW[1]).paint();
@@ -225,7 +246,7 @@ for (const [rung, model] of VIEWS) {
   const p = on(rung, model), t = TW[1]; p.at(t).still(); p.own.length = 0;
   for (let k = 0; k < 5; k++) p.at(t + k).paint(33);
   eq([p.own.length, p.box.length], [0, 0], `standing in one minute, a draw traces nothing and asks for nothing (${rung}, ${model})`);
-  p.v.setWind(p.omni); p.at(t).still(); eq(p.own.length, 0, `nor after the same wind has come again (${rung}, ${model})`);
+  p.v.setWind(p.omni); p.tell("hso-wind"); p.at(t).still(); eq(p.own.length, 0, `nor after the same wind has come again (${rung}, ${model})`);
   p.v.setHiddenMissions(["goes"]); p.at(t).still(); p.v.setHiddenMissions([]); p.at(t).still(); eq(p.own.length, 0, `nor when a mission has been off and on (${rung}, ${model})`);
 }
 
@@ -252,7 +273,7 @@ for (const [rung, model] of VIEWS) {
 // ───────────────────────── 9. the magnetopause one and two hours before ─────────────────────────
 {
   // (OMNI's gaps are what this is about: every seventh minute is gone, and there are some of the archive's own)
-  const gappy = demo(1, i => i % 7 !== 0), p = page({ wind: gappy, scene: alone }), q = page({ wind: gappy, scene: alone });
+  const gappy = hro(1, i => i % 7 !== 0), p = page({ wind: gappy, scene: alone }), q = page({ wind: gappy, scene: alone });
   const dots = (o) => o.filter(x => x.kind === "stroke" && x.dash === "2,3" && x.style.startsWith("gradient")).map(x => x.path);
   let n = 0, wrong = 0, eg = "", two = 0;
   for (let t = sec("13:20:05"); t <= sec("14:20:05"); t += 10) {
@@ -263,20 +284,48 @@ for (const [rung, model] of VIEWS) {
   eq(dots(on("mag", "off", { wind: none }).at(TW[2]).still()).length, 0, "none is drawn for an assumed wind");
 }
 
-// ───────────────────────── 10. what the legends say ─────────────────────────
+// ───────────────────────── 10. what the cards say ─────────────────────────
+{
+  const p = on("mag", "t89"), card = p.card(), words = (h) => h.replace(/<\/p>/g, " / ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  const right = (name) => { for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) { card.innerHTML = ""; for (const f of p.canvas.heard.contextmenu) f({ clientX: x, clientY: y, preventDefault() {} }); if (card.innerHTML.includes(`<b>${name}`)) return words(card.innerHTML); } return ""; };
+  const WHOSE = "Region: Shue 1998. Drawn: Lin 2010.", OUT = "Outside Shue's (1998) magnetopause: no line traced.";
+  let n = 0, said = 0, eg = "";
+  for (const t of [...TIMES, ...TW, sec("12:12:45")]) {
+    const line = mmsLine(p.at(t).still()), s = right("MMS"); n++;
+    if (s.includes(WHOSE) && s.includes(OUT) === !line && s.includes("FIELD LINE") === line) said++; else eg = eg || `${hms(t)} ${line} ${s}`;
+    if (!line) ok(!s.includes("Field lines follow"), `${hms(t)}: MMS is followed, and its card does not say which missions are`);
+  }
+  ok(said === n, `MMS's card names both magnetopauses, and the reason where it has no line: ${said} of ${n} times${eg && `, not at ${eg}`}`);
+  p.v.setFieldModel("off"); p.at(TW[1]).still(); ok(right("MMS").includes("Field lines are off"), "with field lines off, it says so");
+  p.v.setFieldModel("igrf"); p.at(sec("12:12:45")).still(); ok(right("MMS").includes(OUT), "the same reason with IGRF");
+  p.v.setView("mp", false); p.paint(); const s = right("MMS"); ok(s.includes("Region: Shue 1998.") && !s.includes("Lin"), "with the magnetopause not drawn, Lin's is not named");
+  p.v.setView("mp", true);
+  // the hover card, over MMS's orbit
+  const hover = p.canvas.heard.pointermove, seen = new Map(), root = p.hover();
+  for (let y = 0; y < H; y += 6) for (let x = 0; x < W; x += 6) { root.innerHTML = ""; for (const f of hover) f({ clientX: x, clientY: y, pointerType: "mouse" }); if (root.innerHTML) { const h = words(root.innerHTML); seen.set(h.split(" / ")[0].trim(), h); } }
+  ok(seen.size >= 3 && [...seen].every(([name, h]) => h.includes(WHOSE) === !/^(Solar wind|Bow shock)$/.test(name)), `the hover card along the orbit: ${[...seen.keys()].join(", ")}, each with whose magnetopause it goes by, but for the bow shock's names`);
+}
+
+// ───────────────────────── 11. what the legends say ─────────────────────────
 {
   const say = (o) => { const p = on("mag", "t89", { scene: (S) => { alone(S); S.al = null; Object.assign(S, o); } }); p.at(TW[1]).still(); return p.key().dataset.kp; };
   eq([say({ kp: 2, kpSrc: "assumed", kpSrcNow: null }), say({ kp: 2, kpSrc: "NOAA", kpSrcNow: "NOAA's estimated Kp since 12:00 UTC" }), say({ kp: 2, kpSrc: "OMNI2" }), say({ kp: 2, kpSrc: "assumed" })],
     ["IGRF-14 + T89, assumed Kp 2.0", "IGRF-14 + T89, Kp 2.0", "IGRF-14 + T89, Kp 2.0 at 13:07 UTC", "IGRF-14 + T89, assumed Kp 2.0"], "an assumed Kp 2 and a measured one, at the present and of a past moment, which names the time it is of");
-  // a spacecraft's card (a right-click on it) and the words at its foot (the pointer over it), found by going over the picture
+}
+{ // which Kp the line was traced for: on a spacecraft's card (a right-click on it), and in the words at its foot (the pointer over it)
+  const rules = new vm.Script(read("js/now-rules.js").toString());
   const over = (p, kind, got) => { for (let y = 4; y < H; y += 5) for (let x = 4; x < W; x += 5) { p.canvas.heard[kind][0]({ clientX: x, clientY: y, preventDefault() {}, pointerType: "mouse" }); const s = got(); if (s) return s; } return null; };
   const card = (rung, model, o) => {
-    const p = on(rung, model, { scene: (S) => { if (rung === "mag") alone(S); S.al = null; Object.assign(S, o); } }); p.at(TW[1]).still();
+    const p = on(rung, model, { scene: (S) => { if (rung === "mag") alone(S); S.al = null; Object.assign(S, o); } }); rules.runInContext(p.win); p.at(TW[1]).still();
     return rung === "mag" ? over(p, "contextmenu", () => (/FIELD LINE · ([^<]+)</.exec(p.card().innerHTML) || [])[1]) : over(p, "pointermove", () => (/ foot at 110 km: .* · (IGRF.*)$/.exec(p.canvas.title) || [])[1]);
   };
+  const ahead = { kp: 1, kpSrc: "NOAA", kpSrcNow: "NOAA's Kp for 09:00–12:00 UTC", ovalAt: () => ({ al: null, kp: 2.33, kpFrom: "NOAA", kpWhat: "forecast" }) };   // (the present, the time bar in the hours to come)
   for (const [rung, what] of [["mag", "the spacecraft's card"], ["leo", "the words at its foot"]])
-    eq([card(rung, "t89", { kp: 2, kpSrc: "assumed", kpSrcNow: null }), card(rung, "t89", { kp: 2, kpSrc: "NOAA", kpSrcNow: "NOAA's Kp for 09:00–12:00 UTC" }), card(rung, "t89", { kp: 2, kpSrc: "assumed" }), card(rung, "igrf", { kp: 2, kpSrc: "assumed", kpSrcNow: null })],
-      ["IGRF-14 + T89, assumed Kp level 2", "IGRF-14 + T89, Kp level 2", "IGRF-14 + T89, assumed Kp level 2", "IGRF-14"], `${what}: an assumed Kp 2 and a measured one at the present, a past moment's assumed one, and IGRF alone`);
+    eq([card(rung, "t89", { kp: 2, kpSrc: "assumed", kpSrcNow: null }), card(rung, "t89", { kp: 2, kpSrc: "NOAA", kpSrcNow: "NOAA's Kp for 09:00–12:00 UTC" }), card(rung, "t89", ahead), card(rung, "t89", { kp: 2, kpSrc: "assumed" }), card(rung, "igrf", { kp: 2, kpSrc: "assumed", kpSrcNow: null })],
+      ["IGRF-14 + T89, assumed Kp level 2", "IGRF-14 + T89, Kp level 2", "IGRF-14 + T89, forecast Kp level 2", "IGRF-14 + T89, assumed Kp level 2", "IGRF-14"], `${what}: an assumed Kp 2, a measured one, a forecast one, a past moment's assumed one, and IGRF alone`);
+}
+{
+  const m = read("models.html").toString(); ok(/Region names, footpoints and dotted field lines go by Shue's surface too\./.test(m), "the Models page says what Shue's surface decides");
 }
 console.log(`${passes} checks passed, ${fails} failed`);
 process.exitCode = fails ? 1 : 0;

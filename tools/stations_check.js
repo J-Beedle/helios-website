@@ -11,7 +11,8 @@
  *     key says so;
  *   - AL is the mean from 30 minutes before the minute through 29 after, of at least 30 minutes, from HRO2, else from HRO
  *     alone; Kp is that of the three-hour block the minute is in; one UTC minute gives one oval by any route.
- *   - a CDAWeb that answers nothing keeps a past moment shut for 20 s, not for good; one that sits on a request is asked again.
+ *   - archives that answer nothing, or late, do not keep the view shut: it opens 1.5 s after the page at the latest; a request
+ *     CDAWeb sits on is asked again, a slow download is not taken for silence, and what comes late joins the open view.
  * The page's own scripts run here on a clock of their own, with made-up answers from the archives: nothing leaves this
  * machine. Only the sky model and its GPU drawing are stood in for.
  * Run: node tools/stations_check.js      (exit status 1 on any failure; a few seconds)
@@ -28,7 +29,7 @@ const dayOf = (ms) => Math.floor(ms / DAY) * DAY;
 // ───────────────────────── the page, on a clock of its own ─────────────────────────
 const SITES = JSON.parse(fs.readFileSync(path.join(TOP, "assets/data/live/asi-sites.json"), "utf8"));
 // (Math as a local: looked up through the context it took nine tenths of the run)
-const SCRIPTS = ["igrf14", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "hsoview", "hso-live"]
+const SCRIPTS = ["stage-wait", "igrf14", "now-rules", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "hsoview", "hso-live"]
   .map(n => new vm.Script(`(function (Math) {${fs.readFileSync(path.join(TOP, `js/${n}.js`), "utf8")}\n})(Math);`, { filename: `js/${n}.js` }));
 /** Dates, timers and frames for a page. pass(ms) moves the clock from timer to timer and lets the promises settle; asleep(ms): the clock
  *  goes on and the timers stand still, as while the computer sleeps. */
@@ -81,15 +82,16 @@ const file = (day, code, net) => `https://data.phys.ucalgary.ca/x/${day.replace(
  * UCalgary's daily-keogram listing the k-th time it is asked for (0, 1, …), at the time `at`: the codes of the sites in it, or
  * { status, headers }, in `slow(net)` ms, or "silent" (no answer, until the page gives up); `hapi(id)` answers CDAWeb:
  * [[ms, value], …] or null; `cdaweb(id, k)`, if given, takes its place the k-th time a dataset is asked for: a Response, null for the
- * usual answer, or "silent". Everything else answers "no data".
- * live: the present: { now: NOAA's Kp that counts, { kp, src } or null; wait: a promise in place of its files' answers }.
+ * usual answer, or "silent"; `sscweb(ids)`, if given, answers SSCWeb: { id: [[ms, [x, y, z] km], …] } after `sscAfter` ms. Everything else answers "no data".
+ * live: the present: { now: NOAA's Kp that counts, { kp, src } or null; at(ms), if given: that of a minute; why: what the page says where there is none; wait: a promise in place
+ *     of its files' answers }.
  * → { win, clock, S (the scene, once it is ready), T0, asks: every keogram listing asked for, most: the most in flight,
- *     cda: the CDAWeb datasets asked for, told: how often the page said the stations changed }.
+ *     cda: the CDAWeb datasets asked for, want: the same with the first parameter of each request, told: how often the page said the stations changed }.
  */
-async function open(t, { listing = () => [], slow = () => 200, hapi = () => null, cdaweb = null, hash = "", live = null, now = Date.UTC(2026, 11, 21, 12) } = {}) {
+async function open(t, { listing = () => [], slow = () => 200, hapi = () => null, cdaweb = null, sscweb = null, sscAfter = 200, hash = "", live = null, now = Date.UTC(2026, 11, 21, 12) } = {}) {
   const at = Date.parse(t), clock = makeClock(live ? at : now), on = {}, frames = [];
   SLOW.clock = clock;
-  const page = { clock, S: null, T0: at - 2 * HOUR, asks: [], most: 0, cda: [], sets: [], told: 0, frames };
+  const page = { clock, S: null, T0: at - 2 * HOUR, asks: [], most: 0, cda: [], want: [], sets: [], told: 0, frames };
   let flying = 0;
   const answer = async (url) => {
     if (/asi-sites\.json$/.test(url)) return new Response(JSON.stringify(SITES));
@@ -108,21 +110,27 @@ async function open(t, { listing = () => [], slow = () => 200, hapi = () => null
     if (/\/hapi\/data/.test(url)) {
       const q = new URL(url).searchParams, id = q.get("id"), rows = hapi(id), a = Date.parse(q.get("time.min")), b = Date.parse(q.get("time.max"));
       const own = cdaweb && cdaweb(id, page.cda.filter(x => x === id).length);
-      page.cda.push(id);
+      page.cda.push(id); page.want.push(`${id} ${(q.get("parameters") || "").split(",")[0]}`);
       if (own === "silent") await new Promise(() => {});
       if (own) return own;
       if (rows) return new Response(rows.filter(r => r[0] >= a && r[0] < b).map(r => `${new Date(r[0]).toISOString().replace(".000", "")},${r[1]}\n`).join("") || " ");
     }
+    const craft = sscweb && /\/locations\/([^/]+)\//.exec(url);
+    if (craft) {
+      await new Promise(r => clock.add(r, sscAfter));
+      const col = (rows, c) => ["", rows.map(r => r[1][c])], got = sscweb(craft[1].split(","));
+      return new Response(JSON.stringify(["", { Result: ["", { Data: ["", Object.entries(got).map(([Id, rows]) => ["", { Id, Time: ["", rows.map(r => ["", new Date(r[0]).toISOString()])], Coordinates: ["", [["", { X: col(rows, 0), Y: col(rows, 1), Z: col(rows, 2) }]]] }])] }] }]));
+    }
     return new Response("", { status: 404 });
   };
   const win = {
-    location: { search: `?t=${live ? "now" : t}`, hash, href: "" }, document: { body: { dataset: {}, classList: { contains: () => false } }, createElement: element, addEventListener() {}, visibilityState: "visible" },
+    location: { search: `?t=${live ? "now" : t}`, hash, href: "" }, document: { body: { dataset: {}, classList: { contains: () => false } }, createElement: element, getElementById: () => null, addEventListener() {}, visibilityState: "visible" },
     addEventListener: (k, f) => { (on[k] = on[k] || []).push(f); }, removeEventListener() {}, dispatchEvent: (e) => { if (e.type === "hso-stations") page.told++; for (const f of on[e.type] || []) f(e); return true; },
     fetch: (url, init) => new Promise((res, rej) => { if (init && init.signal) init.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError"))); answer(String(url)).then(res, rej); }), Date: clock.Date, setTimeout: clock.add, clearTimeout: clock.drop, setInterval: (f, ms) => clock.add(f, ms, ms), clearInterval: clock.drop,
     requestAnimationFrame: (f) => { frames.push(f); }, performance: { now: () => clock.now() }, screen: { width: 1440, height: 900 }, navigator: { deviceMemory: 8 }, devicePixelRatio: 1,
     localStorage: { getItem: () => null, setItem() {} }, Image: class {}, ResizeObserver: class { observe() {} }, console: { log() {}, info() {}, warn() {} },
     ...Object.fromEntries(["Event", "CustomEvent", "URL", "URLSearchParams", "Response", "Blob", "AbortController", "AbortSignal", "DOMException", "TextDecoder", "TextEncoder"].map(k => [k, globalThis[k]])),
-    ...(live ? { HSO_NOW: { at, kp: () => live.wait || Promise.resolve({}), kpNow: () => live.now, wind: async () => ({ t: [], cols: {} }) } } : {}),
+    ...(live ? { HSO_NOW: { at, kp: () => live.wait || Promise.resolve({}), kpNow: () => live.now, kpAt: live.at || (() => live.now), kpMissing: () => live.why, wind: async () => ({ t: [], cols: {} }) } } : {}),
   };
   win.window = win.globalThis = win;
   vm.createContext(win);
@@ -541,7 +549,7 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     // the cameras a footpoint falls near are the day's too
     const p = await opened(NIGHT, { listing: listed });
     p.S.themis.push({ id: "A", pos: [-8, 2, 1], track: [], timeline: { t: [], p: [] } });
-    p.win.FieldLines = { kpLevel: Math.round, makeField: () => ({ model: "T89" }), trace: () => ({ topology: "closed", north: { lat: 56.54, lon: -79.23, geo: [0, 0, 1] }, south: null, line: [] }) };   // a foot at SNKQ
+    p.win.FieldLines = { makeField: () => ({ model: "T89" }), kpLevel: () => 2, trace: () => ({ topology: "closed", north: { lat: 56.54, lon: -79.23, geo: [0, 0, 1] }, south: null, line: [] }) };   // a foot at SNKQ
     const view = leoView(p, { feet: true });
     view.v.setFieldModel("t89");
     view.at(D18 + 10 * MIN); await p.clock.pass(2000); view.draw();
@@ -564,7 +572,7 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     eq(ovalAt(p, at(4, 0)).al, mean(al2, 240), "04:00, the timeline's start: its hour is whole");
     eq(ovalAt(p, at(8, 0)).al, mean(al2, 480), "08:00, its end");
     eq(ovalAt(p, at(6, 0)).from, "HRO2", "from HRO2");
-    ok(["OMNI_HRO2_1MIN", "OMNI2_H0_MRG1HR"].every(id => p.cda.filter(x => x === id).length === 1), "AL and Kp are asked for once, for the whole timeline");
+    eq([/^OMNI_HRO2_1MIN AL/, /^OMNI2_H0_MRG1HR/].map(what => p.want.filter(x => what.test(x)).length).join(), "1,1", "AL and Kp are asked for once, for the whole timeline");
     // the same minute by any route
     const q = await opened("2024-05-11T05:12:00Z", src(minutes(al2), minutes(al1)));
     eq(JSON.stringify(ovalAt(q, at(6, 0))), JSON.stringify(ovalAt(p, at(6, 0))), "06:00 reached from 05:12 has the oval of 06:00 loaded");
@@ -610,7 +618,7 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     ok(ovalAt(m, at(6, 0)).kp === 6 && ovalAt(m6, at(6, 0)).kp === 6, "at the minute on show, by either route");
 
     console.log("the view draws and names the oval of the minute on show");
-    const vp = leoView(p), vq = leoView(q), OVAL = "rgba(150,245,190,0.55)";
+    const vp = leoView(p), vq = leoView(q), OVAL = "rgba(255,255,255,0.5)";
     const drawnOval = (v) => { v.cv.strokes.length = 0; v.at(at(6, 0)); return v.cv.strokes.filter(x => x.style === OVAL).flatMap(x => x.line); };
     const a = drawnOval(vp), b = drawnOval(vq);
     ok(a.length > 50 && a.length === b.length && a.every((x, k) => Math.hypot(x[0] - b[k][0], x[1] - b[k][1]) < 0.1), "the curves drawn at 06:00 are the same from 05:12 and as loaded");
@@ -629,22 +637,25 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     ok(/Kp 8\.3 \(OMNI2/.test(byKp.info().oval) && /Kp: OMNI2/.test(byKp.info().ovalFrom), `without AL, the Kp of the minute's block: ${byKp.info().oval}`);
   });
   await part("", async () => {
-    // the present: NOAA's Kp for every minute, no AL; and what js/hso-now.js hands on afterward (handOn: S.kp, S.kpSrc, S.kpSrcNow)
-    const src = "NOAA's estimated Kp since 12:00 UTC", T = Date.UTC(2026, 11, 21, 13, 30), bar = [T - 2 * HOUR, T, T + HOUR], OVAL = "rgba(150,245,190,0.55)";
-    const all = (p, kp, from) => bar.every(x => { const o = ovalAt(p, x); return o.al === null && o.kp === kp && o.kpFrom === from; });
-    const now = await opened("2026-12-21T13:30:00Z", { live: { now: { kp: 3.33, src } }, listing: () => [] }), view = leoView(now), curve = () => { view.cv.strokes.length = 0; view.draw(); return view.cv.strokes.filter(x => x.style === OVAL).flatMap(x => x.line.map(q => q.map(v => v.toFixed(1)).join())).join(" "); };
+    // the present: NOAA's Kp for every minute, no AL, read as js/hso-now.js knows it (kpNow, kpAt, kpMissing)
+    const src = "NOAA's estimated Kp since 12:00 UTC", T = Date.UTC(2026, 11, 21, 13, 30), bar = [T - 2 * HOUR, T, T + HOUR], OVAL = "rgba(255,255,255,0.5)", why = "NOAA's newest Kp is from 07:12 UTC.";
+    const all = (p, kp, from) => bar.every(x => { const o = ovalAt(p, x); return o.al === null && o.kp === kp && o.kpFrom === from; }), L = { now: { kp: 3.33, src }, why };
+    const now = await opened("2026-12-21T13:30:00Z", { live: L, listing: () => [] }), view = leoView(now), curve = () => { view.cv.strokes.length = 0; view.draw(); return view.cv.strokes.filter(x => x.style === OVAL).flatMap(x => x.line.map(q => q.map(v => v.toFixed(1)).join())).join(" "); };
     ok(all(now, 3.33, "NOAA"), "real time: NOAA's Kp, no AL"); view.at(T);
     eq(view.info().oval, `Starkov 1994 · Kp 3.3 (${src})`, "and the caption names it");
     ok(now.S.kpSrcNow && !now.cda.some(x => /^OMNI/.test(x)), "OMNI is not asked");
-    const small = curve(); Object.assign(now.S, { kp: 7, kpSrc: "NOAA", kpSrcNow: src }); const wide = curve();
+    const small = curve(); L.now = { kp: 7, src }; const wide = curve();
     ok(all(now, 7, "NOAA") && small && wide !== small, "Kp 7 comes while the page stands open: the oval is drawn for it, at every minute of the time bar");
     eq([view.info().oval, view.info().ovalFrom].join(" | "), `Starkov 1994 · Kp 7.0 (${src}) | Kp: NOAA SWPC.`, "with its caption and its source");
     view.at(T - HOUR); eq(view.info().oval, `Starkov 1994 · Kp 7.0 (${src})`, "also at a time the reader went to"); view.at(T);
-    Object.assign(now.S, { kp: 2, kpSrc: "assumed", kpSrcNow: null }); curve();
-    ok(all(now, 2, "assumed"), "NOAA's last one too old: 2"); eq([view.info().oval, view.info().ovalFrom].join(" | "), "Starkov 1994 · assumed Kp 2.0 | Kp: assumed. NOAA has no current one.", "and it says that it is assumed");
-    view.v.setView("auroraCard", false); view.cv.texts.length = 0; view.draw(); ok(view.cv.texts.includes("assumed Kp 2.0 oval (Starkov 1994) · drag to turn"), "so does the legend drawn where there is no Aurora card"); view.v.setView("auroraCard", true);
+    L.now = null; curve();
+    ok(all(now, 2, "assumed"), "NOAA's last one too old: 2"); eq([view.info().oval, view.info().ovalFrom].join(" | "), `Starkov 1994 · assumed Kp 2.0 | Kp: assumed. ${why}`, "and it says that it is assumed, and why");
+    view.v.setView("auroraCard", false); view.cv.texts.length = 0; view.draw(); ok(view.cv.texts.includes("assumed Kp 2.0 oval (Starkov 1994) · drag to turn"), `so does the legend drawn where there is no Aurora card: ${view.cv.texts.filter(x => /oval/.test(x)).join(" | ")}`); view.v.setView("auroraCard", true);
     // a measured 2 is told apart from it
-    Object.assign(now.S, { kp: 2, kpSrc: "NOAA", kpSrcNow: src }); curve(); eq(view.info().oval, `Starkov 1994 · Kp 2.0 (${src})`, "a Kp 2 of NOAA's is not called assumed");
+    L.now = { kp: 2, src }; curve(); eq(view.info().oval, `Starkov 1994 · Kp 2.0 (${src})`, "a Kp 2 of NOAA's is not called assumed");
+    // the time bar over the coming hours: the forecast of the minute on show, in NOAA's words
+    const FC = "NOAA's forecast for 15:00–18:00 UTC", ahead = await opened("2026-12-21T13:30:00Z", { live: { now: { kp: 3.33, src }, at: (ms) => (ms < T + 1.5 * HOUR ? { kp: 3.33, src } : { kp: 5.67, what: "forecast", src: FC }) }, listing: () => [] }), av = leoView(ahead);
+    av.at(T + 2 * HOUR); eq([av.info().oval, ovalAt(ahead, T).kp, ovalAt(ahead, T + 2 * HOUR).kp].join(" | "), `Starkov 1994 · Kp 5.7 (${FC}) | 3.33 | 5.67`, "two hours ahead: the oval of NOAA's forecast, which is named");
     // neither of NOAA's files in when the view opens; one of the two
     const late = await opened("2026-12-21T13:30:00Z", { live: { now: null, wait: new Promise(() => {}) }, listing: () => [] }), lv = leoView(late); lv.at(T);
     eq([late.S.kp, late.S.kpSrc, late.S.kpSrcNow, lv.info().oval].join(" | "), "2 | assumed |  | Starkov 1994 · assumed Kp 2.0", "no file in: assumed");
@@ -655,16 +666,42 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     eq(leo.sets.slice(0, 2).sort().join(), "THEMIS_ASI_HOURLY_MONTAGE_JPG,TREX_RGB_HOURLY_MONTAGE", "in May 2024: THEMIS and TREx RGB, before the keograms' lists"); ok(!leo.sets.some(x => /SMILE.*MONTAGE/.test(x)), "SMILE was not in service");
     ok(!mag.sets.some(x => /MONTAGE/.test(x)) && mag.sets.length === 3, "another view asks for none");
   });
-  await part("a CDAWeb that does not answer does not keep the view shut", async () => {
-    const T = "2024-05-11T06:00:00Z", at = Date.UTC(2024, 4, 11, 6), NOW = Date.UTC(2026, 11, 21, 12), row = (ms) => `${new Date(ms).toISOString().replace(".000", "")},5,1,2,-3,450,6,2\n`;
+  await part("archives that do not answer do not keep the view shut", async () => {
+    const T = "2024-05-11T06:00:00Z", at = Date.UTC(2024, 4, 11, 6), NOW = Date.UTC(2026, 11, 21, 12), row = (ms) => `${new Date(ms).toISOString().replace(".000", "")},5,1,2,-3,450,6,2\n`;   // the 7 columns of the view's wind (js/omni.js, VIEW)
     const wind = () => new Response(Array.from({ length: 60 }, (_, k) => row(at - 30 * MIN + k * MIN)).join(""));
-    const both = async (cdaweb) => { const p = await open(T, { cdaweb }); let ctx = null, when = 0, came = null; p.win.addEventListener("hso-wind", () => { if (ctx && ctx.omni.t.length) came = came ?? p.clock.now(); }); p.win.HSO_SOURCE.load().then((r) => { ctx = r.ctx; when = p.clock.now(); }); await p.clock.pass(400e3); return { p, scene: Math.round((p.ready - NOW) / 1000), wind: Math.round((when - NOW) / 1000), came: came && Math.round((came - NOW) / 1000), n: ctx ? Array.from(ctx.omni.v || []).filter(isFinite).length : -1 }; };
-    const dead = await both(() => "silent");
-    ok(dead.scene <= 2 && dead.wind <= 2, `silent: the scene after ${dead.scene} s, the rest after ${dead.wind} s`); eq(dead.n, 0, "with no solar wind");
+    // the page over 400 s: when the scene opened, when the wind first joined it (0: there from the start), and the minutes of wind at both times
+    const both = async (o) => {
+      const p = await open(T, o), minutes = () => Array.from(ctx.omni.v || []).filter(isFinite).length; let ctx = null, first = -1, joined = 0;
+      const fleet = [];
+      p.win.addEventListener("hso-wind", () => { if (ctx && minutes() && !joined) joined = Math.round((p.clock.now() - NOW) / 1000); });
+      p.win.addEventListener("hso-fleet", () => { fleet.push([Math.round((p.clock.now() - NOW) / 1000), p.S.fleet.map(f => f.id).join(), p.S.kp]); });
+      p.win.HSO_SOURCE.load().then((r) => { ctx = r.ctx; first = minutes(); });
+      await p.clock.pass(400e3);
+      return { p, scene: Math.round((p.ready - NOW) / 1000), first, joined, n: minutes(), fleet };
+    };
+    const dead = await both({ cdaweb: () => "silent" });
+    ok(dead.scene >= 1 && dead.scene <= 2, `silent: the scene after ${dead.scene} s`); eq(dead.n, 0, "with no solar wind");
     eq((dead.p.win.HSO_SOURCE.tasks().find(x => x[0] === "OMNI solar wind") || [])[1], "error", "and the loading list says which request failed");
+    ok(dead.p.S.frames.t.length > 100 && dead.p.S.mms.none, "the frames are worked out here, and no MMS is drawn");
+    ok(!dead.p.S.waits.wind && !dead.p.S.waits.mms && dead.p.S.lacks().mms && dead.p.S.lacks().craft, "after that nothing is waited for, and the positions are missed");
     // one request it sits on, the others answered: asked again after 45 s, and the answer joins the open view
-    const sat = await both((id, k) => (id !== "OMNI_HRO_1MIN" ? null : k < 2 ? "silent" : wind()));
-    ok(sat.scene <= 2 && sat.wind <= 2 && sat.n > 30 && sat.came >= 44 && sat.came <= 60, `a request it sits on is asked again: ${sat.n} minutes of wind after ${sat.came} s, the scene after ${sat.scene} s`);
+    const sat = await both({ cdaweb: (id, k) => (id !== "OMNI_HRO_1MIN" ? null : k < 2 ? "silent" : wind()) });
+    ok(sat.scene <= 2 && sat.first === 0 && sat.n > 30 && sat.joined >= 44 && sat.joined <= 60, `a request it sits on is asked again: open after ${sat.scene} s, ${sat.n} minutes of wind join after ${sat.joined} s`);
+    // a slow connection: 200 bytes every 2 s for 80 s
+    const slow = await both({ cdaweb: (id, k) => {
+      if (id !== "OMNI_HRO_1MIN") return null;
+      const all = new TextEncoder().encode(Array.from({ length: 200 }, (_, j) => row(at - 100 * MIN + j * MIN)).join("")), step = Math.ceil(all.length / 40); let o = 0;
+      return new Response(new ReadableStream({ async pull(c) { await new Promise(r => SLOW.clock.add(r, 2000)); if (o >= all.length) c.close(); else { c.enqueue(all.slice(o, o + step)); o += step; } } }));
+    } });
+    ok(slow.scene <= 2 && slow.n > 100 && slow.joined >= 70 && slow.joined <= 100, `a slow download is waited for: ${slow.n} minutes of wind join after ${slow.joined} s`);
+    // SSCWeb after 15 s: the craft join; within the 1.5 s they are there from the start, and nothing is drawn twice
+    const pos = (ids) => Object.fromEntries(ids.filter(x => ["sdo", "wind", "cluster1"].includes(x)).map(x => [x, Array.from({ length: 800 }, (_, k) => [at - 66 * HOUR + k * 10 * MIN, [40000, 1000 * (k % 20), 500]])]));
+    const kp = (id) => (id === "OMNI2_H0_MRG1HR" ? Array.from({ length: 24 }, (_, k) => [at - 12 * HOUR + k * HOUR + 30 * MIN, 80]) : null);
+    const late = await both({ sscweb: pos, sscAfter: 15000, hapi: kp }), ALL = "Wind,SDO,Cluster-1", end = late.fleet.find(x => x[1] === ALL) || [];
+    ok(late.scene <= 2 && end[0] >= 15 && end[0] <= 40, `SSCWeb after 15 s: open after ${late.scene} s, ${end[1]} after ${end[0]} s`);
+    eq(end[2], 8, "with the Kp of the moment kept"); ok(!late.p.S.waits.craft && !late.p.S.lacks().craft && late.p.S.fleet.map(f => f.id).join() === ALL, "then nothing is waited for or missed of them");
+    const soon = await both({ sscweb: pos, sscAfter: 200, hapi: kp });
+    ok(soon.scene < 2 && soon.fleet.every(x => x[1] === ALL) && soon.p.S.fleet.map(f => f.id).join() === ALL, `SSCWeb at once: open after ${soon.scene} s with ${soon.p.S.fleet.length} craft, and nothing joins later`);
   });
 
   console.log(`\n${passes} passed, ${fails} failed`);

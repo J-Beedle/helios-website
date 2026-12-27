@@ -2,6 +2,8 @@
 /* How the page's requests wait and end (js/hso-live.js: get(), slot(), opening(), hapiChunked(), ssc()):
  *   - a slow line is not a silent archive: the wait of a request begins again with each piece of the answer, for CDAWeb and for SSCWeb;
  *   - an answer that stops after some pieces is given up 45 s after the last one, and asked for again;
+ *   - an archive that says nothing to anyone is asked twice, for 45 s and for 20 s. Then the others that wait for it end too, what is asked after that has
+ *     10 s, and the next is not sent for 30 s. A word from it, or "Ask again", ends all that. One that answers others is asked four times;
  *   - a page that is left ends its requests at once, also in the pause before another try, and asks for nothing more. Brought back by the browser it loads
  *     again if something was unfinished;
  *   - a piece of a long request that fails for good ends the other pieces of the view's, and a window draws the others;
@@ -97,8 +99,19 @@ const places = (ids, n) => JSON.stringify(["r", { Result: ["r", { StatusCode: "S
   await p.C.pass(600, () => w.at !== undefined);
   ok(p.asked.length === 2 && Math.abs(p.asked[0].ended - 45.5) < 0.1 && Math.abs(p.asked[1].at - 47) < 0.1, `a stream that stops after its first piece at 0.5 s is given up at 45.5 s and asked for again at 47 s: ${p.asked.map(x => `${x.at}–${x.ended}`).join(", ")}`);
   ok(w.v && (await w.v.text()).length === long.length, "and the second answer is whole");
-  p = await page(() => null); w = watch(p.C, p.T.get(CDA)); await p.C.pass(600, () => w.at !== undefined);
-  ok(w.e && p.asked.length === 4 && Math.abs(w.at - 190.5) < 0.2, `a silent archive is asked four times, 45 s each: ${p.asked.length} times, given up at ${w.at} s`);
+  // ── an archive that says nothing to anyone ──
+  const ESA = "https://csa.esac.esa.int/csa-sl-tap/data?", first = (p, u, o) => watch(p.C, p.T.get(u, o));
+  p = await page(() => null); w = first(p, `${CDA}1`); await p.C.pass(20); let late = first(p, `${CDA}2`), asks = first(p, `${ESA}1`, undefined); await p.C.pass(600, () => w.at !== undefined && late.at !== undefined);
+  ok(w.e && p.asked.filter(x => x.url === `${CDA}1`).length === 2 && Math.abs(w.at - 66.5) < 0.2, `asked twice, for 45 s and for 20 s: given up at ${w.at} s`); ok(late.e && Math.abs(late.at - w.at) < 0.2, `and the one that has waited for it since 20 s ends with it: ${late.at} s`);
+  w = first(p, `${CDA}3`); const t3 = p.C.at; await p.C.pass(60, () => w.at !== undefined); ok(w.e && p.asked.filter(x => x.url === `${CDA}3`).length === 1 && Math.abs(w.at - t3 - 10) < 0.1, `what is asked after that has 10 s: ${w.at - t3} s`);
+  w = first(p, `${CDA}4`); await p.C.pass(5, () => w.at !== undefined); ok(w.e && !p.asked.some(x => x.url === `${CDA}4`) && /CDAWeb does not answer/.test(w.e.message), `and the next is not sent: ${w.e}`);
+  await p.C.pass(31); w = first(p, `${CDA}5`); await p.C.pass(60, () => w.at !== undefined); ok(p.asked.filter(x => x.url === `${CDA}5`).length === 1, "half a minute later one is sent again");
+  p.env.HSO_SOURCE.forget("thd"); w = first(p, `${CDA}6`); await p.C.pass(600, () => w.at !== undefined); ok(p.asked.filter(x => x.url === `${CDA}6`).length === 2, "after a click on Ask again it has all its time");
+  await p.C.pass(600, () => asks.at !== undefined); ok(asks.e && p.asked.filter(x => /esac/.test(x.url)).map(x => x.ended - x.at).join() === "45,45", `ESA's archive, which packs a file for each question, has 45 s twice: ${p.asked.filter(x => /esac/.test(x.url)).map(x => x.ended - x.at)}`);
+  let up = false; p = await page((u) => (up ? { ms: 100, body: csv(5) } : null)); w = first(p, `${CDA}1`); await p.C.pass(600, () => w.at !== undefined); up = true; w = first(p, `${CDA}2`); await p.C.pass(5); const w3 = first(p, `${CDA}3`); await p.C.pass(5); ok(w.v && w3.v, "once it says something again, all is as before");
+  // (one request that it sits on, while it answers others)
+  p = await page((u) => (/STUCK/.test(u) ? null : { ms: 100, body: csv(5) })); w = first(p, `${CDA}STUCK`); for (let i = 0; i < 40 && w.at === undefined; i++) { first(p, `${CDA}${i}`); await p.C.pass(5, () => w.at !== undefined); } await p.C.pass(600, () => w.at !== undefined);
+  ok(w.e && p.asked.filter(x => /STUCK/.test(x.url)).length === 4 && Math.abs(w.at - 190.5) < 0.2, `one that answers others and sits on this is asked four times, 45 s each: given up at ${w.at} s`);
 
   // ── the page is left ──
   const gone = (p, type, o = {}) => p.env.dispatchEvent(Object.assign(new Event(type), o)), six = (p, n = 9) => Array.from({ length: n }, (_, i) => watch(p.C, p.T.slot(() => p.T.get(`${CDA}${i}`))));

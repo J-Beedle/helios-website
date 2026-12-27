@@ -1,0 +1,4022 @@
+{
+ "about": "Rows of OMNI's two 1-min versions and the minutes the rule of js/omni.js makes of them. Made-up values. Times are minutes (m) or seconds (s) after `base`; a minute is named by its start. A key that a row lacks is fill. In `minutes` only the keys given are to be compared; null = missing. `version` HRO2 or HRO; null = none.",
+ "base": "2026-01-20T00:00:00Z",
+ "units": {
+  "b": "nT",
+  "v": "km/s",
+  "n": "cm-3",
+  "p": "nPa (the archived pressure)",
+  "pdyn": "nPa (2e-6 n V^2 of the row, else its archived one)",
+  "r0": "Earth radii (Shue 1998, no limits)",
+  "ey": "mV/m, -V Bz of the plasma's row"
+ },
+ "tolerance": 1e-06,
+ "readings": [
+  "1: the field is taken whole. HRO2 with all of |B|, Bx, By and Bz, else HRO with all of them, else what HRO2 has of it, else what HRO has.",
+  "2: a row has plasma where V and n are both there and above 0. An archived pressure without them is a part of the plasma, like V alone: it is used where neither version has the pair.",
+  "2b in time: 2 minutes between the names of the minutes.",
+  "5: the minute that holds the time if it has the quantity, else the one whose middle is nearest, the earlier of two at the same distance; age = time asked for minus the middle; up to and including 1800 s.",
+  "5: mp_bz is the Bz the boundary is drawn with: that of the plasma's row where the plasma and the field are of the same minute (rule 3, so that the view and the panel agree), else the field's.",
+  "7: 1405 (a time outside the dataset) is no data. Every other code but 1201 is failed, 1200 without rows too. Lines of which none can be read are failed; lines that can be read and lie outside the span are no data.",
+  "8: a row one cell short in a request that ends with the PC index is used only where no row of the answer is whole. The last line of an answer without a line end is not used."
+ ],
+ "join": [
+  {
+   "id": "field-first",
+   "rule": "1",
+   "title": "HRO2 has the field: HRO is not used, however different",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 25,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -9,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "bt": 25,
+     "bz": -9,
+     "bx": 1,
+     "by": -2,
+     "v": 400,
+     "n": 5,
+     "pdyn": 1.6,
+     "r0": 9.328988661
+    }
+   ]
+  },
+  {
+   "id": "field-from-hro",
+   "rule": "1",
+   "title": "HRO2 has no field, HRO has: the whole field is HRO's, the plasma stays HRO2's",
+   "hro2": [
+    {
+     "m": 0,
+     "v": 500,
+     "n": 4,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": 3,
+     "bz": -7,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO",
+     "plasma": "HRO2",
+     "bt": 8,
+     "bx": 1,
+     "by": 3,
+     "bz": -7,
+     "v": 500,
+     "n": 4,
+     "pdyn": 2,
+     "r0": 9.441214014
+    }
+   ]
+  },
+  {
+   "id": "field-not-mixed",
+   "rule": "1",
+   "title": "HRO2 lacks one component, HRO has all: no field is put together from two versions",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": 9,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": 3,
+     "bz": -7,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO",
+     "plasma": "HRO2",
+     "by": 3,
+     "bz": -7,
+     "v": 400,
+     "n": 5,
+     "pdyn": 1.6,
+     "r0": 9.765875371
+    }
+   ]
+  },
+  {
+   "id": "field-part-hro2",
+   "rule": "1",
+   "title": "no version has the whole field: HRO2's part, also where HRO has more of it",
+   "hro2": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "bz": -6
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "bt": 9,
+     "bx": 1,
+     "by": 3
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "bz": -6,
+     "bt": null,
+     "bx": null,
+     "by": null,
+     "pdyn": 1.6,
+     "r0": 9.967531146
+    }
+   ]
+  },
+  {
+   "id": "field-part-hro",
+   "rule": "1",
+   "title": "HRO2 has none of the field, HRO a part: that part",
+   "hro2": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "bt": 9,
+     "bz": -4
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO",
+     "plasma": "HRO2",
+     "bz": -4,
+     "bt": 9,
+     "bx": null,
+     "by": null,
+     "pdyn": 1.6,
+     "r0": 10.288905401
+    }
+   ]
+  },
+  {
+   "id": "field-none",
+   "rule": "1",
+   "title": "no version has the field",
+   "hro2": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": null,
+     "plasma": "HRO2",
+     "bz": null,
+     "bt": null,
+     "v": 400,
+     "pdyn": 1.6,
+     "r0": null
+    }
+   ]
+  },
+  {
+   "id": "plasma-own",
+   "rule": "2a",
+   "title": "HRO2 has V and n: its own row",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 600,
+     "n": 3,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 900,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "v": 600,
+     "n": 3,
+     "pdyn": 2.16,
+     "r0": 9.692554096
+    }
+   ]
+  },
+  {
+   "id": "plasma-gap-1",
+   "rule": "2b",
+   "title": "one minute without HRO2 plasma: it stays without, though HRO has it",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    },
+    {
+     "m": 1,
+     "field": "HRO2",
+     "plasma": null,
+     "v": null,
+     "n": null,
+     "pdyn": null,
+     "r0": null,
+     "bz": -5
+    },
+    {
+     "m": 2,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    }
+   ]
+  },
+  {
+   "id": "plasma-gap-4",
+   "rule": "2b",
+   "title": "four minutes: each is at most 2 from an HRO2 row with plasma",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    },
+    {
+     "m": 1,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 2,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 3,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 4,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 5,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    }
+   ]
+  },
+  {
+   "id": "plasma-gap-6",
+   "rule": "2c",
+   "title": "six minutes: the two in the middle are 3 from HRO2's nearest and are HRO's",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 6,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 7,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 6,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 7,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -10,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 3,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 1,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 2,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 3,
+     "field": "HRO2",
+     "plasma": "HRO",
+     "v": 500,
+     "n": 8,
+     "ma": 3,
+     "bz": -5,
+     "pdyn": 4,
+     "r0": 7.93929941
+    },
+    {
+     "m": 4,
+     "field": "HRO2",
+     "plasma": "HRO",
+     "v": 500,
+     "n": 8,
+     "ma": 3,
+     "bz": -5,
+     "pdyn": 4,
+     "r0": 7.93929941
+    },
+    {
+     "m": 5,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 6,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 7,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    }
+   ]
+  },
+  {
+   "id": "plasma-missing-rows",
+   "rule": "2b",
+   "title": "the 2 minutes are counted in time, not in rows: HRO2 has no rows at all between",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 6,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 6,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 9,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    },
+    {
+     "m": 1,
+     "field": "HRO",
+     "plasma": null,
+     "n": null,
+     "bz": -5
+    },
+    {
+     "m": 2,
+     "field": "HRO",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 3,
+     "field": "HRO",
+     "plasma": "HRO",
+     "n": 9,
+     "pdyn": 2.88,
+     "r0": 9.279148434
+    },
+    {
+     "m": 4,
+     "field": "HRO",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 5,
+     "field": "HRO",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 6,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    }
+   ]
+  },
+  {
+   "id": "plasma-hro-none",
+   "rule": "2c",
+   "title": "HRO2 has none, HRO neither: nothing",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 3,
+     "field": "HRO2",
+     "plasma": null,
+     "v": null,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 4,
+     "field": "HRO2",
+     "plasma": null,
+     "v": null,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    }
+   ]
+  },
+  {
+   "id": "plasma-never-mixed",
+   "rule": "2",
+   "title": "HRO2 has V alone and HRO has the pair: HRO's row, not V of one and n of the other",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 450,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO",
+     "v": 500,
+     "n": 8,
+     "pdyn": 4,
+     "r0": 8.828599857
+    }
+   ]
+  },
+  {
+   "id": "plasma-v-alone",
+   "rule": "2d",
+   "title": "V alone in HRO2, nothing in HRO: V, and no pressure",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 450,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "v": 450,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    }
+   ]
+  },
+  {
+   "id": "plasma-v-alone-hro",
+   "rule": "2d",
+   "title": "V alone in HRO only",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 470,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO",
+     "v": 470,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    }
+   ]
+  },
+  {
+   "id": "plasma-v-alone-near",
+   "rule": "2b",
+   "title": "V alone in HRO2 beside an HRO2 row with plasma: HRO2's value stays, HRO is not used",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 450,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "v": 450,
+     "n": null,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 1,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    }
+   ]
+  },
+  {
+   "id": "pressure-no-pair",
+   "rule": "2",
+   "title": "HRO2 has an archived pressure and no V and n, HRO has the pair: HRO's row",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "p": 3.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 600,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO",
+     "v": 600,
+     "n": 8,
+     "pdyn": 5.76,
+     "r0": 8.354058585
+    }
+   ]
+  },
+  {
+   "id": "pressure-no-pair-near",
+   "rule": "2b",
+   "title": "the same beside an HRO2 row with the pair: HRO2's own row stays, with its archived pressure",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "p": 3.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 600,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "v": null,
+     "n": null,
+     "pdyn": 3.0,
+     "r0": 9.221932629
+    },
+    {
+     "m": 1,
+     "plasma": "HRO2",
+     "v": 400,
+     "n": 5
+    }
+   ]
+  },
+  {
+   "id": "pressure-alone",
+   "rule": "2d",
+   "title": "HRO2 has an archived pressure alone, HRO has V alone: HRO2's",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "p": 3.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 500
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "v": null,
+     "n": null,
+     "pdyn": 3.0,
+     "r0": 9.221932629
+    }
+   ]
+  },
+  {
+   "id": "r0-own-bz",
+   "rule": "3",
+   "title": "pressure from HRO: R0 with HRO's own Bz, the drawn Bz is HRO2's",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -8,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -12,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO",
+     "bz": -8,
+     "pdyn": 4,
+     "r0": 7.645116191,
+     "ey": 6.0
+    }
+   ]
+  },
+  {
+   "id": "r0-minute-bz",
+   "rule": "3",
+   "title": "the plasma's row has no Bz: the minute's field",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -8,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO",
+     "bz": -8,
+     "pdyn": 4,
+     "r0": 8.310730408,
+     "ey": 4.0
+    }
+   ]
+  },
+  {
+   "id": "r0-none",
+   "rule": "3",
+   "title": "no Bz anywhere, no R0",
+   "hro2": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": null,
+     "plasma": "HRO2",
+     "pdyn": 1.6,
+     "r0": null,
+     "ey": null
+    }
+   ]
+  },
+  {
+   "id": "pressure-order",
+   "rule": "3",
+   "title": "calculated from the minute's own n and V before the archived one; the archived one where n is missing",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0,
+     "p": 1.7
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0,
+     "p": 3.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0,
+     "p": 0.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0,
+     "p": 99.95
+    }
+   ],
+   "hro": [],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "pdyn": 1.6,
+     "r0": 10.143451903
+    },
+    {
+     "m": 1,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "pdyn": 3,
+     "r0": 9.221932629
+    },
+    {
+     "m": 2,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 3,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "pdyn": 99.95,
+     "r0": 5.42145242
+    }
+   ],
+   "needs": [
+    "p"
+   ]
+  },
+  {
+   "id": "not-positive",
+   "rule": "8",
+   "title": "n or V of 0 or below: the value stays, no pressure and no R0",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 9,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 20,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": -1,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 0,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 9,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "v": 0,
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 20,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": -1,
+     "pdyn": null,
+     "r0": null
+    }
+   ]
+  },
+  {
+   "id": "not-positive-archived",
+   "rule": "3",
+   "title": "n or V of 0 or below, or one of them alone: no pressure, also where the archive has one",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "p": 1.9
+    },
+    {
+     "m": 9,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": -1,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "p": 1.9
+    },
+    {
+     "m": 20,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "p": 1.9
+    }
+   ],
+   "hro": [],
+   "minutes": [
+    {
+     "m": 0,
+     "plasma": "HRO2",
+     "pdyn": null,
+     "r0": null,
+     "p": 1.9
+    },
+    {
+     "m": 9,
+     "plasma": "HRO2",
+     "pdyn": null,
+     "r0": null
+    },
+    {
+     "m": 20,
+     "plasma": "HRO2",
+     "pdyn": null,
+     "r0": null
+    }
+   ]
+  },
+  {
+   "id": "indices",
+   "rule": "4",
+   "title": "each index: HRO2's value, else HRO's; the PC index is HRO's alone, on its own minute",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 1000,
+     "al": -90.0,
+     "au": 50.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -60,
+     "pcn": 1.25
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 1200,
+     "al": -800,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0,
+     "pcn": 2.5
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "ae": 1000,
+     "symh": -60,
+     "pcn": 1.25
+    },
+    {
+     "m": 1,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "ae": 1200,
+     "al": -800,
+     "symh": -41,
+     "pcn": null
+    },
+    {
+     "m": 2,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "ae": 140,
+     "pcn": null
+    },
+    {
+     "m": 5,
+     "field": "HRO",
+     "plasma": "HRO",
+     "ae": 140,
+     "pcn": 2.5
+    }
+   ]
+  },
+  {
+   "id": "only-hro",
+   "rule": "7",
+   "title": "HRO2 has no rows: every minute is HRO's",
+   "hro2": [],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO",
+     "plasma": "HRO",
+     "bz": -5,
+     "n": 5
+    },
+    {
+     "m": 1,
+     "field": "HRO",
+     "plasma": "HRO",
+     "bz": -5,
+     "n": 5
+    }
+   ]
+  },
+  {
+   "id": "only-hro2",
+   "rule": "7",
+   "title": "HRO has no rows: HRO2's, its gaps stay",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 6,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 7,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 8,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "minutes": [
+    {
+     "m": 0,
+     "field": "HRO2",
+     "plasma": "HRO2",
+     "n": 5
+    },
+    {
+     "m": 4,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null
+    },
+    {
+     "m": 8,
+     "field": "HRO2",
+     "plasma": null,
+     "n": null
+    }
+   ]
+  }
+ ],
+ "wind": [
+  {
+   "id": "holds",
+   "rule": "5",
+   "title": "the minute that holds the time; its age is counted from its middle",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -1,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -2,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -3,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "at": [
+    {
+     "s": 60,
+     "field": {
+      "m": 1,
+      "version": "HRO2",
+      "age_s": -30
+     },
+     "plasma": {
+      "m": 1,
+      "version": "HRO2",
+      "age_s": -30
+     },
+     "bz": -2
+    },
+    {
+     "s": 119.9,
+     "field": {
+      "m": 1,
+      "version": "HRO2",
+      "age_s": 29.9
+     },
+     "plasma": {
+      "m": 1,
+      "version": "HRO2",
+      "age_s": 29.9
+     },
+     "bz": -2
+    },
+    {
+     "s": 120,
+     "field": {
+      "m": 2,
+      "version": "HRO2",
+      "age_s": -30
+     },
+     "plasma": {
+      "m": 2,
+      "version": "HRO2",
+      "age_s": -30
+     },
+     "bz": -3
+    }
+   ]
+  },
+  {
+   "id": "whole-minute",
+   "rule": "5",
+   "title": "at a whole minute: the minute that begins then, though the one before is as near",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0
+    }
+   ],
+   "hro": [],
+   "at": [
+    {
+     "s": 60,
+     "field": {
+      "m": 1,
+      "version": "HRO2",
+      "age_s": -30
+     },
+     "plasma": {
+      "m": 1,
+      "version": "HRO2",
+      "age_s": -30
+     },
+     "v": 400,
+     "n": 5,
+     "pdyn": 1.6,
+     "bz": -5,
+     "mp_bz": -5
+    }
+   ]
+  },
+  {
+   "id": "pair",
+   "rule": "5",
+   "title": "V and n are one minute's pair, not the nearest V and the nearest n",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 600,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "at": [
+    {
+     "s": 30,
+     "field": {
+      "m": 0,
+      "version": "HRO2",
+      "age_s": 0
+     },
+     "plasma": {
+      "m": 4,
+      "version": "HRO2",
+      "age_s": -240
+     },
+     "v": 500,
+     "n": 8,
+     "pdyn": 4
+    }
+   ]
+  },
+  {
+   "id": "apart",
+   "rule": "5",
+   "title": "field and plasma each from its own minute",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -1,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -2,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -3,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "at": [
+    {
+     "s": 150,
+     "field": {
+      "m": 2,
+      "version": "HRO2",
+      "age_s": 0
+     },
+     "plasma": {
+      "m": 0,
+      "version": "HRO2",
+      "age_s": 120
+     },
+     "bz": -3,
+     "v": 500,
+     "n": 8,
+     "pdyn": 4,
+     "mp_bz": -3
+    }
+   ]
+  },
+  {
+   "id": "versions",
+   "rule": "5",
+   "title": "plasma of HRO in the minute itself: the boundary takes that row's Bz, as the panel's R0 does",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -8,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -12,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "at": [
+    {
+     "s": 30,
+     "field": {
+      "m": 0,
+      "version": "HRO2",
+      "age_s": 0
+     },
+     "plasma": {
+      "m": 0,
+      "version": "HRO",
+      "age_s": 0
+     },
+     "bz": -8,
+     "v": 500,
+     "n": 8,
+     "pdyn": 4,
+     "mp_bz": -12
+    }
+   ]
+  },
+  {
+   "id": "limit",
+   "rule": "5",
+   "title": "30 minutes from the time asked for, not from the row it is stored on",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 1,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 3,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 4,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 5,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 6,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 7,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 8,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 9,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 10,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 11,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 12,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 13,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 14,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 15,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 16,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 17,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 18,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 19,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 20,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 21,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 22,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 23,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 24,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 25,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 26,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 27,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 28,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "at": [
+    {
+     "s": 1830,
+     "field": {
+      "m": 28,
+      "version": "HRO2",
+      "age_s": 120
+     },
+     "plasma": {
+      "m": 0,
+      "version": "HRO2",
+      "age_s": 1800
+     },
+     "pdyn": 1.6
+    },
+    {
+     "s": 1831,
+     "field": {
+      "m": 28,
+      "version": "HRO2",
+      "age_s": 121
+     },
+     "plasma": null,
+     "pdyn": null
+    },
+    {
+     "s": 3510,
+     "field": {
+      "m": 28,
+      "version": "HRO2",
+      "age_s": 1800
+     },
+     "plasma": null,
+     "pdyn": null
+    },
+    {
+     "s": 3511,
+     "field": null,
+     "plasma": null,
+     "pdyn": null,
+     "bz": null
+    }
+   ]
+  },
+  {
+   "id": "field-unknown",
+   "rule": "5",
+   "title": "only the field is unknown: the pressure is measured, Bz is assumed 0",
+   "hro2": [
+    {
+     "m": 0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "at": [
+    {
+     "s": 30,
+     "field": null,
+     "plasma": {
+      "m": 0,
+      "version": "HRO2",
+      "age_s": 0
+     },
+     "pdyn": 1.6,
+     "bz": null,
+     "mp_bz": null
+    }
+   ]
+  },
+  {
+   "id": "bad-pair",
+   "rule": "5",
+   "title": "a pair with n = 0 is no wind: the next one is taken",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    },
+    {
+     "m": 2,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 500,
+     "n": 8,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [],
+   "at": [
+    {
+     "s": 30,
+     "field": {
+      "m": 0,
+      "version": "HRO2",
+      "age_s": 0
+     },
+     "plasma": {
+      "m": 2,
+      "version": "HRO2",
+      "age_s": -120
+     },
+     "pdyn": 4
+    }
+   ]
+  },
+  {
+   "id": "nothing",
+   "rule": "5",
+   "title": "two hours old is unknown",
+   "hro2": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "hro": [
+    {
+     "m": 0,
+     "bt": 8.0,
+     "bx": 1.0,
+     "by": -2.0,
+     "bz": -5.0,
+     "v": 400.0,
+     "n": 5.0,
+     "T": 80000.0,
+     "beta": 0.8,
+     "ma": 6.0,
+     "mms": 4.0,
+     "ae": 140.0,
+     "al": -90.0,
+     "au": 50.0,
+     "symh": -41.0
+    }
+   ],
+   "at": [
+    {
+     "s": 7200,
+     "field": null,
+     "plasma": null,
+     "pdyn": null,
+     "bz": null
+    }
+   ]
+  }
+ ],
+ "states": {
+  "span_minutes": 10,
+  "columns": [
+   "IMF",
+   "PLS",
+   "F",
+   "BX_GSE",
+   "BY_GSM",
+   "BZ_GSM",
+   "flow_speed",
+   "proton_density",
+   "T"
+  ],
+  "answers": [
+   {
+    "id": "rows",
+    "rule": "7",
+    "title": "rows",
+    "status": 200,
+    "body": "2026-01-20T00:00:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "state": "usable",
+    "rows": 1
+   },
+   {
+    "id": "no-data",
+    "rule": "7",
+    "title": "HAPI 1201",
+    "status": 200,
+    "body": "{\"status\": {\"code\": 1201, \"message\": \"OK - no data for time range\"}}",
+    "state": "empty"
+   },
+   {
+    "id": "nothing",
+    "rule": "7",
+    "title": "an empty body",
+    "status": 200,
+    "body": "",
+    "state": "empty"
+   },
+   {
+    "id": "204",
+    "rule": "7",
+    "title": "HTTP 204",
+    "status": 204,
+    "body": "",
+    "state": "empty"
+   },
+   {
+    "id": "404-1201",
+    "rule": "7",
+    "title": "no data said with HTTP 404",
+    "status": 404,
+    "body": "{\"status\": {\"code\": 1201, \"message\": \"OK - no data for time range\"}}",
+    "state": "empty"
+   },
+   {
+    "id": "outside",
+    "rule": "7",
+    "title": "CDAWeb answers in a gap with its nearest row",
+    "status": 200,
+    "body": "2006-12-31T23:59:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "state": "empty"
+   },
+   {
+    "id": "outside-and-bad",
+    "rule": "7",
+    "title": "a row outside the span, and a line that cannot be read",
+    "status": 200,
+    "body": "2006-12-31T23:59:00.000Z,51,51,8,1,-2,-5,400,5,80000\nbad-time,51,51,8,1,-2,-5,400,5,80000\n",
+    "state": "empty"
+   },
+   {
+    "id": "all-fill",
+    "rule": "7",
+    "title": "rows with fill alone",
+    "status": 200,
+    "body": "2026-01-20T00:00:00.000Z,99,99,9999.99,9999.99,9999.99,9999.99,99999.9,999.99,9999999.0\n",
+    "state": "empty"
+   },
+   {
+    "id": "1405",
+    "rule": "7",
+    "title": "a time outside the dataset",
+    "status": 400,
+    "body": "{\"status\": {\"code\": 1405, \"message\": \"Bad request - time outside valid range\"}}",
+    "state": "empty"
+   },
+   {
+    "id": "1200",
+    "rule": "7",
+    "title": "HAPI 1200 (OK) without rows",
+    "status": 200,
+    "body": "{\"status\": {\"code\": 1200, \"message\": \"OK\"}}",
+    "state": "failed"
+   },
+   {
+    "id": "1406",
+    "rule": "7",
+    "title": "an unknown dataset",
+    "status": 404,
+    "body": "{\"status\": {\"code\": 1406, \"message\": \"Bad request - unknown dataset id\"}}",
+    "state": "failed"
+   },
+   {
+    "id": "1407",
+    "rule": "7",
+    "title": "an unknown parameter, with HTTP 200",
+    "status": 200,
+    "body": "{\"status\": {\"code\": 1407, \"message\": \"Bad request - unknown dataset parameter\"}}",
+    "state": "failed"
+   },
+   {
+    "id": "404-1407",
+    "rule": "7",
+    "title": "the same with HTTP 404",
+    "status": 404,
+    "body": "{\"status\": {\"code\": 1407, \"message\": \"Bad request - unknown dataset parameter\"}}",
+    "state": "failed"
+   },
+   {
+    "id": "404",
+    "rule": "7",
+    "title": "HTTP 404 alone",
+    "status": 404,
+    "body": "<html>Not found</html>",
+    "state": "failed"
+   },
+   {
+    "id": "503",
+    "rule": "7",
+    "title": "HTTP 503",
+    "status": 503,
+    "body": "Service Unavailable",
+    "state": "failed"
+   },
+   {
+    "id": "html",
+    "rule": "7",
+    "title": "a page in place of an answer, HTTP 200",
+    "status": 200,
+    "body": "<html><body>Maintenance</body></html>",
+    "state": "failed"
+   },
+   {
+    "id": "short-rows",
+    "rule": "7",
+    "title": "rows that all lack a cell",
+    "status": 200,
+    "body": "2026-01-20T00:00:00.000Z,51,51,8,1,-2,-5,400,5\n2026-01-20T00:01:00.000Z,51,51,8,1,-2,-5,400,5\n",
+    "state": "failed"
+   },
+   {
+    "id": "no-minutes",
+    "rule": "7",
+    "title": "rows whose times are all no whole minute",
+    "status": 200,
+    "body": "2026-01-20T00:00:30.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:01:30.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "state": "failed"
+   },
+   {
+    "id": "first-line-bad",
+    "rule": "7",
+    "title": "a first line that cannot be read, and good ones",
+    "status": 200,
+    "body": "20x6-01-20T00:00:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:01:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "state": "usable",
+    "rows": 1
+   },
+   {
+    "id": "silent",
+    "rule": "7",
+    "title": "no answer",
+    "status": null,
+    "body": null,
+    "state": "failed"
+   }
+  ],
+  "table": [
+   {
+    "hro2": "usable",
+    "hro": "usable",
+    "shows": "joined",
+    "complete": true
+   },
+   {
+    "hro2": "usable",
+    "hro": "empty",
+    "shows": "HRO2",
+    "complete": true
+   },
+   {
+    "hro2": "usable",
+    "hro": "failed",
+    "shows": "HRO2",
+    "complete": false
+   },
+   {
+    "hro2": "empty",
+    "hro": "usable",
+    "shows": "HRO",
+    "complete": true
+   },
+   {
+    "hro2": "failed",
+    "hro": "usable",
+    "shows": "HRO",
+    "complete": false
+   },
+   {
+    "hro2": "empty",
+    "hro": "empty",
+    "shows": "no data",
+    "complete": true
+   },
+   {
+    "hro2": "failed",
+    "hro": "empty",
+    "shows": "unknown",
+    "complete": false
+   },
+   {
+    "hro2": "empty",
+    "hro": "failed",
+    "shows": "unknown",
+    "complete": false
+   },
+   {
+    "hro2": "failed",
+    "hro": "failed",
+    "shows": "no answer",
+    "complete": false
+   }
+  ]
+ },
+ "csv": {
+  "span_minutes": 10,
+  "cases": [
+   {
+    "id": "bad-time",
+    "rule": "8",
+    "title": "a time that cannot be read",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "bad-time,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:01:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-13-20T00:02:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "minutes": [
+     {
+      "m": 1
+     }
+    ]
+   },
+   {
+    "id": "off-minute",
+    "rule": "8",
+    "title": "off the whole minute: dropped, not rounded",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "2026-01-20T00:00:59.800Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:02:00.200Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:03:30.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:04:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "minutes": [
+     {
+      "m": 4
+     }
+    ]
+   },
+   {
+    "id": "span",
+    "rule": "8",
+    "title": "[start, stop): the last minute asked for is not part of it",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "2026-01-19T23:59:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:00:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:09:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:10:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "minutes": [
+     {
+      "m": 0
+     },
+     {
+      "m": 9
+     }
+    ]
+   },
+   {
+    "id": "duplicate",
+    "rule": "8",
+    "title": "a minute seen before",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:00:00.000Z,51,51,9,1,-2,-7,500,5,80000\n",
+    "minutes": [
+     {
+      "m": 0,
+      "bz": -5,
+      "v": 400
+     }
+    ]
+   },
+   {
+    "id": "order",
+    "rule": "8",
+    "title": "not in order",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "2026-01-20T00:02:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:00:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:01:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "minutes": [
+     {
+      "m": 0
+     },
+     {
+      "m": 1
+     },
+     {
+      "m": 2
+     }
+    ]
+   },
+   {
+    "id": "cells",
+    "rule": "8",
+    "title": "a cell too few or too many: the row is not used, nothing moves to the left",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,51,51,8,1,-2,-5,400,5,80000\n2026-01-20T00:01:00.000Z,51,51,8,1,-2,400,5,80000\n2026-01-20T00:02:00.000Z,51,51,8,1,-2,-5,400,5,80000,7\n",
+    "minutes": [
+     {
+      "m": 0,
+      "bz": -5
+     }
+    ]
+   },
+   {
+    "id": "blank",
+    "rule": "8",
+    "title": "a blank cell is a missing value, and the ones after it keep their places",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,51,51,8,1,,-5,400,,80000\n",
+    "minutes": [
+     {
+      "m": 0,
+      "by": null,
+      "bz": -5,
+      "v": 400,
+      "n": null
+     }
+    ]
+   },
+   {
+    "id": "time-only",
+    "rule": "8",
+    "title": "a time alone",
+    "columns": [
+     "IMF",
+     "PLS",
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T"
+    ],
+    "body": "2026-01-20T00:00:00.000Z\n2026-01-20T00:01:00.000Z,51,51,8,1,-2,-5,400,5,80000\n",
+    "minutes": [
+     {
+      "m": 1
+     }
+    ]
+   },
+   {
+    "id": "last-pcn",
+    "rule": "8",
+    "title": "PC_N_INDEX last, every row one cell short: that value is missing",
+    "columns": [
+     "F",
+     "BZ_GSM",
+     "flow_speed",
+     "PC_N_INDEX"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,8,-5,400\n2026-01-20T00:01:00.000Z,8,-6,400\n",
+    "minutes": [
+     {
+      "m": 0,
+      "bz": -5,
+      "v": 400,
+      "pcn": null
+     },
+     {
+      "m": 1,
+      "bz": -6,
+      "pcn": null
+     }
+    ]
+   },
+   {
+    "id": "last-pcn-one",
+    "rule": "8",
+    "title": "PC_N_INDEX last, one short row beside whole ones: any cell may be the lost one",
+    "columns": [
+     "F",
+     "BZ_GSM",
+     "flow_speed",
+     "PC_N_INDEX"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,8,-5,400\n2026-01-20T00:01:00.000Z,8,-5,400,1.25\n",
+    "minutes": [
+     {
+      "m": 1,
+      "bz": -5,
+      "pcn": 1.25
+     }
+    ]
+   },
+   {
+    "id": "middle-cell",
+    "rule": "8",
+    "title": "a row that lost a middle cell beside whole rows: its V would stand as Bz",
+    "columns": [
+     "F",
+     "BZ_GSM",
+     "flow_speed",
+     "PC_N_INDEX"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,8,-5,400,1.25\n2026-01-20T00:01:00.000Z,8,400,1.25\n2026-01-20T00:02:00.000Z,8,-7,410,1.3\n",
+    "minutes": [
+     {
+      "m": 0,
+      "bz": -5
+     },
+     {
+      "m": 2,
+      "bz": -7,
+      "v": 410,
+      "pcn": 1.3
+     }
+    ]
+   },
+   {
+    "id": "cut",
+    "rule": "7",
+    "title": "no line end after the last row: it can be cut in the middle of a number",
+    "columns": [
+     "F",
+     "BZ_GSM",
+     "flow_speed"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,8,-5,400\n2026-01-20T00:01:00.000Z,8,-5,40",
+    "minutes": [
+     {
+      "m": 0,
+      "bz": -5,
+      "v": 400
+     }
+    ]
+   },
+   {
+    "id": "fill",
+    "rule": "8",
+    "title": "fill as written, in single precision, and CDF's -1e31 and 1e31",
+    "columns": [
+     "F",
+     "BX_GSE",
+     "BY_GSM",
+     "BZ_GSM",
+     "flow_speed",
+     "proton_density",
+     "T",
+     "Pressure",
+     "Beta",
+     "Mach_num",
+     "Mgs_mach_num",
+     "AE_INDEX",
+     "SYM_H"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,9999.99,9999.99,9999.99,9999.99,99999.9,999.99,9999999.0,99.99,999.99,999.9,99.9,99999,99999\n2026-01-20T00:01:00.000Z,9999.990234375,9999.990234375,9999.990234375,9999.990234375,99999.8984375,999.989990234375,9999999.0,99.98999786376953,999.989990234375,999.9000244140625,99.9000015258789,99999.0,99999.0\n2026-01-20T00:02:00.000Z,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31,-1.0E31\n2026-01-20T00:03:00.000Z,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31,1.0E31\n",
+    "minutes": [
+     {
+      "m": 0,
+      "bt": null,
+      "bx": null,
+      "by": null,
+      "bz": null,
+      "v": null,
+      "n": null,
+      "T": null,
+      "p": null,
+      "beta": null,
+      "ma": null,
+      "mms": null,
+      "ae": null,
+      "symh": null
+     },
+     {
+      "m": 1,
+      "bt": null,
+      "bx": null,
+      "by": null,
+      "bz": null,
+      "v": null,
+      "n": null,
+      "T": null,
+      "p": null,
+      "beta": null,
+      "ma": null,
+      "mms": null,
+      "ae": null,
+      "symh": null
+     },
+     {
+      "m": 2,
+      "bt": null,
+      "bx": null,
+      "by": null,
+      "bz": null,
+      "v": null,
+      "n": null,
+      "T": null,
+      "p": null,
+      "beta": null,
+      "ma": null,
+      "mms": null,
+      "ae": null,
+      "symh": null
+     },
+     {
+      "m": 3,
+      "bt": null,
+      "bx": null,
+      "by": null,
+      "bz": null,
+      "v": null,
+      "n": null,
+      "T": null,
+      "p": null,
+      "beta": null,
+      "ma": null,
+      "mms": null,
+      "ae": null,
+      "symh": null
+     }
+    ]
+   },
+   {
+    "id": "near-fill",
+    "rule": "8",
+    "title": "a value beside the fill is a value",
+    "columns": [
+     "Pressure",
+     "Beta",
+     "Mgs_mach_num",
+     "proton_density"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,99.95,998,99.8,900.5\n",
+    "minutes": [
+     {
+      "m": 0,
+      "p": 99.95,
+      "beta": 998,
+      "mms": 99.8,
+      "n": 900.5
+     }
+    ]
+   },
+   {
+    "id": "zero",
+    "rule": "8",
+    "title": "zeros and negative values are values",
+    "columns": [
+     "BX_GSE",
+     "BZ_GSM",
+     "SYM_H",
+     "AE_INDEX"
+    ],
+    "body": "2026-01-20T00:00:00.000Z,0,-50,-412,0\n",
+    "minutes": [
+     {
+      "m": 0,
+      "bx": 0,
+      "bz": -50,
+      "symh": -412,
+      "ae": 0
+     }
+    ]
+   }
+  ]
+ }
+}

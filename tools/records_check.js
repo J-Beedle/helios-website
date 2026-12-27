@@ -226,7 +226,7 @@ async function open(key, at, { without = [], lost = [] } = {}) {
   const times = (ds, c) => { const v = c ? col(ds, c) : null; return r.sv[ds] ? Array.from(r.sv[ds].t).filter((_, i) => !v || Number.isFinite(v[i])).map(when) : []; };
   const title = (k) => (r.relabel && r.relabel[k] && r.relabel[k].title) || "";
   /** What a set says of its records: the archive's set that was moved, and by how much; where they are from, one after the other or once for all. */
-  const moved = (ds) => { const m = r.sv[ds] && r.sv[ds].moved; return m ? m.join(" ") : ""; }, from = (ds) => { const s = r.sv[ds] && r.sv[ds].from; return Array.isArray(s) ? Array.from(s) : s; };
+  const moved = (ds) => { const m = r.sv[ds] && r.sv[ds].moved; return m ? m.join(" ") : ""; }, from = (ds) => { const s = r.sv[ds] && r.sv[ds].source; return Array.isArray(s) ? Array.from(s) : s; };
   return { ...r, col, times, title, asked, moved, from, said: env.HSO_SOURCE.short(key) };
 }
 const num = (v) => v.filter(Number.isFinite);
@@ -279,6 +279,7 @@ const num = (v) => v.filter(Number.isFinite);
   same([w.title("n"), w.title("vi"), w.title("geT")], ["Ion density  (CPI solar wind, GE_H0_CPI; hot plasma, GE_K0_CPI)", "Ion velocity  V  (≈GSE, CPI solar wind, GE_H0_CPI)", "Tᵢ, scalar  (CPI hot plasma, GE_K0_CPI)"], "…the rows' names");
   const [DEFINITIVE, KEY, HOT] = ["CPI solar wind, GE_H0_CPI", "CPI solar wind, GE_K0_CPI", "CPI hot plasma, GE_K0_CPI"];
   same(["dis", "cpiV", "cpiT"].map(w.from), [[...Array(4).fill(HOT), ...Array(5).fill(DEFINITIVE)], Array(5).fill(DEFINITIVE), Array(8).fill(HOT)], "each record says where it is from");
+  same(Object.values(w.sv).filter(s => s.from !== undefined), [], "…as `source`: `from` is OMNI's, which the figure calls for each value (hso.js)");
   // LEP's speed beside CPI's: the row and the set name it (a made-up record in the file's units: 3.1 cm⁻³, 612 km/s, 178° and 2°)
   ROWS.GE_K0_LEP = `2008-02-14T04:00:10.000Z,310,612,178,2,${Array(256).fill(1).join(",")},0,${Array(64).fill(65535).join(",")}`;
   w = await open("geotail", "2008-02-14T05:59:30Z"); same([w.title("geSpeed"), w.from("lep"), w.col("lep", "speed")], ["Flow speed  |V|  (CPI solar wind, GE_H0_CPI; LEP, GE_K0_LEP)", "LEP, GE_K0_LEP", [612]], "the flow speed's two sources"); delete ROWS.GE_K0_LEP;

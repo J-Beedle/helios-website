@@ -19,7 +19,7 @@ let fails = 0, passes = 0;
 function ok(cond, what) { if (cond) passes++; else { fails++; console.log(`  FAIL ${what}`); } }
 function eq(v, ref, what) { const a = JSON.stringify(v), b = JSON.stringify(ref); ok(a === b, `${what}: ${a}, expected ${b}`); }
 const MIN = 60e3, HOUR = 3600e3, RE = 6371.2, RAD = Math.PI / 180, iso = (ms) => new Date(ms).toISOString();
-const SCRIPTS = ["igrf14", "fieldlines", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "hsoview", "hso-live"]
+const SCRIPTS = ["stage-wait", "igrf14", "now-rules", "fieldlines", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "hsoview", "hso-live"]
   .map(n => new vm.Script(`(function (Math) {${fs.readFileSync(path.join(TOP, `js/${n}.js`), "utf8")}\n})(Math);`, { filename: `js/${n}.js` }));
 
 // ───────────────────────── the made-up archives ─────────────────────────
@@ -77,8 +77,9 @@ async function settled(source, S, hung) {
   for (let k = 0; k < 12000 && (k < 2 || busy()); k++) await new Promise(r => setTimeout(r, 5));
 }
 /** The page opened on `at`. mec: what mecRows takes, for each craft (1–4) or `all`; or an HTTP status. ssc: SSCWeb's positions (sscAnswer), a status, or "silent" (for MMS's). piece(k): the options of the k-th piece of MMS1's.
- *  wind(from, to), index(data set, from, to): OMNI's answers for the boundaries, and for Kp and AL: a text, an HTTP status or [status, text]. */
-async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, index = () => 404, at = Date.UTC(2026, 10, 9, 12) } = {}) {
+ *  wind(from, to), index(data set, from, to): OMNI's answers for the boundaries, and for Kp and AL: a text, an HTTP status or [status, text].
+ *  noaa(): NOAA's own list of Kp, which a moment of the last days asks for, the same way. */
+async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, index = () => 404, noaa = () => 404, at = Date.UTC(2026, 10, 9, 12) } = {}) {
   AT = at; T0 = AT - 2 * HOUR;
   const asks = [], frames = [], errors = [], made = [], hung = [];
   let pieces = 0, opens = 0;                                // (the page's waits are over at once here, but for the first of 1.5 s: the view's own, for the archives. With a silent one a second is 50 ms. The minute
@@ -88,6 +89,7 @@ async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, index = ()
     if (/stars\.bin$/.test(url)) return "0123456789";
     if (/^assets\//.test(url)) return "{}";
     const m = /MMS(\d)_MEC_SRVY/.exec(url), s = /locations\/([^/]+)\/([^,]+),([^/]+)\//.exec(url), when = (x) => Date.parse(x.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, "$1-$2-$3T$4:$5:$6Z"));
+    if (/noaa-planetary-k-index\.json$/.test(url)) { asks.push("noaa"); return noaa(); }
     if (m) {
       const q = new URL(url).searchParams, o = m[1] === "1" && piece ? piece(pieces++) : mec[m[1]] ?? mec.all ?? {};
       asks.push(`mec${m[1]}`);
@@ -98,7 +100,7 @@ async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, index = ()
     return 404;
   };
   const win = {
-    location: { search: `?t=${iso(AT)}`, hash: "", href: "" }, document: { body: { dataset: {}, classList: { contains: () => false } }, createElement: () => { const e = element(); e.querySelector = () => element(); made.push(e); return e; }, querySelectorAll: () => [], addEventListener() {}, visibilityState: "visible" },
+    location: { search: `?t=${iso(AT)}`, hash: "", href: "" }, document: { body: { dataset: {}, classList: { contains: () => false } }, createElement: () => { const e = element(); e.querySelector = () => element(); made.push(e); return e; }, querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, visibilityState: "visible" },
     addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, requestAnimationFrame: (f) => { frames.push(f); }, performance: { now: () => 0 }, screen: { width: 1440, height: 900 }, navigator: { deviceMemory: 8 }, devicePixelRatio: 1,
     fetch: async (url, init) => { const a = answer(String(url)); if (a === null) hung.push(/sscweb/.test(url) ? "ssc" : /parameters=F,/.test(url) ? "wind" : "kp"); if (a === null) return new Promise((res, rej) => init.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")))); return typeof a === "number" ? new Response(a === 204 ? null : "", { status: a }) : Array.isArray(a) ? new Response(a[1], { status: a[0] }) : new Response(a); },
     setTimeout: (f, ms) => (ms === 60e3 ? 0 : setTimeout(f, ms === 1500 && !opens ? (opens = 1500) : ssc === "silent" ? (ms || 0) / 20 : Math.min(ms || 0, 1))), clearTimeout, setInterval: () => 0, clearInterval() {},

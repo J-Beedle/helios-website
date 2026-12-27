@@ -81,6 +81,15 @@ async function said(o, t = 7200) {
       ["one of AL's two refused, and the other has it", (id, ...ab) => (id === "OMNI_HRO_1MIN" ? 403 : /HRO/.test(id) ? al(id, ...ab) : kp(id, ...ab)), "ok"],
       ["one of AL's two refused, and the other has none", (id, ...ab) => (id === "OMNI_HRO_1MIN" ? 403 : /HRO/.test(id) ? NODATA : kp(id, ...ab)), "short"], ["neither has any", (id, ...ab) => (/HRO/.test(id) ? NODATA : kp(id, ...ab)), "ok"]]) { const s = await said({ index }); eq([s.list, s.note, s.errors], [want, [], []], `${what}: the data list`); }
   });
+  await part("the last days, which no archive's Kp has reached: NOAA's own list", async () => {
+    const at = Date.UTC(2026, 11, 25, 13), LAST = `The oval is drawn for an assumed Kp of 2.`, file = JSON.stringify([9, 12, 15].map((h, i) => ({ time_tag: `2026-12-25T${String(h).padStart(2, "0")}:00:00`, Kp: [3, 4.33, 5][i], a_running: 5, station_count: 8 })));
+    const now = async (o) => { const p = await open({ at, mec: NOMEC, ssc: sats, index: () => NODATA, ...o }); p.words(); p.view.setFieldModel("t89"); p.view.setView("auroraCard", true); return { p, says: () => [p.words(7200, "leo").filter(x => /oval is drawn/.test(x)).join(), p.view.auroraInfo().oval, menu(p).replace(/^[^)]*\) /, "")] }; };
+    const a = await now({ noaa: () => file }); eq([...a.says(), a.p.list["Kp (NOAA SWPC)"], a.p.errors], ["", "Starkov 1994 · Kp 4.3 (NOAA SWPC)", "for Kp 4.3 at 13:00 UTC.", "ok", []], "it is used, and named");
+    // refused: that is not "no Kp for this time", and it is asked for again
+    let up = false; const b = await now({ noaa: () => (up ? file : 503) }); eq([...b.says(), b.p.list["Kp (NOAA SWPC)"], b.p.errors], [`No Kp: NOAA SWPC did not send it. ${LAST}`, "Starkov 1994 · assumed Kp 2.0", "at an assumed Kp of 2.0. NOAA SWPC did not send it.", "error", []], "refused");
+    up = true; b.p.S.askAgain(); for (let k = 0; k < 400 && b.p.S.kp === 2; k++) await new Promise(r => setTimeout(r, 5)); eq([b.p.S.kp, b.p.S.kpSrc, b.says()[0]], [4.33, "NOAA", ""], "asked again, it joins the view");
+    const c = await now({ noaa: () => 503, index: () => 403 }); eq(c.says()[0], `No Kp or AL: OMNI did not send them. ${LAST}`, "OMNI and NOAA have both refused: OMNI's is the one that is named");
+  });
   await part("the oval turned off, and IGRF alone", async () => {
     const p = await open({ mec: NOMEC, ssc: sats, index: () => NODATA }); p.words();
     p.view.setView("oval", false); eq(p.words(7200, "leo").filter(x => /oval is drawn/.test(x)), [], "no line for an oval that is not drawn");

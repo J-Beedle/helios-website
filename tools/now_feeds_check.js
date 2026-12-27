@@ -1,0 +1,178 @@
+/* The present's Kp and wind as NOAA's answers come in every order (app.html?t=now): js/hso-now.js itself, by a clock that is set here, with answers that are
+ * made up here. No request, no browser. What the audit of 2026-12-24 found and what its rule asks for:
+ *   - One Kp for every place that says or draws one: its value, whose it is, the hours it stands for, its age (js/now-rules.js, kpNow).
+ *   - An estimate counts for 15 minutes, a block until 4 hours after its end. An answer older than the one held does not replace it. Where nothing counts, 2 is
+ *     drawn and called assumed.
+ *   - One of NOAA's two Kp files is enough. A file that comes late, or at a later try, is taken up when it comes.
+ *   - One of the wind's two files is enough as well: what it has is used, and the other's part is taken from the last hour's file (2026-12-25).
+ *   - A minute of the wind counts at Earth once it has arrived there. What is assumed for a gap is said, and what is missing by its own name: the speed, the
+ *     density, or the position of the L1 monitor. The rows and the strip of time (js/now-state.js, js/now-words.js) say the same as the panel, the view and the list.
+ *
+ *   node tools/now_feeds_check.js
+ */
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm"), read = (f) => fs.readFileSync(path.join(__dirname, "../js", f), "utf8");
+let passes = 0, fails = 0;
+const eq = (v, ref, what) => { const a = JSON.stringify(v), b = JSON.stringify(ref); if (a === b) passes++; else { fails++; console.log(`  FAIL ${what}: ${a}, not ${b}`); } }, ok = (c, what) => eq(!!c, true, what);
+const MIN = 60e3, H = 3600e3, at = (s) => Date.parse(s), iso = (t) => new Date(t).toISOString().slice(0, 19), hm = (t) => new Date(t).toISOString().slice(11, 16);
+const SOURCES = ["now-rules.js", "aurora-now.js", "hso-now.js", "now-state.js", "now-words.js"].map(f => [f, read(f)]);
+
+/** The page's present from `start` on. feeds: { est, block, wind, mag, eph, hour, fc }: each (t, n: how often it was asked before) → the file's rows, null for a refusal, or
+ *  { after: ms, is: rows }. → { N: HSO_NOW, stage, panel(): the panel's html, go(ms): the clock runs on to `ms` after the start, list: the page's list of what was fetched } */
+async function page(start, feeds) {
+  let now = start, seq = 0; const timers = new Map(), heard = {}, real = Date, seen = {}, list = new Map(), asked = {};
+  class Clock extends real { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  const later = (f, ms, every = 0) => { timers.set(++seq, { at: now + Math.max(0, ms || 0), f, every }); return seq; };
+  const node = (cls = "") => ({ cls, dataset: {}, classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, style: {}, hidden: false, innerHTML: "", appendChild() {}, addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [] });
+  const host = node(), made = [], doc = { visibilityState: "visible", readyState: "complete", activeElement: null, body: node(), createElement: () => { const n = node(); made.push(n); return n; },
+    addEventListener: (k, f) => (heard[`doc ${k}`] = heard[`doc ${k}`] || []).push(f), querySelector: (q) => (q === "#stage-body" ? host : null), querySelectorAll: () => [] };
+  const files = { "planetary_k_index_1m.json": "est", "noaa-planetary-k-index.json": "block", "rtsw_wind_1m.json": "wind", "rtsw_mag_1m.json": "mag", "rtsw_ephemerides_1h.json": "eph", "propagated-solar-wind-1-hour.json": "hour", "noaa-planetary-k-index-forecast.json": "fc" };
+  const w = { Date: Clock, URLSearchParams, Event: class { constructor(type) { this.type = type; } }, CustomEvent: class { constructor(type) { this.type = type; } }, AbortSignal: { timeout: () => null }, console: { warn() {}, log() {}, error() {} },
+    setTimeout: later, clearTimeout: (i) => timers.delete(i), setInterval: (f, ms) => later(f, ms, ms), clearInterval: (i) => timers.delete(i), location: { search: "?t=now", hash: "", reload() { w.reloaded = true; } }, localStorage: { getItem: () => null, setItem() {} },
+    document: doc, addEventListener: (k, f) => (heard[k] = heard[k] || []).push(f), dispatchEvent: (e) => { for (const f of heard[e.type] || []) f(e); }, HSO_SOURCE: { report: (k, v, note = "") => { if (list.has(k)) list.set(k, note || v); } },
+    async fetch(url) {
+      const key = files[url.split("/").pop()], n = asked[key] = (asked[key] ?? -1) + 1; let a = key && feeds[key] ? feeds[key](now, n) : null;
+      if (a && a.after) { const is = a.is; await new Promise(r => later(r, a.after)); a = is; }
+      if (!a) throw new Error("refused"); const text = JSON.stringify(a); return { ok: true, status: 200, text: async () => text };
+    } };
+  w.window = w; vm.createContext(w); for (const [f, code] of SOURCES) vm.runInContext(code, w, { filename: `js/${f}` });
+  const settle = async () => { for (let i = 0; i < 40; i++) await null; }, N = w.HSO_NOW, H1 = { N, w, list, asked, clock: () => now };
+  const track = (k, p) => { list.set(k, "loading"); p.then((v) => list.set(k, v && v.empty ? v.note || "none" : v && v.short ? v.short : "ok"), () => list.set(k, "error")); };
+  track("Kp (NOAA SWPC)", N.kp().then(v => { if (!v) throw new Error("none"); H1.first = v; return v; })); track("Real-time solar wind (NOAA SWPC RTSW)", N.wind()); track("Position of the L1 monitor (NOAA SWPC)", N.place());
+  H1.go = async (ms) => { await settle(); for (;;) { const due = [...timers].filter(([, t]) => t.at <= start + ms).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]; if (!due) break; const [i, t] = due; now = Math.max(now, t.at); if (t.every) t.at = now + t.every; else timers.delete(i); t.f(); await settle(); } now = start + ms; await settle(); return H1; };
+  /** The clock alone runs on: the Mac slept. */
+  H1.skip = (ms) => { now += ms; };
+  H1.hide = () => { doc.visibilityState = "hidden"; for (const f of heard["doc visibilitychange"] || []) f(); }; H1.show = async () => { doc.visibilityState = "visible"; for (const f of heard["doc visibilitychange"] || []) f(); await settle(); };
+  /** The view is up: what js/hso.js and js/hsoview.js give this file. */
+  H1.open = () => { H1.draws = 0; const S = H1.S = { kp: 2, kpSrc: "assumed", kpSrcNow: null, nowMissing: [] }; w.HSO_STAGE = { S, scrubbed: false, scene: { redraw() { H1.draws++; }, setWind(o) { H1.wind = o; } } }; w.dispatchEvent({ type: "hso-ready" }); return H1; };
+  H1.panel = () => (made.find(n => n.className === "now-panel") || {}).innerHTML || ""; H1.said = (cls) => { const m = new RegExp(`class="[^"]*\\b${cls}\\b[^"]*"[^>]*>(.*?)</p>`).exec(H1.panel()); return m ? m[1].replace(/<[^>]+>/g, "").replace(/\u00a0/g, " ").trim() : null; };
+  /** The rows of the wind and of the satellites, and the strip's head and text over the coming hour. */
+  H1.rows = () => { const m = w.NowState.read({ N, sun: null, CME: null, t: now }), L = w.NowWords.lines(m, { south: false, forecast: null, had: false }, ""), say = (k) => { const l = L.find(q => q.key === k); return `${l.value.join(" ")}${l.small ? ` | ${l.small}` : ""}${l.warn ? " (!)" : ""}`.replace(/\u00a0/g, " "); }, s = w.NowWords.strip(m); return [say("wind"), say("craft"), s.next[0], s.wind && s.wind[0]]; };
+  /** The panel for the reader at another time, and back. */
+  H1.move = (scrub) => { w.HSO_STAGE.scrubbed = scrub; w.dispatchEvent({ type: "hso-time", detail: { t: 0, scrub } }); };
+  H1.kp = () => { const k = N.kpNow(); return k ? `${k.kp} ${w.NowRules.kpWhose(k)}` : null; };
+  await settle(); return H1;
+}
+const one = (t, k) => [{ time_tag: iso(t), estimated_kp: k }], block = (t, k) => ({ time_tag: iso(t), Kp: k, station_count: 8 });
+/** Wind at L1, `ages` minutes before t, 45 min from Earth at 500 km/s: rows of the three files. */
+const X = 6371.2 * 15.02 * 8 ** (-1 / 6.55) + 500 * 45 * 60, wind = (ages, o = {}) => (t) => ages.map(a => ({ time_tag: iso(Math.floor(t / MIN) * MIN - a * MIN), active: true, overall_quality: 0, source: "Test", proton_speed: 500, proton_vx_gse: -500, proton_density: 16, proton_temperature: 1e5, bx_gsm: 0, by_gsm: 0, bz_gsm: -12, bt: 12, ...o })),
+  eph = (t) => [{ time_tag: iso(t), active: true, x_gse: X, source: "Test" }], SUN = { wind: wind([45, 1]), mag: wind([45, 1]), eph };
+const noon = at("2026-12-25T13:30:00Z"), B0 = at("2026-12-25T09:00:00Z");
+
+(async () => {
+  { // one file is enough, and the other one is taken into account when it comes
+    const p = await page(noon, { est: (t) => one(t - MIN, 7), block: () => ({ after: 12e3, is: [block(B0, 1)] }) }); p.open(); await p.go(100);
+    eq([p.first, p.list.get("Kp (NOAA SWPC)"), p.S.kp, p.S.kpSrc], [{ kp: 7, src: "NOAA's estimated Kp since 12:00 UTC" }, "ok", 7, "NOAA"], "the estimate alone gives a Kp, while the list has not come");
+    const q = await page(noon, { est: () => ({ after: 12e3, is: one(noon - MIN, 7) }), block: () => [block(B0, 1)] }); q.open(); await q.go(100);
+    eq([q.kp(), q.list.get("Kp (NOAA SWPC)")], ["1 NOAA's Kp for 09:00–12:00 UTC", "ok"], "so does the list alone"); await q.go(12100); eq([q.kp(), q.S.kp], ["7 NOAA's estimated Kp since 12:00 UTC", 7], "and the estimate counts when it comes");
+  }
+  { // refused, and there at a later try; the wind has nothing to do with it
+    const p = await page(noon, { est: (t, n) => (n ? one(t - MIN, 2) : null) }); p.open(); await p.go(200);
+    eq([p.list.get("Kp (NOAA SWPC)"), p.S.kp, p.S.kpSrc, p.said("np-kpv"), p.said("np-assumed")], ["error", 2, "assumed", "— Kp", "The field lines and the oval are drawn for an assumed Kp 2."], "no Kp: a dash, and an assumed 2 that is called one");
+    ok(p.panel().includes("NOAA's Kp did not load."), "and why"); const n = p.draws; await p.go(121e3);
+    eq([p.list.get("Kp (NOAA SWPC)"), p.S.kp, p.S.kpSrc, p.S.kpSrcNow, p.said("np-kpv"), p.said("np-assumed")], ["ok", 2, "NOAA", "NOAA's estimated Kp since 12:00 UTC", "2 Kp", null], "NOAA's own 2 two minutes later: the list, the source and the headline follow");
+    ok(p.draws > n, "and the view, whose legends name the source, is drawn again");
+    const tries = [], q = await page(noon, { ...SUN, est: (t) => { tries.push(Math.round((t - noon) / MIN)); return null; }, eph: (t, n) => (n ? eph(t) : null) }); q.open(); await q.go(121e3);
+    eq([q.list.get("Position of the L1 monitor (NOAA SWPC)"), !!q.N.atNose(q.clock())], ["ok", true], "the monitor's position too is asked for again after two minutes: without it no wind is timed"); await q.go(92 * MIN); eq(tries, [0, 2, 6, 14, 30, 60, 90], "each failure in a row doubles the wait, to 30 minutes");
+  }
+  { // an older copy of a file
+    const p = await page(noon, { est: (t, n) => one(n ? noon - 11 * MIN : t - MIN, n ? 1 : 7), block: (t, n) => (n ? [block(B0 - 3 * H, 3)] : [block(B0 - 3 * H, 3), block(B0, 4)]) }); p.open(); await p.go(301e3);
+    eq([p.S.kp, p.N.data.kpMin.length], [7, 1], "an answer older than the one held does not replace it"); await p.go(901e3); eq(p.N.data.kpHist.map(b => b.k), [3, 4], "nor an older list");
+    const q = await page(noon, { est: (t, n) => one(noon - MIN, n ? 5.67 : 7) }); q.open(); await q.go(301e3); eq(q.S.kp, 5.67, "the same minute, corrected by NOAA, does");
+    const r = await page(noon, { est: (t, n) => (n ? one(t - MIN, 1) : one(noon + 60 * MIN, 7)), block: () => [block(B0, 1.33), block(B0 + 6 * H, 8)] }); r.open(); await r.go(100); eq(r.kp(), "1.33 NOAA's Kp for 09:00–12:00 UTC", "values of hours to come are not taken: neither an estimate an hour ahead nor a block that has not begun");
+    await r.go(16 * MIN); eq(r.N.data.kpHist.length, 1, "and do not stand in the way of the next answer"); eq(r.kp(), "1.33 NOAA's Kp for 09:00–12:00 UTC", "a lower estimate of the running hours neither");
+  }
+  { // it grows too old
+    const p = await page(noon, { est: (t, n) => (n ? null : one(noon, 7)) }); p.open(); await p.go(15 * MIN); eq([p.S.kp, p.S.kpSrc], [7, "NOAA"], "an estimate counts at 15 minutes"); await p.go(15 * MIN + 16e3);
+    eq([p.S.kp, p.S.kpSrc, p.S.kpSrcNow, p.said("np-kpv"), p.said("np-assumed")], [2, "assumed", null, "— Kp", "The field lines and the oval are drawn for an assumed Kp 2."], "and no longer: the view does not keep it, without any answer having come"); ok(p.panel().includes("NOAA's newest Kp is from 13:30\u00a0UTC."), "the panel says of when the last one is");
+    eq(p.N.kpAt(p.clock()), null, "the oval has none either");
+    eq(p.list.get("Kp (NOAA SWPC)"), "too old", "the list of sources does not keep it as loaded");
+    const o = await page(noon, { est: () => null, block: () => [block(B0 - 6 * H, 4)] }); o.open(); await o.go(300); eq(o.list.get("Kp (NOAA SWPC)"), "too old", "nor call it failed where NOAA has answered with an old one");
+    const f = { est: () => null, block: () => [block(B0 - 3 * H, 4)], fc: () => [{ time_tag: iso(B0 + 3 * H), kp: 6, observed: "estimated" }, { time_tag: iso(B0 + 6 * H), kp: 5, observed: "predicted" }] }, q = await page(at("2026-12-25T12:59:00Z"), f); q.open(); await q.go(100);
+    eq(q.kp(), "4 NOAA's Kp for 06:00–09:00 UTC", "a block counts until four hours after its end"); await q.go(76e3); eq([q.kp(), q.S.kp, q.S.kpSrc], [null, 2, "assumed"], "and no longer");
+    ok(q.panel().includes("NOAA's newest Kp is from 06 to 09\u00a0UTC."), "with its hours"); eq([q.N.kpAt(q.clock()), q.N.kpAt(q.clock() - H)], [null, null], "NOAA's forecast for the running hours is not taken for the present's Kp, nor for what is past");
+    { const k = q.N.kpAt(q.clock() + 3 * H); eq([k.kp, k.what, k.src], [5, "forecast", "NOAA's forecast for 15:00–18:00 UTC"], "for the hours to come it is, and is called one"); }
+  }
+  { // hidden for an hour: nothing is asked for, and what is held has grown old when the page is looked at again
+    const p = await page(noon, { est: (t, n) => (n < 1 ? one(t - MIN, 7) : { after: 2000, is: one(t - MIN, 3) }), block: () => [block(B0, 1)] }); p.open(); await p.go(60e3); p.hide(); const n = p.asked.est; await p.go(61 * MIN); eq(p.asked.est, n, "nothing is asked for while the page is hidden");
+    await p.show(); eq([p.S.kp, p.S.kpSrcNow], [1, "NOAA's Kp for 09:00–12:00 UTC"], "back: the old estimate does not stand for the present"); await p.go(61 * MIN + 3000); eq(p.S.kp, 3, "and the new one does when it comes");
+    // the window behind another one, or a page out of the browser's memory: looked at again, it lets go of what has grown old, at once
+    for (const how of ["focus", "pageshow"]) { let gone = false; const q = await page(noon, { est: (t) => (gone ? null : one(noon, 7)), block: () => [block(B0, 1)] }); q.open(); await q.go(100); gone = true; q.skip(20 * MIN); eq(q.S.kp, 7, "not looked at yet"); q.w.dispatchEvent({ type: how }); eq(q.S.kp, 1, `${how}: at once`); }
+  }
+  { // the course of a storm, past the end of a block and past midnight
+    const say = [], t0 = at("2026-12-25T23:50:00Z"), p = await page(t0, { est: (t) => { const m = Math.floor(t / MIN) * MIN - MIN, k = m < at("2026-12-26T00:00Z") ? 7 : (m - at("2026-12-26T00:00Z")) / MIN * 0.33; return [...one(at("2026-12-25T23:58:00Z") <= m ? at("2026-12-25T23:59:00Z") : m, 7), ...(m >= at("2026-12-26T00:00Z") ? one(m, Math.min(5, k)) : [])]; },
+      block: (t) => [block(at("2026-12-25T18:00Z"), 5), ...(t > at("2026-12-26T00:11:00Z") ? [block(at("2026-12-25T21:00Z"), 6.67)] : [])] }); p.open();
+    for (const m of [0, 6, 11, 16, 31]) { await p.go(m * MIN + 100); say.push(`${hm(p.clock())} ${p.kp()}`); }
+    eq(say, ["23:50 7 NOAA's estimated Kp since 21:00 UTC", "23:56 7 NOAA's estimated Kp since 21:00 UTC", "00:01 7 NOAA's estimated Kp for 21:00–00:00 UTC", "00:06 7 NOAA's estimated Kp for 21:00–00:00 UTC", "00:21 6.67 NOAA's Kp for 21:00–00:00 UTC"], "a storm over midnight");
+  }
+  { // the wind: measured, timed, arrived
+    const list = (p) => [p.list.get("Real-time solar wind (NOAA SWPC RTSW)"), p.list.get("Position of the L1 monitor (NOAA SWPC)")];
+    const p = await page(noon, { ...SUN }); p.open(); await p.go(100); eq([list(p), p.said("np-nowind")], [["ok", "ok"], null], "wind that has arrived: nothing to say");
+    const q = await page(noon, { ...SUN, eph: () => null }); q.open(); await q.go(100); eq([list(q), q.said("np-nowind")], [["position missing", "error"], "NOAA's position of the L1 monitor is missing. Without it the wind cannot be timed to Earth. The boundaries are drawn for 2 nPa and Bz 0."], "wind that no position times to Earth is not called loaded");
+    const l = await page(noon, { ...SUN, eph: (t) => ({ after: 12e3, is: eph(t) }) }); l.open(); await l.go(100); eq([list(l), l.said("np-nowind")], [["loading", "loading"], "NOAA's position of the L1 monitor has not come yet. Without it the wind cannot be timed to Earth. The boundaries are drawn for 2 nPa and Bz 0."], "one still to come"); await l.go(12100); eq([list(l), l.said("np-nowind"), l.wind.t.length], [["ok", "ok"], null, 2], "and come");
+    const a = await page(noon, { ...SUN, wind: wind([10, 1]), mag: wind([10, 1]) }); a.open(); await a.go(100); eq([a.N.atNose(noon + 100), list(a)[0]], [null, "on its way"], "wind that is all on its way is not the present's");
+    ok(/^The first wind measured reaches Earth at 14:0\d UTC\. The boundaries are drawn for 2 nPa and Bz 0\.$/.test(a.said("np-nowind")), `it is said when it arrives: ${a.said("np-nowind")}`); eq(a.said("np-for"), "for an assumed 2 nPa and Bz 0", "and beside the number for what it is");
+    const due = a.N.rows()[0].arr; eq([a.N.atNose(due - 31e3), !!a.N.atNose(due - 30e3)], [null, true], "a minute counts from half a minute before its arrival on");
+    const z = await page(noon, { ...SUN, mag: () => [] }); z.open(); await z.go(100); eq([z.said("np-nowind"), z.said("np-for")], ["Bz and the field strength are missing: the boundaries are drawn for Bz 0 and 5 nT.", "for an assumed Bz 0 and 5 nT"], "a field that is missing");
+    const b = await page(noon, { ...SUN, mag: wind([45, 1], { bz_gsm: null }) }); b.open(); await b.go(100); eq(b.said("np-nowind"), "Bz is missing: the boundaries are drawn for Bz 0.", "Bz alone"); const t = await page(noon, { ...SUN, mag: wind([45, 1], { bt: null }) }); t.open(); await t.go(100); eq(t.said("np-nowind"), "The field strength is missing: the boundaries are drawn for 5 nT.", "the field strength alone");
+    const h = await page(noon, { ...SUN, wind: wind([100]), mag: wind([100]) }); h.open(); await h.go(100); eq((h.panel().match(/class="np-warn"/g) || []).length, 2, "the two warnings stay: the newest sample is old, and the boundaries hold one");
+  }
+  { // the day's two files of the wind, each used by itself: one that is refused, or late, does not cost the other's values
+    const W = "Real-time solar wind (NOAA SWPC RTSW)", feed = (p) => (/<li class="(\w+)"><span>Solar wind at L1<small>[^<]*<\/small><\/span><b>([^<]*)<\/b>/.exec(p.panel()) || []).slice(1).join(" "), now = (p) => { const a = p.N.atNose(p.clock()); return a ? [a.v, a.n, a.bz].map(x => (isFinite(x) ? x : null)) : null; };
+    const hour = (o = {}) => (t) => [["time_tag", "speed", "density", "temperature", "bx", "by", "bz", "bt", "vx", "propagated_time_tag"], ...[45, 1].map(m => Math.floor(t / MIN) * MIN - m * MIN).map(q => [iso(q), o.v ?? 520, o.n ?? 14, 9e4, 0, 0, o.bz ?? -7, 12, -(o.v ?? 520), iso(q + 40 * MIN)])];
+    const see = async (o, ms = 200) => { const p = await page(noon, { ...SUN, ...o }); p.open(); await p.go(ms); return p; };
+    { const p = await see({ mag: () => null, hour: hour() }); eq([now(p), p.list.get(W), p.said("np-nowind")], [[520, 14, -7], "ok", null], "the day's field refused: the last hour's file has it"); ok(/^warn .* · the day's field file failed \(refused\), retry in 2 min$/.test(feed(p)), `the feed's line says which file: ${feed(p)}`); }
+    { const p = await see({ mag: () => null }); eq([now(p), p.list.get(W), p.said("np-nowind")], [[500, 16, null], "ok", "Bz and the field strength are missing: the boundaries are drawn for Bz 0 and 5 nT."], "nor does the last hour's file answer: the measured speed and density are used, and what is missing is said"); }
+    { const p = await see({ wind: () => null, hour: hour() }); eq([now(p), p.list.get(W)], [[520, 14, -7], "ok"], "the day's plasma refused"); ok(/the day's plasma file failed/.test(feed(p)), `and said: ${feed(p)}`); }
+    { const p = await see({ wind: () => null, mag: () => null }); eq([now(p), p.list.get(W)], [null, "error"], "none of them answers"); ok(/^bad failed/.test(feed(p)), `the feed failed: ${feed(p)}`); }
+    { const p = await see({ mag: (t) => ({ after: 25e3, is: wind([45, 1])(t) }) }); eq([now(p), p.list.get(W), p.wind.t.length, p.said("np-warn"), feed(p).slice(0, 10)], [[500, 16, null], "ok", 2, null, "ok fetched"], "a field that does not answer: the plasma is used as soon as it is in, and is not called stale"); ok(/^500 km\/s/.test(p.rows()[0]), `the row of the wind has it: ${p.rows()[0]}`); await p.go(25100); eq([now(p), p.said("np-nowind")], [[500, 16, -12], null], "and the field when it comes"); }
+    { // it came at the opening, is refused from the half-hourly refresh on, and comes again
+      const tries = [], p = await see({ mag: (t, n) => { tries.push(Math.round((t - noon) / MIN)); return n && t < noon + 50 * MIN ? null : wind([45, 1])(t); }, hour: hour({ v: 500, n: 16, bz: -12 }) }, 48 * MIN);
+      eq([p.said("np-warn"), now(p), tries], [null, [500, 16, -12], [0, 30, 32, 36, 44]], "the last hour's file goes on, and the refused one is asked for after 2, 4, 8 minutes"); ok(/^warn .*field file failed/.test(feed(p)), `its line: ${feed(p)}`);
+      await p.go(63 * MIN); ok(/^ok (?!.*failed)/.test(feed(p)), `and it is clean once the file has come: ${feed(p)}`); }
+  }
+  { // one estimate refused in a storm, with an older one held: it is asked for again before that one is too old
+    let n = 0; const p = await page(noon, { ...SUN, block: () => [block(B0 - 3 * H, 2)], est: (t) => (++n === 3 ? null : one(t - MIN, 6)) }), seen = new Set(); p.open(); for (let s = 20; s <= 2400; s += 20) { await p.go(s * 1e3); seen.add(p.kp()); }
+    eq([[...seen], n > 5], [["6 NOAA's estimated Kp since 12:00 UTC"], true], "Kp 6 stands all the time");
+  }
+  { // what is missing is called by its name, in every place
+    const all = Array.from({ length: 360 }, (_, i) => i + 1), W = "Real-time solar wind (NOAA SWPC RTSW)", from10 = (f) => (t) => f(t).map(r => (at(`${r.time_tag}Z`) < at("2026-12-25T10:00:00Z") ? { ...r, ...REAL } : r)), REAL = { proton_speed: 500, proton_vx_gse: -500, proton_density: 16 };
+    const V = { proton_speed: null, proton_vx_gse: null }, N0 = { proton_density: null }, full = { wind: wind(all), mag: wind(all), eph };
+    const look = async (o) => { const p = await page(noon, { ...full, ...o }); p.open(); await p.go(200); return { p, says: [p.said("np-nowind"), p.said("np-for"), p.list.get(W)], view: (p.N.assumed(p.clock()) || {}).line || null, rows: p.rows(), warn: (p.panel().match(/class="np-warn">[^<]*/g) || []).map(x => x.slice(16)) }; };
+    const HERE = "500 km/s, B_z −12 nT | now at Earth, measured at L1 at 12:45 UTC", WAY = "On its way, 45 min from L1";
+    { const a = await look({}); eq([a.says, a.view, a.rows, a.warn], [[null, null, "ok"], null, [HERE, "inside the magnetosphere | model magnetopause at 6.9 R_E, these satellites at 6.6", WAY, null], []], "nothing is missing"); }
+    const noN = "The solar wind's density is missing: the boundaries are drawn for 2 nPa.";
+    for (const [f, what] of [[wind(all, N0), "the density, all day"], [from10(wind(all, N0)), "the density, for the last hours"]]) { const a = await look({ wind: f }); eq([a.says, a.view, a.rows[0], a.rows[1], a.rows[3], a.warn], [[noN, "for an assumed 2 nPa", "density missing"], noN, HERE, "not known without the wind's density", null, []], `${what}: the wind is timed without it, and its B_z counts`); ok(/^On its way, 4[45] min from L1$/.test(a.rows[2]), `the strip: ${a.rows[2]}`); }
+    { const a = await look({ wind: wind(all, N0), mag: wind(all, { bz_gsm: null, bt: null }) }); eq([a.says[0], a.view], Array(2).fill("The solar wind's density and Bz are missing: the boundaries are drawn for 2 nPa and Bz 0."), "the density and Bz"); }
+    const noV = "The solar wind's speed is missing. Without it the wind cannot be timed to Earth. The boundaries are drawn for 2 nPa and Bz 0.", FIELD = "— km/s, B_z −12 nT | at L1 at 13:29 UTC. Its speed is missing, so when it reaches Earth is not known";
+    for (const [f, what] of [[wind(all, V), "the speed"], [wind(all, { ...V, ...N0 }), "speed and density"], [() => [], "an empty file of the wind"]]) { const a = await look({ wind: f }); eq([a.says, a.view, a.rows, a.warn], [[noV, "for an assumed 2 nPa and Bz 0", "speed missing"], noV, [FIELD, "not known without the wind's speed", "Next hour", "no wind speed from L1"], []], `${what}: not the monitor's position, which is there`); eq(a.p.list.get("Position of the L1 monitor (NOAA SWPC)"), "ok", "as the list says"); }
+    { const a = await look({ wind: from10(wind(all, V)) }), line = "The solar wind's speed is missing: the boundaries are drawn for 2 nPa."; eq([a.says, a.view, a.rows, a.warn], [[line, "for an assumed 2 nPa", "speed missing"], line, [FIELD, "not known without the wind's speed", "Next hour", "no wind speed from L1"], ["No measured wind has reached Earth since 11:16 UTC."]], "the speed, for the last hours: L1 is not called silent, and no pressure is said to be held"); }
+    { const a = await look({ wind: wind(all, N0), eph: () => null }); eq([a.says[2], a.rows[0], a.rows[3]], ["position missing", "500 km/s, B_z −12 nT | at L1 at 13:29 UTC. When it reaches Earth is not known", "wind from L1 not timed"], "the position where it is the position"); }
+    // none has arrived, or none since a gap at L1, and what is measured now is on its way
+    const ahead = all.filter(a => a <= 10), gap = all.filter(a => a <= 15 || a > 150), stop = all.filter(a => a > 40);
+    { const a = await look({ wind: wind(ahead), mag: wind(ahead) }); eq([a.rows, a.says[2]], [["500 km/s, B_z −12 nT | at L1 at 13:29 UTC. The first of it reaches Earth about 14:05 UTC", "not known until the wind arrives", WAY, null], "on its way"], "all of it on its way: the strip does not say that there is none"); }
+    { const a = await look({ wind: wind(gap), mag: wind(gap) }); eq([a.rows, a.warn], [["500 km/s, B_z −12 nT | at L1 at 13:29 UTC. The first of it reaches Earth about 14:00 UTC", "not known now | model magnetopause at 6.9 R_E for the last wind measured (!)", WAY, null], ["No measured wind has reached Earth since 11:44 UTC: the boundaries hold that sample."]], "after a gap: a minute-old wind is not called old"); }
+    { const a = await look({ wind: wind(stop), mag: wind(stop) }); eq([a.rows[0], a.rows.slice(2)], ["old data | the last minute from L1 is 41 min old (!)", ["Next hour", "no wind since 12:49 UTC"]], "wind that has stopped at L1 is"); }
+  }
+  { // the reader at another time: the panel speaks of the present, and says so
+    const p = await page(noon, { wind: wind([10, 1]), mag: wind([10, 1]), eph, est: (t) => one(t - MIN, 7) }); p.open(); await p.go(100); const note = () => /<p class="np-n">Positions are[^<]*<\/p>/.exec(p.panel())[0].replace(/<[^>]+>/g, "");
+    ok(note().includes(" Field lines and the oval use Kp 7.00 (NOAA's estimated Kp since 12:00 UTC)."), `at the present: ${note()}`); p.move(true); ok(note().includes(" The present's field lines and the oval use Kp 7.00 ("), `at another time, at once: ${note()}`);
+    ok(/ The present's boundaries are drawn for 2 nPa and Bz 0\.$/.test(p.said("np-nowind")), `the wind's: ${p.said("np-nowind")}`); p.move(false); ok(/ Field lines and the oval use /.test(note()) && / The boundaries are drawn for/.test(p.said("np-nowind")), "and back");
+    const q = await page(noon, {}); q.open(); await q.go(200); q.move(true); eq([q.said("np-assumed"), q.said("np-nowind")], ["The present's field lines and the oval are drawn for an assumed Kp 2.", "No real-time solar wind: the present's boundaries are drawn for Helios's default (2 nPa, Bz 0)."], "without Kp and wind too");
+    const h = await page(noon, { ...SUN, wind: wind([100]), mag: wind([100]) }); h.open(); await h.go(100); h.move(true); ok(h.panel().includes("UTC: the present's boundaries hold that sample."), "and a sample that is held");
+  }
+  { // the view reads the wind by the same rule (js/hsoview.js, realTimeWinds)
+    const src = read("hsoview.js"), from = src.indexOf("  function realTimeWinds(om) {"), code = src.slice(from, src.indexOf("\n  }\n", from) + 5), winds = new Function(`${code}\nreturn realTimeWinds;`)();
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let n = 0, bad = 0, eg = "";
+    for (let k = 0; k < 12; k++) {
+      const gaps = wind(Array.from({ length: 220 }, (_, i) => i).filter(() => rnd() > 0.35)), hole = (rows, keys) => rows.map(r => ({ ...r, proton_speed: 350 + 300 * rnd(), ...Object.fromEntries(keys.filter(() => rnd() < 0.3).map(q => [q, null])) }));
+      const p = await page(noon, { wind: (t) => hole(gaps(t), ["proton_speed", "proton_density"]), mag: (t) => hole(gaps(t), ["bz_gsm", "bt"]), eph }); p.open(); await p.go(100);
+      const v = winds(p.wind), T0 = p.N.rows()[0].arr - p.wind.t[0] * 1000;
+      for (let t = noon - 4 * H; t < noon + 2 * H; t += 97e3) { const a = p.N.atNose(t), b = v.at((t - T0) / 1000), is = (o) => ["v", "n", "bz", "bt"].map(q => o[q] ?? NaN), A = is(a || {}), B = is(b); n++; if (A.some((x, i) => (isFinite(x) ? !(Math.abs(x - B[i]) < 0.01) : isFinite(B[i])))) { bad++; eg = eg || `${iso(t)}: ${A} and ${B}`; } }
+      ok(p.N.rows().every(r => { const b = v.at((r.arr - T0) / 1000 - 31); return !isFinite(b.t) || b.t - 30 <= (r.arr - T0) / 1000 - 1; }), "none before its arrival");
+    }
+    ok(n > 2000 && !bad, `the panel and the view take the same minute: ${bad} of ${n} differ ${eg}`);
+  }
+  console.log(`${passes} checks passed, ${fails} failed`); process.exitCode = fails ? 1 : 0;
+})();

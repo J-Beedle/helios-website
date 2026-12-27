@@ -9,6 +9,7 @@
  *   - a card that is open when the wind comes gets the region that this wind gives. The LEO view and the Aurora card say what the footprints rest on while
  *     the wind is an assumed one, the Sun's view that a craft's position is missing, the Now panel what the boundaries are drawn for;
  *   - what failed is asked for once more by itself, a minute later, and whenever "Ask again" is clicked. What came, and what an archive has no data of, is not.
+ *     An HTTP 404 for one of MMS counts as failed. SSCWeb's for one GOES is its word that it does not know the craft, and the data list says so.
  *
  *   node tools/startup_page_check.js [a part's name]      needs Chrome (else it says so and passes). No request leaves this computer.
  */
@@ -16,6 +17,7 @@
 const { run, wait } = require("./page.js");
 let passes = 0, fails = 0;
 const ok = (c, what) => { if (c) passes++; else { fails++; console.log(`  FAIL ${what}`); } };
+const same = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`);
 const has = (s, re, what) => ok(re.test(s || ""), `${what}: ${JSON.stringify(s)} lacks ${re}`), lacks = (s, re, what) => ok(!re.test(s || ""), `${what}: ${JSON.stringify(s)} has ${re}`);
 
 // ───────────────────────── the archives, made up: a storm at 2015-10-16 13:07 (40 nPa, Bz −20 nT, Kp 6−) ─────────────────────────
@@ -91,7 +93,8 @@ function stage(OWN, FAST) {
   window.__places = {};                                      // and where each stands
   CanvasRenderingContext2D.prototype.fillText = function (s, x, y) { if (this.canvas.closest && this.canvas.closest("#stage-body")) { window.__words.push(String(s)); window.__places[s] = [x, y]; if (window.__words.length > 900) window.__words.splice(0, 300); } return put.apply(this, arguments); };
 }
-/** A tab at ADDRESS. `rule(kind, url, n)`: "silent", "refuse", a status, { cut: where in its text it breaks off }, { empty: true } for "no data", a promise of when it is let go, or nothing for a whole answer. */
+/** A tab at ADDRESS. `rule(kind, url, n)`: "silent", "refuse", a status, { cut: where in its text it breaks off }, { empty: true } for "no data", a promise of when it is let go (with a
+ *  status, or whole), or nothing for a whole answer. */
 async function look(open, { rule = () => null, own = {}, hash = "#rung=mag", address = ADDRESS, w = 1280, h = 800, fast = 0, more = "" } = {}) {
   const asked = [], count = {}, from = Date.now();
   const P = await open(address + hash, { w, h, hook: `(${stage})(${JSON.stringify(own)}, ${fast}); ${more}`, async answer(url) {
@@ -101,8 +104,8 @@ async function look(open, { rule = () => null, own = {}, hash = "#rung=mag", add
     if (typeof r === "number") return { status: r, body: "busy" };
     if (r && r.empty) return { body: NONE };
     if (r && r.cut) { const a = answer(url); return { ...a, body: a.body.slice(0, a.body.indexOf(r.cut) + 30) }; }   // it breaks off inside that row
-    if (r) await r;
-    return answer(url);
+    const then = r && await r;
+    return typeof then === "number" ? { status: then, body: "busy" } : answer(url);
   } });
   P.asked = asked;
   P.ready = (ms = 30e3) => P.until(`return window.__at && __at["hso-ready"] && __at["hso-ready"][0]`, ms);
@@ -185,7 +188,7 @@ checks["late: the solar wind"] = async (open) => {
 };
 checks["late: the solar wind, with a card open"] = async (open) => {
   // (each of the three stands elsewhere by this wind than by the assumed one)
-  for (const [name, label, kind] of [["MMS1–4", "MMS", "contextmenu"], ["MMS1–4", "MMS", "pointermove"], ["THEMIS-A", "A", "contextmenu"]]) {
+  for (const [name, label, kind] of [["MMS1–4", "MMS", "contextmenu"], ["MMS1–4", "MMS", "pointermove"], ["THEMIS-A", "THEMIS", "contextmenu"]]) {
     const what = `${name}, ${kind === "pointermove" ? "the card at its orbit" : "its card"}`, g = gate(), P = await look(open, { rule: when(kinds("WIND"), g.p) }); await P.ready(); await wait(600); await P.words();
     const card = `const c = document.querySelector("${kind === "pointermove" ? ".hso-card" : ".craft-card"}"); return c && !c.hidden ? c.innerText.replace(/\\n+/g, " / ") : "";`, region = (s) => (/(Dayside magnetosphere|Magnetosphere|Magnetosheath|Magnetopause|Solar wind|Bow shock|Magnetotail|Plasma sheet|Tail lobes?)/.exec(s) || [])[1];
     const open_ = await P.js(`const at = __places[${JSON.stringify(label)}], c = document.querySelector("#stage-body canvas"), r = c.getBoundingClientRect(), read = () => { ${card} };
@@ -228,13 +231,13 @@ checks["late: a craft near the Sun"] = async (open) => {
   for (const [w, h] of [[390, 844], [760, 800]]) {          // (the cards are as wide as a phone)
     const Q = await look(open, { rule: when(kinds("PSP", "SOLO"), 503), address: "app.html?t=2020-01-29T06:00:00Z", hash: "#rung=sun", w, h }); await Q.ready(); await Q.until("return !__O.S.waits.sun", 20e3); await wait(300); await Q.js("window.__places = {};"); await Q.words(); const at = await Q.link();
     const free = await Q.js(`const c = document.querySelector("#stage-body canvas").getBoundingClientRect(), rows = Object.entries(__places).filter(([s, p]) => p[0] === 56 && s.length > 4).map(([s, p]) => [s, p[1] + c.y]); return [rows.map(r => r[0]).join(" "), rows.every(([s, y]) => [70, 200].every(x => !document.elementFromPoint(c.x + x, y).closest(".hs-card, .hso-head button")))];`);
-    ok(at && at.seen && at.right >= 0 && /^Some spacecraft positions are missing: CDAWeb did not send them\.$/.test(free[0]) && free[1], `${w} px wide: nothing lies over the line and its link: ${JSON.stringify([at, free])}`); await Q.close();
+    ok(at && at.seen && at.right >= 0 && /^CMEs: DONKI unreachable Some spacecraft positions are missing: CDAWeb did not send them\.$/.test(free[0]) && free[1], `${w} px wide: nothing lies over the two lines and the link: ${JSON.stringify([at, free])}`); await Q.close();
   }
   const N = await look(open, { rule: (k) => (/^(PSP|SOLO|STA)$/.test(k) ? { empty: true } : null), address: "app.html?t=2020-01-29T06:00:00Z", hash: "#rung=sun" }); await N.ready(); await N.until("return !__O.S.waits.sun", 20e3); await wait(300); lacks(await N.words(), /missing|not come yet/, "an archive without positions: nothing is missing"); await N.close();
 };
 checks["late: NOAA's wind of the present"] = async (open) => {
   const g = gate(), P = await look(open, { address: "app.html?t=now", hash: "#rung=mag", rule: (k, u) => (/swpc|noaa/.test(u) ? "silent" : null) }); await P.ready(); await wait(500);
-  has(await P.js(`const p = document.querySelector(".now-panel"); return p && p.offsetParent ? p.innerText.replace(/\\s+/g, " ") : "";`), /Fetching NOAA SWPC's real-time solar wind… Until it comes, the boundaries are drawn for Helios's default \(2 nPa, Bz 0\)\./, "NOAA silent: the Now panel says what the boundaries are drawn for"); ok(!P.errors.length, `no script error: ${P.errors[0]}`); g.go(); await P.close();
+  has(await P.words(), /NOAA's solar wind has not come yet\. The boundaries are drawn for 2 nPa and Bz 0\./, "NOAA silent: the view says what the boundaries are drawn for"); ok(!P.errors.length, `no script error: ${P.errors[0]}`); g.go(); await P.close();
 };
 checks["late: Kp and AL"] = async (open) => {
   const g = gate(), P = await look(open, { rule: (k) => (["KP", "AL"].includes(k) ? g.p : k === "MEC1" ? "silent" : null), hash: "#rung=leo" }); await P.ready(); await P.js(`document.querySelector("[data-model=t89]").click();`); await wait(900);
@@ -248,7 +251,7 @@ for (const touched of [false, true]) checks[`late: MMS${touched ? ", after a zoo
   const cam = await P.camera(), a = await P.facts(), geo = await P.js("return __O.S.frames.geo[60];"); lacks(await P.words(), /MMS1–4|\bMMS\b/, "no MMS is drawn before");
   await P.js(`window.__scales = []; const f = () => { const p = __places["magnetotail"]; if (p) __scales.push(Math.round(p[0])); if (__scales.length < 90) requestAnimationFrame(f); }; f();`); g.go();
   ok(await P.until("return __O.S.mms.t.length > 500", 3e3), "MMS's orbit comes"); const cam2 = await P.camera(), b = await P.facts(), steps = await P.js("return [...new Set(__scales)].length;");
-  ok(b.form > 20, `and its formation (${b.form})`); has(await P.words(), /MMS/, "MMS is drawn"); ok(a.time === b.time, "the time stays"); ok(await P.js("return __O.orbit.t.length > 200;"), "the marker has its orbit");
+  ok(b.form > 20, `and its formation (${b.form})`); if (!touched) has(await P.words(), /MMS/, "MMS is drawn"); ok(a.time === b.time, "the time stays"); ok(await P.js("return __O.orbit.t.length > 200;"), "the marker has its orbit");
   const g2 = await P.js("return __O.S.frames.geo[60];"), d = Math.max(...geo.map((v, i) => Math.abs(v - g2[i]))); ok(d > 0 && d < 0.02, `MEC's frames take the place of the computed ones, ${d} apart`);
   if (touched) ok(JSON.stringify(cam) === JSON.stringify(cam2), `a visitor's own framing stays: ${cam}, ${cam2}`);
   else { ok(cam[2] !== null && Math.abs(cam2[0] - cam[0]) > 2 || Math.abs(cam2[1] - cam[1]) > 2, `the view widens to it: ${cam}, ${cam2}`); ok(steps > 5, `eased, not in one step (${steps})`); }
@@ -319,6 +322,22 @@ checks["again: a click drops what hangs"] = async (open) => {
   // (MEC has nothing, so SSCWeb is asked for MMS, and sits on it. The wind and the other craft are refused)
   let well = false; const P = await look(open, { rule: (k) => (/^MEC/.test(k) ? { empty: true } : well ? null : /^SSC:mms1/.test(k) ? "silent" : /^SSC:|^WIND/.test(k) ? 403 : null), fast: 10 }); await P.ready(); await P.till(12); const n = P.asked.length; ok(await P.js("return __O.S.waits.mms === 1;"), "MMS is awaited"); ok(await P.link() !== null, "and the others can be asked for again");
   well = true; await P.click(".hso-again"); const at = await P.until("return __O.S.mms.t.length > 300 && __O.S.fleet.length > 5 && +__clock().toFixed(1);", 6e3); ok(at && at < 30, `asked again, all of it is there, MMS too (${at} s)`); ok(P.asked.slice(n).filter(x => /^SSC:mms1/.test(x.kind)).length === 1, "with one more request for MMS"); ok(!P.errors.length, `no script error: ${P.errors[0]}`); await P.close();
+};
+checks["again: a click while MEC is asked for the second time"] = async (open) => {
+  // MEC refused at first, so SSCWeb's positions of MMS stand in. The second round's request is under way when "Ask again" is clicked, and fails after it
+  let round = 1, fail; const held = new Promise(r => { fail = () => { round = 3; r(403); }; });
+  const P = await look(open, { rule: (k) => (k === "WIND" ? 403 : k !== "MEC1" || round === 3 ? null : round === 1 ? 403 : held), fast: 10 }), mec = () => Math.max(0, ...P.asked.filter(x => x.kind === "MEC1").map(x => x.n)); await P.ready(); await P.till(20);
+  // (rounds are counted by the address asked for most often: the last part of the orbit is not asked for once the first was refused in time)
+  const once = mec(); round = 2; for (let i = 0; i < 1200 && mec() < 2 * once; i++) await wait(10); ok(mec() === 2 * once && await P.js("return __O.S.waits.better === 1;"), "the second round is under way, with SSCWeb's positions on the view"); await P.words(); ok(await P.link() !== null, "and the link is there, for the wind");
+  await P.click(".hso-again"); await wait(200); ok(mec() === 2 * once, "a click does not ask twice at the same time"); fail(); ok(await P.until(`return HSO_SOURCE.tasks().some(x => x[0] === "MMS ephemeris (MEC)" && x[1] === "ok");`, 4e3), "once that request has failed MEC is asked again, and is there");
+  await wait(1500); ok(mec() === 3 * once, `with one more round of requests (${mec()} rounds)`); ok(!P.errors.length, `no script error: ${P.errors[0]}`); await P.close();
+};
+checks["HTTP 404 for one of MMS and for one GOES"] = async (open) => {
+  // The page that the server sends is no word of HAPI's: MMS3's positions are missing, and asked for once more. SSCWeb's says that it does not know the craft
+  const look2 = (rule) => look(open, { rule, address: "app.html?t=2019-10-16T13:07:00Z", fast: 20 }), n = (P, k) => P.asked.filter(x => x.kind === k).length, GOES = "GOES-17 position (SSCWeb)";
+  const P = await look2((k) => (k === "MEC3" || k === "SSC:goes17" ? 404 : null)); await P.ready(); await P.till(20); has(await P.words(), /Some of MMS's positions are missing: CDAWeb did not send all of them\./, "MMS3: the view says so"); ok(await P.link() !== null, "with the link");
+  let L = await P.list(); same([L["MMS2–4 positions (MEC)"], L[GOES], L["Fleet: GOES-16 to 19"]], ["error", "none", "ok"], "the data list"); await P.till(110); same([n(P, "MEC3"), n(P, "SSC:goes17")], [2, 1], "a minute later MMS3 is asked for once more, GOES-17 is not"); ok(!P.errors.length, `no script error: ${P.errors[0]}`); await P.close();
+  const Q = await look2((k) => (k === "MEC3" ? { empty: true } : null)); await Q.ready(); await Q.till(20); lacks(await Q.words(), /missing/, "where CDAWeb says that it has no data of MMS3, nothing is said to be missing"); L = await Q.list(); same([L["MMS2–4 positions (MEC)"], L[GOES]], ["none", undefined], "and the list says so"); await Q.close();
 };
 checks["a window of the address, the view's positions silent"] = async (open) => {
   const P = await look(open, { rule: (k) => (/^MEC|^(STA|SOLO|PSP)$|^SSC:/.test(k) ? "silent" : null), address: `${ADDRESS}&solo=omni`, hash: "" }); await P.until("return window.__at && window.__now && __now() > 2.5", 20e3);

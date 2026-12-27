@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-/* What the data windows make of a zero and of a missing record. A flux of 0 is a
- * measurement: it is 0 in the CSV and looks as before in the figure. FPI writes zeros in the moments of a
+/* What the data windows make of a zero, a missing record and an archive's warning (the audits of December 2026). A flux
+ * of 0 is a measurement: it is 0 in the CSV and looks as before in the figure. FPI writes zeros in the moments of a
  * record it computed none for: those are missing in N, V, T, the pressure, the spin tone and J, and the line stops there.
  * No current across a hole in the ions, in the figure and in the four-spacecraft panel. Reduced electrons are their own
- * ion record's. Synthetic data only, no requests; the functions are cut from the page's own code.
+ * ion record's. PEACE: energies as sent, any number of energy tables, the top channel's edge, and ESA's own warnings.
+ * The zip as Terminal's unzip reads it. Synthetic data only, no requests; the functions are cut from the page's own code.
  * Run: node tools/audits_check.js [a site folder]
  */
 "use strict";
-const fs = require("fs"), path = require("path"), vm = require("vm");
+const fs = require("fs"), path = require("path"), vm = require("vm"), zlib = require("zlib");
 const TOP = process.argv[2] || path.join(__dirname, "..");
 const live = fs.readFileSync(path.join(TOP, "js/hso-live.js"), "utf8"), hso = fs.readFileSync(path.join(TOP, "js/hso.js"), "utf8"),
   form = fs.readFileSync(path.join(TOP, "js/formation.js"), "utf8"), R = require(path.resolve(TOP, "js/recon.js"));
@@ -35,7 +36,8 @@ function cut(pieces, names, ctx = {}) {
   // (answers that broke off have a suite of their own, cut_answers_check.js: here all came whole)
   const whole = { cutsOf: () => [], allOf: (p) => p, orNone: (none) => () => none, inPlace() {}, letGo() {}, notCome: () => "" };
   const c = vm.createContext(Object.assign({ console, TextDecoder, TextEncoder, Blob, DecompressionStream, setTimeout, clearTimeout }, whole, ctx));
-  return vm.runInContext(`"use strict";${line(live, "const stood =")}${fn(live, "orElse")}${pieces.join("\n")}\n({${names.join(",")}})`, c);
+  const own = pieces.join("\n"), stand = own.includes("const stood =") ? "" : line(live, "const stood =") + fn(live, "orElse");
+  return vm.runInContext(`"use strict";${stand}${own}\n({${names.join(",")}})`, c);
 }
 const T0 = Date.UTC(2015, 11, 8, 9), NAN = [NaN, NaN, NaN];
 const nan3 = (a, i) => [0, 1, 2].every(c => Number.isNaN(a[i * 3 + c]));
@@ -117,7 +119,7 @@ group("MAVEN's key parameters: a species or a flux of 0 is 0, a temperature of 0
 group("GOES and Geotail: a particle flux of 0 is 0", async () => {
   const latis = async (id) => (/part/.test(id) ? [[0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0], [300, NaN, 6, 0, 0, 0, 0, 2, 0, 0, 0, 0], [600, 3, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0]] : []);
   const code = [...store(), line(live, "const pos ="), line(live, "const seen = (x)"), fn(live, "swpcBands"), fn(live, "goesWindow")];
-  const { goesWindow } = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, latis, swpcGoes: async () => [] });
+  const { goesWindow } = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, tasks: new Map(), latis, swpcGoes: async () => [] });
   const { sv } = await goesWindow("g16");
   same([words(sv.gpro.f), words(sv.gele.f)], [[0, 5, "nan", 6, 3, 7], [0, 2, 0]], "the integral fluxes (a channel of zeros alone has no line, as before)");
   const feed = [["2026-12-20T00:00:00Z", 0, "80 keV"], ["2026-12-20T00:05:00Z", null, "80 keV"], ["2026-12-20T00:10:00Z", 4, "80 keV"], ["2026-12-20T00:00:00Z", 0, "0.1-0.8nm"]].map(([time_tag, flux, energy]) => ({ time_tag, flux, energy, satellite: 19 }));
@@ -181,7 +183,7 @@ group("the distribution window has no bulk velocity from such a record", async (
 function strokes(t, y, { lift = null, w = 200, log = false } = {}) {
   const ops = [], rec = (k) => (x, yy) => ops.push([k, +x.toFixed(2), +yy.toFixed(2)]), none = () => {};
   const ctx = { getTransform: () => ({ a: 1 }), save: none, restore: none, beginPath: none, rect: none, clip: none, stroke: none, moveTo: rec("M"), lineTo: rec("L") };
-  const { stroke } = cut([fn(hso, "stroke")], ["stroke"]);
+  const { stroke } = cut([span(hso, "  function breaks() {", "  /** An OMNI line"), fn(hso, "stroke")], ["stroke"]);
   const f = (i) => y[i];
   if (lift) f.lift = lift;
   stroke(ctx, { x: 0, y: 0, w, h: 100 }, t[0], t[t.length - 1], [[{ t: Float64Array.from(t) }, 0, t.length]], () => f, (v) => (log ? (v > 0 ? Math.log10(v) : NaN) : v), "#000", 1);
@@ -309,31 +311,179 @@ group("reduced: beside a hole the electrons are the ion record's own", () => {
   for (let i = 5; i < 10; i++) n[i] = NaN; ok(Number.isNaN(onIonGrid(E, I).n[1]), "and with none at all there is no mean");
 });
 
-// ───────────────────────── 5. what is said of it ─────────────────────────
+// ───────────────────────── 5. PEACE, and ESA's warnings ─────────────────────────
+const CSA = (gz, more = {}) => cut([...store(), fn(live, "hapiTime"), span(live, "  async function gunzip(", "  /** One HAPI request"), span(live, "  const CSA =", "  // ───────────────────────── frames and the Sun")],
+  ["csaFiles", "peaceSpectra", "peaceMomentsCSA", 'peaceWarnings: typeof peaceWarnings === "undefined" ? null : peaceWarnings'], { T0, bytes: 0, emit() {}, kept: (_, get) => get(), slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => gz, ...more });
+/** A delivery: files as a gzipped tar. */
+function delivery(files) {
+  const parts = [];
+  for (const [name, text] of files) {
+    const h = Buffer.alloc(512), body = Buffer.from(text, "utf8");
+    h.write(name, 0); h.write(body.length.toString(8).padStart(11, "0") + "\0", 124); h.write("0", 156); h.write("ustar\0", 257);
+    parts.push(h, body, Buffer.alloc((512 - body.length % 512) % 512));
+  }
+  return new Uint8Array(zlib.gzipSync(Buffer.concat([...parts, Buffer.alloc(1024)])));
+}
+const at = (s) => new Date(T0 + s * 1000).toISOString();
+const pitch = (recs) => `START_VARIABLE = Sweep_PitchAngle__X\n SIZES = 2\n DATA = 30.0, 90.0\nEND_VARIABLE = Sweep_PitchAngle__X\nSTART_VARIABLE = time_tags__X\nEND_VARIABLE = time_tags__X\n`
+  + `START_VARIABLE = Sweep_Energy__X\n SIZES = 3\nEND_VARIABLE = Sweep_Energy__X\nSTART_VARIABLE = Data__X\n SIZES = 2, 3\nEND_VARIABLE = Data__X\nDATA_UNTIL = END_DATA\n`
+  + recs.map(([s, E, D]) => `${at(s)}, ${E.join(", ")}, ${D.join(", ")} $\n`).join("") + "END_DATA\n";
+const CAV = "C3_CQ_PEA_CAVEATS__20151208_090000_20151208_091000_V1.cef";
+const cav = (body) => `START_VARIABLE = Time_range__C3_CQ_PEA_CAVEATS\n VALUE_TYPE = ISO_TIME_RANGE\nEND_VARIABLE = Time_range__C3_CQ_PEA_CAVEATS\nEND_OF_RECORD_MARKER = "$"\nDATA_UNTIL = END_DATA\n${body}END_DATA\n`;
+const WORDS = "Caution: Science Data: calibrations <b>not</b> applied; pitch angles incorrect (see User Guide)";
+group("PEACE: energies as sent, zeros as 0, an edge of its own for a short sweep", async () => {
+  const S = await CSA(delivery([["a/C3_CP_PEA_PITCH_SPIN_DEFlux__1.cef", pitch([[0, [34.127, 11.043, 5.519], [0, 2, -1, 0, 4, -1]], [4, [34.127, 11.043, 5.519], [6, 2, 1, 6, 4, 1]], [8, [30, 10, 0], [6, 2, -1, 6, 2, -1]]])]])).peaceSpectra("C3", T0, T0 + 6e5, () => {});
+  const c = csv(S, "esp", { about: { esp: "ABOUT" } });
+  same(c.groups.map(g => g.energies.map(e => +e.toPrecision(7))), [[5.519, 11.043, 34.127], [10, 30]], "the energies' digits");
+  same([c.groups[0].rows[0][0], c.groups[0].rows[0][2], c.groups[1].rows[0]], ["nan", "0", ["2", "6"]], "fill nan, a measured 0 as 0");
+  near(+c.groups[0].rows[0][1], (2 * 0.5 + 4) / 1.5, 1e-5, "the mean over pitch angle, weighted by solid angle");
+  ok(c.row.about === "ABOUT", "the README's line about the product goes with the row");
+  const { edges, cadence } = cut(draw(), ["edges", "cadence"], { T0 });
+  cadence(S); edges([S]);
+  near(10 ** S.edges[1][2], 30 * Math.sqrt(3), 1e-3, "the short sweep's top edge, eV");
+  ok(S.edges[1].every((e, i) => !i || e >= S.edges[1][i - 1]), "and the edges only rise");
+});
+group("PEACE: any number of energy tables, each record with its own", async () => {
+  const recs = Array.from({ length: 300 }, (_, i) => [i * 4, [900 + i, 90, 9], [1, 1, 1, 1, 1, 1]]);
+  const S = await CSA(delivery([["C3_CP_PEA_PITCH_SPIN_DEFlux__1.cef", pitch(recs)]])).peaceSpectra("C3", T0, T0 + 36e5, () => {});
+  ok(S.t.length === 300, `${S.t.length} of 300 records`);
+  ok(Array.from(S.eidx).every((e, i) => S.etab[e * S.cols.etab + 2] === 900 + i), "past 256 the table is still the record's");
+});
+group("ESA's answer that is no delivery", async () => {
+  const said = (status, body) => CSA(Uint8Array.from(Buffer.from(body)), { get: async () => ({ ok: status === 200, status }) }).csaFiles("C3_CP_PEA_PITCH_SPIN_DEFlux", T0, T0 + 6e5).then(f => f.length, () => "failed");
+  same(await said(404, ""), 0, "404 is the archive's word that it has none");
+  same(await said(200, "No data available for this request"), 0, "and so is that word with the status of an answer");
+  same(await said(200, "<!DOCTYPE html><html><body>Service interruption</body></html>"), "failed", "a web page in place of the delivery: it did not come");
+  same(await said(200, ""), "failed", "nor in an empty answer");
+});
+group("ESA's warnings: read from the delivery, in ESA's words", async () => {
+  const gz = delivery([["x/C3_CP_PEA_PITCH_SPIN_DEFlux__1.cef", pitch([[0, [30, 10, 5], [1, 1, 1, 1, 1, 1]]])], [`x/${CAV}`, cav(`! a comment\n${at(-3600)}/${at(1800)}, "${WORDS}"$\n9999-12-31T23:59:59.999Z/9999-12-31T23:59:59.999Z, "NA"$\n${at(7200)}/${at(7260)}, "Second;\n on $ two lines"$\n!RECORDS= 3\n`)]]);
+  const k = CSA(gz), files = await k.csaFiles("C3_CP_PEA_PITCH_SPIN_DEFlux", T0, T0 + 6e5);
+  ok(files.length === 1 && files.caveats.length === 1 && files.caveats[0].file === CAV, "the warning file is not read as data");
+  let W = null;
+  const S = await k.peaceSpectra("C3", T0, T0 + 6e5, (w) => { W = w; });
+  ok(S && S.t.length === 1, "the data stay");
+  same(W, [{ from: -3600, to: 1800, text: WORDS, file: CAV }, { from: 7200, to: 7260, text: "Second; on $ two lines", file: CAV }], "two warnings, no fill");
+  let M = null; await k.peaceMomentsCSA("C3", T0, T0 + 6e5, (w) => { M = w; });
+  ok(M && M.length === 2, "also with PEACE's moments");
+  same(await CSA(delivery([["C3_CP_PEA_PITCH_SPIN_DEFlux__1.cef", pitch([])]])).csaFiles("x", T0, T0).then(f => k.peaceWarnings(f.caveats)), [], "no warning file: nothing");
+});
+group("ESA's warnings: one that cannot be read says so", () => {
+  const { peaceWarnings } = CSA(null), un = { file: CAV, unread: true };
+  same(peaceWarnings([{ file: CAV, text: "not a CEF file" }]), [un], "no header");
+  same(peaceWarnings([{ file: CAV, text: cav(`yesterday/today, "${WORDS}"$\n`) }]), [un], "no times");
+  same(peaceWarnings([{ file: CAV, text: cav(`${at(0)}/${at(60)}, ${WORDS}$\n${at(0)}/${at(60)}, "Good"$\n`) }]), [{ from: 0, to: 60, text: "Good", file: CAV }, { ...un, part: true }], "one of two records: a part of the file");
+  same(peaceWarnings([{ file: CAV, text: cav(`${at(0)}/${at(60)}, "Good"$\n${at(0)}/${at(60)}, "Cut o`).replace(/END_DATA\n$/, "") }]), [{ from: 0, to: 60, text: "Good", file: CAV }, { ...un, part: true }], "a file that is cut off");
+  same(peaceWarnings([{ file: CAV, text: cav(`${at(0)}/${at(60)}, "NA"$\n`) }]), [], "a real time with the text NA warns of nothing");
+  same(peaceWarnings([{ file: CAV, text: cav(`${at(60)}/${at(0)}, "Ends before it begins"$\n`) }, { file: CAV, text: cav(`${at(0)}, "One time"$\n`) }]), [un, un], "times that are no range");
+  same(peaceWarnings([{ file: CAV, text: cav("") }]), [], "a file with no record warns of nothing");
+});
+group("ESA's warnings: the forms a file can have, read as Helios reads them", () => {
+  const { peaceWarnings } = CSA(null), read = (text) => peaceWarnings([{ file: CAV, text }]).map(w => (w.unread ? "unread" : `${w.from} ${w.to} ${w.text}`)), R = `${at(0)}/${at(60)}`;
+  same(read(cav(`${R}, "By lines"\n${R}, "And another"\n`).replace('END_OF_RECORD_MARKER = "$"\n', "")), ["0 60 By lines", "0 60 And another"], "without a marker a record is a line");
+  same(read(cav(`${R}, "He said ""no"" twice"$\n`)), ["0 60 He said no twice"], "doubled quotes");
+  same(read(cav(`${R}, "Turned\u202e over\u200b here\u2066"$\n`)), ["0 60 Turned over here"], "no character that turns the direction of the text, or hides in it");
+  same(read(cav(`${at(0).slice(0, 19)}/${at(60).slice(0, 19)}, "No zone"$\n`)), ["0 60 No zone"], "a time without Z is UTC");
+  same(read(cav(`${at(59).slice(0, 19)}.9996Z/${at(120).slice(0, 19)}.9996Z, "Micro"$\n`)), ["59.999 120.999 Micro"], "more than three decimals are cut, not rounded into the next minute");
+  same(read(cav(`${R}, "A comma, a $ and a ! in it"$ ! a note, with $\n${R}, "Next"$\n`)), ["0 60 A comma, a $ and a ! in it", "0 60 Next"], "marks inside the quotes are text");
+  same(read(cav(`${R}, "Old"$\n`).replace(/\n/g, "\r\n")), ["0 60 Old"], "lines that end in CR LF");
+});
+group("ESA's warnings: those that meet the range on show, where PEACE is drawn", () => {
+  const all = [{ from: 7200, to: 7260, text: "B" }, { from: 0, to: 60, text: "A" }, { file: CAV, unread: true }], esp = { row: { spec: "esp" } }, fgm = { row: { lines: [{ ds: "fgm" }] } }, vel = { row: { lines: [{ ds: "des" }] } };
+  const run = (a, b, rows, w = all) => cut([fn(hso, "warnings")], ["warnings"], { D0: { n: "c3", craft: { c3: { warnings: w } } }, L: { a, b, rows } }).warnings().map(x => x.text || "?").join("");
+  ok(run(-10, 8000, [esp]) === "AB?" && run(60, 100, [esp]) === "A?" && run(61, 100, [esp]) === "?", "by time");
+  ok(run(0, 8000, [fgm]) === "" && run(0, 8000, [fgm, vel]) === "AB?", "by what is drawn");
+  ok(run(0, 8000, [esp], null) === "" && run(0, 8000, [esp], []) === "", "none: nothing");
+});
+group("ESA's warnings: the words", () => {
+  const { warnText, shorten } = cut([line(hso, "const isoMs ="), line(hso, "const unreadWords ="), fn(hso, "warnText"), fn(hso, "shorten")], ["warnText", "shorten"], { T0 });
+  const one = warnText([{ from: -3600, to: 1800, text: WORDS }], "2015-12-08");
+  same(one, `PEACE: ESA's warning for these data, 08:00–09:30 UTC: ${WORDS}.`, "one, ESA's text as it is");
+  same(warnText([{ from: -36000, to: 0, text: "A." }, { from: 5, to: 9, text: "B" }], "2015-12-08"), "PEACE: ESA's warning for these data, 2015-12-07 23:00–09:00 UTC: A. ESA's warning for these data, 09:00:05–09:00:09 UTC: B.", "another day, and within a minute");
+  same(warnText([{ file: CAV, unread: true }], ""), "PEACE: ESA sent a warning file that could not be read.", "one that cannot be read");
+  same(warnText([{ from: 0, to: 60, text: "A." }, { file: CAV, unread: true, part: true }], "2015-12-08"), "PEACE: ESA's warning for these data, 09:00–09:01 UTC: A. Part of ESA's warning file could not be read.", "one that was read in part");
+  same([warnText([], ""), shorten("aa bb cc dd", 9), shorten("aa bb", 8), shorten("aa bb cc dd", 7)], ["", "aa bb …", "aa bb", "aa …"], "none, and a long one shortened between words, as in Helios");
+  const long = `${"y".repeat(100)} ${"x".repeat(900)}`;
+  ok(shorten(long, 240) === `${long.slice(0, 238)} …` && shorten("z".repeat(300), 240).length === 240, "a word of many hundred characters is cut inside");
+  ok(/class="fw-bt" style="[^"]*overflow-wrap:anywhere/.test(hso), "and wraps in the note");
+  const bar = span(hso, "    W.note = () => {", "\n    };");
+  ok(/textContent = /.test(bar) && !/innerHTML = [^;]*text/.test(bar), "written as text, never as HTML");
+});
+
+// ───────────────────────── 6. the files ─────────────────────────
 /** README.txt and the files dataFiles() makes of a table. */
-function files(T, panel = {}, mission = "mms", craft = {}) {
-  const { dataFiles } = cut([line(hso, "const pad2 ="), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="), fn(hso, "gapLine"), line(hso, "const J_NOTE ="), fn(hso, "dataFiles")], ["dataFiles"],
-    { T0, C: { mission, spintone: true }, CRAFT: { 1: { name: "MMS1" } }, D: { craft: { 1: craft } }, W: { n: 1, drawNow() {}, panel: Object.assign({ momentless: () => ({}), table: () => ({ moved: [], says: [], ...T, rows: T.rows.map(r => (r.lines ? { ...r, lines: r.lines.map(l => ({ from: [], ...l })) } : r)) }) }, panel) }, clock: () => "09:00:00" });
+function files(T, panel = {}, mission = "mms", craft = {}, gone = "") {
+  const { dataFiles } = cut([line(hso, "const pad2 ="), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="), fn(hso, "gapLine"), line(hso, "const unreadWords ="), span(hso, "  const J_NOTES =", "  /** At most `most`"), fn(hso, "dataFiles")], ["dataFiles"],
+    { T0, C: { mission, spintone: true }, CRAFT: { 1: { name: "MMS1" } }, D: { craft: { 1: craft } }, notCome: () => gone, W: { n: 1, drawNow() {}, awaited: () => [], panel: Object.assign({ momentless: () => ({}), warnings: () => [], table: () => ({ moved: [], says: [], ...T, rows: T.rows.map(r => (r.lines ? { ...r, lines: r.lines.map(l => ({ src: [], ...l })) } : r)) }) }, panel) }, clock: () => "09:00:00" });
   return dataFiles().files;
 }
-group("the README says which records hold no moment, and how J is made", () => {
-  const J = { title: "J", unit: "µA/m²", fpiJ: true, lines: [{ name: "Jx", t: [1], v: [NaN] }] }, B = { title: "B", unit: "nT", lines: [{ name: "Bx", t: [1], v: [1] }] };
-  const r = files({ a: 0, b: 60, tier: "native", rows: [J] }, { momentless: () => ({ des: [116, 800], dis: [2, 800] }) })[0].text;
+group("the README says what the files hold", () => {
+  const T = { a: 0, b: 60, tier: "native", rows: [{ title: "J", unit: "µA/m²", fpiJ: true, lines: [{ name: "Jx", t: [1], v: [NaN] }] }, { title: "e⁻", unit: "f", axisUnit: "eV", about: "ABOUT.", spec: [{ energies: [1, 2], t: [1], rows: [[0, NaN]] }] }] };
+  const f = files(T, { warnings: () => [{ from: 0, to: 60, text: WORDS, file: CAV }, { file: CAV, unread: true }], momentless: () => ({ des: [116, 800], dis: [2, 800] }) }), r = f[0].text;
+  ok(r.includes("Missing values are nan. A value of 0 is a measurement.") && f[2].text.endsWith(",0,nan\n"), "0 and nan");
+  ok(!/They keep the digits/.test(r) && r.includes("Spectrogram values are right to about one part in a million."), "the digits of a spectrogram");
+  ok(r.includes("~20 s (spin-period) oscillations") && r.includes("In burst, Vᵢ is interpolated from the 150 ms ion records to the 30 ms electron records. At the ends of a burst, and in longer holes of its ion records, the fast-survey ion records are used. There is no J across any other hole in the ion records."), "how J is made, and Helios's caution");
   ok(r.includes("no moment for 116 of 800 electron and 2 of 800 ion records here"), "the records without a moment");
-  ok(r.includes("Vᵢ is interpolated from the 150 ms ion records to the 30 ms electron records. At the ends of a burst, and in longer holes of its ion records, the fast-survey ion records are used. There is no J across any other hole in the ion records."), "how J is made");
-  const q = files({ a: 0, b: 60, tier: "native", rows: [B] }, { momentless: () => ({ des: [0, 8], dis: [0, 8] }) })[0].text;
-  ok(!/interpolated|no moment/.test(q), "none of it where it does not apply");
+  ok(r.includes(`${at(0)} – ${at(60)} UTC: ${WORDS}. Source: ${CAV}`) && r.includes(`could not be read: ${CAV}`), "ESA's warning whole, with its file");
+  ok(r.includes("1 rows. ABOUT."), "what a PEACE value is");
+  const q = files({ a: 0, b: 60, tier: "native", rows: [{ title: "B", unit: "nT", lines: [{ name: "Bx", t: [1], v: [1] }] }] }, { momentless: () => ({ des: [0, 8], dis: [0, 8] }), warnings: () => [] })[0].text;
+  ok(!/oscillations|no moment|ESA|Spectrogram/.test(q), "none of it where it does not apply");
+  const only = files({ a: 0, b: 60, tier: "native", rows: [{ title: "e⁻", unit: "f", axisUnit: "eV", spec: [{ energies: [10], t: [1], rows: [[0]] }] }] }, { momentless: () => ({ des: [0, 0], dis: [0, 0] }), warnings: () => [] }, "c4")[0].text;
+  const lost = (gone, craft = {}) => files({ a: 0, b: 60, tier: "native", rows: [{ title: "V", missing: true }] }, {}, "mms", craft, gone)[0].text;
+  ok(lost("MMS1_FPI_FAST_L2_DIS-MOMS data did not load.").includes("MMS1_FPI_FAST_L2_DIS-MOMS data did not load.\n") && lost("").includes("with no data in the range or still loading: V.\n\nNot saved"), "what the archive did not send is said, and nothing where it sent all");
+  same([lost("", { banner: "NOTE." }), lost("NOTE. LOST.", { banner: "NOTE." })].map(t => [t.split("NOTE.").length - 1, t.includes("The window's note: NOTE.\n")]), [[1, true], [1, false]], "the window's note, once");
+  ok(q.includes("The lines keep the digits") && !/The lines keep/.test(only), "the lines' digits only where there are lines");
+  // the sets that were moved from the archive's tag, where a line's records are from, and what is doubtful of them (tools/records_check.js has what a window says)
+  const g = files({ a: 0, b: 60, tier: "native", moved: [["GE_H0_CPI", 24]], says: ["LOW."], rows: [{ title: "N", unit: "cm⁻³", lines: [{ name: "Nᵢ", t: [1], v: [5], src: ["CPI solar wind, GE_H0_CPI", "CPI hot plasma, GE_K0_CPI"] }] }] }, {}, "geotail")[0].text;
+  ok(g.includes("moved from the archive's time tag, their start, to their middle: GE_H0_CPI by 24 s.\nLOW.\n") && g.includes("1 rows. From CPI solar wind, GE_H0_CPI; CPI hot plasma, GE_K0_CPI."), "records that were moved, their sources, and what is doubtful of them");
+  ok(!/moved from|rows\. From/.test(q), "and none of that where it does not apply");
 });
-group("the README says what 0 and nan are", () => {
-  const f = files({ a: 0, b: 60, tier: "native", rows: [{ title: "e⁻", unit: "f", axisUnit: "eV", spec: [{ energies: [1, 2], t: [1], rows: [[0, NaN]] }] }] });
-  ok(f[0].text.includes("Missing values are nan. A value of 0 is a measurement.") && f[1].text.endsWith(",0,nan\n"), "in words and in the file");
+group("the zip is one that Terminal's unzip reads", async () => {
+  const { zipBlob } = cut([line(hso, "let crcTable ="), fn(hso, "crc32"), fn(hso, "zipBlob")], ["zipBlob"]);
+  const u = Buffer.from(await zipBlob([{ name: "03 Vₑ.csv", text: "a\n" }]).arrayBuffer()), c = u.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+  ok(u[c + 5] === 3 && u.readUInt32LE(c + 38) >>> 16 === 0o100644, `made as Unix (${u[c + 5]}), a plain file (${(u.readUInt32LE(c + 38) >>> 16).toString(8)})`);
+  ok(u.readUInt16LE(c + 8) === 0x0800, "with its name in UTF-8");
+});
+
+group("the saved figure is drawn in a window's own tab too, with ESA's warning under it", () => {
+  ok(fs.readFileSync(path.join(TOP, "css/site.css"), "utf8").includes("body.solo-win > *:not(#solo-win):not(.sp-ed) { display: none !important; }"), "in its own tab the page lays out the window alone, and its editor");
+  // a small page: an element has a size only where the page lays it out
+  const save = (solo, text = WORDS, gone = "") => {
+    const said = [];
+    class Node {
+      constructor() { this.style = {}; this.up = null; this.width = 300; this.height = 150; }
+      appendChild(c) { c.up = this; }
+      remove() { this.up = null; }
+      laid() { return this === body || (!!this.up && this.up.laid() && !(solo && this.up === body && this !== el)); }
+      size(k) { const m = this.laid() && new RegExp(`${k}:(\\d+)px`).exec(this.up.style.cssText || ""); return m ? +m[1] : 0; }
+      get clientWidth() { return this.size("width"); }
+      get clientHeight() { return this.size("height"); }
+      getContext() { return { fillRect() {}, drawImage() {} }; }
+    }
+    const body = new Node(), el = new Node(); body.appendChild(el);
+    const Panel = (view, app, ...both) => ({ draw() { for (const c of both) if (c.clientWidth) { c.width = c.clientWidth * c.pxScale; c.height = c.clientHeight * c.pxScale; } } });
+    const { figureCanvas } = cut(["const clamp = (v, a, b) => Math.max(a, Math.min(b, v));", line(hso, "const isoMs ="), line(hso, "const unreadWords ="), fn(hso, "warnText"), fn(hso, "shorten"), fn(hso, "figureCanvas")], ["figureCanvas"],
+      { T0, Panel, el, notCome: () => gone, rich: (x, str, x0, y, o) => { if (!o.measure) said.push(str); return 9 * str.length; }, document: { body, createElement: () => new Node() }, A: { a: 0, b: 60 }, C: {}, CRAFT: { c3: { name: "Cluster-3" } }, cols: null, $: () => null,
+        W: { n: "c3", vdf: { on: false }, drawNow() {}, panel: { rows: 1, warnings: () => [{ from: 0, to: 60, text }] } } });
+    const c = figureCanvas();
+    return { size: `${c.width} × ${c.height}`, big: c.width > 1900 && c.height > 900, words: said.join(" "), widest: Math.max(...said.map(w => 9 * w.length)) - (c.width - 60) };
+  };
+  for (const [solo, where] of [[false, "a window on the page"], [true, "its own tab"]]) {
+    const c = save(solo);
+    ok(c.big, `${where}: the figure has its size, not ${c.size}`);
+    ok(c.words.includes("pitch angles incorrect"), `${where}: ESA's words are under it`);
+  }
+  const both = save(false, WORDS, "GE_K0_LEP data did not load.").words;
+  ok(both.indexOf("GE_K0_LEP data did not load.") >= 0 && both.indexOf("GE_K0_LEP") < both.indexOf("pitch angles"), "with what did not come before them");
+  const w = save(false, "x".repeat(900));
+  ok(w.widest <= 0 && /x{200}/.test(w.words), `a word longer than the figure goes on in the next line (${w.widest} px over)`);
 });
 group("the count is of the records on show", () => {
   const { momentless } = cut([fn(hso, "momentless")], ["momentless"], { L: { a: 10, b: 20, D: { tier: "native" } }, D0: { none: 1 }, runs: (D, ds) => (ds === "des" ? [[{ t: [5, 12, 14, 25], none: [1, 1, 0, 1] }, 0, 4]] : []) });
   same(momentless(), { des: [1, 2], dis: [0, 0] }, "of the four records two are on show, one of them without a moment");
 });
 group("the note on FPI's records without a moment stands in the tools while the group is folded", () => {
-  const side = fn(hso, "sideHTML"), i = side.indexOf('data-live="gaps"'), dis = side.lastIndexOf("tk.dis(`g:${title}`", i);
+  const side = fn(hso, "plotsHTML"), i = side.indexOf('data-live="gaps"'), dis = side.lastIndexOf("tk.dis(`g:${title}`", i);
   ok(i > 0 && dis > 0 && side.slice(dis, i).includes("body) + "), "after the group, not in its body");
 });
 

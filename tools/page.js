@@ -1,4 +1,4 @@
-/* The site's own page in headless Chrome, for the checks that look at it (tools/now_page_check.js): a small server of this
+/* The site's own page in headless Chrome, for the checks that look at it (tools/omni_page_check.js, tools/windows_page_check.js): a small server of this
  * folder, a browser with a profile of its own, and tabs whose requests to other hosts are answered by the check. None of them leaves this computer.
  * $CHROME names another browser. Beside the page, never loaded by it.
  */
@@ -19,7 +19,7 @@ async function chrome() {
   const ws = new WebSocket(at); await new Promise((r, f) => { ws.onopen = r; ws.onerror = f; });
   let id = 0; const wants = new Map(), on = new Map();
   ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { const q = wants.get(m.id); wants.delete(m.id); if (q) (m.error ? q.no(new Error(m.error.message)) : q.ok(m.result)); } else { const h = on.get(m.sessionId); if (h) h(m.method, m.params); } };
-  return { on, home, send: (method, params = {}, sessionId) => new Promise((ok, no) => { const i = ++id; wants.set(i, { ok, no }); ws.send(JSON.stringify({ id: i, method, params, sessionId })); }),
+  return { on, home, send: (method, params = {}, sessionId) => new Promise((ok, no) => { const i = ++id; wants.set(i, { ok, no }); ws.send(JSON.stringify({ id: i, method, params, sessionId })); }), 
     close: (signal) => new Promise((r) => { p.removeAllListeners("exit"); p.on("exit", () => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch (e) { /* its helpers still write: left to the system */ } r(); }); p.kill(signal); }) };
 }
 /** A tab on `address` (from the site's top folder on). o: { answer(url, type: Chrome's Document, Image, Script …) → { status, body, type, headers, after: ms } or null, which refuses, or a promise of

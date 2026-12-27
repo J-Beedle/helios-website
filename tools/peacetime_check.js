@@ -31,7 +31,7 @@ function page(T0, gz) {
   const c = {
     console, TextDecoder, TextEncoder, Blob, DecompressionStream, T0, LIVE: true, bytes: 0, emit() {}, kept: (_, get) => get(), slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => gz,
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)), LUT: Uint8Array.from({ length: 768 }, (_, i) => Math.floor(i / 3)), ImageData: class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } },
-    LMN: ["L", "M", "N"], cfg: { mission: "c4" }, C: { mission: "c4" }, CRAFT: { 1: { name: "Cluster" } }, D: { craft: {} }, D0: { n: 1, craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", notCome: () => "", img: null,
+    LMN: ["L", "M", "N"], cfg: { mission: "c4" }, C: { mission: "c4" }, CRAFT: { 1: { name: "Cluster" } }, D: { craft: {} }, D0: { n: 1, craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", J_NOTES: [], notCome: () => "", img: null,
   };
   c.scratch = { getContext: () => ({ putImageData: (im) => { c.img = im; } }) };
   c.W = { n: 1, drawNow() {}, awaited: () => [], view: { sv: {} }, panel: { warnings: () => [], momentless: () => ({}) } };
@@ -41,7 +41,7 @@ function page(T0, gz) {
     ...["lower", "cadence", "edges", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
     // the figure's own lines that leave out a subplot with nothing in the window [a, b]
     "const accessor = (line) => (S) => (i) => S[line.v][i];", `function rowsIn(D, a, b, rows) {\n${span(hso, "        const inWin = ", "        if (kept.length) rows = kept;")}        return kept.map(r => r.key);\n}`];
-  c.api = vm.runInContext(`"use strict";${parts.join("\n")}\n({ set, spec8, peaceSpectra, lower, cadence, edges, specRange, spectrogram, table, dataFiles, rowsIn })`, vm.createContext(c));
+  c.api = vm.runInContext(`"use strict";${parts.join("\n")}\n({ set, spec8, peaceSpectra: (C, a, b) => peaceSpectra(C, a, b, () => {}), lower, cadence, edges, specRange, spectrogram, table, dataFiles, rowsIn })`, vm.createContext(c));
   c.W.panel.table = c.api.table;
   return c;
 }

@@ -5,7 +5,7 @@
    Run: node tools/rover_route_check.js */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm"), root = path.join(__dirname, "..");
-const read = (f) => fs.readFileSync(path.join(root, f), "utf8"), SRC = { mars: read("js/mars.js"), live: read("js/hso-live.js"), view: read("js/hsoview.js"), win: read("js/hso.js") };
+const read = (f) => fs.readFileSync(path.join(root, f), "utf8"), SRC = { mars: read("js/mars.js"), omni: read("js/omni.js"), live: read("js/hso-live.js"), view: read("js/hsoview.js"), win: read("js/hso.js") };
 let n = 0, bad = 0;
 const same = (what, got, want) => { n++; const pass = JSON.stringify(got) === JSON.stringify(want); if (!pass) bad++; console.log(`${pass ? "ok  " : "FAIL"} ${what}${pass ? "" : `: ${JSON.stringify(got)} (expected ${JSON.stringify(want)})`}`); };
 // the page's own lines
@@ -45,7 +45,7 @@ function app({ store = new Map(), recent = false, now = NOON, small = true, noSt
       return new Response(a.raw ?? JSON.stringify({ features: a.rows }), { status: a.status || 200 });
     } });
   ctx.window = ctx; ctx.addEventListener = () => {};
-  vm.runInContext(SRC.mars, ctx); vm.runInContext(SRC.live, ctx);
+  for (const js of [SRC.mars, SRC.omni, SRC.live]) vm.runInContext(js, ctx);
   const M = ctx.Mars;
   if (small) for (const k of [P, C]) M.ROVERS[k].known = { first: k === P ? 13 : 3, last: 30, n: 3, read: "2026-12-25" };   // what the small routes here have
   M.onChange(() => seen.push(clock - now));
@@ -249,6 +249,17 @@ const N = { [P]: "Perseverance", [C]: "Curiosity" }, ONE = "The one fetched on 2
       same(`${name}: a short copy from before is not enough: NASA is asked at once`, [Q.asked.length, Q.look(k, 30).wp.sol, Q.look(k, 30).card], [1, 30, ""]);
       const Z = app({ noStore: true }); Z.net[k] = G.good; Z.ask(k); await Z.tick(0);
       same(`${name}: a browser that keeps nothing`, [Z.asked.length, Z.look(k, 30).card], [1, ""]);
+    }
+    { // who asks: the page past its own kept copy only after trouble, the reader's ↻ always
+      const says = [], B = app({ recent: true }), F2 = (u, l, o) => { says.push(o.again); return Promise.reject(new Error("HTTP 503")); };
+      B.M.loadTraverses(F2, { keys: [k] }); await B.tick(0); B.M.onChange(() => B.M.loadTraverses(F2, { keys: [k] })); await B.tick(MIN + 1000); B.M.loadTraverses(F2, { keys: [k], again: true }); await B.tick(0);
+      same(`${name}: the first request, the repeat after a minute, ↻: past the kept copy`, says, [false, true, true]);
+    }
+    { // a kept copy that is no answer, asked for by one who does not judge it (the image lists): thrown away, and what came instead is what is read
+      const A0 = app();
+      const url = A0.M.ROVERS[k].traverse, store = new Map([[url, new Response('{"features":[]}', { headers: { "x-kept": String(NOON - 3600e3) } })]]), A = app({ store }); A.net[k] = G.good;
+      let got = null; A.ctx.HSO_SOURCE.json(url, "", { worth: (d) => d.features.length > 0 }).then((d) => { got = d.features.length; }); await A.tick(0);
+      same(`${name}: an empty answer kept from before is asked for again, and the new one is read`, [A.asked.length, got], [1, 3]);
     }
     { // a file with some unusable rows: taken, and the tooltip says how many
       const A = app(); A.net[k] = G.mixed; A.ask(k); await A.tick(0);

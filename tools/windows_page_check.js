@@ -1,0 +1,151 @@
+/* The data windows of Helios Live before their data, and one alone in its tab: the page itself in headless Chrome (tools/page.js), with the archives refusing
+ * and each window's data given out by this check, when it says so. No request leaves this computer.
+ *   - A window's tools can be opened before its data have come, in every mission's window: they say that the data are on their way, list the subplots when
+ *     they come, and say so when they do not. (Until 2026-12-24 they threw, and stayed shut.)
+ *   - The craft picked last is the one a window shows, whichever answers first. (Until 2026-12-24 one picked before it, and slower, took its place.)
+ *   - An archive that refuses is not one with no data: the window says what did not come, and "Ask again" fills it in. (tools/refused_check.js has every
+ *     loader; here is what the reader sees. The energies of THEMIS's electrons are in tools/centertags_check.js.)
+ *   - Geotail's rows say whose their values are, under the pointer, in the tools and in a saved file. (tools/records_check.js has which values those are.)
+ *   - Alone in its tab (?solo=…) a window's subplot editor stands beside it, in sight. (The rule that puts the page's own parts away hid it too.)
+ *
+ *   node tools/windows_page_check.js        (without Chrome it says so and passes; $CHROME names another one)
+ */
+"use strict";
+const fs = require("fs"), path = require("path"), { run, TOP } = require("./page.js"), hso = fs.readFileSync(path.join(TOP, "js/hso.js"), "utf8");
+let passes = 0, fails = 0;
+function ok(cond, what) { if (cond) passes++; else { fails++; console.log(`  FAIL ${what}`); } }
+const eq = (v, ref, what) => ok(JSON.stringify(v) === JSON.stringify(ref), `${what}: ${JSON.stringify(v)} for ${JSON.stringify(ref)}`);
+
+/** One craft of each mission that has a data window, as js/hso.js has them: { mission: key }. (SDO's and the Mars craft's windows are pictures.) */
+const PICTURES = ["sdo", "mro", "tianwen1", "perseverance", "curiosity"];
+const ONE = {}; for (const [, key, mission] of hso.matchAll(/\b(\w+): \{ name: "[^"]+", col: [^,]+, mission: "(\w+)"/g)) if (!PICTURES.includes(mission) && !(mission in ONE)) ONE[mission] = key;
+const keys = Object.values(ONE), six = Array.from({ length: Math.ceil(keys.length / 6) }, (_, i) => keys.slice(6 * i, 6 * i + 6));
+ok(["mms", "tha", "c4", "omni", "idx", "l1", "goes", "maven", "sta", "rbsp", "arase", "geotail", "tracers", "psp", "solo", "messenger"].every(m => ONE[m]), `the missions with a window: ${Object.keys(ONE).join(" ")}`);
+/** Every record set a subplot may read, by the names js/hso.js has for them, with times but no values. */
+const SETS = [...new Set([...hso.matchAll(/\b[SV]c\("(\w+)"|\bds: "(\w+)"|\bspec: "(\w+)"/g)].map(m => m[1] || m[2] || m[3]))];
+// in the page, before its scripts: js/hso-live.js's source gives a window its data when __give(key) says so, and __refuse(key) fails it
+const HOOK = `(() => { let V; const held = new Map(), of = (k) => { k = String(k); if (!held.has(k)) { const h = {}; h.p = new Promise((r, f) => { h.r = r; h.f = f; }); held.set(k, h); } return held.get(k); };
+  Object.defineProperty(window, "HSO_SOURCE", { configurable: true, get: () => V, set(v) { V = v; v.craft = v.mission = (k) => of(k).p; } });
+  const N = 241, set = () => ({ t: Float64Array.from({ length: N }, (_, i) => 60 * i), spec: new Uint8Array(32 * N).fill(90), etab: Float32Array.from({ length: 32 }, (_, i) => 10 * 1.3 ** i), eidx: new Uint8Array(N), store: [3, 9], cols: { spec: 32, etab: 32 } });
+  window.__give = (k) => of(k).r({ sv: Object.fromEntries(${JSON.stringify(SETS)}.map(n => [n, set()])), bu: null, kind: String(k), label: "" });
+  window.__refuse = (k) => of(k).f(new Error("refused"));
+  window.__tools = () => [...document.querySelectorAll(".fw")].map(w => { const s = w.querySelector(".fw-side"), t = [...s.querySelectorAll("[data-tab]")].map(b => b.disabled ? "shut" : "open"); return { up: !s.hidden, says: s.innerText.replace(/\\s+/g, " "), analysis: t[1] || "none", figure: w.querySelector(".panel-loading").hidden ? "" : w.querySelector(".panel-loading").innerText.replace(/\\s+/g, " ") }; });
+})();`;
+const AT = "2024-05-11T03:00:00Z", none = () => null, LOADING = /Plot selection The data are still loading\. The subplots will be listed here\. Corrections/;
+const CHECKS = {};
+for (const some of six) {
+  const names = some.join(" ");
+  CHECKS[`tools opened before the data: ${names}`] = async (open) => {
+    const P = await open(`app.html?t=${AT}&open=${some.join()}`, { answer: none, hook: HOOK, w: 1440, h: 900 }), windows = `document.querySelectorAll(".fw").length === ${some.length}`;
+    ok(await P.until(`return ${windows}`), `${names}: the windows stand`);
+    await P.js(`for (const b of document.querySelectorAll(".fw .fw-sb")) b.click();`);
+    let T = await P.js("return __tools()"); eq(P.errors, [], `${names}: opening the tools throws nothing`);
+    eq(T.map(t => t.up && LOADING.test(t.says)), some.map(() => true), `${names}: they say that the data are still loading: ${JSON.stringify(T.map(t => t.says.slice(0, 160)))}`);
+    ok(T.every(t => t.analysis !== "open"), `${names}: the analysis waits for the data: ${T.map(t => t.analysis)}`);
+    // every setting that is there can be used already
+    await P.js(`for (let k = 0; k < 40; k++) { const all = [...document.querySelectorAll(".fw-side input:not(:disabled), .fw-side select:not(:disabled)")], x = all[k]; if (!x) break; if (x.type === "checkbox") x.click(); else x.dispatchEvent(new Event("change", { bubbles: true })); }`);
+    eq(P.errors, [], `${names}: nor does any setting in them`); T = await P.js("return __tools()"); ok(T.every(t => LOADING.test(t.says)), `${names}: and they still say so`);
+    // half of them get their data, the others do not
+    await P.js(`${JSON.stringify(some)}.forEach((k, i) => (i % 2 ? __refuse : __give)(k));`);
+    await P.until(`return __tools().every(t => !/still loading/.test(t.says))`, 5e3); T = await P.js("return __tools()");
+    T.forEach((t, i) => (i % 2 ? ok(/Plot selection \S.*(s'|[^s]'s) data could not be loaded\. Corrections/.test(t.says) && t.says.includes(t.figure.replace(/ ?Ask again$/, "")), `${some[i]}, refused: the tools say what the figure says: ${t.says.slice(0, 160)} | ${t.figure}`)
+      : ok(+(/Plot selection (\d+) selected Preset/.exec(t.says) || [])[1] > 0 && t.analysis !== "shut", `${some[i]}: with the data the subplots are listed: ${t.says.slice(0, 160)}`)));
+    // and the other half of them
+    await P.js(`for (const b of document.querySelectorAll(".fw .fw-sb")) b.click();`); eq((await P.js("return __tools()")).map(t => t.up), some.map(() => false), `${names}: closed again`);
+    eq(P.errors, [], `${names}: no error in the page`); await P.close();
+  };
+}
+CHECKS["the other half of the windows"] = async (open) => {
+  for (const some of six) { const P = await open(`app.html?t=${AT}&open=${some.join()}`, { answer: none, hook: HOOK, w: 1440, h: 900 }); await P.until(`return document.querySelectorAll(".fw").length === ${some.length}`);
+    await P.js(`for (const b of document.querySelectorAll(".fw .fw-sb")) b.click(); ${JSON.stringify(some)}.forEach((k, i) => (i % 2 ? __give : __refuse)(k));`); await P.until(`return __tools().every(t => !/still loading/.test(t.says))`, 5e3);
+    (await P.js("return __tools()")).forEach((t, i) => ok(i % 2 ? /Plot selection \d+ selected Preset/.test(t.says) : /(s'|[^s]'s) data could not be loaded/.test(t.says), `${some[i]}: ${i % 2 ? "its subplots are listed" : "refused, and said so"}: ${t.says.slice(0, 160)}`)); eq(P.errors, [], `${some.join(" ")}: no error in the page`); await P.close(); }
+};
+CHECKS["a window alone in its tab"] = async (open) => {
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    const P = await open(`app.html?t=${AT}&solo=omni&stack=omBz,omV`, { answer: none, hook: HOOK, w, h }); ok(await P.until(`return !!document.querySelector("#solo-win .fw-sb")`), `${w}: it stands`);
+    await P.js(`document.querySelector("#solo-win .fw-sb").click();`); ok(LOADING.test((await P.js("return __tools()"))[0].says), `${w}: its tools before the data`); await P.js(`__give("omni")`); await P.until(`return !/still loading/.test(__tools()[0].says)`, 5e3);
+    ok(/Plot selection 2 selected/.test((await P.js("return __tools()"))[0].says), `${w}: with the data its tools show the two subplots of the address, not the usual ones: ${(await P.js("return __tools()"))[0].says.slice(0, 160)}`);
+    await P.js(`document.querySelector("#solo-win .fw-sb").click();`); await P.js("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));");
+    const at = await P.js(`const r = document.querySelector("#solo-win .fw-over").getBoundingClientRect(); return [r.x + 20, r.y + r.height * 0.3]`); await P.mouse(at[0], at[1], "right");
+    const ed = await P.js(`const e = document.querySelector(".sp-ed"); if (!e) return null; const r = e.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + 12); return { w: r.width, h: r.height, in: r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, seen: !!top && e.contains(top) }`);
+    ok(ed && ed.w > 200 && ed.h > 60 && ed.in && ed.seen, `${w}: a click with the right button on a row's label opens its editor, in sight and on the screen: ${JSON.stringify(ed)}`);
+    ok(await P.click(".sp-ed .sp-x") && await P.js(`return !document.querySelector(".sp-ed")`), `${w}: and its × closes it`);
+    eq(await P.js(`return [...document.body.children].filter(e => e.id !== "solo-win" && e.offsetWidth && !e.matches(".sp-ed")).map(e => e.tagName + "." + e.className)`), [], `${w}: nothing else of the page is there`);
+    eq(P.errors, [], `${w}: no error in the page`); await P.close();
+  }
+};
+/** The first window: whose name is on it, whose data its figure is labeled with, and what stands over the figure and in its banner. */
+const SHOWN = `const w = document.querySelector(".fw"), b = w.querySelector(".panel-loading"), n = w.querySelector(".fw-banner"), button = (e) => [...e.querySelectorAll("button")].filter(x => x.offsetParent && /Ask again/.test(x.textContent)).length;
+  return { name: w.querySelector(".fw-pb span").textContent, of: w.getAttribute("aria-label"), over: b.hidden ? "" : b.textContent.replace(/\\s+/g, " "), overAsk: b.hidden ? 0 : button(b), says: n.hidden ? "" : n.querySelector(".fw-bt").textContent, ask: n.hidden ? 0 : button(n) };`;
+const pick = (k) => `document.querySelector('.fw .fw-pb').click(); document.querySelector('.fw .fw-pick [data-n="${k}"]').click();`, SOON = 400;
+CHECKS["the craft picked last"] = async (open) => {
+  const { wait } = require("./page.js"), one = async (first) => { const P = await open(`app.html?t=${AT}&open=1`, { answer: none, hook: HOOK, w: 1440, h: 900 }); await P.until(`return document.querySelector(".fw .fw-pb")`); if (first) { await P.js(first); await P.until(`return document.querySelector(".fw .fw-pb span").textContent === "MMS1"`); } return P; };
+  const is = async (P, k, what) => { await wait(SOON); const s = await P.js(SHOWN); eq([s.name, s.of, s.over], [`MMS${k}`, `MMS${k} data`, ""], what); };
+  { const P = await one("__give(1)"); await is(P, 1, "MMS1, its data there");
+    await P.js(pick(2)); await P.js(pick(3)); await P.js("__give(3)"); await is(P, 3, "MMS2 picked, then MMS3, which answers first"); await P.js("__give(2)"); await is(P, 3, "and MMS2 after it: MMS3 stays");
+    await P.js(pick(4)); await wait(SOON); ok(/Fetching MMS4/.test((await P.js(SHOWN)).over), "MMS4 picked: on its way"); await P.js(pick(3)); await is(P, 3, "back to MMS3 while MMS4 is on its way"); await P.js("__refuse(4)"); await is(P, 3, "MMS4 does not come: nothing is said over MMS3");
+    await P.js(pick(1)); await is(P, 1, "MMS1 again"); await P.js(pick(2)); await is(P, 2, "and MMS2, whose data came meanwhile"); eq(P.errors, [], "no error in the page"); await P.close(); }
+  { const P = await one(); await P.js(pick(2)); await P.js("__refuse(1)"); await wait(SOON); let s = await P.js(SHOWN); ok(!/could not be loaded/.test(s.over) && /Fetching MMS2/.test(s.over), `MMS2 picked before MMS1 had come, and MMS1 fails: nothing is said of it: ${s.over.slice(0, 120)}`);
+    await P.js("__give(2)"); await is(P, 2, "MMS2 comes"); await P.js(pick(1)); await wait(SOON); s = await P.js(SHOWN); ok(/MMS1's data could not be loaded/.test(s.over), `MMS1 picked: it could not be loaded: ${s.over}`);
+    await P.js(pick(2)); await is(P, 2, "and MMS2 again: nothing stands over its figure"); eq(P.errors, [], "no error in the page"); await P.close(); }
+};
+CHECKS["an archive that refuses, and is asked again"] = async (open) => {
+  // (made-up records: 0 for a flag or a quality, so that the electrons are at the energies of the magnetosphere's sweep)
+  const t0 = Date.parse(AT), rows = (url) => { const ps = new URL(url).searchParams.get("parameters").split(","), quiet = ps.length === 1 && /flag/.test(ps[0]) ? "0" : "", first = /quality/.test(ps[0]) ? "0," : ""; return Array.from({ length: 200 }, (_, i) => `${new Date(t0 - 3600e3 + 36e3 * i).toISOString()},${quiet || first + Array(90).fill(1.5 + 0.01 * (i % 9)).join()}`).join("\n") + "\n"; };
+  const NO = { status: 400, body: JSON.stringify({ status: { code: 1500, message: "Internal server error" } }) }, NODATA = { body: JSON.stringify({ status: { code: 1201, message: "OK - no data for time range" } }) }, span = "from 00:59 to 05:01 UT";
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    let gone = /./; const P = await open(`app.html?t=${AT}&solo=thd`, { w, h, answer: (url) => (!/cdaweb.*\/hapi\/data/.test(url) ? null : /OMNI|MEC/.test(url) ? NODATA : gone.test(url) ? NO : { body: rows(url) }) });
+    const until = (re) => P.until(`const s = (() => { ${SHOWN} })(); return ${re}.test(s.says) && s;`, 30e3), again = async () => { await P.click(".fw-banner .fw-again"); };
+    let s = await until(/No THEMIS-D data came/); eq([s && s.says, s && s.ask, s && s.over], [`No THEMIS-D data came for this window. Some data did not load because CDAWeb did not deliver them: THD_L2_ESA from 00:51 to 05:09 UT, ${["FGM", "MOM", "FIT", "GMOM"].map(x => `THD_L2_${x} ${span}`).join(", ")}.`, 1, ""], `${w}: every request refused: what did not come is named, and none of it is called missing in the archive`);
+    gone = /TH._L2_(MOM%40|FGM)/; await again(); s = await until(/reduced mode/);
+    eq([s && s.says, s && s.ask, s && s.over], [`Some data did not load because CDAWeb did not deliver them: THD_L2_FGM ${span}, THD_L2_MOM ${span}. The ion moments are from ESA's reduced mode, in place of MOM's. The electron moments are from ESA's reduced mode, in place of MOM's.`, 1, ""], `${w}: asked again, and three of its sets are refused: the rest is drawn, and what stands in is named`);
+    gone = /TH._L2_FGM/; await again(); s = await until(/^THD_L2_FGM data/); eq([s && s.says, s && s.ask], [`THD_L2_FGM data ${span} did not load: CDAWeb did not deliver them.`, 1], `${w}: asked again, one is refused`);
+    const field = `return (await HSO_SOURCE.mission("thd")).sv.fgm.t.length`, before = await P.js(field); gone = /^$/; await again(); s = await until(/^$/);
+    eq([s && s.says, s && s.ask, before, await P.js(field)], ["", 0, 0, 200], `${w}: asked again, and all has come: nothing is said, and the field is in the figure`); eq(P.errors, [], `${w}: no error in the page`); await P.close();
+  }
+};
+CHECKS["an archive that comes back: the window asks once more by itself"] = async (open) => {
+  // (the page's minute lasts a second and a half here)
+  const t0 = Date.parse(AT), hook = `{ const s = window.setTimeout; window.setTimeout = (f, ms, ...a) => s(f, ms === 60000 ? 1500 : ms, ...a); }`, { wait } = require("./page.js");
+  const rows = (url) => { const ps = new URL(url).searchParams.get("parameters").split(","), quiet = ps.length === 1 && /flag/.test(ps[0]) ? "0" : "", first = /quality/.test(ps[0]) ? "0," : ""; return Array.from({ length: 200 }, (_, i) => `${new Date(t0 - 3600e3 + 36e3 * i).toISOString()},${quiet || first + Array(90).fill(1.5 + 0.01 * (i % 9)).join()}`).join("\n") + "\n"; };
+  const NO = { status: 400, body: JSON.stringify({ status: { code: 1500, message: "Internal server error" } }) }, NODATA = { body: JSON.stringify({ status: { code: 1201, message: "OK - no data for time range" } }) };
+  for (const back of [true, false]) {
+    let gone = /TH._L2_FGM/, asked = 0; const P = await open(`app.html?t=${AT}&solo=thd`, { w: 1440, h: 900, hook, answer: (url) => { if (!/cdaweb.*\/hapi\/data/.test(url)) return null; if (/THD_L2_FGM/.test(url)) asked++; return /OMNI|MEC/.test(url) ? NODATA : gone.test(url) ? NO : { body: rows(url) }; } });
+    const s = await P.until(`const s = (() => { ${SHOWN} })(); return /^THD_L2_FGM data/.test(s.says) && s;`, 30e3); eq([!!s && s.ask, asked], [1, 1], "its field is refused: said, with the button"); if (back) gone = /^$/;
+    if (back) { ok(await P.until(`const s = (() => { ${SHOWN} })(); return s.says === "" && !s.ask;`, 8e3), "a minute later the window has asked again by itself, and nothing is missing"); eq(await P.js(`return (await HSO_SOURCE.mission("thd")).sv.fgm.t.length`), 200, "the field is in the figure"); }
+    else { await wait(7000); eq([asked, (await P.js(SHOWN)).ask], [2, 1], "refused again: one more round and no more, and the button stays"); }
+    eq(P.errors, [], "no error in the page"); await P.close();
+  }
+};
+CHECKS["what a figure is made from, and what did not come: two sentences"] = async (open) => {
+  const t0 = Date.parse(AT), rows = (url) => Array.from({ length: 300 }, (_, i) => `${new Date(t0 - 9000e3 + 60e3 * i).toISOString()},${Array(new URL(url).searchParams.get("parameters").split(",").length).fill(4 + 0.1 * (i % 9)).join()}`).join("\n") + "\n";
+  const P = await open(`app.html?t=${AT}&solo=idx`, { w: 1440, h: 900, answer: (url) => (!/cdaweb.*\/hapi\/data/.test(url) ? null : /OMNI2_H0/.test(url) ? { status: 503, body: "" } : { body: rows(url) }) });
+  const s = await P.until(`const s = (() => { ${SHOWN} })(); return /OMNI2_H0/.test(s.says) && s;`, 30e3);
+  ok(s && /shifted to the bow-shock nose\. OMNI2_H0_MRG1HR data from /.test(s.says), `the indices' window: ${s && s.says}`); eq(P.errors, [], "no error in the page"); await P.close();
+};
+CHECKS["Geotail's rows and where they are from"] = async (open) => {
+  // made-up records in the files' units: two hours in the magnetosphere, where the definitive file has no velocity, and two in the wind, slow in the second hour
+  const at = Date.parse("2008-02-14T04:00:00Z"), I = (n) => Array.from({ length: n }, (_, i) => i), csv = (n, step, f) => I(n).map(i => { const t = at - 7200e3 + step * i; return `${new Date(t).toISOString()},${f(t >= at, t >= at + 3600e3)}`; }).join("\n") + "\n", NO = "-1.0E31";
+  const ROWS = { GE_K0_CPI: csv(225, 64e3, (w, slow) => (w ? (slow ? "2.4,540,-310,-15,5,6,40,-310,-30" : "2.4,2100,-590,-15,5,6,150,-590,-60") : `0.04,${NO},${NO},${NO},${NO},0.9,1300,-12,8`)), GE_H0_CPI: csv(150, 96e3, (w, slow) => (w ? `${slow ? -310 : -600},-20,3,${slow ? 40000 : 160000},2.6` : `${NO},${NO},${NO},${NO},${NO}`)), GE_K0_MGF: csv(225, 64e3, (w) => (w ? "-28,16,18" : "150,40,220")), GE_K0_EPI: csv(150, 96e3, () => [...I(12).map(c => 10 ** (3 - c / 4)), 500].join()) };
+  const NODATA = { body: JSON.stringify({ status: { code: 1201, message: "OK - no data for time range" } }) }, answer = (url) => { const id = /\/hapi\/data\?id=([^&]+)/.exec(url); return id ? (ROWS[id[1]] ? { body: ROWS[id[1]] } : NODATA) : null; };
+  const P = await open("app.html?t=2008-02-14T04:00:00Z&solo=geotail", { w: 1440, h: 900, answer }); await P.until(`const b = document.querySelector(".fw .panel-loading"); return b && b.hidden`);
+  const box = await P.js(`const r = document.querySelector(".fw-over").getBoundingClientRect(); return [r.x, r.y, r.width, r.height]`);
+  for (const x of [0.3, 0.8]) for (const y of [0.1, 0.3, 0.5, 0.7, 0.9]) await P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box[0] + box[2] * x, y: box[1] + box[3] * y });
+  await P.js("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));"); eq(P.errors, [], "the pointer over every row throws nothing");
+  await P.js(`document.querySelector(".fw .fw-sb").click(); [...document.querySelectorAll(".fw-side button, .fw-side summary")].find(b => b.textContent.trim() === "CPI").click();`); const T = (await P.js(`return document.querySelector(".fw-side").textContent`)).replace(/\s+/g, " ");
+  for (const name of ["Ion density (CPI hot plasma, GE_K0_CPI; solar wind, GE_H0_CPI)", "Ion velocity V (≈GSE, CPI solar wind, GE_H0_CPI)", "Tᵢ, scalar (CPI hot plasma, GE_K0_CPI; solar wind, GE_H0_CPI)"]) ok(T.includes(name), `the tools name the row "${name}": ${T.slice(0, 700)}`);
+  await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "";
+  ok(/moved from the archive's time tag, their start, to their middle: [^\n]*GE_K0_MGF by 23 s/.test(z) && /GE_H0_CPI by 48 s/.test(z), "a saved file says which records were moved"); ok(/Ion density[^\n]*rows\. From CPI hot plasma, GE_K0_CPI; CPI solar wind, GE_H0_CPI\./.test(z) || /N[^\n]*rows\. From CPI hot plasma, GE_K0_CPI; CPI solar wind, GE_H0_CPI\./.test(z), `and where a row's values are from: ${(/README[\s\S]{0,2600}/.exec(z) || [""])[0]}`);
+  ok(z.includes("\nIn solar wind below about 325 km/s, the density of CPI's definitive file often reads low.\n"), "and what is doubtful of them, as the window itself says");
+  // EPIC's ions, picked: the energies they are drawn at, under the row's name
+  const EPIC = "The energies of EPIC's ion channels come from one table for all records. They are not checked for each record.", side = `return document.querySelector(".fw-side").textContent.replace(/\\s+/g, " ")`;
+  ok(!(await P.js(side)).includes(EPIC), "without EPIC's ions the tools say nothing of their energies");
+  await P.js(`[...document.querySelectorAll(".fw-side button")].find(b => b.textContent.trim() === "LEP · EPIC").click(); document.querySelector('.fw-side [data-kind="geEpi"]').click();`); await P.js("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));");
+  ok((await P.js(side)).includes(EPIC), `with them they say that one table has them: ${(await P.js(side)).slice(0, 900)}`);
+  if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "geotail_epic.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  eq(P.errors, [], "no error in the page"); await P.close();
+};
+run(CHECKS, (name, e) => ok(false, `${name}: ${e.message}`)).then((seen) => {
+  console.log(`${seen ? Object.keys(CHECKS).join("\n") : ""}\n\n${passes} passed, ${fails} failed`);
+  process.exit(fails ? 1 : 0);
+}).catch((e) => { console.log("  FAIL", e); process.exit(1); });

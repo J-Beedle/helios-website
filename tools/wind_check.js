@@ -21,7 +21,7 @@ const only = (from, to, cells = `${FIELD},${FLOW}`) => rows(m => (m >= from && m
 
 const BOUNDS = "The boundaries are drawn for", NONE = `${BOUNDS} an assumed 2 nPa and Bz 0.`;
 /** The view's line on the wind, its rows joined again. */
-const line = (w) => { const i = w.findIndex(x => /^(OMNI|No (IMF|solar)|Solar wind (measured|plasma)|IMF measured)/.test(x)); if (i < 0) return ""; const out = []; for (let k = i; k < w.length && !/^(☀|θc|\d+ km|TQF|Formation|[NS]$)/.test(w[k]) && out.join(" ").length < 200; k++) out.push(w[k]); return out.join(" "); };
+const line = (w) => { const i = w.findIndex(x => /^(OMNI|No (IMF|solar)|Solar wind (measured|plasma)|IMF measured)/.test(x)); if (i < 0) return ""; const out = []; for (let k = i; k < w.length && !/^(☀|θc|MMS|\d+ km|TQF|Formation|[NS]$)/.test(w[k]) && out.join(" ").length < 200; k++) out.push(w[k]); return out.join(" "); };
 const wind = (p) => p.list["OMNI solar wind"], drawn = (p, t = 7200) => { p.words(t); const q = p.view.boundaryAt(t); return [q.dpAssumed ? "2 assumed" : +q.dp.toFixed(2), q.bzAssumed ? "0 assumed" : q.bz]; };
 const dial = (w) => w.find(x => /^θc/.test(x)) || null;
 async function part(what, f) { console.log(what); try { await f(); } catch (e) { ok(false, `${what}: threw ${e && e.stack}`); } }
