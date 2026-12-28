@@ -1292,15 +1292,17 @@
   }
   // CDAWeb's HAPI does not send these energies, so one subset of the L2 file is asked for: the fluxes of the products drawn, which bring their energies with
   // them, as FPI's do. The window opens without it: the rule of the flags below is right for nearly every sample, and a subset can take many seconds.
-  // It is drawn again when the energies come. After OWN_WITHIN they are given up, and the figure stays as it is.
+  // It is drawn again when the energies come. OWN_WITHIN after the request has left they are given up, and the figure stays as it is. (The time in line
+  // before that does not count: the subset service has four at once, and the fifth spacecraft would have what the others leave it.)
   const OWN_WITHIN = 60e3, ownWas = new Map();              // ownWas: probe and products → their energies, for all windows of this visit
   /** The own energies of ESA's products ("peir", "peer", "peif", "peef") over [a, b] (ms): { product: esaOwn's function }; empty where the archive has none. */
   function esaEnergies(L, products, a, b) {
     const key = `${L}|${products}`, had = ownWas.get(key);
     if (had) return had;
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), OWN_WITHIN), p = (async () => {
+    const stop = new AbortController(); let timer = 0;
+    const left = { start: () => { timer = timer || setTimeout(() => stop.abort(), OWN_WITHIN); }, answer() {} }, p = (async () => {
       const name = (q, what) => `th${L.toLowerCase()}_${q}_${what}`, out = {}, wrong = [];
-      const cdf = await cdas(`TH${L}_L2_ESA`, products.map(q => name(q, "en_eflux")), a, b, null, stop.signal);
+      const cdf = await cdas(`TH${L}_L2_ESA`, products.map(q => name(q, "en_eflux")), a, b, null, stop.signal, left);
       if (cdf) for (const q of products) try {
         const E = await cdf.variable(name(q, "en_eflux_yaxis")), fits = (x) => !!x && x.n > 0 && (E.n === x.n || E.n === 1);
         // CDAWeb works the epoch out for a subset (ms from the year 0). In the team's own file it is empty, and the times are beside it (s from 1970)
@@ -1519,7 +1521,7 @@
       return S;
     };
     // moments and spectra keep their own clocks: the moments as dis/des, the spectra as isp/esp
-    const from = { dis: [null, null], des: [null, null] };    // each species' spectra, and the product they are from
+    const from = { dis: [null, null], des: [null, null] }, redWas = own.red.is;   // each species' spectra, and the product they are from; whether reduced mode's energies were here for them
     [from.dis, from.des] = await Promise.all([fallbackSpec("dis"), fallbackSpec("des")]);
     const FULL = "ESA full mode", used = Object.keys(fulls).filter(sp => !from[sp][1] || from[sp][1] === FULL);
     if (used.length) own.full = energiesOf(Object.fromEntries(used.map(sp => [sp === "dis" ? "peif" : "peef", fulls[sp]])), a - FAR, b + FAR);
@@ -1573,7 +1575,6 @@
     };
     // the samples' own energies, where the figure did not have them yet: its spectra once more. The flags' rule may have left all samples of reduced
     // mode out and sent the window to another product: they take their place again
-    const due = [["isp", "dis"], ["esp", "des"]].filter(([ds, sp]) => !sv[ds] && fileOf(sp, "waits")).map(([ds]) => ds);
     const redraw = async (E) => {
       await E.done;
       const of = ["dis", "des"].filter((sp) => {
@@ -1587,7 +1588,11 @@
       const sets = setsOf(of);
       return { ...sets, says: told({ ...sv, ...sets }) };
     };
-    const steps = [own.red, own.full].filter(E => E && E.is === "waits"), first = told(sv), next = (k) => (k < steps.length ? redraw(steps[k]).then(x => (k + 1 < steps.length ? { ...x, later: next(k + 1) } : x)) : null);
+    // those that came while the window waited for something else (GMOM's spectra, a temperature) are drawn before it opens
+    const steps = [];
+    for (const [E, was] of [[own.red, redWas], [own.full, "waits"]]) if (E && E.is === "waits") steps.push(E); else if (E && E.is !== was) { const { says, ...sets } = await redraw(E); Object.assign(sv, sets); }
+    const due = [["isp", "dis"], ["esp", "des"]].filter(([ds, sp]) => !sv[ds] && fileOf(sp, "waits")).map(([ds]) => ds), first = told(sv);
+    const next = (k) => (k < steps.length ? redraw(steps[k]).then(x => (k + 1 < steps.length ? { ...x, later: next(k + 1) } : x)) : null);
     return { sv, bu: null, kind: "tha", label, relabel, ...first, due, later: next(0), empty: !fg.n && !ir.n && !sv.isp };
   }
   // ───────────────────────── Cluster ─────────────────────────

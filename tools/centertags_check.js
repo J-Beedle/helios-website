@@ -47,21 +47,22 @@ const line = (src, start) => { const a = src.indexOf(start); if (a < 0) throw ne
 const span = (src, start, end) => { const a = src.indexOf(start), b = src.indexOf(end, a + 1); if (a < 0 || b < 0) throw new Error(`no part ${start} … ${end}`); return src.slice(a, b); };
 const LOST = { lost: true }, SILENCE = { silent: true };
 /** The page over [T0, T0 + 4 h]; csv(id, params) is CDAWeb's answer in text, null (it has none), LOST (it refuses) or SILENCE (it never answers);
- *  file(products), or a promise of it, the same for a subset of ESA's L2 file: its bytes in place of text. */
+ *  file(products), or a promise of it, the same for a subset of ESA's L2 file: its bytes in place of text. inLine: its requests wait for their turn, and
+ *  leave() lets them go. patience: what the page does 60 s after such a request has left. */
 function page(T0, csv, LIVE = true, file = () => null) {
   const c = {
     console: { log() {}, info() {}, warn() {}, error: console.error }, TextDecoder, URL, URLSearchParams, T0, SPAN: 4 * 3600, LIVE, missionsIndex: null,
     track: (_, p) => p, tasks: new Map(), allOf: (p) => p, orNone: (none) => () => none, inPlace() {}, letGo() {}, BrokenOff: class extends Error {}, sleep: (ms) => new Promise(r => setTimeout(r, ms / 1000)), hapiBins: async () => null, asked: [], subsets: [],
     NOW: false, trackView: (_, p) => p, AbortController, clearTimeout: () => {}, Blob, DecompressionStream,
-    window: { dispatchEvent() {} }, CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o.detail; } }, setTimeout, SOLO: null, MARS_WIN: new Set(), PANELS: {}, location: null,
+    window: { dispatchEvent() {} }, CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o.detail; } }, setTimeout: (f, ms, ...x) => (ms === 60e3 ? c.patience.push(f) : setTimeout(f, ms, ...x)), patience: [], inLine: false, signals: [], SOLO: null, MARS_WIN: new Set(), PANELS: {}, location: null,
     document: { title: "", body: { classList: { add() {}, contains: () => false }, appendChild() {} }, createElement: () => ({ setAttribute() {} }) },
     fetch: async (f) => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(TOP, f), "utf8")), arrayBuffer: async () => { const b = fs.readFileSync(path.join(TOP, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }),
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)), LUT: Uint8Array.from({ length: 768 }, (_, i) => Math.floor(i / 3)), ImageData: class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } },
     LMN: ["L", "M", "N"], cfg: { mission: "tha" }, C: { mission: "tha" }, CRAFT: { 1: { name: "THEMIS" } }, D0: { n: 1, craft: {} }, D: { craft: {} }, L: null, legendOf: (l) => l.label, clock: () => "00:00:00", gapLine: () => "", J_NOTES: [], notCome: () => "", img: null,
   };
   c.window_ = [T0 - 60e3, T0 + c.SPAN * 1000 + 60e3];
-  c.hapi = async (id, params, a, b) => { c.asked.push([id, params, a, b]); const got = csv(id, params); if (got === LOST) throw new Error("refused"); if (got === SILENCE) return new Promise(() => {}); return c.api.parseCSV(id, got, a, b); };
-  c.cdas = async (id, vars, a, b) => { c.subsets.push([id, vars, a, b]); const got = await file(vars.map(v => v.split("_")[1])); if (got === LOST) throw new Error("refused"); if (got === SILENCE) return new Promise(() => {}); return got && c.api.cdfFile(null, true, null, got); };
+  c.hapi = async (id, params, a, b) => { c.asked.push([id, params, a, b]); const got = await csv(id, params); if (got === LOST) throw new Error("refused"); if (got === SILENCE) return new Promise(() => {}); return c.api.parseCSV(id, got, a, b); };
+  c.cdas = async (id, vars, a, b, P, signal, on) => { c.subsets.push([id, vars, a, b]); c.signals.push(signal); if (c.inLine) await new Promise(r => { c.leave = r; }); if (on) on.start(); const got = await file(vars.map(v => v.split("_")[1])); if (got === LOST) throw new Error("refused"); if (got === SILENCE) return new Promise(() => {}); return got && c.api.cdfFile(null, true, null, got); };
   c.SRC = { mission: (key) => (key === "maven" ? c.api.mavenWindow() : key === "geotail" ? c.api.geotailWindow() : c.api.themis(key)) };
   c.scratch = { getContext: () => ({ putImageData: (im) => { c.img = im; } }) };
   c.W = { n: 1, drawNow() {}, awaited: () => [], view: { sv: {} }, panel: { warnings: () => [], momentless: () => ({}) } };
@@ -604,6 +605,18 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
         // GMOM stood in for them meanwhile
         const s = await make("thb", { flag: null, file: () => new Promise(f => { give = f; }), src: "reduced", again: (id, p) => (/GMOM@3/.test(id) ? text(T0, tags.map(t => [t - 1.5, ...upTo(46, () => 1e6)])) : null) }); s.P.api; give(L.esaFile("thb", { peer: of(FILE.solar[1]) })); await done(s);
         same([right(saved(s.P, s.D)[0], FILE.solar[1]), /Electron spectrogram from/.test(s.D.notes)], [true, false], "reduced mode is drawn again when its energies are here");
+      }
+      // the file comes while the window still waits for something else: for what would stand in for the electrons, then for full mode's temperatures
+      {
+        const later = (what) => new Promise(f => setTimeout(f, 60, what)), quick = { flag: null, file: cdf("thb", of(FILE.solar[1])) };
+        const x = await make("thb", { ...quick, again: (id) => (/GMOM@3/.test(id) ? later(null) : null) }), g = saved(x.P, x.D); same([g.length === 1 && right(g[0], FILE.solar[1]), x.D.banner, x.D.due], [true, null, []], "the file comes before GMOM's answer: the electrons are drawn, and nothing is said to be left out");
+        const y = await make("tha", { file: cdf("tha", of(low)), quality: text(T0, upTo(4900, i => [-60 + 3 * i, 0, 5, 1, 2, 3, NaN, NaN, NaN])), again: (id, p) => (/_t3$/.test(p[0]) ? later(null) : null) }), h = saved(y.P, y.D);
+        same([h.length === 1 && right(h[0], low), told(y)], [true, []], "the file comes before a temperature: drawn at its energies");
+      }
+      // five spacecraft ask, and the subset service has four at once: the fifth has its 60 s from when its request leaves
+      {
+        const x = page(T0, (id, p) => (/solarwind_flag/.test(p[0]) ? flags(T0) : themisCSV(T0, "reduced", [], elec, tags)(id, p)), true, () => SILENCE); x.inLine = true; const D = await open(x, "tha"); await nap();
+        const before = x.patience.length; x.leave(); await nap(); same([before, x.patience.length, x.signals[0].aborted], [0, 1, false], "a request in line: its time has not begun"); x.patience[0](); ok(x.signals[0].aborted && !!D.sv.esp, "60 s after it has left it is given up, and the figure stays");
       }
       // channel counts for which the page has no table (issue 15): 16 channels of the magnetosphere's sweep in the first places, as THEMIS-A sent four on 2022-03-27
       {
