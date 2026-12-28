@@ -228,7 +228,9 @@
    *  A set with spectra also gets the time to which each record is painted (S.until): to where the next one begins, but into
    *  a gap no further than three of the spacings before it, 8 s at least; the last one of a set that knows its ends stops at
    *  its own. The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
-   *  (Helios's capOfAll). The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns). */
+   *  (Helios's capOfAll), in every other set S.dt. In a set of few records that can be the gap after it, which was painted over whole. So it takes no
+   *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
+   *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns). */
   function cadence(S) {
     const t = S.t, st = [];
     for (let i = 1; i < t.length; i += Math.max(1, Math.floor(t.length / 500))) st.push(t[i] - t[i - 1]);
@@ -243,7 +245,12 @@
     }
     if (!S.spec) return;
     const tt = S.begin || t, last = t.length - 1;
-    const usual = S.begin && last > 0 ? tt.slice(1).map((x, i) => x - tt[i]).sort()[Math.min(Math.floor(last * 0.9), last - 1)] : S.dt;
+    let usual = S.dt;
+    if (last > 0) {
+      const step = Float64Array.from({ length: last }, (_, i) => tt[i + 1] - tt[i]), beside = (i) => Math.max(i > 0 ? step[i - 1] : 0, i + 1 < last ? step[i + 1] : 0);
+      if (S.begin) usual = step.slice().sort()[Math.min(Math.floor(last * 0.9), last - 1)];
+      if (last > 1) usual = Math.min(usual, step.reduce((m, s, i) => (s > m && s <= 3 * beside(i) ? s : m), 0));
+    }
     S.until = Float64Array.from(tt, (from, i) => {
       if (S.end && i === last) return S.end[i];
       const held = from + Math.max(3 * (i > 0 ? from - tt[i - 1] : usual), 8);
@@ -3784,7 +3791,7 @@
         const long = Array.from(S.end, (t, i) => t - S.begin[i]).sort((p, q) => p - q);
         readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n${S.energies ? `${S.energies}\n` : ""}`;
       }
-      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer.\n";
+      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer. The first of the loaded samples has no spacing before it, and takes the usual spacing of the loaded samples. The last of them is drawn to its own end.\n";
       if (T.fpi) readme += "FPI's times mark the start of each record (CMAD §4.3.1.1), and these files keep them. A record lasts 4.5 s in fast survey. In burst it lasts 150 ms for ions and 30 ms for electrons. V⊥ and −V×B are at the middle of each record.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;
