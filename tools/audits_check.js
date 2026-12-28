@@ -43,6 +43,8 @@ const T0 = Date.UTC(2015, 11, 8, 9), NAN = [NaN, NaN, NaN];
 const nan3 = (a, i) => [0, 1, 2].every(c => Number.isNaN(a[i * 3 + c]));
 const store = () => [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const iso ="), line(live, "const sec ="), span(live, "  const stack = (cols, j, k)", "  /** Box-car means over `avg` seconds")];
 
+const reader = () => [line(live, "const NUMERAL ="), line(live, "const num = (x)")];
+
 const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
 /** The CSV rows the window would write for one spectrogram: table() on its own over the set. */
 function csv(S, spec = "s", craft = {}) {
@@ -123,13 +125,34 @@ group("GOES and Geotail: a particle flux of 0 is 0", async () => {
   const { sv } = await goesWindow("g16");
   same([words(sv.gpro.f), words(sv.gele.f)], [[0, 5, "nan", 6, 3, 7], [0, 2, 0]], "the integral fluxes (a channel of zeros alone has no line, as before)");
   const feed = [["2026-12-20T00:00:00Z", 0, "80 keV"], ["2026-12-20T00:05:00Z", null, "80 keV"], ["2026-12-20T00:10:00Z", 4, "80 keV"], ["2026-12-20T00:00:00Z", 0, "0.1-0.8nm"]].map(([time_tag, flux, energy]) => ({ time_tag, flux, energy, satellite: 19 }));
-  const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([line(live, "const sec ="), line(live, "const SWPC_J ="), line(live, "const swpcLast ="), fn(live, "swpcFile"), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, cuts: new Map(), emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
+  const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([...reader(), line(live, "const sec ="), line(live, "const SWPC_J ="), line(live, "const swpcLast ="), fn(live, "swpcFile"), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, cuts: new Map(), emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
   same((await swpcGoes("primary", "differential-electrons", a, a + 36e5)).map(r => [r.t, r.e, r.f]), [[0, "80 keV", 0], [600, "80 keV", 4]], "SWPC's differential fluxes: 0 stays, null is missing, and X-rays of 0 are none");
   const epic = `function read(epi) { const sv = {}, columnSpec = () => null, GE_EPIC_KEV = null;\n${span(live, "    if (epi.n) {", "    // the rows' names under Plot selection say")}\n return sv.epiE; }`;
   const { read } = cut([...store(), line(live, "const pos ="), line(live, "const seen = (x)"), epic], ["read"], { T0 }), cols = (v) => Object.assign([], { 12: v });
   const E = read({ n: 4, t: [0, 96, 192, 288], cols: cols([0, 8, NaN, -1]) });
   same([Array.from(E.t), words(E.v)], [[0, 96], [0, 8]], "EPIC's electrons");
   ok(read({ n: 2, t: [0, 96], cols: cols([0, 0]) }) === undefined, "and none where there is nothing but zeros, as before");
+});
+
+// ───────────────────────── a value that is no number ─────────────────────────
+group("a text that is not a number from end to end is missing, not the number it begins with", async () => {
+  const cells = ["0bad", "1junk", "", " ", "nan", "****", "1.5D+03", "0x10", "-1e31", "0", " 2.5 ", "-1.5e+00", "+3", ".5", "7."], want = [...Array(9).fill("nan"), 0, 2.5, -1.5, 3, 0.5, 7], row = `2015-12-08T09:00:00Z,${cells.join()}\r\n`;
+  const { parseCSV } = cut([...reader(), line(live, "const sec ="), fn(live, "hapiTime"), line(live, "const NOTHING ="), fn(live, "parseCSV")], ["parseCSV"], { T0 });
+  same(parseCSV("X", row, T0, T0 + 1).cols.map(c => words(c)[0]), want, "HAPI");
+  const { latis } = cut([...reader(), line(live, "const sec ="), line(live, "const iso ="), line(live, "const LATIS ="), fn(live, "latis")], ["latis"], { T0, CSV: 0, records: async () => ({ u8: `time\n${row}` }), textOf: (x) => x, withShort: (x) => x });
+  same(words((await latis("X", T0, T0 + 1))[0].slice(1)), want, "LaTiS");
+});
+group("SWPC's JSON: null, a blank, false and a list are missing, not 0", async () => {
+  const web = (list) => ({ T0, bytes: 0, cuts: new Map(), emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(list) });
+  const swpc = () => [...reader(), line(live, "const sec ="), line(live, "const SWPC_J ="), line(live, "const swpcLast ="), fn(live, "swpcFile")], at = (i) => new Date(T0 + i * 60e3).toISOString().slice(0, 19);
+  const flux = [" ", false, [], true, [3], "0bad", "", null, 0, "0", 2, "2.5"], { swpcGoes } = cut([...swpc(), fn(live, "swpcGoes")], ["swpcGoes"], web(flux.map((f, i) => ({ time_tag: `${at(i)}Z`, flux: f, energy: "80 keV", satellite: 19 }))));
+  same((await swpcGoes("primary", "differential-electrons", T0, T0 + 36e5)).map(r => [r.t / 60, r.f]), [[8, 0], [9, 0], [10, 2], [11, 2.5]], "GOES's fluxes");
+  // the propagated solar wind: time, speed, density, temperature, B (3), |B|, V (3), the time at Earth. Its moment is within the week
+  const wind = [["time_tag"], [at(0), "400", "0", "1e5", "1", "0", "-3", "3", "-400", "0", "5", ""], [at(1), "400", null, "1e5", null, "2", "-3", "3", null, "", "5", ""]], none = { t: [], cols: [], n: 0 };
+  const { solar1Window } = cut([...swpc(), ...store().filter(p => !p.includes("const sec =")), fn(live, "l1Sets"), line(live, "const vRows ="), fn(live, "solar1Window")], ["solar1Window"],
+    { ...web(wind), window_: [T0, T0 + 36e5], Date: class extends Date { static now() { return T0 + 3 * 864e5; } }, KELVIN_EV: 1 / 11604.5, track: (_, p) => p, ncei: async () => none, shortNote: () => "" });
+  const { sv } = await solar1Window();
+  same([words(sv.dis.n), words(sv.dis.v), words(sv.fgm.b).slice(0, 3), sv.fgm.t.length], [[0, "nan"], [-400, 0, 5, "nan", "nan", 5], [1, 0, -3], 1], "the propagated solar wind");
 });
 
 // ───────────────────────── a column that is not there ─────────────────────────

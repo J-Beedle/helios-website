@@ -91,6 +91,10 @@
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   const isoMs = (ms) => new Date(ms).toISOString();           // with its milliseconds
   const sec = (ms) => (ms - T0) / 1000;
+  /** A value as an archive sends it: a number, or a text that is a number from end to end. Anything else ("1junk", a blank, null, false, a list) is
+   *  missing, NaN: parseFloat makes 1 of the first, and + makes 0 of the others. */
+  const NUMERAL = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*$/;
+  const num = (x) => (typeof x === "number" ? x : typeof x === "string" && NUMERAL.test(x) ? +x : NaN);
   let bytes = 0;
 
   // ───────────────────────── what is loading, for the page ─────────────────────────
@@ -688,7 +692,7 @@
     const nc = rows.length ? rows[0].length - 1 : 0, cols = [];
     for (let c = 0; c < nc; c++) {
       const v = new Float64Array(rows.length);
-      for (let i = 0; i < rows.length; i++) { const x = parseFloat(rows[i][c + 1]); v[i] = Math.abs(x) >= 1e30 || !isFinite(x) ? NaN : x; }
+      for (let i = 0; i < rows.length; i++) { const x = num(rows[i][c + 1]); v[i] = Math.abs(x) >= 1e30 || !isFinite(x) ? NaN : x; }
       cols.push(v);
     }
     return { t: Float64Array.from(t), cols, n: rows.length };
@@ -1802,7 +1806,7 @@
     }
     if (!Bv.length && !P.length && b > Date.now() - 7 * 864e5) {
       // columns: time, speed, density, temperature, bx, by, bz, bt, vx, vy, vz (GSM), propagated time
-      const v = (x, lo, hi) => { const y = +x; return isFinite(y) && y > -9990 && y >= lo && y <= hi ? y : NaN; };
+      const v = (x, lo, hi) => { const y = num(x); return isFinite(y) && y > -9990 && y >= lo && y <= hi ? y : NaN; };
       const time = (r) => (Array.isArray(r) && typeof r[0] === "string" && /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(r[0]) ? Date.parse(r[0].replace(" ", "T").replace(/(\.\d+)?Z?$/, "Z")) : NaN);
       const list = await track("SWPC's propagated solar wind", swpcFile("products/geospace/propagated-solar-wind.json", "propagated-solar-wind", "solar1", a, b, (l) => l.slice(1).map(r => [time(r), r]).filter(([t]) => t >= a && t <= b).map(([t, r]) => [sec(t), r]))).catch(() => []);
       for (const [t, r] of list) {
@@ -3025,7 +3029,7 @@
       const text = textOf(u8);
       return withShort(text.split("\n").slice(1).filter(Boolean).map(ln => {
         const f = ln.split(",");
-        return [sec(Date.parse(f[0])), ...f.slice(1).map(x => { const v = parseFloat(x); return isFinite(v) && v > -99999 && Math.abs(v) < 1e30 ? v : NaN; })];
+        return [sec(Date.parse(f[0])), ...f.slice(1).map(x => { const v = num(x); return isFinite(v) && v > -99999 && Math.abs(v) < 1e30 ? v : NaN; })];
       }).filter(r => isFinite(r[0])), short);
     });
   }
@@ -3035,7 +3039,7 @@
     const back = Date.now() - a, len = back <= 6 * 3600e3 ? "6-hour" : back <= 864e5 ? "1-day" : back <= 3 * 864e5 ? "3-day" : "7-day";
     return swpcFile(`json/goes/${feed}/${product}-${len}.json`, `GOES ${feed} ${product}`, win, a, b, (list) => { const out = []; for (const o of list) {
       if (!o || typeof o.time_tag !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?$/.test(o.time_tag)) continue;
-      const ms = Date.parse(o.time_tag.endsWith("Z") ? o.time_tag : o.time_tag + "Z"), f = o.flux == null || o.flux === "" ? NaN : +o.flux, sat = +o.satellite;
+      const ms = Date.parse(o.time_tag.endsWith("Z") ? o.time_tag : o.time_tag + "Z"), f = num(o.flux), sat = +o.satellite;
       if (!(ms >= a && ms <= b) || !((/keV/.test(o.energy) ? f >= 0 : f > 0) && f < 1e12) || typeof o.energy !== "string" || !/^[\d.\- ]+(keV|nm)$/.test(o.energy)) continue;
       out.push({ t: sec(ms), e: o.energy, f, sat: Number.isInteger(sat) && sat > 0 && sat < 40 ? sat : null });
     } return out; });

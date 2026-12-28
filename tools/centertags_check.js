@@ -61,7 +61,7 @@ function page(T0, csv, LIVE = true) {
   c.scratch = { getContext: () => ({ putImageData: (im) => { c.img = im; } }) };
   c.W = { n: 1, drawNow() {}, awaited: () => [], view: { sv: {} }, panel: { warnings: () => [], momentless: () => ({}) } };
   const parts = [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const SILENT ="), span(live, "  const ION32 =", "  const iso ="), line(live, "const iso ="), line(live, "const sec ="),
-    fn(live, "parseCSV"), fn(live, "hapiTime"), span(live, "  const stack = ", "  /** Box-car means"), fn(live, "themis"), span(live, "  const MAVEN_END =", "  /** STEREO-A, as Helios's"), fn(live, "columnSpec"), span(live, "  const GEOTAIL_SCIENCE_END =", "  // ───────────────────────── TRACERS"),
+    line(live, "const NUMERAL ="), line(live, "const num = (x)"), fn(live, "parseCSV"), fn(live, "hapiTime"), span(live, "  const stack = ", "  /** Box-car means"), fn(live, "themis"), span(live, "  const MAVEN_END =", "  /** STEREO-A, as Helios's"), fn(live, "columnSpec"), span(live, "  const GEOTAIL_SCIENCE_END =", "  // ───────────────────────── TRACERS"),
     line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="), line(hso, "const BASE ="),
     span(hso, "  const unpack = ", "  /** The manifest and the context"), ...["lower", "cadence", "edges", "loadMission", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
     // the rows a window can have, and what a window does with those that come later or that its address names
