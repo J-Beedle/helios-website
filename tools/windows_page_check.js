@@ -7,6 +7,7 @@
  *     loader; here is what the reader sees. The energies of THEMIS's electrons are in tools/centertags_check.js.)
  *   - Geotail's rows say whose their values are, under the pointer, in the tools and in a saved file. (tools/records_check.js has which values those are.)
  *   - A subplot on a log axis whose values are all 0 is not drawn beside others, and a saved file has its zeros and says so.
+ *   - One that is 0 in all of the loaded data has no row at all, as before, and its zeros are in the saved file. GOES's channels are named there only.
  *   - Alone in its tab (?solo=…) a window's subplot editor stands beside it, in sight. (The rule that puts the page's own parts away hid it too.)
  *
  *   node tools/windows_page_check.js        (without Chrome it says so and passes; $CHROME names another one)
@@ -137,6 +138,25 @@ CHECKS["a flux of 0 all through the window: not drawn on a log axis, and in the 
     eq([/HET flux\.csv — /.test(z), /Not drawn: none of its own values is above 0, and the axis is logarithmic\./.test(line), hetOf(z)], [drawn !== null, drawn === false, cells], `HET ${values}: ${line}`);
     ok(/ B[^\n]*\.csv — [^\n]*3 rows/.test(z), `the field beside it is saved as before: ${(/README[\s\S]{0,900}/.exec(z) || [z.slice(0, 300)])[0]}`); eq(P.errors, [], "no error in the page"); await P.close();
   }
+};
+CHECKS["a product that is 0 in all of the loaded data: no row in the figure, and in the saved file"] = async (open) => {
+  // the field of STEREO-A with HET (js/hso-live.js orZeros gives it as `zeros`), with and without the field; HET with a record in the range or not; MESSENGER's spectrogram; and GOES, whose channels are named only
+  const F = `fgm: { t: t(), b, cols: { t: 1, b: 4 } }`, HET = (at) => `zeros: { stHet: { sets: { het: { t: t().map(x => x + ${at}), f: Float32Array.of(0, NaN, 0, 0, 0, 0), cols: { t: 1, f: 2 } } }, row: { lines: [0, 1].map(c => ({ ds: "het", name: "f", c, color: "#000", label: "p" + c })) } } }`;
+  const FIPS = `zeros: { hgFips: { sets: { fips: { t: t(), spec: new Uint8Array(6), specLog: new Float32Array(6).fill(-Infinity), etab: Float32Array.of(100, 200), eidx: new Uint8Array(3), store: [0, 8], cols: { t: 1, spec: 2, etab: 2, eidx: 1 } } } } }`;
+  const source = (craft) => `(() => { let V; Object.defineProperty(window, "HSO_SOURCE", { configurable: true, get: () => V, set(v) { V = v; v.mission = async () => {
+    const t = () => Float64Array.from({ length: 3 }, (_, i) => (${Date.parse(AT)} - V.t0) / 1000 + 60 * i), b = new Float32Array(12).fill(5); return Object.assign({ bu: null, label: "" }, ${craft}); }; } }); })();`;
+  const NOT = "Not drawn: none of its own values is above 0, and the ", runs = {}, FRAMES = "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));";
+  for (const [name, key, craft, file, said, cells] of [
+    ["none", "sta", `{ sv: { ${F} } }`, null], ["HET", "sta", `{ sv: { ${F} }, ${HET(0)} }`, "HET flux", `${NOT}axis is logarithmic.`, "0,nan 0,0 0,0"], ["HET, not in the range", "sta", `{ sv: { ${F} }, ${HET(1e6)} }`, null],
+    ["HET alone", "sta", `{ sv: {}, ${HET(0)} }`, "HET flux", `${NOT}axis is logarithmic.`, "0,nan 0,0 0,0"], ["FIPS", "messenger", `{ sv: { ${F} }, ${FIPS} }`, "FIPS H⁺", `${NOT}color scale is logarithmic.`, "0,0 0,0 0,0"],
+    ["GOES", "g16", `{ sv: { ${F} }, relabel: { gE: { label: "Electrons >E, primary feed", lines: [], leftOut: [">2 MeV"] } } }`, null, "Electrons >E, primary feed: not saved. Channels without a value above 0 in the loaded data are left out: >2 MeV. It is not known whether the satellite has them."]]) {
+    const P = await open(`app.html?t=${AT}&solo=${key}`, { answer: none, hook: source(craft), w: 1440, h: 900 }); await P.until(`const b = document.querySelector(".fw .panel-loading"); return b && b.hidden`); await P.js(FRAMES);
+    const picture = await P.js(`return document.querySelector(".fw-plot").toDataURL()`); await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "";
+    runs[name] = picture; const csv = file && z.split("PK\u0003\u0004").find(x => x.includes(`${file}.csvtime_utc`)) || "", rows = csv.split("\n").filter(l => /^\d{4}-/.test(l)).map(l => l.split(",").slice(1).map(x => /^[\d.nan]+/.exec(x)[0]).join()).join(" ");
+    eq([z.includes(".csv — HET flux") || z.includes(".csv — FIPS H⁺"), said ? z.includes(said) : !/Not drawn|left out/.test(z), rows], [!!file, true, cells || ""], `${name}: ${(/README[\s\S]{0,1500}/.exec(z) || [z.slice(0, 300)])[0]}`);
+    if (name === "HET alone") ok(!/Not saved, with no data[^\n]*HET/.test(z), "a product that is saved is not among those without data"); eq(P.errors, [], `${name}: no error in the page`); await P.close();
+  }
+  ok(runs.none.length > 5000 && runs.HET === runs.none, "the figure is the same with HET's zeros as without");
 };
 CHECKS["Geotail's rows and where they are from"] = async (open) => {
   // made-up records in the files' units: two hours in the magnetosphere, where the definitive file has no velocity, and two in the wind, slow in the second hour

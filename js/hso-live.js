@@ -1994,6 +1994,9 @@
   /** A flux, or the density of one species: 0 is a measurement, nothing was counted. It has no place on a log axis; the CSV
    *  has it. (A plasma's density, temperature or speed of 0 is no moment: pos.) */
   const seen = (x) => isFinite(x) && x >= 0;
+  /** A particle product's record set (`make`) goes to the figure's data, sv, where one of its values v is above 0. Where all of them are 0 the figure
+   *  has no row for it, and it goes to the window's `zeros`, for the CSV alone: { the subplot's key: { sets, row: what the row takes from this window } }. */
+  const orZeros = (sv, zeros, key, ds, v, make, row) => { if (v.some(pos)) sv[ds] = make(); else if (v.some(seen)) zeros[key] = { sets: { [ds]: make() }, row }; };
   /** MAVEN at Mars, as Helios's fetchMAVEN: MAG at 1 s in MSO, SWIA's onboard moments (screened by the team's quality and
    *  decommutation flags, re-stamped at the middle of their 4-s accumulation), SWEA's electron energy spectrum, LPW's
    *  electron density and SPICE's altitude above the areoid, and the rest of the in-situ key parameters (Helios's opt-in
@@ -2140,24 +2143,22 @@
     // HET: 3 electron and 11 proton channels, labeled by the bins HAPI serves; zero and fill dropped (Helios)
     const binsOf = (name) => { const p = hetInfo && (hetInfo.parameters || []).find(x => x.name === name); return (p && p.bins && p.bins[0].centers) || []; };
     if (het.n && !hetInfo) lost("STA_L1_HET", a, b, new Error("its energies did not come"));
-    const eE = binsOf("Electron_Flux"), pE = binsOf("Proton_Flux"), hetLines = [];
+    const eE = binsOf("Electron_Flux"), pE = binsOf("Proton_Flux"), hetLines = [], zeros = {};
     if (het.n && eE.length + pE.length) {
       const k = eE.length + pE.length, f = new Float32Array(het.n * k);
       for (let i = 0; i < het.n; i++) for (let j = 0; j < k; j++) { const x = het.cols[j] ? het.cols[j][i] : NaN; f[i * k + j] = seen(x) ? x : NaN; }
-      if (f.some(x => x > 0)) {
-        sv.het = set({ t: [f64(het.t), 1], f: [f, k] }); sv.het.moved = het.moved;
-        const PCOL = ["#001af2", "#d90d0d", "#008000", "#ff9900", "#7f33b3", "#008c8c"];           // Helios's fluxPalette, in order
-        eE.forEach((e, j) => hetLines.push(Sc_("het", "f", j, PCOL[hetLines.length % 6], `e^{−} ${(+e).toFixed(1)} MeV`)));
-        pE.forEach((e, j) => hetLines.push(Sc_("het", "f", eE.length + j, PCOL[hetLines.length % 6], `p^{+} ${(+e).toFixed(0)} MeV`)));
-      }
+      orZeros(sv, zeros, "stHet", "het", f, () => Object.assign(set({ t: [f64(het.t), 1], f: [f, k] }), { moved: het.moved }), { lines: hetLines });
+      const PCOL = ["#001af2", "#d90d0d", "#008000", "#ff9900", "#7f33b3", "#008c8c"];             // Helios's fluxPalette, in order
+      eE.forEach((e, j) => hetLines.push(Sc_("het", "f", j, PCOL[hetLines.length % 6], `e^{−} ${(+e).toFixed(1)} MeV`)));
+      pE.forEach((e, j) => hetLines.push(Sc_("het", "f", eE.length + j, PCOL[hetLines.length % 6], `p^{+} ${(+e).toFixed(0)} MeV`)));
     }
     if (hfr.set) sv.hfr = hfr.set;
     if (lfr.set) sv.lfr = lfr.set;
-    const relabel = hetLines.length ? { stHet: { lines: hetLines } } : {};
+    const relabel = sv.het ? { stHet: { lines: hetLines } } : {};
     // where CDAWeb's files stop: the merged file lags months behind the radio spectra
     const mergedStop = !sv.fgm && !sv.dis ? stopDay(await hapiInfo("STA_L2_MAGPLASMA_1M", "BTOTAL", true).catch(() => null)) : null;
     const hetStop = stopDay(hetInfo), hfrStop = stopDay(hfr.info);
-    const empty = !Object.keys(sv).length;
+    const empty = !Object.keys(sv).length && !Object.keys(zeros).length;
     const ago = (d) => d && Date.parse(d + "T23:59:59Z") < a;
     let banner = null;
     const stops = [mergedStop && `${mergedStop} (field and plasma)`, hfrStop && `${hfrStop} (S/WAVES radio)`, hetStop && `${hetStop} (HET particles)`].filter(Boolean).join(", ");
@@ -2169,7 +2170,7 @@
       sv.stx ? "Plasma β, the pressures (total and magnetic converted from pPa to nPa) and the distance from the Sun from the same file." : "",
       sv.het ? "HET electron and proton fluxes, 1 minute, labeled by their channels' energies." : hetStop && ago(hetStop) ? `HET particles: CDAWeb's file runs to ${hetStop} so far.` : "",
       sv.hfr || sv.lfr ? "S/WAVES HFR and LFR radio spectra in solar flux units (after 1% background subtraction), drawn against frequency in kHz. Type II and III bursts appear here." : ""].filter(Boolean).join(" ");
-    return { sv, bu: null, kind: "sta", label, relabel, empty, banner, notes };
+    return { sv, zeros, bu: null, kind: "sta", label, relabel, empty, banner, notes };
   }
 
   // ───────────────────────── the Van Allen Probes (Helios's fetchRBSP) ─────────────────────────
@@ -2442,7 +2443,7 @@
       // SW_Vc[3], SW_T, SW_P_Den; a record is up to 110 s long and stamped at its start, so the one under way as the window opens too
       a < GE_DEFINITIVE_END ? track("Geotail CPI plasma (definitive)", hapi("GE_H0_CPI", ["SW_Vc", "SW_T", "SW_P_Den"], a - 55e3, b, true)).catch((e) => { lostDef = true; own.push(...(e.cuts || [])); return nil; }) : nil,
     ]);
-    const sv = {}, relabel = {}, pos = (x) => isFinite(x) && x > 0;
+    const sv = {}, zeros = {}, relabel = {}, pos = (x) => isFinite(x) && x > 0;
     if (mg.n) {                                               // 0.1-nT counts: the INT2 fill screened before the scaling
       const b4 = new Float32Array(mg.n * 4);
       for (let i = 0; i < mg.n; i++) {
@@ -2532,7 +2533,7 @@
       if (sp) sv.epi = Object.assign(sp, { mid: 96, energies: "The energies of EPIC's ion channels come from one table for all records. They are not checked for each record." });   // (energies: said under Plot selection and in a saved file)
       const t = [], v = [];
       for (let i = 0; i < epi.n; i++) { const x = epi.cols[12] ? epi.cols[12][i] : NaN; if (seen(x)) { t.push(epi.t[i]); v.push(x); } }
-      if (v.some(pos)) sv.epiE = set({ t: [f64(t), 1], v: [f32(v), 1] });
+      orZeros(sv, zeros, "geEpiE", "epiE", v, () => set({ t: [f64(t), 1], v: [f32(v), 1] }));
     }
     // the rows' names under Plot selection say which of CPI's analyzers and files a curve is from (`own`: the name is this window's), the source of most
     // of its records first. A saved file says it for the records it holds.
@@ -2543,7 +2544,7 @@
     if (sv.cpiV) relabel.vi = named("Ion velocity  V  (≈GSE, ", vFrom);
     if (sv.cpiT) relabel.geT = named("Tᵢ, scalar  (", tFrom);
     if (speeds.length) relabel.geSpeed = named("Flow speed  |V|  (", speeds);
-    const empty = !Object.keys(sv).length;
+    const empty = !Object.keys(sv).length && !Object.keys(zeros).length;
     const cpiDead = cpi.n && !cpi.short && !hpN.length && !swN.length && !V.length && !hpVn && !N.length;
     const some = nFrom.includes(GE_DEF) || vFrom.includes(GE_DEF);
     const none = inView(ions.covered).length ? "no velocity" : "nothing";
@@ -2571,7 +2572,7 @@
       sv.lepE || sv.lepI ? "Plot selection adds LEP's electron and ion count spectra, summed over four look directions, each record on its own energy table." : "",
       sv.epi ? "Plot selection adds EPIC/ICS ions (67 keV–1.1 MeV) and the electrons above 38 keV." : "",
       "Geotail's science ends on 2022-06-27."].filter(Boolean).join(" ");
-    return { sv, bu: null, kind: "geotail", label, relabel, empty, banner, again: lostDef || lostKey, notes };
+    return { sv, zeros, bu: null, kind: "geotail", label, relabel, empty, banner, again: lostDef || lostKey, notes };
   }
 
   // ───────────────────────── TRACERS (Helios's fetchTRACERS) ─────────────────────────
@@ -2976,7 +2977,7 @@
       track("MESSENGER FIPS proton moments", amda("mess-fips-ntp", "", a, b)).catch(() => nil),
       track("MESSENGER FIPS H⁺ spectra", amda("mess-fips-espec", "mes_fips_spec_h", a, b)).catch(() => nil),
     ]);
-    const sv = {};
+    const sv = {}, zeros = {};
     if (mag.n) {
       const b4 = new Float32Array(mag.n * 4);
       for (let i = 0; i < mag.n; i++) {
@@ -2999,14 +3000,14 @@
     if (spec.n) {
       const nc = FIPS_EQ.length, flux = new Float32Array(spec.n * nc);
       for (let i = 0; i < spec.n; i++) for (let j = 0; j < nc; j++) { const col = spec.cols[nc - 1 - j], v = col ? col[i] : NaN; flux[i * nc + j] = isFinite(v) ? v : NaN; }
-      if (flux.some(v => v > 0)) sv.fips = set({ t: [f64(spec.t), 1], spec: [spec8(flux, spec.n, nc, "nflux", true), nc], etab: [Float32Array.from(FIPS_EQ.slice().reverse()), nc], eidx: [new Uint8Array(spec.n), 1] });
+      orZeros(sv, zeros, "hgFips", "fips", flux, () => set({ t: [f64(spec.t), 1], spec: [spec8(flux, spec.n, nc, "nflux", true), nc], etab: [Float32Array.from(FIPS_EQ.slice().reverse()), nc], eidx: [new Uint8Array(spec.n), 1] }));
     }
     {
       const t = [], km = [];
       for (let i = 0; i < pos.n; i++) { const p = [0, 1, 2].map(c => pos.cols[c][i]); if (p.every(isFinite)) { t.push(pos.t[i]); km.push((Math.hypot(...p) - 1) * MES_RM_KM); } }
       if (t.length) sv.alt = set({ t: [f64(t), 1], km: [f32(km), 1] });
     }
-    const empty = !Object.keys(sv).length;
+    const empty = !Object.keys(sv).length && !Object.keys(zeros).length;
     const banner = empty ? "No MESSENGER data for this window on AMDA (MAG, FIPS and the trajectory)." : !mag.n && !mag.short ? "No MAG data in this window: the PDS record has gaps where MAG was off." : null;
     const notes = ["MESSENGER in orbit about Mercury, at the spacecraft's own time, from the NASA PDS (MAG doi:10.17189/1522383; FIPS derived products doi:10.17189/1523000) through CDPP/AMDA.",
       sv.fgm ? "Magnetic field in MSO coordinates, the MAG team's 1-s average (MAG RDR). MSO: +X toward the Sun, +Z north of Mercury's orbit. MSM is MSO moved 479 km north." : "",
@@ -3014,7 +3015,7 @@
       sv.fipsm ? `FIPS proton density, temperature and pressure: the team's NTP moments, quality 0 only${bad ? ` (${bad} of ${ntp.n} dropped in this window)` : ""}. Each is drawn at the middle of its 60-s accumulation. They hold only where the plasma is slow and nearly isotropic: inside the magnetosphere and near the subsolar magnetosheath. FIPS sees about 1.15π sr.` : "",
       sv.alt ? "Altitude: the distance from Mercury's center less 2,440 km, from the PDS trajectory." : "",
       "The flybys' 20-Hz field and FIPS's heavy ions are in the Helios app."].filter(Boolean).join(" ");
-    return { sv, bu: null, kind: "messenger", label, empty, banner, notes };
+    return { sv, zeros, bu: null, kind: "messenger", label, empty, banner, notes };
   }
   // ── Parker Solar Probe on the Sun rung. Helios asks JPL Horizons for one state vector and draws the osculating orbit
   //    through it (ParkerClient); Horizons sends no CORS header, so a page reads CDAWeb's hourly heliocentric position
@@ -3150,7 +3151,10 @@
       part.forEach((r, i) => keep.forEach((c, k) => { f[i * keep.length + k] = seen(r[c]) ? r[c] : NaN; }));
       return { set: set({ t: [Float32Array.from(part, r => r[0]), 1], f: [f, keep.length] }), keep };
     };
-    const P = many([1, 2, 3, 4, 5, 10, 6, 11]), E = many([7, 8, 9]);
+    // A channel that is 0 all through the window is not in the figure, and not in the CSV either, where the other missions' are (orZeros): it is not
+    // known whether LASP sends 0 or fill for a channel that a satellite lacks. The CSV's README names the channels left out.
+    const allZero = (cols, names) => cols.filter(c => part.some(r => r[c] === 0) && !part.some(r => r[c] > 0)).map(c => `${names[c]} MeV`);
+    const PC = [1, 2, 3, 4, 5, 10, 6, 11], EC = [7, 8, 9], P = many(PC), E = many(EC);
     const PL = { 1: ">1", 2: ">5", 3: ">10", 4: ">30", 5: ">50", 10: ">60", 6: ">100", 11: ">500" }, EL = { 7: ">0.8", 8: ">2", 9: ">4" };
     if (P) sv.gpro = P.set;
     if (E) sv.gele = E.set;
@@ -3183,8 +3187,8 @@
     const band = (e) => e.replace(/^(\d+)-(\d+) keV$/, (_, p, q) => (+p >= 1000 ? `${+(p / 1000).toPrecision(3)}–${+(q / 1000).toPrecision(3)} MeV` : `${p}–${q} keV`));
     const PCOL = ["#001af2", "#d90d0d", "#008000", "#ff9900", "#7f33b3", "#008c8c"], ECOL = PCOL;   // Helios's fluxPalette, in order of appearance
     const relabel = {
-      gP: { lines: (P ? P.keep : []).map((c, k) => ({ ds: "gpro", name: "f", c: k, color: PCOL[k % 6], label: `${PL[c]} MeV` })), title: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed` },
-      gE: { lines: (E ? E.keep : []).map((c, k) => ({ ds: "gele", name: "f", c: k, color: ECOL[k % 6], label: `${EL[c]} MeV` })), title: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed` },
+      gP: { lines: (P ? P.keep : []).map((c, k) => ({ ds: "gpro", name: "f", c: k, color: PCOL[k % 6], label: `${PL[c]} MeV` })), title: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, leftOut: allZero(PC, PL) },
+      gE: { lines: (E ? E.keep : []).map((c, k) => ({ ds: "gele", name: "f", c: k, color: ECOL[k % 6], label: `${EL[c]} MeV` })), title: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, leftOut: allZero(EC, EL) },
     };
     if (DP) relabel.gDP = { lines: DP.bands.map((e, k) => ({ ds: "gdpro", name: "f", c: k, color: PCOL[k % 6], label: band(e) })), title: `Protons (diff.), ${DP.sat || `${pf} feed`}`, label: `Protons (diff.), ${DP.sat || `${pf} feed`}` };
     if (DE) relabel.gDE = { lines: DE.bands.map((e, k) => ({ ds: "gdele", name: "f", c: k, color: ECOL[k % 6], label: band(e) })), title: `Electrons (diff.), ${DE.sat || `${pf} feed`}`, label: `Electrons (diff.), ${DE.sat || `${pf} feed`}` };

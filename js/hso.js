@@ -347,6 +347,7 @@
       const C = Object.assign({ segs: {}, erange: {} }, await SRC.mission(key));
       const settle = (ds) => { cadence(C.sv[ds]); C.segs[ds] = []; if (C.sv[ds].etab) C.erange[ds] = edges([C.sv[ds]]); };
       for (const ds of Object.keys(C.sv)) settle(ds);
+      for (const z of Object.values(C.zeros || {})) for (const S of Object.values(z.sets)) cadence(S);
       // record sets from a slow archive (C.due names them until then) join the craft when they land; its open windows take their rows back
       const take = (sets) => {
         for (const ds of Object.keys(sets || {})) { C.sv[ds] = sets[ds]; settle(ds); }
@@ -1962,12 +1963,23 @@
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }, a spectrogram
      *  drawn only from a record whose own time lies outside the span as { title, held: true }; `held` beside its records
      *  says that such a one is drawn too. Last the rows that are not drawn, as no value of theirs is above 0 on a log axis:
-     *  { …, unseen: true }. */
-    function table() {
+     *  { …, unseen: true }. So are the products that are 0 in all of the loaded data (hso-live.js orZeros), which have no row in the figure: those
+     *  of the figure's rows, and of `dropped`, the rows it has lost for want of data. */
+    function table(dropped) {
       if (!L) return null;
       // of the records in the span: the sets that were moved from the archive's tag to their middle (id → seconds), and what is to be said of a source
       const a = L.a, b = L.b, R = L.R, out = [], moved = new Map(), says = new Set();
-      for (const Rw of L.rows.concat(L.unseen || [])) {
+      const zeros = Object.entries(((D0.craft && D0.craft[D0.n]) || {}).zeros || {}).filter(([k]) => (cfg.stack && cfg.stack.includes(k)) || (dropped && dropped.has(k))).map(([key, z]) => {
+        const row = Object.assign({ key }, kindOf(cfg.mission, key), z.row, { unseen: true }), E = (cfg.edits || {})[key] || {}, Dz = { sv: z.sets, segs: {} };
+        if (row.spec) return { row, specD: Dz };
+        if (E.logY != null) row.log = E.logY;
+        row.lines = row.lines.filter((_, i) => !(E.hide || []).includes(`${key}#${i}`));
+        return { row, accs: row.lines.map(line => accessor(line, R, key)), rrs: row.lines.map(line => runs(Dz, line.ds, a, b, false)) };
+      }).filter(({ row, specD, accs, rrs }) => {             // (with something in the span)
+        const inSpan = (S, f) => S.t.some((t, i) => t >= a && t <= b && (!f || isFinite(f(i))));
+        return specD ? inSpan(specD.sv[row.spec]) : accs.some((acc, k) => rrs[k].some(([S]) => acc(S) && inSpan(S, acc(S))));
+      });
+      for (const Rw of L.rows.filter(({ row }) => !zeros.some(z => z.row.key === row.key)).concat(L.unseen || [], zeros)) {
         const r = Rw.row, label = R && r.comp != null ? r.label.replace(/\{[xyz]\}/, `{${LMN[r.comp]}}`) : r.label;
         const title = plainText(label), unit = plainText(String(r.unit || "").replace(/^\((.*)\)$/, "$1"));
         if (r.spec) {
@@ -1994,7 +2006,7 @@
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -2019,7 +2031,7 @@
           }
           return { from: from.length ? from : null, src: [...src], name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
         });
-        out.push({ title, unit, lines, unseen: !!r.unseen, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
+        out.push({ title, unit, lines, unseen: !!r.unseen, linear: !r.log, leftOut: r.leftOut, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       const fpi = cfg.mission === "mms" && L.rows.some(({ row: r }) => /^(des|dis)$/.test(r.spec || "") || (r.lines || []).some(l => /^(des|dis)$/.test(l.ds || "")));
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says], fpi };
@@ -3744,7 +3756,7 @@
     //    folder in Downloads; a browser cannot, so the same folder comes as a zip, named as Helios names the folder. ──
     function dataFiles() {
       W.drawNow();
-      const T = W.panel.table();
+      const T = W.panel.table(W.dropped);
       if (!T) return null;
       const name = CRAFT[W.n].name, mms = C.mission === "mms";
       const fixes = [];
@@ -3789,6 +3801,9 @@
           : `PEACE: ESA's warning for these data, ${isoMs(w.from)} – ${isoMs(w.to)} UTC: ${w.text}${/[.!?]$/.test(w.text) ? "" : "."} Source: ${w.file}, sent with the data by ESA's Cluster Science Archive.\n`;
       readme += "\n";
       const files = [], left = [], held = [];
+      const unseen = (row) => (row.unseen ? ` Not drawn: none of its own values is above 0${row.spec ? ", and the color scale is logarithmic" : row.linear ? "" : ", and the axis is logarithmic"}.` : "");
+      // GOES's channels that are 0 all through the window (hso-live.js allZero)
+      const without = (names) => (names && names.length ? ` Channels without a value above 0 in the loaded data are left out: ${names.join(", ")}. It is not known whether the satellite has them.` : "");
       const safe = (x) => x.replace(/[\/:\\?%*|"<>\n]/g, "-").split(/\s+/).filter(Boolean).join(" ");
       T.rows.forEach((row, k) => {
         const base = `${pad2(k + 1)} ${safe(row.title)}`;
@@ -3809,7 +3824,7 @@
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
                 : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
-              + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
+              + unseen(row) + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
               + (again && !j ? ` ${again === 1 ? "1 record has" : `${again} records have`} the time of another one, as the archive sent them.` : "") + "\n";
           });
           return;
@@ -3829,9 +3844,10 @@
           for (let i = 0; i < t.length; i++) { let line = isoMs(t[i]); for (const l of g) line += "," + g7(l.v[i]) + (l.from ? "," + l.from[i] : ""); out.push(line); }
           files.push({ name: fname, text: out.join("\n") + "\n" });
           const src = [...new Set(g.flatMap(l => l.src))];
-          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${row.unseen ? " Not drawn: none of its own values is above 0, and the axis is logarithmic." : ""}\n`;
+          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${unseen(row)}${without(row.leftOut)}\n`;
         });
       });
+      for (const q of new Set([...W.dropped || [], ...C.stack || []])) { const r = W.view.relabel && W.view.relabel[q]; if (r && r.leftOut && r.leftOut.length && !r.lines.length) readme += `${plainText(r.label)}: not saved.${without(r.leftOut)}\n`; }
       for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x)) left.push(x); }
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
       if (held.length) readme += `\nNot saved, as the times of the samples lie outside the range: ${held.join(", ")}.\n`;

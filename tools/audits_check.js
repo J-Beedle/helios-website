@@ -43,6 +43,7 @@ const T0 = Date.UTC(2015, 11, 8, 9), NAN = [NaN, NaN, NaN];
 const nan3 = (a, i) => [0, 1, 2].every(c => Number.isNaN(a[i * 3 + c]));
 const store = () => [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const iso ="), line(live, "const sec ="), span(live, "  const stack = (cols, j, k)", "  /** Box-car means over `avg` seconds")];
 
+const zeroes = () => [line(live, "const pos ="), line(live, "const seen = (x)"), line(live, "const orZeros =")];
 const reader = () => [line(live, "const NUMERAL ="), line(live, "const num = (x)")];
 
 const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
@@ -100,11 +101,20 @@ group("DSP: a power of 0 is 0 in the CSV and white in the figure", async () => {
   ok(S.spec[2] === 0, "drawn white");
 });
 group("STEREO HET: a flux of 0 is 0 in the CSV and has no place on the log axis", () => {
-  const code = `function read(het, eE, pE) { const sv = {}, hetLines = [];\n${span(live, "      const k = eE.length + pE.length", "        const PCOL =")} }\n return sv.het; }`;
-  const { read } = cut([...store(), line(live, "const pos ="), line(live, "const seen = (x)"), code], ["read"], { T0 });
+  const code = `function read(het, eE, pE) { const sv = {}, zeros = {}, hetLines = [];\n${span(live, "      const k = eE.length + pE.length", "      const PCOL =")}\n return { sv, zeros }; }`;
+  const { read: both } = cut([...store(), ...zeroes(), code], ["read"], { T0 }), read = (...x) => both(...x).sv.het;
   same(Array.from(read({ n: 2, t: [0, 60], cols: [[1.5, 0], [NaN, 3], [-1, 0]] }, [1, 2], [3]).f, x => (Number.isNaN(x) ? "nan" : x)), [1.5, "nan", "nan", 0, 3, 0], "zeros kept, fill and a flux below 0 missing");
   ok(read({ n: 1, t: [0], cols: [[0], [0]] }, [1], [2]) === undefined, "a window of zeros alone has no row, as before");
+  const Z = both({ n: 2, t: [0, 60], moved: ["STA_L1_HET", 30], cols: [[0, 0], [NaN, 0]] }, [1], [2]).zeros.stHet;
+  same([Array.from(Z.sets.het.f, x => (Number.isNaN(x) ? "nan" : x)), Z.sets.het.moved], [[0, "nan", 0, 0], ["STA_L1_HET", 30]], "…and its zeros are kept for the CSV");
+  same(Object.keys(both({ n: 1, t: [0], cols: [[NaN], [-1]] }, [1], [2]).zeros), [], "fill alone is nothing");
   ok(/log \? f\(i\) > 0 : isFinite\(f\(i\)\)/.test(hso), "and a trimmed range of zeros alone neither");
+});
+group("MESSENGER FIPS: a spectrogram without a count has no row, and is kept for the CSV", () => {
+  const code = `function read(spec) { const sv = {}, zeros = {};\n${span(live, "    if (spec.n) {\n      const nc = FIPS_EQ.length", "    {\n      const t = [], km = [];")}\n return { sv, zeros }; }`;
+  const { read } = cut([...store(), ...zeroes(), code], ["read"], { T0, FIPS_EQ: [300, 200, 100] }), of = (...cols) => read({ n: 2, t: [0, 10], cols });
+  const Z = of([0, 0], [0, NaN], [0, 0]); same([Object.keys(Z.sv), csv(Z.zeros.hgFips.sets.fips).groups.map(g => [g.energies, g.rows])], [[], [[[100, 200, 300], [["0", "0", "0"], ["0", "nan", "0"]]]]], "zeros alone, and one missing");
+  same([of([0, 0], [0, 3], [0, 0]), of([NaN, NaN], [NaN, NaN], [NaN, NaN])].map(r => [Object.keys(r.sv), Object.keys(r.zeros)]), [[["fips"], []], [[], []]], "one count: drawn, as before; fill alone: nothing");
 });
 const words = (a) => Array.from(a, x => (Number.isNaN(x) ? "nan" : +x.toPrecision(6)));
 group("MAVEN's key parameters: a species or a flux of 0 is 0, a temperature of 0 is none", async () => {
@@ -122,16 +132,18 @@ group("GOES and Geotail: a particle flux of 0 is 0", async () => {
   const latis = async (id) => (/part/.test(id) ? [[0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0], [300, NaN, 6, 0, 0, 0, 0, 2, 0, 0, 0, 0], [600, 3, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0]] : []);
   const code = [...store(), line(live, "const pos ="), line(live, "const seen = (x)"), fn(live, "swpcBands"), fn(live, "goesWindow")];
   const { goesWindow } = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, tasks: new Map(), latis, swpcGoes: async () => [] });
-  const { sv } = await goesWindow("g16");
+  const { sv, relabel } = await goesWindow("g16");
+  same([relabel.gP.leftOut, relabel.gE.leftOut], [[">10 MeV", ">30 MeV", ">50 MeV", ">60 MeV", ">100 MeV", ">500 MeV"], [">2 MeV", ">4 MeV"]], "…and is named, for the README");
   same([words(sv.gpro.f), words(sv.gele.f)], [[0, 5, "nan", 6, 3, 7], [0, 2, 0]], "the integral fluxes (a channel of zeros alone has no line, as before)");
   const feed = [["2026-12-20T00:00:00Z", 0, "80 keV"], ["2026-12-20T00:05:00Z", null, "80 keV"], ["2026-12-20T00:10:00Z", 4, "80 keV"], ["2026-12-20T00:00:00Z", 0, "0.1-0.8nm"]].map(([time_tag, flux, energy]) => ({ time_tag, flux, energy, satellite: 19 }));
   const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([...reader(), line(live, "const sec ="), line(live, "const SWPC_J ="), line(live, "const swpcLast ="), fn(live, "swpcFile"), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, cuts: new Map(), emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
   same((await swpcGoes("primary", "differential-electrons", a, a + 36e5)).map(r => [r.t, r.e, r.f]), [[0, "80 keV", 0], [600, "80 keV", 4]], "SWPC's differential fluxes: 0 stays, null is missing, and X-rays of 0 are none");
-  const epic = `function read(epi) { const sv = {}, columnSpec = () => null, GE_EPIC_KEV = null;\n${span(live, "    if (epi.n) {", "    // the rows' names under Plot selection say")}\n return sv.epiE; }`;
-  const { read } = cut([...store(), line(live, "const pos ="), line(live, "const seen = (x)"), epic], ["read"], { T0 }), cols = (v) => Object.assign([], { 12: v });
+  const epic = `function read(epi) { const sv = {}, zeros = {}, columnSpec = () => null, GE_EPIC_KEV = null;\n${span(live, "    if (epi.n) {", "    // the rows' names under Plot selection say")}\n return { sv, zeros }; }`;
+  const { read: both } = cut([...store(), ...zeroes(), epic], ["read"], { T0 }), read = (x) => both(x).sv.epiE, cols = (v) => Object.assign([], { 12: v });
   const E = read({ n: 4, t: [0, 96, 192, 288], cols: cols([0, 8, NaN, -1]) });
   same([Array.from(E.t), words(E.v)], [[0, 96], [0, 8]], "EPIC's electrons");
   ok(read({ n: 2, t: [0, 96], cols: cols([0, 0]) }) === undefined, "and none where there is nothing but zeros, as before");
+  same([words(both({ n: 2, t: [0, 96], cols: cols([0, 0]) }).zeros.geEpiE.sets.epiE.v), Object.keys(both({ n: 2, t: [0, 96], cols: cols([NaN, -1]) }).zeros)], [[0, 0], []], "…they are kept for the CSV, and fill is not");
 });
 
 // ───────────────────────── a value that is no number ─────────────────────────
