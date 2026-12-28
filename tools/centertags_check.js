@@ -324,17 +324,15 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     }
   }
 
-  // ── 6. the packaged THEMIS-A window (assets/data/hso/tha.bin): the same ──
-  {
-    const P = page(Date.UTC(2015, 9, 16, 11), () => null, false), D = await open(P, "tha");
-    for (const ds of ["dis", "des"]) {
-      const S = D.sv[ds], n = S.t.length;
-      ok(!!S.begin && Math.abs(S.dt - 2.887) < 0.001 && Array.from({ length: n }, (_, i) => S.begin[i] - (S.t[i] - S.dt / 2)).every(e => Math.abs(e) < 0.003), `the packaged ${ds}: each spin from half a spin of ${S.dt.toFixed(3)} s before its tag`);
-      // at five spins whose color differs from the one before: the color changes at the spin's start, not at its tag
-      const at = []; for (let i = 2000; i < n && at.length < 5; i++) if ([0, 1].every(q => { const c = paint(P, D, ds, S.t[i - 1 + q] - 0.2, S.t[i - 1 + q] + 0.2, 1, null)[0]; at.c = at.c || []; at.c[q] = c; return c >= 0; }) && Math.abs(at.c[0] - at.c[1]) > 4) at.push(i);
-      ok(at.length === 5 && at.every(i => { const a = S.t[i] - 2, c = paint(P, D, ds, a, a + 2.2, 2200, null); let x = c.length - 1; while (x > 0 && c[x - 1] === c[c.length - 1]) x--; return Math.abs(a + x / 1000 - (S.t[i] - S.dt / 2)) < 0.004; }), `the packaged ${ds}: the color changes at the start of the spin`);
-      ok(files(P, D, ds, ds === "dis" ? "Ions" : "Electrons", 0, 100)[0].text.includes("marks the middle of a spin of 2.9 s."), `the packaged ${ds}: the README's sentence`);
-    }
+  // ── 6. the packaged THEMIS-A and Cluster 4 windows (assets/data/hso/tha.bin and c4.bin, PEACE's tags as ESA's archive sent them): the same ──
+  for (const [key, ds, title, spin, tol] of [["tha", "dis", "Ions", 2.887, 0.003], ["tha", "des", "Electrons", 2.887, 0.003], ["c4", "esp", "PEACE e^{−}", 4.134, 0.006]]) {   // (PEACE's tags come 4.125 to 4.143 s apart)
+    const P = page(Date.UTC(2015, 9, 16, 11), () => null, false), D = await open(P, key);
+    const S = D.sv[ds], n = S.t.length;
+    ok(!!S.begin && Math.abs(S.dt - spin) < 0.002 && Array.from({ length: n }, (_, i) => S.begin[i] - (S.t[i] - S.dt / 2)).every(e => Math.abs(e) < tol), `the packaged ${ds}: each spin from half a spin of ${S.dt.toFixed(3)} s before its tag`);
+    // at five spins whose color differs from the one before: the color changes at the spin's start, not at its tag
+    const at = []; for (let i = 2000; i < n && at.length < 5; i++) if ([0, 1].every(q => { const c = paint(P, D, ds, S.t[i - 1 + q] - 0.2, S.t[i - 1 + q] + 0.2, 1, null)[0]; at.c = at.c || []; at.c[q] = c; return c >= 0; }) && Math.abs(at.c[0] - at.c[1]) > 4) at.push(i);
+    ok(at.length === 5 && at.every(i => { const a = S.t[i] - 0.7 * spin, c = paint(P, D, ds, a, a + 3.2, 3200, null); let x = c.length - 1; while (x > 0 && c[x - 1] === c[c.length - 1]) x--; return Math.abs(a + x / 1000 - (S.t[i] - S.dt / 2)) < tol + 0.001; }), `the packaged ${ds}: the color changes at the start of the spin`);
+    ok(files(P, D, ds, title, 0, 100)[0].text.includes(`marks the middle of a spin of ${spin.toFixed(1)} s.`), `the packaged ${ds}: the README's sentence`);
   }
 
   // ── 7. samples from beyond the window (full mode is asked for 480 s more at each end, the others for 60 s) only complete its

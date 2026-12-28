@@ -365,6 +365,7 @@
     const C = { sv: unpack(buf, e.survey.arrays), bu: null, segs: {}, erange: {}, kind: key, label: e.label, notes: e.notes };
     D.bytes += buf.byteLength;
     if (key === "tha") C.sv.dis.mid = C.sv.des.mid = 3;        // ESA's tags: the center of a spin, as in the live window (hso-live.js themis)
+    if (key === "c4") C.sv.esp.mid = 4.1;                      // PEACE's too: the package has CSA's time_tags as they are (hso-live.js peaceSpectra)
     for (const ds of Object.keys(C.sv)) { cadence(C.sv[ds]); C.segs[ds] = []; if (C.sv[ds].etab) C.erange[ds] = edges([C.sv[ds]]); }
     D.craft[key] = C;
     return C;
