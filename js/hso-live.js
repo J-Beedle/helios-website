@@ -3637,16 +3637,17 @@
     });
     if (tasks.get(MEC234) !== "ok") trackView(MEC234, Promise.all(rest).then(rs => ({ empty: rs.some(r => rowAt(r.t, HALF, 90) < 0), short: lacks(rs) }))).catch(() => {});
     // One of the four can be silent for over three minutes. Until all have ended: MMS1 with those of the others that have come (null: awaited), and SSCWeb's
-    // positions where MMS1 has not come. SSCWeb is asked once: the answer (early) serves the end of this round too.
+    // positions where MMS1 has not come, or stops within the time bar. SSCWeb is asked once: the answer (early) serves the end of this round too.
     const come = [null, null, null, null], show = (x) => { mecNow = x; if (mecSoon) mecSoon(); };
     let left = 4, late = false, early = null, timer = 0; mecNow = null;
-    const part = () => { if (late && left && come[0] && rowAt(come[0].t, HALF, 90) >= 0) show(come.slice()); };
+    const standIn = () => !!mecNow && !!mecNow[0].computed;   // (SSCWeb's four stand in: they stay until all of MEC's have ended, or the formation would go again)
+    const part = () => { if (late && left && !standIn() && come[0] && rowAt(come[0].t, HALF, 90) >= 0) show(come.slice()); };
     [mec1P, ...rest].forEach((p, i) => p.then((r) => { come[i] = r; }, () => {}).then(() => { left--; part(); }));
     timer = setTimeout(() => {
       late = true; part();
       timer = setTimeout(() => {
         if (!left || (come[0] && holdsBar(come[0].t))) return;
-        early = fromSSC(); early.then((x) => { if (left && !x[0].noMMS && !(mecNow && !mecNow[0].computed)) show(x); });
+        early = fromSSC(); early.then((x) => { if (left && !x[0].noMMS && !(come[0] && holdsBar(come[0].t))) show(x); });
       }, SSC_AFTER - PART_AFTER);
     }, PART_AFTER);
     return (mecP = Promise.all([mec1P, ...rest.map(p => p.catch(() => lost))]).then(async (got) => {
@@ -3656,7 +3657,7 @@
         const unsay = () => { if (failed(MMS_SSC)) { tasks.delete(MMS_SSC); emit(); } };   // (nothing of SSCWeb's is needed)
         cuts.delete("mec"); unsay(); if (early) early.then(unsay); emit(); return got;
       }
-      if (rowAt(got[0].t, HALF, 90) >= 0) { mecHas = got; if (!(mecNow && mecNow[0].computed)) show(got); }
+      if (rowAt(got[0].t, HALF, 90) >= 0) { mecHas = got; if (!standIn()) show(got); }
       const own = await (early || fromSSC());
       // SSCWeb has none either: what there is of MEC. Where MEC did not come, that is no word on whether there was an MMS: its positions are missing.
       if (own[0].noMMS) return mecHas || (failed(MEC1) ? [{ ...own[0], lost: true }, ...own.slice(1)] : own);

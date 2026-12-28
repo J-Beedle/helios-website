@@ -6,7 +6,7 @@
  *   - what comes later is drawn into it with everything that is made from it: the solar wind, Kp and AL, MMS. The time stays, and so does the camera of a
  *     visitor who has zoomed. An answer that breaks off is drawn as far as it goes while the rest is asked for;
  *   - one of MMS's four requests silent: MMS1 is drawn 5 s after they left, without a formation. Where MMS1 is the silent one SSCWeb is asked after 20 s, once,
- *     and its positions stand in until MEC's come. The view and the data list say what is still awaited;
+ *     and its positions stand in until all of MEC's have come. The view and the data list say what is still awaited;
  *   - archives that answer well: the first picture has the wind, MMS and the other craft of the Earth's surroundings, whose requests to CDAWeb are the first to
  *     leave (three a second). Kp, AL and the craft near the Sun join within 3 s more, and nothing moves. The list of sources is shown on a slow page alone;
  *   - a card that is open when the wind comes gets the region that this wind gives. The LEO view and the Aurora card say what the footprints rest on while
@@ -281,6 +281,19 @@ checks["one silent: MMS1, and SSCWeb refuses"] = async (open) => {
   const g = gate(), P = await look(open, { rule: (k) => (k === "MEC1" ? g.p : SSC1.test(k) ? 403 : null), fast: 5 }); await P.ready(); await P.till(26);
   has(await P.words(), SOME, "MMS is still awaited"); same([(await listed(P))[2], COUNT(P, SSC1)], ["error", 1], "SSCWeb's refusal is in the data list"); g.go(); ok(await P.until(WHOLE, 5e3), "MEC comes: MMS is drawn"); await wait(300);
   same([await listed(P), COUNT(P, SSC1)], [["ok", "ok", undefined], 1], "SSCWeb is needed no more, and its line goes"); lacks(await P.words(), /not come|missing/, "nor is anything said"); ok(!P.errors.length, `no script error: ${P.errors[0]}`); await P.close();
+};
+checks["one silent: MMS1, and MMS4 for longer"] = async (open) => {
+  // (the formation is there by then: a part of MEC's would take it away again)
+  const g = gate(), h = gate(), P = await look(open, { rule: (k) => (k === "MEC1" ? g.p : k === "MEC4" ? h.p : null), fast: 5 }), of = async () => [await listed(P), await P.js("return [__O.S.mms.t.length > 300, __O.S.mms.formation.t.length > 20, __O.S.waits.mms, __O.S.waits.better];"), COUNT(P, SSC1)];
+  await P.ready(); await P.till(25); same(await of(), [["loading", "loading", "ok"], [true, true, 0, 1], 1], "SSCWeb's positions are drawn"); g.go(); await P.till(32);
+  same(await of(), [["ok", "loading", "ok"], [true, true, 0, 1], 1], "MMS1 comes: they stay, with the formation"); lacks(await P.words(), /not come|missing/, "and nothing is said to be missing"); h.go(); ok(await P.until(DRAWN, 5e3), "MMS4 comes: MEC's are drawn"); await wait(300);
+  same(await of(), [["ok", "ok", "ok"], [true, true, 0, 0], 1], "whole, and nothing is awaited any more"); ok(!P.errors.length, `no script error: ${P.errors[0]}`); await P.close();
+};
+checks["one silent: MMS4, and MMS1 broke off"] = async (open) => {
+  const P = await look(open, { rule: (k) => (k === "MEC1" ? { cut: "2015-10-16T14:00" } : k === "MEC4" ? "silent" : null), fast: 5 }), n = () => P.js("return [__O.S.mms.t.length, __O.S.mms.formation.t.length];");
+  await P.ready(); await P.till(12); const a = await n(); ok(a[0] > 0 && a[0] < 100 && !a[1], `MMS1 is drawn as far as it goes (${a})`); has(await P.words(), SOME, "the view says that some are awaited");
+  await P.till(26); const b = await n(); ok(b[0] > 300 && b[1] > 20, `after 20 s SSCWeb's positions are, over the whole time bar (${b})`); same([COUNT(P, SSC1), (await listed(P)).slice(1)], [1, ["loading", "ok"]], "asked for once"); lacks(await P.words(), /not come|missing/, "nothing is missing on the view");
+  ok(!P.errors.length, `no script error: ${P.errors[0]}`); await P.close();
 };
 checks["one silent: MMS1 to the end"] = async (open) => {
   // (given up at some 190 s. SSCWeb's positions stay, and it is not asked for them a second time; MEC's have their second round a minute later)
