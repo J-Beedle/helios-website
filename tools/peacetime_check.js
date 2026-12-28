@@ -173,7 +173,20 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     ok(Math.abs(last.to - (39 * 4.5 + 13.5)) <= 0.05, `a set tagged at the start: its last record is carried on as before, three spacings (to ${last.to.toFixed(2)} s, not 189)`);
   }
 
-  // ── 6. ESA's deliveries whole, where they are at hand ──
+  // ── 6. a sample that is drawn though its time lies outside the range: said beside the ones that are saved, and where it is the only one ──
+  {
+    const tag = [0, 3, 6, 96, 99, 102].map(t => t + 100), P = page(T0, delivery(tag.map((t, i) => ({ t: T0 + t * 1000, half: [1.5, 1.5], f: FLUX[i % 3] })))), D = view(P, await P.api.peaceSpectra("C2", T0, T0 + HOUR));
+    const ALSO = "A sample whose time lies outside the range is drawn too, and is not saved.", ONLY = "Not saved, as the times of the samples lie outside the range: PEACE e⁻.";
+    const said = (a, b) => { const f = files(P, D, a, b), whole = P.api.dataFiles(); return [f.slice(1).flatMap(x => x.text.trim().split("\n").slice(1)).length, f[0].text.includes(ALSO), f[0].text.includes(ONLY), whole.held, paint(P, D, a, b, 200, WIN).some(c => c >= 0)]; };
+    same(said(107, 107.4), [0, false, true, true, true], "in a sample whose time is just before the range: drawn, not saved, and said");
+    same(said(107.6, 108.4), [0, false, true, true, true], "where a sample is only carried on: the same");
+    same(said(107.6, 196.2), [1, true, false, false, true], "one sample saved, another drawn before it: said beside it");
+    same(said(98, 103.4), [2, false, false, false, true], "every sample drawn is saved: nothing is said");
+    same(said(150, 160), [0, false, false, false, false], "nothing drawn, nothing said of it");
+    ok(/out\.held \? "Nothing to save: the times of the samples drawn lie outside this range\."/.test(hso), "and the button says why there is no file");
+  }
+
+  // ── 7. ESA's deliveries whole, where they are at hand ──
   const beside = process.env.SKYMAP_FIXTURES && path.join(process.env.SKYMAP_FIXTURES, "../peace"), dir = process.env.PEACE_FIXTURES || (beside && fs.existsSync(beside) ? beside : null);
   const tgz = dir ? fs.readdirSync(dir).filter(f => /^C\d_.*\.tgz$/.test(f)).sort() : [];
   for (const f of tgz) {

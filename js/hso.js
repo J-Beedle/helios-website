@@ -1950,7 +1950,8 @@
     /** The numbers behind the last draw, row by row (Helios's PlottedSnapshot, for Save Data as CSV): each line's records
      *  in the span, after the window's corrections and LMN frame and at the tier drawn; each spectrogram's records with
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }, a spectrogram
-     *  drawn from a record whose own time lies outside the span as { title, held: true }. */
+     *  drawn only from a record whose own time lies outside the span as { title, held: true }; `held` beside its records
+     *  says that such a one is drawn too. */
     function table() {
       if (!L) return null;
       // of the records in the span: the sets that were moved from the archive's tag to their middle (id → seconds), and what is to be said of a source
@@ -1981,7 +1982,7 @@
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec] });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -3778,7 +3779,7 @@
       T.rows.forEach((row, k) => {
         const base = `${pad2(k + 1)} ${safe(row.title)}`;
         if (row.missing) { left.push(row.title); return; }
-        if (row.held) { held.push(row.title); return; }
+        if (row.held && !row.spec) { held.push(row.title); return; }
         if (row.spec) {
           for (const [k, reason] of [[1, "The energies are not known."], [2, "The page has no energies for this number of channels."], [3, "A channel is missing."]]) {
             const n = row.undrawn ? row.undrawn[k] : 0;
@@ -3792,7 +3793,8 @@
             files.push({ name: fname, text: out.join("\n") + "\n" });
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
-                : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "") + "\n";
+                : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
+              + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "") + "\n";
           });
           return;
         }
@@ -3821,7 +3823,7 @@
       readme += "\nPython: pandas.read_csv(path, parse_dates=[\"time_utc\"]) reads each file.\n";
       files.unshift({ name: "README.txt", text: readme });
       const hm = (t) => clock(t).slice(0, 5).replace(":", ""), day = new Date(T0 + T.a * 1000).toISOString().slice(0, 10);
-      return { folder: `${name} ${day} ${hm(T.a)}-${hm(T.b)} UT data`, files };
+      return { folder: `${name} ${day} ${hm(T.a)}-${hm(T.b)} UT data`, files, held: held.length > 0 };
     }
     W.dataFiles = dataFiles;                                // (for checking the files against the figure)
     const csvBtn = $(".fw-csv", el);
@@ -3830,7 +3832,7 @@
       if (!W.n || !W.panel.rows) return;
       let out;
       try { out = dataFiles(); } catch (err) { console.error(err); csvBtn.title = "The data could not be saved."; return; }
-      if (!out || out.files.length < 2) { csvBtn.title = "There is no data in this range to save."; return; }
+      if (!out || out.files.length < 2) { csvBtn.title = out && out.held ? "Nothing to save: the times of the samples drawn lie outside this range." : "There is no data in this range to save."; return; }
       const blob = zipBlob(out.files.map(f => ({ name: `${out.folder}/${f.name}`, text: f.text })));
       const url = URL.createObjectURL(blob), link = Object.assign(document.createElement("a"), { href: url, download: `${out.folder}.zip` });
       document.body.appendChild(link); link.click(); link.remove();
