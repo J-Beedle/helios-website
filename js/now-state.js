@@ -109,7 +109,7 @@
     m.kpMax = R.kpHighest(blocks, t);
     m.kpKnown = !!m.kpMax && m.kpMax.whole;
     const inside = insideGeo(rows, (q) => N.shueR0(Math.max(q.dp, 0.01), isFinite(q.bz) ? q.bz : 0), N.GEO_RE, t);
-    const left = m.cmes.map(x => ({ start: x.cme.start, speed: x.cme.analysis.speed, arrival: x.arrival }));
+    const left = m.cmes.map(x => ({ start: x.cme.start, speed: x.cme.analysis.speed, arrival: x.arrival, glancing: x.glancing }));
     const all = R.happened({ now: t, fronts: fronts.filter(q => q.arr <= t), watches: m.watches, kp: blocks, reached: D.kpReached || [], flares, left,
       shocks: sun ? sun.shocks : [], inside: inside ? [inside] : [], sMax: radiation(D.prot) }).past;
     // six at most: the heaviest, then in the order of time, the newest first

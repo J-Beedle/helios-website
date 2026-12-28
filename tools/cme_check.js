@@ -146,7 +146,14 @@ for (const [v, hours] of [[1000, 56.3096], [1553, 52.8493], [300, 78.5458], [550
   ok(at(60).some(x => x.cme === a), "awaited after its time"); ok(!at(71).some(x => x.cme === a), "until 12 h after the latest run");
   ok(!at(60, [46]).some(x => x.cme === a) && at(46.5, [46]).some(x => x.cme === a), "a shock at L1 ends the waiting once the time has passed");
   const f = new C.Front(g, [-1, 0, 0], 0.5 * C.AU_KM, C.travel(g, "drag")), s = C.glancingLine(f);
-  ok(/at Earth 05-11 07:30 UT ± 12 h \(WSA–Enlil\)$/.test(s) && !/1 AU/.test(s), `a glancing CME names its run's time: ${s}`);
+  ok(/may graze Earth 05-11 07:30 UT ± 12 h \(WSA–Enlil\)$/.test(s) && !/1 AU/.test(s), `a glancing CME may graze Earth at its run's time: ${s}`);
+  const front = (c) => new C.Front(c, [-1, 0, 0], 0.5 * C.AU_KM, C.travel(c, "drag")), hit = front(a), side = front(cme({ lon: 40, w: 30, v: 1000, t21, runs: [run(50, t21)] }));
+  ok(/^Earth in cone \(may graze Earth\) · 1 AU /.test(C.earthLine(f, t21)) && /^Earth in cone \(2 in 3 arrive\)/.test(C.earthLine(hit, t21)), `Earth in the cone of one that only glances: ${C.earthLine(f, t21)}`);
+  ok(/ · at Earth 05-10 11:30 UT/.test(C.glancingLine(side)), `beside the cone, and the run brings it here: ${C.glancingLine(side)}`);
+  ok(C.enlilLines(f)[0] === "WSA–Enlil: 1 run. May graze Earth: 05-11 07:30 UT." && /^WSA–Enlil: 3 runs\. Earth arrival: .* \(median /.test(C.enlilLines(hit)[0]), `the runs' line: ${C.enlilLines(f)[0]}`);
+  const twin = cme({ v: 400, t21, runs: [run(70, t21)] }), mark = (list) => C.arrivals([], list, t21 + 70 * H).map(m => m.glancing);
+  ok(JSON.stringify([mark([g]), mark([g, twin]), mark([twin, g]), mark([g, g])]) === "[[true],[false],[false],[true]]", "a mark of two CMEs is glancing where both are");
+  ok(C.markWords({ glancing: true }) === "may graze Earth" && C.markWords({ glancing: false }) === "shock at Earth", "… and its words");
   ok(/1 AU .* \(drag model\)$/.test(C.glancingLine(new C.Front(n, [-1, 0, 0], 0.5 * C.AU_KM, C.travel(n, "drag")))), "without a run, the drag model's");
 }
 // the band (testBand): ± 15 h at 1 AU, in proportion to the time flown

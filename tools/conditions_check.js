@@ -341,6 +341,7 @@ const TEXTS = {
   nokplist: ["Quiet. The aurora is faint.", "", "", "", "Kp at most 1+ since 00:00 UTC, B3.2 flare | Kp 1+ so far since 03 UTC", "", "", null],
   kpold: ["NOAA's newest Kp is from Dec 22, 15 to 18 UTC. The aurora is faint.", "", "", "", "", "", "", null],
   cmelate: ["Quiet. The aurora is faint.", "", "", "A CME may arrive Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", null],
+  cmegraze: ["Quiet. The aurora is faint.", "", "", "A CME may graze Earth Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", "B3.2 flare, the largest of these 24 hours; CME at 460 km/s, may graze Earth Dec 26"],
   flarenow: ["Quiet. The aurora is faint.", "", "", "", "Kp at most 1+, M5.1 flare | Kp 1+ so far since 03 UTC", "", "", "M5.1 flare so far, moderate radio blackout (R2)"],
   untimed: ["Quiet. The aurora is faint.", "", "346 km/s, B_z +1 nT | at L1 at 04:39 UTC. When it reaches Earth is not known", "", "", "", "not known without the wind | ", null],
   untimedlate: ["Quiet. The aurora is faint.", "", "– | ", "", "", "", "– | ", null],

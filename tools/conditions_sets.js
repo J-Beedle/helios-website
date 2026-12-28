@@ -5,7 +5,7 @@
  *   real server). Names: quiet, storm, southturn, flare, stale, refused, silent, nasa-silent, day (aurora over a day side); and what
  *   went wrong on 2026-12-24: kpreset (the first minutes of a new three-hour block in a storm), kpstopped (NOAA's 1-minute Kp
  *   stopped at 8 hours ago), messages (a watch replaced by a lower one, a canceled extension), protonwarning, cmelate (a CME due in
- *   80 hours), norun (a CME aimed at Earth that no model has run yet), nokplist (NOAA's list of Kp is empty), kpold (the list ends nine hours ago and there is no 1-minute Kp), flarenow (a flare that is still on, not in the week's list yet), untimed and
+ *   80 hours), cmegraze (the same, and it only grazes Earth), norun (a CME aimed at Earth that no model has run yet), nokplist (NOAA's list of Kp is empty), kpold (the list ends nine hours ago and there is no 1-minute Kp), flarenow (a flare that is still on, not in the week's list yet), untimed and
  *   untimedlate (the wind is there, the L1 spacecraft's position is refused, or has not come yet),
  *   orbits (SSCWeb answers after 4 s, with made-up orbits).
  */
@@ -125,8 +125,8 @@ function open(name) {
   };
   const cme = (hAgo, speed, lon, arrive) => { const t = now - hAgo * H, id = `${iso(t)}-CME-001`; return { activityID: id, startTime: iso(t).slice(0, 16) + "Z", sourceLocation: "S18W20", instruments: [{ displayName: "SOHO: LASCO/C2" }], link: "https://ccmc.gsfc.nasa.gov/DONKI/view/CME/1/-1",
     cmeAnalyses: [{ isMostAccurate: true, time21_5: iso(t + 9.2e6 / speed * 1000).slice(0, 16) + "Z", latitude: -8, longitude: lon, halfAngle: 45, speed, type: "O", levelOfData: 0, submissionTime: iso(t + 3 * H),
-      enlilList: arrive === null ? [] : [{ modelCompletionTime: iso(t + 5 * H).slice(0, 16) + "Z", au: 2, estimatedShockArrivalTime: iso(now + arrive * H).slice(0, 16) + "Z", isEarthGB: false, impactList: [] }] }] }; };
-  const donki = { CME: () => (name === "storm" ? [cme(47, 1250, 8, -10), cme(15, 1520, 24, 17)] : name === "flare" ? [cme(0.4, 1480, 38, 41)] : name === "cmelate" ? [cme(14, 460, 20, 80)] : name === "norun" ? [cme(9, 800, 10, null), cme(12, 700, 95, null)] : []), IPS: () => (name === "storm" ? [{ activityID: "test-IPS-1", eventTime: iso(now - 10 * H).slice(0, 16) + "Z", location: "Earth", instruments: [{ displayName: "test" }], linkedEvents: null }] : []) };
+      enlilList: arrive === null ? [] : [{ modelCompletionTime: iso(t + 5 * H).slice(0, 16) + "Z", au: 2, estimatedShockArrivalTime: iso(now + arrive * H).slice(0, 16) + "Z", isEarthGB: name === "cmegraze", impactList: [] }] }] }; };
+  const donki = { CME: () => (name === "storm" ? [cme(47, 1250, 8, -10), cme(15, 1520, 24, 17)] : name === "flare" ? [cme(0.4, 1480, 38, 41)] : name === "cmelate" || name === "cmegraze" ? [cme(14, 460, 20, 80)] : name === "norun" ? [cme(9, 800, 10, null), cme(12, 700, 95, null)] : []), IPS: () => (name === "storm" ? [{ activityID: "test-IPS-1", eventTime: iso(now - 10 * H).slice(0, 16) + "Z", location: "Earth", instruments: [{ displayName: "test" }], linkedEvents: null }] : []) };
   return (url) => {
     const u = new URL(url), noaa = u.hostname === "services.swpc.noaa.gov", nasa = /gsfc\.nasa\.gov$/.test(u.hostname);
     if (name === "refused" && noaa) return "fail";

@@ -50,7 +50,11 @@ ok(N.state({ kp: 1.33, G: 0, S: 0, R: 0 }).head === "Quiet", "quiet");
 ok(N.days([at("2026-12-25T12:00Z"), at("2026-12-26T00:00Z")]) === "Dec 25 and 26" && N.days([at("2026-12-25T12:00Z")]) === "Dec 25" && N.days([at("2026-12-30T01:00Z"), at("2026-12-31T01:00Z"), at("2027-01-02T01:00Z")]) === "Dec 30 to Jan 2", "the days CMEs may arrive");
 { const now = at("2026-12-23T04:00Z"), c = [{ arrival: at("2026-12-25T12:00Z") }, { arrival: at("2026-12-26T00:00Z") }];
   ok(N.cmesText(c, now) === "2\u00a0CMEs may arrive Dec\u00a025\u00a0and\u00a026" && N.cmesText(c.slice(0, 1), now) === "A CME may arrive Dec\u00a025" && N.cmesText(c.slice(0, 1), at("2026-12-25T20:00Z")) === "A CME was due Dec\u00a025", "how they are named");
-  ok(N.cmesText([{ arrival: at("2026-12-27T00:20Z"), runs: 0 }], now) === "A CME may arrive Dec\u00a027, no model run yet" && !/run/.test(N.cmesText([{ arrival: at("2026-12-27T00:20Z"), runs: 0 }, { ...c[0], runs: 2 }], now)), "one that no model has run yet says so"); }
+  ok(N.cmesText([{ arrival: at("2026-12-27T00:20Z"), runs: 0 }], now) === "A CME may arrive Dec\u00a027, no model run yet" && !/run/.test(N.cmesText([{ arrival: at("2026-12-27T00:20Z"), runs: 0 }, { ...c[0], runs: 2 }], now)), "one that no model has run yet says so");
+  const g = c.map(x => ({ ...x, glancing: true }));
+  ok(N.cmesText(g.slice(0, 1), now) === "A CME may graze Earth Dec\u00a025" && N.cmesText(g, now).startsWith("2\u00a0CMEs may graze Earth Dec") && N.cmesText([g[0], c[1]], now).startsWith("2\u00a0CMEs may arrive") && N.cmesText(g.slice(0, 1), at("2026-12-25T20:00Z")) === "A CME may have grazed Earth Dec\u00a025", "where each only glances, they may graze Earth");
+  const left = [1, 2, 3].map(k => ({ start: at("2026-12-23T01:00Z") + k * 60e3, speed: 400 + k, arrival: at("2026-12-26T12:00Z"), glancing: true })), said = (l) => N.happened({ now, left: l }).past.map(e => e.text).join(" | ");
+  ok(said(left.slice(0, 1)) === "CME at 401 km/s, may graze Earth Dec 26" && said(left) === "3 CMEs left the Sun, the fastest at 403 km/s, and may graze Earth Dec 26", `… also among what happened: ${said(left.slice(0, 1))} | ${said(left)}`); }
 // what NOAA has out, and the list of the day
 { const now = at("2026-12-22T12:00Z"), w = [{ issued: at("2026-12-22T05:38Z"), days: [{ t: at("2026-12-24T00:00Z"), g: 1 }] }];
   ok(N.chip({ now, watches: w, warnings: [] }).text === "Minor storm (G1) possible Dec 24", "the watch");

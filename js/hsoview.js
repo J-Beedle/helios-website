@@ -1967,8 +1967,8 @@
           head = `${future ? "Shock recorded at L1" : "Shock observed at L1"} · ${CME.stamp(mk.time)} ${clockName()} (${cmeRel(dt)})`;
           sub = `DONKI IPS · ${mk.source} · ring at ${where} · time and place only, no orientation`;
         } else {
-          head = `WSA–Enlil prediction · shock at Earth ${CME.stamp(mk.time)} ${clockName()} (${cmeRel(dt)})`;
-          sub = mk.source.replace("WSA–Enlil prediction ", "") + " · model" + (mk.glancing ? " · glancing blow" : "");
+          head = `WSA–Enlil prediction · ${CME.markWords(mk)} ${CME.stamp(mk.time)} ${clockName()} (${cmeRel(dt)})`;
+          sub = mk.source.replace("WSA–Enlil prediction ", "") + " · model";
           if (firstObs) { const d = firstObs.time - mk.time; sub += ` · observed at L1 ${d >= 0 ? `${cmeHM(d)} later` : `${cmeHM(-d)} earlier`}`; }
         }
         const F1 = `600 9.5px ${MONO}`, F2 = `8.5px ${MONO}`, room = P.W - 24;   // in more lines on a phone, whole

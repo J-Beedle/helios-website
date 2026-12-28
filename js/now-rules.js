@@ -227,12 +227,14 @@
     const same = d.every(t => new Date(t).getUTCMonth() === new Date(d[0]).getUTCMonth()), short = (t) => (same ? String(new Date(t).getUTCDate()) : day(t));
     return d.length === 1 ? day(d[0]) : `${day(d[0])} ${d.length === 2 ? "and" : "to"} ${short(d[d.length - 1])}`;
   }
-  /** "A CME may arrive Dec 25", "2 CMEs may arrive Dec 25 and 26", or that they are due; and that no model run has come yet, where that is so
+  /** "may arrive", or "may graze Earth" where each of the CMEs is only glancing. list: [{ glancing }]. */
+  const mayCome = (list) => (list.every(c => c.glancing) ? "may graze Earth" : "may arrive");
+  /** "A CME may arrive Dec 25", "2 CMEs may arrive Dec 25 and 26", "A CME may graze Earth Dec 25", or that they are due; and that no model run has come yet, where that is so
    *  of all of them. list: js/cme.js's toEarth. */
   function cmesText(list, now) {
     if (!list.length) return "";
     const late = list.every(c => c.arrival <= now), n = list.length;
-    return `${n > 1 ? `${n}\u00a0CMEs` : "A CME"} ${late ? `${n > 1 ? "were" : "was"} due` : "may arrive"} ${days(list.map(c => c.arrival)).replace(/ /g, "\u00a0")}${list.every(c => c.runs === 0) ? ", no model run yet" : ""}`;
+    return `${n > 1 ? `${n}\u00a0CMEs` : "A CME"} ${late ? (list.every(c => c.glancing) ? "may have grazed Earth" : `${n > 1 ? "were" : "was"} due`) : mayCome(list)} ${days(list.map(c => c.arrival)).replace(/ /g, "\u00a0")}${list.every(c => c.runs === 0) ? ", no model run yet" : ""}`;
   }
   /** NOAA SWPC's messages (products/alerts.json) as what is in effect: a warning until its "Valid To" (or "Now Valid Until"), a watch
    *  through the last day it names, an alert or summary for a day after it is issued. The newest of a product decides, in effect
@@ -300,7 +302,7 @@
     return d ? { level: d.g, by: "Watch", day: d.t, text: `${upper(WORD[d.g])} storm (G${d.g}) possible ${day(d.t)}` } : null;
   }
   /** m: { now, watches: [{ days: [{ t, g }], issued }], warnings: [{ k, more, until }], kpHist: [{ t, k }], flares: [{ max, maxT, sat }],
-   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null }], shocks: [{ time }], fronts, inside: [{ from, to }], sMax: { level, t, flux (where the storm was on before), src } }
+   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null, glancing }], shocks: [{ time }], fronts, inside: [{ from, to }], sMax: { level, t, flux (where the storm was on before), src } }
    *  → { next: [...], past: [...] }: { t, time (as written), text, src, kind, w (its weight), look (a storm's: the time to show it at) } newest first; next: the soonest last. */
   function happened(m) {
     const now = m.now, next = [], past = [], from = now - DAY;
@@ -320,8 +322,8 @@
     if (w5) { const g = Math.min(5, w5.k - 4); next.push({ t: now + 1, time: "Now", kind: "warning", w: 9, level: g, src: "NOAA warning", text: `${upper(WORD[g])} storm${w5.more ? " or stronger" : ""} (G${g}) expected until ${when(w5.until, now)}` }); }
     // a CME that left within the day and may come to Earth, with the day alone (the app's words); several are one line
     const left = (m.left || []).filter(c => c.start > from && c.start <= now && isFinite(c.arrival ?? NaN)).sort((a, b) => b.speed - a.speed);
-    if (left.length > 2) past.push({ t: left[0].start, kind: "cme", w: 8, src: "NASA DONKI", text: `${left.length} CMEs left the Sun, the fastest at ${thousands(left[0].speed)} km/s, and may arrive ${days(left.map(c => c.arrival))}` });
-    else for (const c of left) past.push({ t: c.start, kind: "cme", w: 8, src: "NASA DONKI", text: `CME at ${thousands(c.speed)} km/s, may arrive ${day(c.arrival)}` });
+    if (left.length > 2) past.push({ t: left[0].start, kind: "cme", w: 8, src: "NASA DONKI", text: `${left.length} CMEs left the Sun, the fastest at ${thousands(left[0].speed)} km/s, and ${mayCome(left)} ${days(left.map(c => c.arrival))}` });
+    else for (const c of left) past.push({ t: c.start, kind: "cme", w: 8, src: "NASA DONKI", text: `CME at ${thousands(c.speed)} km/s, ${mayCome([c])} ${day(c.arrival)}` });
     // a watch: the day with the highest level (the other days are in the Kp forecast); it happened when NOAA issued it
     for (const w of m.watches || []) for (const d of (w.days || []).filter(q => q.t + DAY > now && q.g > 0).sort((a, b) => b.g - a.g || a.t - b.t).slice(0, 1)) {
       if (w.issued > from) past.push({ t: w.issued, kind: "watch", w: 6, src: "NOAA", text: `Watch: ${WORD[d.g]} storm (G${d.g}) possible ${day(d.t)}` });

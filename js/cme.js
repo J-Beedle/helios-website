@@ -329,14 +329,15 @@
   /** "CME 05-08 05:36 · 870 km/s · ±43°". */
   const shortLabel = (c) => `CME ${short(c.start)} · ${fmt0(c.analysis.speed)} km/s · ±${fmt0(c.analysis.halfAngle)}°`;
   const label = (c) => `CME ${stamp(c.start)} · ${fmt0(c.analysis.speed)} km/s · ±${fmt0(c.analysis.halfAngle)}°`;
-  /** "Earth in cone (2 in 3 arrive) · 1 AU 05-10 06:12 UT ± 15 h (drag model)", or "… passed 1 AU …" afterward. */
-  const earthLine = (f, ms) => (f.time1AU > ms ? `Earth in cone (${hitOddsShort(0)}) · 1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`
+  /** "Earth in cone (2 in 3 arrive) · 1 AU 05-10 06:12 UT ± 15 h (drag model)", or "… passed 1 AU …" afterward. Where most of its
+   *  WSA–Enlil runs call the arrival a glancing blow: "Earth in cone (may graze Earth) · 1 AU …". */
+  const earthLine = (f, ms) => (f.time1AU > ms ? `Earth in cone (${(enlilEarth(f.cme) || {}).glancing ? "may graze Earth" : hitOddsShort(0)}) · 1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`
                                               : `Earth in cone · passed 1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`);
   /** "Earth 12° outside the cone (1 in 4 arrive) · at Earth 05-10 06:00 UT ± 12 h (WSA–Enlil)": the runs' own time where a
-   *  run brings it to Earth, the same as toEarth's; else "… · 1 AU 05-10 06:12 UT ± 15 h (drag model)". */
+   *  run brings it to Earth, the same as toEarth's ("may graze Earth 05-10 …" where most runs say a glancing blow); else "… · 1 AU 05-10 06:12 UT ± 15 h (drag model)". */
   function glancingLine(f) {
     const miss = Math.max(0, f.earthMiss), e = enlilEarth(f.cme);
-    return `Earth ${fmt0(miss)}° outside the cone (${hitOddsShort(miss)}) · ` + (e ? `at Earth ${short(e.arrival)} ${UT()} ± ${ENLIL_BAND_H} h (WSA–Enlil)` : `1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`);
+    return `Earth ${fmt0(miss)}° outside the cone (${hitOddsShort(miss)}) · ` + (e ? `${e.glancing ? "may graze" : "at"} Earth ${short(e.arrival)} ${UT()} ± ${ENLIL_BAND_H} h (WSA–Enlil)` : `1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`);
   }
 
   // ───────────────────────── the source region (CMESource.swift) ─────────────────────────
@@ -391,7 +392,7 @@
     const lines = [], head = `WSA–Enlil: ${all.length} run${all.length === 1 ? "" : "s"}.`, e = enlilEarth(c), good = earthRuns(c);
     if (e && good.length) {
       const when = e.runs === 1 ? `${short(e.arrival)} ${UT()}` : short(e.earliest) === short(e.latest) ? `${short(e.arrival)} ${UT()} in every run` : `${short(e.earliest)} to ${short(e.latest)} ${UT()} (median ${short(e.arrival)})`;
-      lines.push(`${head} Earth arrival: ${when}${e.glancing ? ", a glancing blow" : ""}.`);
+      lines.push(`${head} ${e.glancing ? "May graze Earth" : "Earth arrival"}: ${when}.`);
       if (f.aim !== "away") {
         const facts = [], k = span(good.flatMap(r => [r.kpLow, r.kpHigh]).filter(x => x != null), 0);
         if (k) facts.push(`Kp: ${k}.`);
@@ -413,7 +414,7 @@
   // ───────────────────────── the L1 view's marks ─────────────────────────
   /** The shocks DONKI records as observed at L1 and the WSA–Enlil arrivals at Earth (the median of each CME's runs, the
    *  time its shell is tied to) within `windowMs` of `ms`: [{ kind: "observed"|"predicted", time, source, spacecraft,
-   *  cmeIDs, glancing }], in time order. CMEs given one time share a mark. */
+   *  cmeIDs, glancing }], in time order. CMEs given one time share a mark: glancing where each of them is. */
   function arrivals(shocks, cmes, ms, windowMs = 6 * H) {
     const out = [];
     for (const s of shocks) if (s.location === "Earth" && Math.abs(s.time - ms) <= windowMs) {
@@ -428,11 +429,14 @@
       else { const done = (earthRuns(c)[0] || {}).done; if (done != null) source = `WSA–Enlil prediction (run completed ${stamp(done)} ${UT()})`; }
       const key = `${e.arrival}|${source}`;
       if (!marks.has(key)) marks.set(key, { kind: "predicted", time: e.arrival, source, spacecraft: [], cmeIDs: [], glancing: e.glancing });
-      marks.get(key).cmeIDs.push(c.id);
+      const mk = marks.get(key);
+      mk.cmeIDs.push(c.id); mk.glancing = mk.glancing && e.glancing;
     }
     for (const m of marks.values()) out.push(m);
     return out.sort((a, b) => a.time - b.time || (a.kind === "observed" ? -1 : b.kind === "observed" ? 1 : 0));
   }
+  /** What a predicted mark says of Earth. */
+  const markWords = (m) => (m.glancing ? "may graze Earth" : "shock at Earth");
   /** The spacecraft that saw a shock ("ACE", "DSCOVR"), in DONKI's order, once each. */
   function shockCraft(s) {
     const out = [];
@@ -632,7 +636,7 @@
   const api = {
     model, month, monthsFor, cmeURL, ipsURL, isFresh, parseCMEs, parseShocks,
     sunLon, turnZ, sunAxes, heeqToGSE, axisOf, earthOffset, travel, enlilEarth, atEarth, toEarth, ENLIL_BAND_H, earthRuns, enlilElsewhere, Travel, Front, front, innerFront, fronts, shown,
-    labelPriority, distanceFade, shortLabel, label, earthLine, glancingLine, hitOdds, hitOddsShort, sourceDirection, sourceOffset,
+    labelPriority, distanceFade, shortLabel, label, earthLine, glancingLine, markWords, hitOdds, hitOddsShort, sourceDirection, sourceOffset,
     sourceMismatch, sourceNote, menuTitle, detail, more, enlilLines, shortInstrument, arrivals, shockCraft, short, stamp,
     FULL_AU, MAX_AU, START_KM, AU_KM, RE_KM, EDGE_SPREAD_DEG, GLANCING_DEG, WIND, GAMMA, CATALOG_START,
   };
