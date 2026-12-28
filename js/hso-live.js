@@ -3613,7 +3613,8 @@
 
   // ───────────────────────── the scene ─────────────────────────
   let mecP = null, mec1P = null, mecS = null;              // (mec1P: MMS1's own MEC, the first of mec()'s four; mecS: SSCWeb's, where they were asked for)
-  let mecHas = null, mecSoon = null;                        // what MEC has of the moment while SSCWeb is asked for the whole time bar, and who is to be told of it
+  let mecHas = null, mecNow = null, mecSoon = null;         // mecHas: what MEC has of the moment, where SSCWeb is asked for the whole time bar. mecNow: what is drawn while the rest is awaited; mecSoon: who is to be told of it
+  const PART_AFTER = 5e3, SSC_AFTER = 20e3;                 // how long MMS1 waits for all of MMS2–4, and how long MMS1's MEC is waited for before SSCWeb is asked
   const mecRest = {}, MEC1 = "MMS ephemeris (MEC)", MEC234 = "MMS2–4 positions (MEC)", MMS_SSC = "MMS positions (SSCWeb) and computed frames";   // (mecRest: MMS2–4's by number)
   /** MMS1's MEC for ±43 h (the track, the frames, Kp and the dipole tilt) and MMS2–4's positions for the formation. Asked again (mecP = null), what came whole is kept. */
   function mec() {
@@ -3635,11 +3636,28 @@
       return p;
     });
     if (tasks.get(MEC234) !== "ok") trackView(MEC234, Promise.all(rest).then(rs => ({ empty: rs.some(r => rowAt(r.t, HALF, 90) < 0), short: lacks(rs) }))).catch(() => {});
+    // One of the four can be silent for over three minutes. Until all have ended: MMS1 with those of the others that have come (null: awaited), and SSCWeb's
+    // positions where MMS1 has not come. SSCWeb is asked once: the answer (early) serves the end of this round too.
+    const come = [null, null, null, null], show = (x) => { mecNow = x; if (mecSoon) mecSoon(); };
+    let left = 4, late = false, early = null, timer = 0; mecNow = null;
+    const part = () => { if (late && left && come[0] && rowAt(come[0].t, HALF, 90) >= 0) show(come.slice()); };
+    [mec1P, ...rest].forEach((p, i) => p.then((r) => { come[i] = r; }, () => {}).then(() => { left--; part(); }));
+    timer = setTimeout(() => {
+      late = true; part();
+      timer = setTimeout(() => {
+        if (!left || (come[0] && holdsBar(come[0].t))) return;
+        early = fromSSC(); early.then((x) => { if (left && !x[0].noMMS && !(mecNow && !mecNow[0].computed)) show(x); });
+      }, SSC_AFTER - PART_AFTER);
+    }, PART_AFTER);
     return (mecP = Promise.all([mec1P, ...rest.map(p => p.catch(() => lost))]).then(async (got) => {
+      clearTimeout(timer);
       const short = got.flatMap(r => (r && r.short) || []);
-      if (holdsBar(got[0].t) && !short.length) { cuts.delete("mec"); if (failed(MMS_SSC)) tasks.delete(MMS_SSC); emit(); return got; }
-      if (rowAt(got[0].t, HALF, 90) >= 0) { mecHas = got; if (mecSoon) mecSoon(); }
-      const own = await fromSSC();
+      if (holdsBar(got[0].t) && !short.length) {
+        const unsay = () => { if (failed(MMS_SSC)) { tasks.delete(MMS_SSC); emit(); } };   // (nothing of SSCWeb's is needed)
+        cuts.delete("mec"); unsay(); if (early) early.then(unsay); emit(); return got;
+      }
+      if (rowAt(got[0].t, HALF, 90) >= 0) { mecHas = got; if (!(mecNow && mecNow[0].computed)) show(got); }
+      const own = await (early || fromSSC());
       // SSCWeb has none either: what there is of MEC. Where MEC did not come, that is no word on whether there was an MMS: its positions are missing.
       if (own[0].noMMS) return mecHas || (failed(MEC1) ? [{ ...own[0], lost: true }, ...own.slice(1)] : own);
       if (!short.length) return own;
@@ -3977,18 +3995,22 @@
     const starsP = ownFile("assets/data/hso/stars.bin", (r) => r.arrayBuffer()).then(starsAt);
     // Asked in the order the view needs them: the wind, Kp and AL, MMS, the other craft, those near the Sun. What is in hand of the craft, and what each
     // answer adds to it: until the view is up they are only gathered.
-    const have = { mms: null, craft: {}, sun: {} };
+    const have = { mms: null, soon: null, craft: {}, sun: {} };   // (soon: MMS while the rest of it is awaited, see mecNow)
+    const mmsHeld = () => (have.soon && (!have.mms || have.mms[0].lost) ? have.soon : have.mms);
     let put = null;                                         // set once the view is up: the scene again from what is in hand
     const joins = (part, p, take) => { WAITS[part]++; return p.then(take, () => {}).then(() => { WAITS[part]--; if (put) put(); look(); }); };
     askWind().then(() => look());
     let kpRows = null;                                      // MEC's own rows, whose Kp stands in where OMNI2 has none (also where the positions are SSCWeb's)
     const askKp = () => joins("kp", askDriver(), (d) => { Object.assign(DRIVER, d); });
+    let hand = () => {};                                    // SSCWeb's positions drawn: MEC's are awaited ("better"). A part of MEC's drawn: positions are ("mms")
     const askMMS = (part = "mms") => {
-      const p = joins(part, mec(), (got) => { have.mms = got; });
+      WAITS[part]++;
+      if (part === "mms") hand = (to) => { WAITS[part]--; part = to; WAITS[part]++; };
+      const p = mec().then((got) => { have.mms = got; }, () => {}).then(() => { WAITS[part]--; hand = () => {}; have.soon = null; if (put) put(); look(); });
       if (mec1P) { WAITS.mec++; mec1P.then((r) => { WAITS.mec--; if (r.n) kpRows = r; if (put) put(); }); }
       return p;
     };
-    mecSoon = () => { if (have.mms || !mecHas) return; have.mms = mecHas; if (put) put(); };   // (a silent SSCWeb: MMS is drawn from MEC as far as that goes)
+    mecSoon = () => { if (!mecNow) return; have.soon = mecNow; hand(mecNow[0].computed ? "better" : "mms"); if (put) put(); };
     mecSoon();
     const kpP = askKp(), mmsP = askMMS();
     // the last days, which no archive's Kp has reached: NOAA's own list
@@ -4171,7 +4193,7 @@
     }
     return { J2G, frames };
     };
-    const [m1, ...others] = have.mms || framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3);
+    const [m1, ...others] = mmsHeld() || framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3);
     let framed = m1;                                        // whose frames the scene has, and whose orbit the marker
     if (!m1.noMMS) Object.assign(ORBIT, orbitOf(m1));       // (context() has done it only where it was in by then)
     const { J2G, frames } = framesOf(m1);                   // (the planets' directions and the stars stay in this J2G when MEC's comes later: they differ by hundredths of a degree)
@@ -4240,7 +4262,7 @@
       /** What the view still waits for (how many answers, by what they bring), and what was asked for and did not come, for its own words (hsoview.js). mms: no
        *  positions of MMS at all; part: MMS2–4's; craft: some of the others'; kp: whose Kp or AL; sun: a craft near the Sun; cameras: "loading" or "failed" while there is no list of their sites. */
       waits: WAITS,
-      lacks: () => ({ mms: !WAITS.mms && !!have.mms && !!have.mms[0].lost, part: !WAITS.mms && !!have.mms && have.mms.some(x => x && x.lost && !x.noMMS), craft: !WAITS.craft && [...tasks].some(([k, v]) => /^Fleet:/.test(k) && (v === "error" || v === "short")),
+      lacks: () => ({ mms: !WAITS.mms && !!mmsHeld() && !!mmsHeld()[0].lost, part: !WAITS.mms && !!mmsHeld() && mmsHeld().some(x => x && x.lost && !x.noMMS), craft: !WAITS.craft && [...tasks].some(([k, v]) => /^Fleet:/.test(k) && (v === "error" || v === "short")),
         kp: !WAITS.kp && (failed(KP_TASK) ? "OMNI" : noaa.lost() && "NOAA SWPC"), sun: !WAITS.sun && Object.keys(SUN).some(sunGone), cameras: sites, ...(NOW ? {} : { wind: windVerdict() }) }),
       /** Why there is no Kp: "wait" while OMNI2 or MEC is still asked, "error" where OMNI2 did not come or broke off, "noaa" where it has none and NOAA's
        *  own of the last days did not come, "none" where there is none. */
@@ -4250,7 +4272,7 @@
     };
     if (!stars) S.starsLate = starsP;                      // they join the open view (hsoview.js, setStars)
     put = redraw = () => {
-      const [x, ...rest] = have.mms || [m1], c = craftOf(x, rest, have.craft);
+      const [x, ...rest] = mmsHeld() || [m1], c = craftOf(x, rest, have.craft);
       if (framed !== x) { framed = x; if (!x.noMMS) Object.assign(ORBIT, orbitOf(x)); if (!x.computed) S.frames = framesOf(x).frames; }
       Object.assign(S, { mms: c.mms, themis: c.themis, fleet: c.fleet }, NOW ? { nowMissing: WAITS.craft ? [] : c.missing } : {});
       solar.fleet = heliocentric();
