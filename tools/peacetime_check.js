@@ -48,8 +48,8 @@ function page(T0, gz) {
 /** The window's view of one spectrogram, as loadMission settles it. */
 function view(P, S) { P.api.cadence(S); return { sv: { esp: S }, segs: { esp: [] }, erange: { esp: P.api.edges([S]) }, m: { spectra: {} } }; }
 /** The pixel columns of a figure over [a, b], W wide: each one's code at mid-height (0–255 on the color scale), −1 for white. */
-function paint(P, D, a, b, W, win) {
-  P.api.spectrogram({ drawImage() {} }, { x: 0, y: 0, w: W, h: 9 }, a, b, D, "esp", false, 1, win || P.api.specRange(D, "esp", "des", a, b, false));
+function paint(P, D, a, b, W, win, row = {}) {
+  P.api.spectrogram({ drawImage() {} }, Object.assign(row, { x: 0, y: 0, w: W, h: 9 }), a, b, D, "esp", false, 1, win || P.api.specRange(D, "esp", "des", a, b, false));
   const px = new Uint32Array(P.img.data.buffer);
   return Array.from({ length: W }, (_, x) => (px[4 * W + x] === 0xffffffff ? -1 : px[4 * W + x] & 255));
 }
@@ -59,9 +59,9 @@ function painted(c, a, b) {
   for (let x = 0; x < c.length;) { let y = x; while (y < c.length && c[y] === c[x]) y++; if (c[x] >= 0) out.push({ from: a + x * px, to: a + y * px, code: c[x] }); x = y; }
   return out;
 }
-const files = (P, D, a, b) => {
+const files = (P, D, a, b, row = {}) => {       // row: the figure's own, as paint() left it
   Object.assign(P.W.view, { sv: D.sv });
-  P.L = { a, b, R: null, D: {}, rows: [{ row: { key: "elecSpec", label: "PEACE e^{−}", unit: "(eV)", spec: "esp", range: "des" }, specD: D }] };
+  P.L = { a, b, R: null, D: {}, rows: [{ row: { key: "elecSpec", label: "PEACE e^{−}", unit: "(eV)", spec: "esp", range: "des" }, specD: D, ...row }] };
   return P.api.dataFiles().files;
 };
 
@@ -194,6 +194,10 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     const P = page(T0, null), n = tag.length, flux = new Float32Array(n * NE).map((_, i) => FLUX[Math.floor(i / NE) % 3]), S = P.api.set({ t: [Float64Array.from(tag), 1], spec: [P.api.spec8(flux.fill(NaN, k * NE, (k + 1) * NE), n, NE, "des"), NE], etab: [Float32Array.from(ENERGY.slice().reverse()), NE], eidx: [new Uint8Array(n), 1] });
     const D = view(P, Object.assign(S, { fillGaps: true }, mid ? { mid } : {})), a = tag[k] - 2, c = paint(P, D, a, a + 10, 1000, WIN), at = (t) => c[Math.round((t - a) * 100)];
     ok(Math.abs(at(tag[k] + 1) - code) <= EPS && at(tag[k] + 3.6) !== -1, `an empty cell ${what} (${at(tag[k] + 1)})`);
+    // the README says it where it was done, and the file has nan (issue 18)
+    const SAYS = "A channel that is empty in a single sample is drawn with the value of the sample before it. The file has nan there.", told = (from, to) => { const R = {}; paint(P, D, from, to, 1000, WIN, R); const f = files(P, D, from, to, R); return [f[0].text.split(SAYS).length - 1, f.slice(1).some(x => /,nan/.test(x.text))]; };
+    same([told(tag[k] - 2, tag[k] + 8), told(tag[k + 1] + 1, tag[k + 1] + 5)], [[code < 0 ? 0 : 1, true], [0, false]], `an empty cell ${what}: the README, and that of a range without one`);
+    if (code > 0) { S.spec.fill(0, (k + 1) * NE, (k + 2) * NE); S.specLog.fill(NaN, (k + 1) * NE, (k + 2) * NE); same([told(tag[k] - 2, tag[k] + 8), paint(P, D, a, a + 10, 1000, WIN)[300]], [[0, true], -1], "two empty ones in a row: white, and nothing is said"); }
   }
 
   // ── 8. a range from one tag to another holds both, to the millisecond (as single floats, half of the tags stood up to 0.5 ms late) ──

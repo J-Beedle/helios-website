@@ -652,6 +652,7 @@
     };
     const segs = burst && D.bu ? D.segs[ds] || [] : [];
     let si = 0;
+    R.filled = false;                                      // whether an empty cell of a sample in the range was drawn with the value before it: the README says so (table())
     const colMax = new Uint8Array(H), chan = [], seen = [], used = [];
     for (let x = 0; x < W; x++) {
       const t = a + (x + 0.5) / W * (b - a);
@@ -690,7 +691,7 @@
       for (let y = 0, o = x; y < H; y++, o += W) {            // one 32-bit write a pixel, its color looked up once per code
         const j = ok ? rm[y] : -1;
         let q = many ? colMax[y] : j < 0 ? 0 : spc[base + j];
-        if (!q && fill && j >= 0 && spc[(i + 1) * nc + j]) q = spc[(i - 1) * nc + j];   // an isolated empty cell
+        if (!q && fill && j >= 0 && spc[(i + 1) * nc + j] && (q = spc[(i - 1) * nc + j]) && S.t[i] >= a && S.t[i] <= b) R.filled = true;   // an isolated empty cell
         px[o] = col32[q];
       }
     }
@@ -2013,7 +2014,7 @@
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, filled: !!Rw.filled, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -3831,6 +3832,7 @@
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
                 : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
+              + (row.filled && !j ? " A channel that is empty in a single sample is drawn with the value of the sample before it. The file has nan there." : "")
               + unseen(row) + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
               + (again && !j ? ` ${again === 1 ? "1 record has" : `${again} records have`} the time of another one, as the archive sent them.` : "") + "\n";
           });
