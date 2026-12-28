@@ -11,10 +11,16 @@
   const Omni = window.Omni;                                // OMNI's rules (js/omni.js)
   const q = new URLSearchParams(location.search);
   if (window.HSO_GATED) return;                            // app.html held back (a small screen, or a browser missing a piece)
-  // app.html names a default moment on <body>, so the app never opens empty
+  // app.html names a moment on <body>, for an address without a time (js/app-page.js makes most of those the present), so the app never opens empty
   const raw = (q.get("t") || (document.body && document.body.dataset.defaultT) || "").trim();
   // ?t=now: the present, following the clock (hso-now.js has the real-time feeds and names the minute it opened on)
   const NOW = raw.toLowerCase() === "now" && !!window.HSO_NOW;
+  // (the present cannot start without hso-now.js: the moment named on <body> opens in its place, and the page says so, hso.js)
+  const named = document.body && document.body.dataset.defaultT;
+  if (raw.toLowerCase() === "now" && !NOW && named) {
+    try { sessionStorage.setItem("helios-live-no-now", "1"); } catch (e) { /* the bar and the time on the rail say which moment it is */ }
+    const u = new URL(location.href); u.searchParams.set("t", named); location.replace(u); return;
+  }
   const AT = NOW ? window.HSO_NOW.at : raw ? Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(raw) ? raw : raw + "Z") : NaN;
   if (!isFinite(AT)) return;                               // no moment picked: the page shows its picker only
 

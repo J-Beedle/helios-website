@@ -11,6 +11,17 @@
   { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap"; document.head.appendChild(l); }
   const solo = q.has("solo");                               // a window in a tab of its own: none of this page's chrome
 
+  // ── the moment the address asks for (before all else: what comes next, and hso-now.js, read ?t= from it) ──
+  // One whose time cannot be read opens as one without a time, and the view says so (it stood at "Starting…" for good). "now" and dates written
+  // 2024-05-11, 2024-05-11T06:10 or 2024-05-11T06:10:00.000Z are read: Date.parse alone makes a date in 2001 of any words with a number
+  { const t = (q.get("t") || "").trim(), put = (v) => { const u = new URL(location.href); if (v) { u.searchParams.set("t", v); q.set("t", v); } else { u.searchParams.delete("t"); q.delete("t"); } history.replaceState(history.state, "", u); };
+    let none = !t;
+    if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) { put(""); none = window.HSO_BADT = true; }
+    // Without a time it is the present, whatever view is named (2026-12-27; it was the moment named on <body>). With a data window it stays that moment:
+    // most windows have no data for the present.
+    if (none && !solo && !q.get("open")) put("now");
+  }
+
   // ── held back before anything is fetched: a browser without what the app needs, or a screen too small for it ──
   const missing = !(window.DecompressionStream && window.Worker && window.ReadableStream && typeof BigInt === "function" && window.AbortController);
   let waved = false;
@@ -143,14 +154,7 @@
     return { btn, sync, close };
   }
 
-  // An address whose time cannot be read opens the default moment, and the view says so (it stood at "Starting…" for good). "now" and dates written
-  // 2024-05-11, 2024-05-11T06:10 or 2024-05-11T06:10:00.000Z are read: Date.parse alone makes a date in 2001 of any words with a number
-  { const t = (q.get("t") || "").trim();
-    if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) {
-      const u = new URL(location.href); u.searchParams.delete("t"); q.delete("t"); history.replaceState(null, "", u); window.HSO_BADT = true;
-    } }
-
-  // ── the moment: ?t=…, or the default named on <body>; ?t=now is the present, following the clock (hso-now.js) ──
+  // ── the moment: ?t=…, or the one named on <body>; ?t=now is the present, following the clock (hso-now.js) ──
   const raw = (q.get("t") || document.body.dataset.defaultT || "").trim();
   const NOW = raw.toLowerCase() === "now";
   if (NOW) window.HSO_NOW_AT = Math.floor(Date.now() / 60000) * 60000;   // the minute it opened on, for every script
