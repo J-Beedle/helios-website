@@ -1961,13 +1961,13 @@
         if (r.spec) {
           const Dsp = Rw.specD;
           if (!Dsp) { out.push({ title, missing: true }); continue; }
-          const groups = new Map();
+          const groups = new Map(), undrawn = [0, 0, 0, 0];   // THEMIS: its samples that are not drawn, by the reason (S.why)
           let coded = false, held = false;                    // held: drawn here from a record whose tag lies outside the span
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
               if (S.t[i] < a || S.t[i] > b) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
-              if (S.sweeps && !S.tabled[i]) continue;         // THEMIS: no energies are known, and nothing is drawn
+              if (S.sweeps && !S.tabled[i]) { undrawn[S.why[i]]++; continue; }   // THEMIS: no energies are known, and nothing is drawn
               const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = en.join();
               let g = groups.get(key);
               if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0 });
@@ -1981,7 +1981,7 @@
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec] });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec] });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -3780,6 +3780,10 @@
         if (row.missing) { left.push(row.title); return; }
         if (row.held) { held.push(row.title); return; }
         if (row.spec) {
+          for (const [k, reason] of [[1, "The energies are not known."], [2, "The page has no energies for this number of channels."], [3, "A channel is missing."]]) {
+            const n = row.undrawn ? row.undrawn[k] : 0;
+            if (n) readme += `${row.title}: ${n} ${n > 1 ? "samples" : "sample"} of the archive in this range ${n > 1 ? "are" : "is"} not drawn and not saved. ${reason}\n`;
+          }
           if (!row.spec.length) { left.push(row.title); return; }
           const axis = /Hz$/.test(row.axisUnit || "") ? `frequency bin centers (${row.axisUnit})` : `energy bin centers${row.axisUnit ? ` (${row.axisUnit})` : ""}`;
           row.spec.forEach((g, j) => {

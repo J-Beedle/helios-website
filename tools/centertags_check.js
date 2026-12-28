@@ -516,6 +516,15 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       }
       { const { D } = await make("thb", { flag: flags(T0, () => 1) }); same([!!D.sv.isp, D.banner], [false, null], "the solar wind's sweep, no ions"); }
     }
+    // the README counts the samples of the range that are not in the files, with the reason (ARTEMIS-P1, 2011-07-31 03:46:50: 9 of 24 have 16 channels)
+    {
+      const told = ({ P, D }, a = 900, b = 1700) => files(P, D, "esp", "Electrons", a, b)[0].text.split("\n").filter(l => /not saved\. /.test(l)), few = tags.map((t, k) => ({ t, v: k % 40 ? vals() : vals().map((v, c) => (c < 16 ? v : NaN)) }));
+      const a = await make("thb", { e: few }), SAY = (n, why) => [`Electrons: ${n} samples of the archive in this range are not drawn and not saved. ${why}`], W16 = "The page has no energies for this number of channels.";
+      same([told(a), told(a, 1100, 1300), told(a, 1001, 1100)], [SAY(5, W16), SAY(2, W16), []], "samples of 16 channels among those of 32");
+      same(told(await make("thb", {})), [], "every sample is saved: nothing to count");
+      const b = await make("thb", { flag: text(T0, upTo(100, i => [900 + 3 * i, 1])) }), n = tags.filter(t => t > 1197 + 300).length; same(told(b), SAY(n, "The energies are not known."), "flags that end early");
+      const c = await make("thb", { src: "full", e: tags.map((t, k) => ({ t, v: vals().map((v, i) => (k === 60 && i === 9 ? NaN : v)) })) }); same(told(c), ["Electrons: 1 sample of the archive in this range is not drawn and not saved. A channel is missing."], "full mode, one sample without one of its channels");
+    }
     // a flux of 0 is a value: the channels above the last count stay on the axis and in the files; only one without any value leaves them
     {
       for (const [what, zero] of [["the 29 highest", c => c > 0 && c < 30], ["all", c => c > 0]]) for (const [key, src, n] of [["thb", "reduced", 31], ["thb", "full", 31]]) {

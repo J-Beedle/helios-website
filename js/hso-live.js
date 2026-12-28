@@ -1291,7 +1291,7 @@
     // o.full: full mode's electrons. Their 15 channels are the magnetosphere's sweep alone, whatever the flag and the quality say; of the 32, the highest is sent first and is
     // always empty, and a sample counts only with all of the others.
     const spectra = (r, off, tables, sp, o = {}) => {
-      const n = r.n, nc = (o.nc || 32), flux = new Float32Array(n * 32).fill(NaN), eidx = new Uint8Array(n), tabs = [], keys = [], top = [], sweeps = [], tabled = new Uint8Array(n), unsure = new Uint8Array(n), seen = zero();
+      const n = r.n, nc = (o.nc || 32), flux = new Float32Array(n * 32).fill(NaN), eidx = new Uint8Array(n), tabs = [], keys = [], top = [], sweeps = [], tabled = new Uint8Array(n), unsure = new Uint8Array(n), why = new Uint8Array(n), seen = zero();
       const ion = sp === "dis", cal = CAL[ion ? "ion" : "elec"][L] || 1;
       let used = 0;
       const lastOf = (i) => { for (let c = nc - 1; c >= 0; c--) if (r.cols[off + c] && isFinite(r.cols[off + c][i])) return c; return -1; };   // the sweep: its last live column (Helios)
@@ -1309,6 +1309,7 @@
         unsure[i] = +(L === "A" && sweep === "magnetosphere" && !isFinite(low[i]) && !(o.full && last === 14));   // the low-energy sweep, for all that is known
         if (sweep !== "" && inView(r.t[i])) { seen.all++; if (!of) seen.blank++; else seen.noQuality += unsure[i]; }
         let tab = of && of[last + 1];
+        if (sweep !== "" && last >= 0) why[i] = !of ? 1 : !tab ? 2 : 3;   // why it is not drawn, for the files: its sweep, its number of channels, a channel without a value
         if (!tab || (o.full && last === 31 && (isFinite(row[0]) || !row.slice(1).every(isFinite)))) continue;
         let vals = row.slice(0, last + 1);
         if (o.desc) { vals.reverse(); tab = tab.slice(-vals.length); }    // each value in its own channel, gaps kept (sent from the top channel down)
@@ -1317,7 +1318,7 @@
         const key = `${tab.length}:${tab[0]}`;
         let k = keys.indexOf(key);
         if (k < 0) { keys.push(key); tabs.push(tab); top.push(o.full && last === 31 ? tab.length - 2 : -1); sweeps.push(sweep); k = tabs.length - 1; }
-        eidx[i] = k; tabled[i] = 1; used++;
+        eidx[i] = k; tabled[i] = 1; why[i] = 0; used++;
         for (let c = 0; c < Math.min(tab.length, vals.length, 32); c++) { flux[i * 32 + c] = vals[c]; if (isFinite(vals[c])) top[k] = Math.max(top[k], c); }   // (a flux of 0 is a value)
       }
       if (used || !seenOf[sp].all) Object.assign(seenOf[sp], seen);
@@ -1326,7 +1327,7 @@
       const etab = new Float32Array(tabs.length * 32), pad = (tb, k) => (o.full ? (tb[tb.length - 1] / tb[tb.length - 2]) ** k : 1 + 1e-3 * k);
       tabs.forEach((tb, k) => { for (let c = 0; c < 32; c++) etab[k * 32 + c] = (c < tb.length ? tb[c] : tb[tb.length - 1] * pad(tb, c - tb.length + 1)) * cal; });
       // channels without a value at every record (the dead top one) stay off the axis, as Helios drops them
-      return { spec: [spec8(flux, n, 32, sp), 32], etab: [etab, 32], eidx: [eidx, 1], etabN: top.map((t, k) => Math.max(2, t + 1)), t: r.t, tabled, unsure, sweeps: o.sweeps ? sweeps : null };
+      return { spec: [spec8(flux, n, 32, sp), 32], etab: [etab, 32], eidx: [eidx, 1], etabN: top.map((t, k) => Math.max(2, t + 1)), t: r.t, tabled, unsure, why, sweeps: o.sweeps ? sweeps : null };
     };
     // the length of a spin: the step of FGM's fits, one a spin
     const step = (t) => { const d = t.slice(1).map((x, i) => x - t[i]).sort((p, q) => p - q); return d[d.length >> 1]; };
@@ -1410,7 +1411,7 @@
     // but its tag is the start of the spin: it stands half a spin before ESA's for the same spin (THEMIS-D 2026-08-30, 1.681 of
     // 3.362 s; ARTEMIS-P1 2011-07-31, 1.840 of 3.680 s). CDAWeb does not serve the length, so `spin` is used. hso.js's
     // cadence() places each sample by it
-    const withN = ({ etabN, t, tabled, unsure, sweeps, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, tabled, unsure, sweeps, fillGaps: true, mid: spin, starts: /^GMOM/.test(src) });
+    const withN = ({ etabN, t, tabled, unsure, why, sweeps, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, tabled, unsure, why, sweeps, fillGaps: true, mid: spin, starts: /^GMOM/.test(src) });
     if (is) sv.isp = withN(is, isrc);
     if (es) sv.esp = withN(es, esrc);
     if (isrc && isrc !== "ESA reduced mode") inPlace(ir, `The ion spectrogram is from ${isrc}, in place of ESA's reduced mode.`), notes.push(`Ion spectrogram from ${isrc}: ESA reduced mode ${away(ir) ? "did not come" : "has none here"}.`);
