@@ -132,6 +132,7 @@
       const still = this.stage && this.stage.reduce, C = this.at(t), { ext, l, k, hours } = C, d = hours / 24, day = DAY0 + d, G = H.geoToGSE(day), lon = H.sunLon(day), ecl = H.eclToGSE(lon);
       const win = (a, b, c, e) => smooth(Math.log(a), Math.log(b), l) * (e ? smooth(Math.log(e), Math.log(c), l) : 1);   // how much of a thing is seen at this scale: it comes between a and b, goes between c and e
       const say = still ? 1 : smooth(2.3, 1.1, C.v);           // names wait until the view has nearly come to rest
+      const rest = still ? 1 : smooth(0.55, 0.18, C.v);        // the spiral's lines are seen only while the view rests: they would sweep across the picture as it zooms
       const la = LEO.lat, lo = LEO.lon, leo = [mul(G, [-Math.sin(lo), Math.cos(lo), 0]), mul(G, [Math.sin(la) * Math.cos(lo), Math.sin(la) * Math.sin(lo), -Math.cos(la)]), mul(G, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)])];
       const V = between(leo, TOP, smooth(Math.log(1.3), Math.log(15), l)), flat = smooth(0.86, 0.995, dot(V[2], [0, 0, 1]));
       const P = (v) => [C.x + dot(v, V[0]) * k, C.y + dot(v, V[1]) * k, dot(v, V[2])], view3 = (v) => [dot(v, V[0]), dot(v, V[1]), dot(v, V[2])];
@@ -141,7 +142,7 @@
       view.draw({
         earth: [C.x, C.y], k, geo: new Float32Array(V.flatMap(b => [0, 1, 2].map(i => G[i] * b[0] + G[3 + i] * b[1] + G[6 + i] * b[2]))),
         sunDir: view3([1, 0, 0]), pole: view3(pole), mid: view3(unit([-1 + pole[0] * pole[0], pole[0] * pole[1], pole[0] * pole[2]])), oval: this.oval,
-        show: [smooth(2.2, 4.2, k), win(0.5, 0.6, 16, 40), flat * win(9, 22) * lerp(0.95, 0.6, helioA), flat * win(90, 200)], sun: [sunX, C.y, sunR > 0.5 && sunX > -9 * sunR ? sunR : 0],
+        show: [smooth(2.2, 4.2, k), win(0.5, 0.6, 16, 40), flat * win(9, 22) * lerp(0.95, 0.6, helioA), flat * win(90, 200) * rest], sun: [sunX, C.y, sunR > 0.5 && sunX > -9 * sunR ? sunR : 0],
         turn: [(day / 27.27 % 1) * TAU, (d / 27.27 % 1) * TAU], wind: C.wind, time: still ? 0 : t, shock: this.B.B, quiet: L.box,
       });
 
@@ -203,7 +204,7 @@
         ask(c, p, COLOR.l1, lA * win(84, 118, 260, 420), { slots: { Wind: ["r", "a", "b", "l"], ACE: ["r", "b", "l"], IMAP: ["a", "r"], "SOLAR-1": ["b", "r"] }[c] });
       }
       if (!L.narrow) {
-        const wA = win(84, 118, 420, 900); if (wA > 0.01) { ask("solar wind", [L.F[0] + 0.30 * (L.F[2] - L.F[0]), L.F[1] + 0.13 * (L.F[3] - L.F[1])], [214, 224, 246], 0.85 * wA, { slots: ["r"] }); ask("the Sun's magnetic field", [L.F[0] + 0.52 * (L.F[2] - L.F[0]), L.F[1] + 0.86 * (L.F[3] - L.F[1])], [245, 200, 95], 0.9 * wA, { slots: ["r", "l"] }); }
+        const wA = win(84, 118, 420, 900); if (wA > 0.01) { ask("solar wind", [L.F[0] + 0.30 * (L.F[2] - L.F[0]), L.F[1] + 0.13 * (L.F[3] - L.F[1])], [214, 224, 246], 0.85 * wA, { slots: ["r"] }); ask("the Sun's magnetic field", [L.F[0] + 0.52 * (L.F[2] - L.F[0]), L.F[1] + 0.86 * (L.F[3] - L.F[1])], [245, 200, 95], 0.9 * wA * rest, { slots: ["r", "l"] }); }
       }
       if (lA > 0.01) ask("L1", P([236, 2, 0]), COLOR.l1, win(300, 460, 1000, 1700), { slots: ["b", "r"], gap: 13, weight: 600 });
 
