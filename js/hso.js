@@ -3079,7 +3079,7 @@
       W.note();
       const back = [...W.dropped || []].filter(q => has(W.view, C.mission, q));
       if (back.length) { C.stack = W.stackWith(back); back.forEach(q => W.dropped.delete(q)); }
-      renderSide(); W.redraw();
+      renderSide(true); W.redraw();
     });
     W.rangeText = () => {
       const ch = W.view.span ? IDX_CHOICES : WINDOW_CHOICES, menu = $(".fw-range .pick-menu", el);
@@ -3315,7 +3315,14 @@
           : `Cut down from public Level 2 data for this demo and loaded with the page: ${(D.bytes / 1e6).toFixed(1)} MB so far. Helios fetches any window live and keeps saved events and pinned windows on disk.`));
       return h;
     }
-    function renderSide() { if (!W.sideOpen) return; const top = side.scrollTop; side.innerHTML = sideHTML(); side.scrollTop = top; gapNote(); }
+    /** stay: nobody pressed anything here, so a reader who is in the tools by keyboard stays at the same control. */
+    function renderSide(stay = false) {
+      if (!W.sideOpen) return;
+      const top = side.scrollTop, at = stay && side.contains(document.activeElement) ? document.activeElement : null, what = (x) => x.tagName + JSON.stringify(x.dataset);
+      side.innerHTML = sideHTML(); side.scrollTop = top; gapNote();
+      const same = at && [...side.querySelectorAll(at.tagName)].find(x => what(x) === what(at));
+      if (same) same.focus({ preventScroll: true });
+    }
     /** The tools' note on FPI's records without a moment, for the range on show (Helios's FPIMoments.note). */
     function gapNote() {
       const p = side.querySelector("[data-live=gaps]");

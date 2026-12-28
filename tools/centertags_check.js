@@ -838,6 +838,18 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     same([await P.js(notes), P.errors], [upTo(2, () => ["ARTEMIS-P1 data", true, true]), []], "asked again in one: the note is gone from both");
     await require("./page.js").wait(300); same(await P.js(listed), [["ARTEMIS-P1 ESA energy sweep", "✓"]], "and the data list says that it came");
     await P.close();
+  }, "a reader in the tools when the energies come": async (open) => {
+    let give = () => {}; const late = new Promise(r => { give = r; });
+    const P = await open("app.html?t=2013-11-05T06:00:00Z&open=thb", { w: 1500, h: 1000, hook: "window.__late = 0; addEventListener('hso-late', () => { window.__late++; });", answer: async (url) => {
+      const u = new URL(url), id = u.searchParams.get("id") || "", par = (u.searchParams.get("parameters") || "").split(",");
+      if (/THB_L2_ESA\/data/.test(u.pathname)) { await late; return { type: "application/json", body: JSON.stringify({ FileDescription: [{ Name: "https://cdaweb.gsfc.nasa.gov/tmp/esa.cdf" }] }) }; }
+      if (u.pathname === "/tmp/esa.cdf") return { body: require("./esa_cdf.js").esaFile("thb", { peer: e.map(r => ({ t: T0 + r.t * 1000, e: upTo(32, c => 7800 / 1.3 ** c) })) }) };
+      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : { body: base(id, par) || NONE };
+    } });
+    const tool = 'document.querySelector("[role=dialog] [data-fig=outliers]")';
+    await P.until('const p = document.querySelector("[role=dialog] .panel-loading"); return !!p && p.hidden'); await P.click("[role=dialog] .fw-sb"); await P.until(`return !!${tool}`);
+    await P.js(`${tool}.focus(); window.__was = ${tool}; return 1`); give(); await P.until("return window.__late > 0"); await require("./page.js").wait(200);
+    same([await P.js(`return [${tool} !== window.__was, document.activeElement === ${tool}]`), P.errors], [[true, true], []], "the tools are listed again, and the keyboard stays where it was"); await P.close();
   } }, (name, e) => ok(false, `${name}: ${String(e.message || e).slice(0, 300)}`));
 
   ended = true; console.log(fails ? `\n${fails} of ${passes + fails} FAILED` : `\nall ${passes} checks passed${dir ? ` (whole days: ${dir})` : ""}`);
