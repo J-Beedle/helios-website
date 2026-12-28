@@ -292,17 +292,29 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
   });
   await part("THEMIS and ARTEMIS: the definitive file or the predicted one", async () => {
     // the predicted orbit is 11 R_E out, the definitive one 10
-    const at = Date.UTC(2019, 4, 11, 12), gone = { themisa: () => false, themisd: (h) => Math.abs(h) < 1, themise: (h) => h > 1 && h < 2, artemisp1: (h) => h > 5, artemisp2: (h) => Math.abs(h) < 1 };
+    const at = Date.UTC(2019, 4, 11, 12), gone = { themisa: () => false, themisd: (h) => Math.abs(h) < 1, themise: (h) => h > 1 && h < 2, artemisp1: (h) => h > 1.5, artemisp2: (h) => Math.abs(h) < 1 };
     const p = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => (/pred$/.test(id) ? (id === "artemisp2pred" ? null : [11 * RE, 0, 0]) : gone[id] && !gone[id]((t - at) / HOUR) ? [10 * RE, 0, 0] : null) });
     p.words();
     const from = (h) => p.view.regionsAt(7200 + h * 3600).filter(k => /THEMIS|ARTEMIS/.test(k.name)).map(k => `${k.name.slice(-2).replace("-", "")} ${k.r === 11 ? "predicted" : k.r === 10 ? "definitive" : k.r}`);
-    eq(from(0), ["A definitive", "D predicted", "E definitive", "P1 predicted"], "whole: definitive; a hole over the moment, or an end before the window's: predicted; a hole and no prediction: not drawn");
+    eq(from(0), ["A definitive", "D predicted", "E definitive", "P1 predicted"], "whole: definitive; a hole over the moment, or an end before the time bar's: predicted; a hole and no prediction: not drawn");
     eq([from(-1.9), from(1.9)], [["A definitive", "D predicted", "E definitive", "P1 predicted"], ["A definitive", "D predicted", "P1 predicted"]], "one file for the whole time bar, and in a hole away from the moment the craft is not drawn");
     // (all four at one place each: a card at a time, by its name)
     const says = async (id, name) => { const one = await open({ at, mec: { all: { rows: () => false } }, ssc: (k, t) => (k.replace("pred", "") === id && (/pred$/.test(k) || gone[id]((t - at) / HOUR) || id === "themisa") ? [(/pred$/.test(k) ? 11 : 10) * RE, 0, 0] : null) }); one.words(); return (one.cardOf("contextmenu", new RegExp(name)) || ["no card"]).filter(l => /redicted|no card/.test(l)); };
     eq([await says("themisa", "THEMIS-A"), await says("themisd", "THEMIS-D"), await says("artemisp1", "ARTEMIS-P1")], [[], ["Predicted orbit (SSCWeb)."], ["Predicted orbit (SSCWeb)."]], "a right click says it where the orbit is the predicted one, and only there");
-    const q = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR; return id === "themisa" && h < 5 ? [10 * RE, 0, 0] : id === "themisapred" && Math.abs(h) > 1 ? [11 * RE, 0, 0] : null; } });
-    eq(q.S.themis.map(x => [x.id, x.pos[0]]), [["A", 10]], "a definitive file that ends before the window does, and a hole in the prediction over the moment: definitive");
+    const q = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR; return id === "themisa" && h < 1.5 ? [10 * RE, 0, 0] : id === "themisapred" && Math.abs(h) > 1 ? [11 * RE, 0, 0] : null; } });
+    eq(q.S.themis.map(x => [x.id, x.pos[0]]), [["A", 10]], "a definitive file that ends before the time bar does, and a hole in the prediction over the moment: definitive");
+    // The time bar goes two hours either side of the moment. A definitive file that holds it is taken, though it ends within the hours asked for beyond it.
+    const held = { themisa: (h) => h < 2.05, themisd: (h) => h < 1.95, themise: (h) => h > -2.05, artemisp1: (h) => h < 3, artemisp2: (h) => h > -1.95 };
+    const e = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => (/^themis.pred|^artemis..pred/.test(id) ? [11 * RE, 0, 0] : held[id] && held[id]((t - at) / HOUR) ? [10 * RE, 0, 0] : null) });
+    const craft = [...e.S.themis, ...e.S.fleet.filter(f => f.cat === "artemis")], ends = (x) => [x.timeline.t[0], x.timeline.t.at(-1)].map(t => +((t - 7200) / 3600).toFixed(1));
+    eq(craft.map(x => [x.id, x.pos[0], x.predicted, ...ends(x)]), [["A", 10, false, -5.2, 2], ["D", 11, true, -5.2, 5.2], ["E", 10, false, -2, 5.2], ["ARTEMIS-P1", 10, false, -5.2, 3], ["ARTEMIS-P2", 11, true, -5.2, 5.2]], "to the end of the time bar or past it: definitive, and to its own end alone; short of the bar at either end: predicted");
+    eq([...e.S.themis.map(x => new Set(x.track.map(p => p[0])).size), e.S.themis[0].track.length < e.S.themis[1].track.length], [1, 1, 1, true], "the dashed orbit is of one file, and ends where that ends");
+    e.words(); eq([-2, 0, 2].map(h => e.view.regionsAt(7200 + h * 3600).filter(k => /THEMIS|ARTEMIS/.test(k.name)).length), [5, 5, 5], "none of them is gone anywhere on the bar");
+    // ARTEMIS's loop, 30 h about the Moon, slides back where the file ends: it stands about the Moon all the same
+    const moonAt = (h) => [60 * RE * Math.cos(h * 0.0096), 60 * RE * Math.sin(h * 0.0096), 0], round = (h) => [2 * RE * Math.cos(h * 0.22), 2 * RE * Math.sin(h * 0.22), 0];
+    const l = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR, m = moonAt(h); return id === "moon" ? m : id === "artemisp1" && h <= 12 ? m.map((x, k) => x + round(h)[k]) : null; } });
+    const P1 = l.S.fleet.find(f => f.id === "ARTEMIS-P1"), T = l.S.fleet.find(f => f.cat === "moon").timeline, i = T.t.findIndex(t => t >= P1.anchor), m0 = i > 0 && T.p[i];   // (a row is a minute at most from it: 0.01 R_E)
+    ok(P1.orbit.length > 100 && m0 && P1.orbit.every(p => Math.abs(Math.hypot(...p.map((x, k) => x - m0[k])) - 2) < 0.04), `ARTEMIS's loop is about the Moon where its file ends 12 h on: ${P1.orbit.length} points, anchor ${P1.anchor}`);
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

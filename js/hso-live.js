@@ -3564,15 +3564,18 @@
   }
   // SSCWeb's definitive THEMIS and ARTEMIS files end days to weeks before today (2026-11-15: ARTEMIS P1 on Nov 7, P2 and
   // THEMIS A/D/E on Nov 10), so a recent moment drew none of them (user report: ARTEMIS missing on 2026-11-12). As
-  // Helios's FleetClient: the definitive file where it spans the window, SSCWeb's predicted one where it does not, or where
-  // the definitive one has a hole over the moment loaded. One file for the whole time bar: the two are never joined.
+  // Helios's FleetClient: the definitive file where it holds the whole time bar, SSCWeb's predicted one where it does not, or where
+  // the definitive one has a hole over the moment loaded. One file for the whole time bar: the two are never joined. The bar holds two hours either side of
+  // the moment (hso.js, barTo). More is asked for, for the dashed orbits: one drawn from a definitive file ends where that ends. The present's strip of
+  // time, and the bar of its other views, can go wherever KEEP does.
   const SSC_PRED = { themisa: "themisapred", themisd: "themisdpred", themise: "themisepred", artemisp1: "artemisp1pred", artemisp2: "artemisp2pred" };
   async function sscBest(ids, a, b, P = null) {
     const got = await ssc(ids.concat(ids.filter(id => SSC_PRED[id]).map(id => SSC_PRED[id])), a, b, P), out = {};
-    const spans = (o) => o && o.t.length && o.t[0] <= sec(a) + 900 && o.t[o.t.length - 1] >= sec(b) - 900;
+    const [bar0, bar1] = PRESENT_VIEW ? [Math.max(KEEP[0], sec(a) + 900), Math.min(KEEP[1], sec(b) - 900)] : [0, SPAN];
+    const holdsAll = (o) => o && o.t.length && o.t[0] <= bar0 && o.t[o.t.length - 1] >= bar1;
     for (const id of ids) {
       const d = got[id], pr = SSC_PRED[id] && got[SSC_PRED[id]];
-      const use = (spans(d) && stands(d)) || !stands(pr) ? d : pr;        // (a prediction without the moment serves nothing)
+      const use = (holdsAll(d) && stands(d)) || !stands(pr) ? d : pr;        // (a prediction without the moment serves nothing)
       if (use) out[id] = Object.assign(use, { predicted: use === pr });
     }
     return out;
@@ -4171,12 +4174,13 @@
       const mo = fleetData.moon;
       if (cat === "artemis" && mo && mo.t.length) {
         // FleetClient.deDrift: 30 h from the moment (slid back where the ephemeris ends), each sample taken about the
-        // Moon at its own time and set on the Moon at the loop's start, so ~30 h at 60 R_E reads as a lunar orbit
+        // Moon at its own time and set on the Moon at the moment loaded, so ~30 h at 60 R_E reads as a lunar orbit. (Not at the loop's start: slid back,
+        // that can lie before the Moon's own timeline, and the view moves the loop on with the Moon from there)
         const end = Math.min(HALF + 30 * 3600, o.t[o.t.length - 1]), st = Math.max(o.t[0], end - 30 * 3600);
         const idx = []; for (let i = 0; i < o.t.length; i++) if (o.t[i] >= st && o.t[i] <= end) idx.push(i);
         const k = Math.max(1, Math.ceil(idx.length / m)), use = idx.filter((_, j) => j % k === 0);
         if (use.length > 1) {
-          anchor = o.t[use[0]];
+          anchor = HALF;
           const m0 = posAt(mo, anchor);
           orbit = use.map(i => { const mi = posAt(mo, o.t[i]); return r3([0, 1, 2].map(c => o.p[i][c] - mi[c] + m0[c])); });
         }
