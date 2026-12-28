@@ -4,6 +4,7 @@
  *  - Geotail's ions: CPI's definitive file first, then the key parameters' solar-wind analyzer, then the hot-plasma one, and the rows' names say so. A
  *    glitch and a flow that the hot-plasma analyzer denies are left out. Where the values drawn are doubtful, or CDAWeb did not send what they are
  *    compared with, the window says so.
+ *    A record gives the same values, source and time in every window that holds it.
  *  - THEMIS's ESA energies are each probe's own.
  * The page's own reader runs on rows that CDAWeb and NOAA/NCEI sent on 2026-12-25, and THEMIS-C's energies are those of its L2 files. What is expected is
  * what Helios's readers (fetchWind, fetchDscovr, fetchAce, fetchStereo, fetchGeotail) gave for the same rows that day. The rule for Geotail's records
@@ -262,18 +263,19 @@ const num = (v) => v.filter(Number.isFinite);
   same(w.times("het"), ["03:59:38.000", "04:00:38.000"], "STEREO-A's HET records"); same(w.times("dis"), ["03:59:08.000", "04:00:08.000"], "STEREO-A's plasma stays"); same(["het", "dis", "fgm"].map(w.moved), ["STA_L1_HET 30", "", ""], "what is said to be moved: STEREO-A's HET alone");
 
   // ── Geotail's ions ──
-  // The wind and the bow shock of 2008-02-14. The definitive records are 95.75 s apart: their middles are 47.9 s on. OMNI has 2.5 to 3.1 cm⁻³ from 04 to 07:15.
+  // The wind and the bow shock of 2008-02-14. The definitive records are 95.75 or 98.75 s apart: the middle of each is half of its own step on, and that of
+  // one before a gap 49.5 s. OMNI has 2.5 to 3.1 cm⁻³ from 04 to 07:15.
   w = await open("geotail", "2008-02-14T05:59:30Z");
-  const DEF = ["03:58:42.965", "04:00:18.775", "04:01:54.527", "04:03:33.271", "07:17:20.782", "07:18:56.534", "07:20:32.286", "07:22:11.030", "07:23:46.782", "07:25:25.526", "07:27:01.278", "07:28:37.028"];
+  const DEF = ["03:58:42.994", "04:00:18.775", "04:01:56.023", "04:03:34.895", "07:17:20.782", "07:18:56.534", "07:20:33.782", "07:22:11.030", "07:23:48.278", "07:25:25.526", "07:27:01.277", "07:28:38.652"];
   same(w.times("dis"), DEF, "Geotail's density records"); same(w.times("cpiV"), DEF, "Geotail's velocity records");
   near(w.col("dis", "n"), [2.58, 2.47, 3.53, 3.07, 3.78, 3.7, 3.46, 6.3, 11.8, 4.01, 3.66, 1.38], 1e-6, "…the densities are the definitive file's");
   near(w.col("cpiV", "v"), [-596, -599, -604, -640, -585, -617, -603, -586, -497, -343, -338, -319], 1e-6, "…and so is Vx");
   same([w.sv.dis.says["CPI solar wind, GE_H0_CPI"], w.sv.cpiV.says["CPI solar wind, GE_H0_CPI"], w.sv.cpiT.says, w.notes.includes("below about 325")], [undefined, undefined, {}, false], "…in a wind of 600 km/s neither a saved file nor the note says anything of slow wind");
-  same(w.times("fgm"), ["03:59:36.703", "04:00:40.703"], "Geotail's field"); same(["fgm", "dis", "cpiV", "cpiT"].map(w.moved), ["GE_K0_MGF 23", "GE_H0_CPI 48", "GE_H0_CPI 48", "GE_H0_CPI 48"], "what is said to be moved: Geotail's field and its definitive plasma"); same(w.banner, null, "…and no notice");
+  same(w.times("fgm"), ["03:59:36.703", "04:00:40.703"], "Geotail's field"); same(["fgm", "dis", "cpiV", "cpiT"].map(w.moved), ["GE_K0_MGF 23", "GE_H0_CPI 48 to 50", "GE_H0_CPI 48 to 50", "GE_H0_CPI 48 to 50"], "what is said to be moved: Geotail's field and its definitive plasma"); same(w.banner, null, "…and no notice");
   same(["n", "vi", "geSpeed"].map(w.title), ["Ion density  (CPI solar wind, GE_H0_CPI)", "Ion velocity  V  (≈GSE, CPI solar wind, GE_H0_CPI)", "Flow speed  |V|  (CPI solar wind, GE_H0_CPI)"], "the rows' names");
   // The sheath of 2005-01-21, and the magnetosphere before it: there the definitive file has no velocity, and the density is the hot-plasma analyzer's.
   w = await open("geotail", "2005-01-21T18:00:00Z");
-  same(w.times("dis"), ["16:33:24.247", "16:34:28.247", "16:35:32.247", "16:36:36.247", "18:10:31.298", "18:11:19.194", "18:12:07.086", "18:12:54.978", "18:13:42.870"], "2005-01-21: the density records");
+  same(w.times("dis"), ["16:33:24.247", "16:34:28.247", "16:35:32.247", "16:36:36.247", "18:10:31.300", "18:11:19.194", "18:12:07.086", "18:12:54.978", "18:13:42.924"], "2005-01-21: the density records");
   near(w.col("dis", "n"), [0.931, 0.656, 0.594, 0.668, 21.8, 20.4, 18.2, 19.2, 20.3], 1e-6, "…the hot-plasma analyzer's, then the definitive file's"); same(w.times("cpiV").length, 5, "…a velocity in the sheath alone");
   near(w.col("cpiT", "v").map(x => x * 1.5), [1325, 2246, 1760, 1820, 423, 524, 547, 532], 1e-6, "…the temperature is the hot-plasma analyzer's throughout");
   same([w.title("n"), w.title("vi"), w.title("geT")], ["Ion density  (CPI solar wind, GE_H0_CPI; hot plasma, GE_K0_CPI)", "Ion velocity  V  (≈GSE, CPI solar wind, GE_H0_CPI)", "Tᵢ, scalar  (CPI hot plasma, GE_K0_CPI)"], "…the rows' names");
@@ -465,7 +467,7 @@ const num = (v) => v.filter(Number.isFinite);
 2012-04-05T02:12:48.099Z,0.329,453,-1.0E31,-60,-54,7.105,57,-123,-25
 2012-04-05T02:13:52.099Z,0.345,311,-1.0E31,-4,-36,7.000,77,-119,-39`);
   w = await open("geotail", "2006-04-03T14:00:00Z"); same([w.times("cpiV").length, w.times("hpv").length, w.from("dis"), w.banner], [0, 6, Array(6).fill(HOT), DENIAL], "2006-04-03: a wind of 267 km/s where LEP has 16");
-  w = await open("geotail", "2005-01-21T18:59:00Z"); same([w.times("cpiV")[0], w.col("cpiV", "v").length], ["18:10:31.298", 5], "2005-01-21, 17:08 to 17:11: 306 to 340 km/s beside hot plasma that moves with at most a third of it");
+  w = await open("geotail", "2005-01-21T18:59:00Z"); same([w.times("cpiV")[0], w.col("cpiV", "v").length], ["18:10:31.300", 5], "2005-01-21, 17:08 to 17:11: 306 to 340 km/s beside hot plasma that moves with at most a third of it");
   w = await open("geotail", "1999-05-11T17:00:00Z"); same(w.col("cpiV", "v"), [-324, -310, -311, -303, -285, -304], "1999-05-11: the thin wind stays");
   // Slow magnetosheath: the solar-wind analyzer misses most of it. Its speed is too high there and its temperature far too low, and its density can be too.
   const LOW = "In solar wind below about 325 km/s, the density of CPI's definitive file often reads low.", SLOW = "In slow magnetosheath, the density of CPI's definitive file can read several times too low and its speed too high.";
@@ -687,12 +689,30 @@ const num = (v) => v.filter(Number.isFinite);
 2004-04-08T13:35:38.591Z,0.273,-1.0E31,-1.0E31,-1.0E31,-1.0E31,1.778,403,-93,-37
 2004-04-08T13:36:42.591Z,0.148,-1.0E31,-1.0E31,-1.0E31,-1.0E31,0.639,1422,-87,-97`);
   w = await open("geotail", "2004-04-08T14:00:00Z"); same([w.times("cpiV").length, [...new Set(w.from("cpiT"))]], [7, [HOT]], "2004-04-08: a few records with a velocity are no wind");
+  // A record gives the same source, value and time in every window that holds it. Windows that begin and that end at every half minute of three stretches
+  // of real records, held against one with the whole stretch inside
+  const seenIn = (r) => { const out = new Map(); for (const [ds, cs] of [["dis", [["n", 0]]], ["cpiV", [["v", 0], ["v", 1], ["v", 2]]], ["cpiT", [["v", 0]]]]) if (r.sv[ds]) { const t = r.times(ds), f = r.from(ds), v = cs.map(([c, k]) => r.col(ds, c, k)); t.forEach((x, i) => out.set(`${ds} ${x}`, `${v.map(q => q[i])} ${f[i]}`)); } return out; };
+  for (const [day, whole, from, to, least] of [["2004-04-08", "13:30", "13:23:00", "13:39:00", 25], ["2008-02-14", "05:50", "03:57:00", "04:06:00", 10], ["2008-02-14", "07:20", "07:07:00", "07:40:00", 60], ["2012-05-17", "11:20", "11:07:00", "11:41:00", 40]]) {
+    const all = seenIn(await open("geotail", `${day}T${whole}:00Z`)), other = [], at = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z", clockOf = (k) => Date.parse(`${day}T${k.split(" ")[1]}Z`), there = (k) => clockOf(k) >= Date.parse(`${day}T${from}Z`) && clockOf(k) <= Date.parse(`${day}T${to}Z`); let cuts = 0;
+    for (let s = Date.parse(`${day}T${from}Z`); s <= Date.parse(`${day}T${to}Z`); s += 30e3) for (const side of [1, -1]) {
+      const got = seenIn(await open("geotail", at(s + side * 7260e3))), inside = (k) => there(k) && side * (clockOf(k) - s) >= 0; cuts++;
+      for (const k of new Set([...all.keys(), ...got.keys()])) if (inside(k) && all.get(k) !== got.get(k)) other.push(`${at(s)} ${side > 0 ? "on" : "back"}: ${k} ${got.get(k)}, not ${all.get(k)}`);
+    }
+    const n = [...all.keys()].filter(there).length;
+    ok(n >= least, `${day} ${from}: ${n} values`); ok(!other.length, `${day} ${from}: ${other.length} values are other ones in ${cuts} windows that begin or end there: ${other.slice(0, 3).join("; ")}`);
+  }
+  // Eleven records of a stretch with gaps: one more than ten minutes away does not count. (Made up: cold wind to 12:00, then a hot plasma 11 minutes on)
+  {
+    const was = [ROWS.GE_H0_CPI, ROWS.GE_K0_CPI], z = (m) => new Date(Date.UTC(2005, 6, 1, 12) + m * 6e4).toISOString(), wind = [-1.6, -0.8, 0], far = [11, 11.8, 12.6, 13.4, 14.2, 15];
+    ROWS.GE_H0_CPI = [...wind.map(m => `${z(m)},-400,0,0,100000,5`), ...far.map(m => `${z(m)},-1.0E31,-1.0E31,-1.0E31,-1.0E31,0.3`)].join("\n"); ROWS.GE_K0_CPI = [...wind, ...far].map(m => `${z(m + 0.4)},5,900,-400,0,0,5,900,-390,0`).join("\n");
+    w = await open("geotail", "2005-07-01T12:00:00Z"); same(w.from("cpiT").slice(0, 3), Array(3).fill(DEFINITIVE), "a wind before a gap of eleven minutes stays the wind"); [ROWS.GE_H0_CPI, ROWS.GE_K0_CPI] = was;
+  }
   const about = fs.readFileSync(path.join(root, "app.html"), "utf8");
   same(["In solar wind below about 325 km/s the definitive density often reads low too: about 0.6 of OMNI's, and 0.3 on 2009-02-10.", "In solar wind below about 325 km/s the ion temperature often reads about 2 times OMNI's. In solar proton events it can read far too high. Without the definitive file it can read far too high in any solar wind"].map(t => about.includes(t)), [true, true], "\"About the data\" says where the density is often low and the temperature too high");
   // Without the key parameters nothing can be compared, and the false wind of 2001-11-05 stays. The window says that they did not come.
   const BLIND = "CDAWeb did not send CPI's key parameters (GE_K0_CPI).", FALSE = " Without them, false records of its definitive file cannot be left out.";
   w = await open("geotail", "2001-11-05T17:00:00Z", { lost: ["GE_K0_CPI"] }); same([w.times("cpiV").length, w.banner, w.notes.includes(BLIND + FALSE), (w.sv.dis.says || {})[DEFINITIVE]], [3, BLIND + FALSE, true, BLIND + FALSE], "2001-11-05 without the key parameters");
-  w = await open("geotail", "2017-09-11T08:00:00Z", { lost: ["GE_K0_CPI"] }); same([w.banner, w.said], ["No Geotail data came for this window.", "GE_K0_CPI data from 05:59 to 10:01 UT did not load: CDAWeb did not deliver them."], "…and with nothing else, a file that did not come is no lack of data");
+  w = await open("geotail", "2017-09-11T08:00:00Z", { lost: ["GE_K0_CPI"] }); same([w.banner, w.said], ["No Geotail data came for this window.", "GE_K0_CPI data from 05:44 to 10:16 UT did not load: CDAWeb did not deliver them."], "…and with nothing else, a file that did not come is no lack of data");
   const field = ROWS.GE_K0_MGF; ROWS.GE_K0_MGF += "\n2017-09-11T06:21:00.000Z,-43,7,33";
   w = await open("geotail", "2017-09-11T08:00:00Z", { lost: ["GE_K0_CPI"] }); same([w.times("cpiV").length, w.times("dis").length, w.banner], [0, 0, BLIND], "2017-09-11 without them: no plasma, and the window says why"); ROWS.GE_K0_MGF = field;
   // Made-up records, 60 of them 48 s apart: [Vx, Vy, n, T in K] of the solar-wind analyzer and [n, energy, Vx, Vy] of the hot-plasma one

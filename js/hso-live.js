@@ -677,7 +677,7 @@
   //   Measured: WI_H1_SWE (35 to 46 s), DSCOVR_H1_FC (21 to 31 s; f1m_dscovr is NOAA's copy, with the same tags), AC_K0_MFI and AC_K0_SWE (134 to
   //   138 s), GE_K0_MGF (22 to 23 s), m1m_dscovr (30 and 31 s, against the 1-s field on 2017-09-07 and 2023-04-23).
   //   From the archive's description alone: STA_L1_HET.
-  // GE_H0_CPI's records have two lengths: geotailIons() moves them by half of it. Its velocity follows the field best 26 to 40 s after the tag where the
+  // GE_H0_CPI's records have two lengths: geotailIons() moves each by half of its own. Its velocity follows the field best 26 to 40 s after the tag where the
   // records are 48 s apart (2004-03-11, 2005-02-08, 3-s field) and 39 to 63 s where they are 99 s (2007-03-05, 2008-02-14, 2018-05-06).
   // AC_H0_SWE stays at its tag. Its file says "Time, beginning of interval" of the 64-s records, but the tag is about their middle: five shocks (1998 to 2023)
   // allow a middle from 1 s before to 20 s after it, and at 69 turns of the field on four days the velocity changes 3 s before it (half of them 8 s before
@@ -2327,6 +2327,7 @@
   // last record is of 2020-08-29T23:57:13Z. CDAWeb also has a 3-s field and 12-s LEP moments for 2001 to 2006
   // (GE_EDB3SEC_MGF, GE_EDA12SEC_LEP). Helios reads them; this page does not yet.
   const GEOTAIL_SCIENCE_END = Date.UTC(2022, 5, 28), GE_DEFINITIVE_END = Date.UTC(2020, 7, 30);
+  const GE_BESIDE = 900e3;                                  // CPI's records are read this far beyond both ends of a window (ms): what lies beside a record decides on it (geotailIons)
   const GE_I2 = -32768, GE_I4 = -2147483648;                // the fills HAPI declares for Geotail's integer variables
   const geOK = (v, fill) => isFinite(v) && v !== fill && Math.abs(v) < 1e20;
   const GE_EPIC_KEV = [67.32, 81.13, 99.20, 123.05, 154.22, 195.15, 248.86, 319.62, 413.61, 538.83, 749.96, 1111.27];   // Helios's nominal EPIC/ICS table. (The dataset has the energies of each record too, IDiffI_I_Energy, and more than one set of them: to be read when CDAWeb answers. The window says so)
@@ -2346,7 +2347,7 @@
    *     its own mean energy, at least 2.5 keV. So its share of the speed and its mean energy over 2.5 keV have a sum of about 1 in the wind, with a
    *     background or without. Below 0.85 it is no wind.
    *     Both are medians of eleven of the definitive file's records, 9 to 18 minutes, and a record without a velocity counts as no wind. So one source
-   *     holds over a stretch. A drop-out in the wind stays empty.
+   *     holds over a stretch. A drop-out in the wind stays empty. No record more than ten minutes away is among the eleven.
    *     Found on 74 windows of 4 hours, measured once on 107 others: over 10 times off OMNI's are 0.3 % of the records in ordinary wind and 1.1 % in
    *     proton events. The hot wind behind a shock is not told from the sheath (2001-09-26, 2003-10-29), nor is the thin wind of 1999-05-11.
    *  Two kinds of the solar-wind analyzer's records are left out, as if it had no velocity there:
@@ -2360,9 +2361,11 @@
    *     A record of the definitive file goes too where the hot-plasma records within 96 s all have less than half of its speed along it, and no
    *     key-parameter record there has a velocity of the solar-wind analyzer. The file has a velocity from 0.5 cm⁻³ on, and just above that it can be the
    *     background's: 274 km/s for three hours of 2006-04-03, inside the magnetopause, where LEP has 11 km/s.
+   *  A record gives the same source, value and time in every window that holds it: what decides on it lies within 15 minutes, and that much more is read at
+   *  both ends (GE_BESIDE).
    *  def: [t, Vx, Vy, Vz, T in K, n], stamped at the start; swN, hpN, hpE: [t, value] above 0; swV: [t, Vx, Vy, Vz]; hpV: [t, Vx, Vy]; t in s, ascending.
-   *  → n, T: [t, value, source]; v: [t, Vx, Vy, Vz, source]; source: GE_DEF, GE_KEY or GE_HOT; half: what the definitive records were moved by; and as
-   *    [t]: covered, the definitive file's records; glitches, those left out; slow, the definitive records in slow magnetosheath, where the hot-plasma
+   *  → n, T: [t, value, source]; v: [t, Vx, Vy, Vz, source]; source: GE_DEF, GE_KEY or GE_HOT; covered: [t, what it was moved by], the definitive file's
+   *    records; and as [t]: glitches, those left out; slow, the definitive records in slow magnetosheath, where the hot-plasma
    *    analyzer has above 5 times the density, below 700 eV and below 3/4 of the speed (0.85 to 1.03 of it in the wind); apart50, those
    *    outside the wind where the two analyzers' densities are more than 50 times apart; slowWind, those in wind below 325 km/s; heated, those outside
    *    the wind where the hot-plasma analyzer's mean energy is above 700 eV; denied: [t, whether the record would have been drawn] for every denied
@@ -2370,9 +2373,12 @@
   const GE_DEF = "CPI solar wind, GE_H0_CPI", GE_KEY = "CPI solar wind, GE_K0_CPI", GE_HOT = "CPI hot plasma, GE_K0_CPI";
   const GE_LEP = "LEP, GE_K0_LEP";
   function geotailIons(def, swN, swV, hpN, hpE, hpV) {
-    // the records are 48 s apart to March 2006 and about 100 s later: each goes to half of that after its tag
-    const steps = def.slice(1).map((r, i) => r[0] - def[i][0]).sort((p, q) => p - q), usual = def.length && T0 + def[0][0] * 1000 > Date.UTC(2006, 2, 15) ? 99 : 48;
-    const half = Math.min(steps.length ? steps[steps.length >> 1] : usual, 110) / 2;
+    // The records are 48 s apart to March 2006 and about 100 s later. Each goes to half of the way to the next one, or of 48 or 99 s where a gap follows: a
+    // step of more than one and a half records.
+    const half = def.map(([tag], i) => {
+      const usual = T0 + tag * 1000 > Date.UTC(2006, 2, 15) ? 99 : 48, step = i + 1 < def.length ? def[i + 1][0] - tag : 0;
+      return (step > 0 && step <= 1.5 * usual ? Math.min(step, 110) : usual) / 2;
+    });
     const swAt = new Map(swN), hotN = new Map(hpN), hotE = new Map(hpE), glitch = (t) => swAt.get(t) > 100 * hotN.get(t);
     const hot3 = hpV.filter(([t]) => hotN.has(t) && hotE.has(t)).map(([t, x, y]) => ({ t, n: hotN.get(t), E: hotE.get(t), x, y })), denied = [];
     /** False where the hot-plasma analyzer denies a flow of n cm⁻³ at (x, y, z) km/s. Its own velocity has no z: the two are compared in the X–Y plane. */
@@ -2385,17 +2391,17 @@
     };
     const real = (x) => Math.abs(x) < 1e20, covered = [], beam = [];
     for (const [i, [tag, vx, vy, vz, T, n]] of def.entries()) {
-      const t = tag + half, hasN = real(n) && n > 0, hasV = [vx, vy, vz].every(real) && (vx !== 0 || vy !== 0 || vz !== 0);
-      if (hasN || hasV) covered.push(t);
+      const t = tag + half[i], hasN = real(n) && n > 0, hasV = [vx, vy, vz].every(real) && (vx !== 0 || vy !== 0 || vz !== 0);
+      if (hasN || hasV) covered.push([t, half[i]]);
       if (hasN && hasV && holds(t, true, n, vx, vy, vz)) beam.push({ i, t, n, v: [t, vx, vy, vz, GE_DEF], T: real(T) && T > 0 ? T * KELVIN_EV : null });
     }
     /** The records with none of `times` within s seconds. */
     const apart = (p, times, s = 60) => { let k = 0; return p.filter(([t]) => { while (k < times.length && times[k] < t - s) k++; return k === times.length || times[k] > t + s; }); };
     /** For each beam record the hot-plasma analyzer's nearest value, at most 96 s away. */
     const beside = (p) => { let k = 0; return beam.map(({ t }) => { while (k + 1 < p.length && Math.abs(p[k + 1][0] - t) <= Math.abs(p[k][0] - t)) k++; return k < p.length && Math.abs(p[k][0] - t) <= 96 ? p[k][1] : null; }); };
-    /** The median over the h records before and after each one too; null where they have no value. */
-    const median = (r, h) => r.map((_, i) => { const w = r.slice(Math.max(0, i - h), i + h + 1).filter(x => x !== null).sort((p, q) => p - q); return w.length ? w[w.length >> 1] : null; });
-    const inOrder = (p) => p.sort((x, y) => x[0] - y[0]), beamAt = beam.map(r => r.t), rest = new Set(apart(swV, covered, 180).map(r => r[0])), glitches = [...rest].filter(glitch);
+    /** The median over the h records before and after each one too, of those that `among` lets in; null where they have no value. */
+    const median = (r, h, among = () => true) => r.map((_, i) => { const w = r.filter((x, j) => Math.abs(j - i) <= h && x !== null && among(i, j)).sort((p, q) => p - q); return w.length ? w[w.length >> 1] : null; });
+    const inOrder = (p) => p.sort((x, y) => x[0] - y[0]), beamAt = beam.map(r => r.t), rest = new Set(apart(swV, covered.map(r => r[0]), 180).map(r => r[0])), glitches = [...rest].filter(glitch);
     const restV = swV.filter(([t, ...v]) => !glitch(t) && holds(t, rest.has(t), swAt.get(t), ...v) && rest.has(t)).map(r => [...r, GE_KEY]), v = inOrder([...restV, ...beam.map(r => r.v)]);
     const sw = swN.map(r => [...r, GE_KEY]), hp = hpN.map(r => [...r, GE_HOT]);
     let n = hp.length ? hp : sw;                             // (without a velocity)
@@ -2412,14 +2418,14 @@
     const share = beam.map(({ v: [, x, y] }, k) => (!hots[k] || (x === 0 && y === 0) ? null : (hots[k].x * x + hots[k].y * y) / (x * x + y * y)));
     const flow = median(beside(hpE).map((e, k) => (e === null ? null : ram[k] / e)), 2), over = median(beside(hpN).map((x, k) => (x === null ? null : x / beam[k].n)), 2);
     const energy = median(beside(hpE), 2), part = median(share, 2), wide = (k, x) => flow[k] !== null && flow[k] <= 8 && over[k] !== null && over[k] > x;
-    // the wind, by most of eleven of the definitive file's records
+    // the wind, by most of eleven of the definitive file's records, none of them more than ten minutes away
     const own = def.map(() => 0), sees = def.map(() => null);
     beam.forEach((r, k) => { own[r.i] = r.T === null ? null : ram[k] / (1.5 * r.T); if (share[k] !== null) sees[r.i] = share[k] + hots[k].E / 2500; });
-    const mach = median(own, 5), seen = median(sees, 5), inWind = def.map((_, i) => mach[i] > 18 && (seen[i] === null || seen[i] > 0.85));
-    const when = (f) => beam.filter((r, k) => f(k, inWind[r.i])).map(r => [r.t]), windAt = def.filter((_, i) => inWind[i]).map(r => r[0] + half);
+    const close = (i, j) => Math.abs(def[j][0] - def[i][0]) <= 600, mach = median(own, 5, close), seen = median(sees, 5, close), inWind = def.map((_, i) => mach[i] > 18 && (seen[i] === null || seen[i] > 0.85));
+    const when = (f) => beam.filter((r, k) => f(k, inWind[r.i])).map(r => [r.t]), windAt = def.map((r, i) => r[0] + half[i]).filter((_, i) => inWind[i]);
     // the hot-plasma analyzer's average energy is 3/2 kT; the solar-wind one's is in the spacecraft frame, where the beam's ½mV² dominates it
     const hot = apart(hpE.map(([t, e]) => [t, e * 2 / 3, GE_HOT]), windAt, 96), wind = beam.filter(r => inWind[r.i] && r.T !== null).map(r => [r.t, r.T, GE_DEF]);
-    return { n, v, T: inOrder([...hot, ...wind]), half, covered: covered.map(t => [t]), glitches: glitches.map(t => [t]), denied,
+    return { n, v, T: inOrder([...hot, ...wind]), covered, glitches: glitches.map(t => [t]), denied,
       slow: when(k => wide(k, 5) && energy[k] < 700 && part[k] !== null && part[k] < 0.75), apart50: when(k => wide(k, 50)),
       slowWind: when((k, w) => w && ram[k] < 551), heated: when((k, w) => !w && energy[k] > 700) };   // (551 eV: 325 km/s)
   }
@@ -2433,16 +2439,17 @@
       track(label, Promise.resolve({ empty: true }));
       return { sv: {}, bu: null, kind: "geotail", label, empty: true, ended, banner: "Geotail's science ends on 2022-06-27.", notes: ended };
     }
+    const early = a - GE_BESIDE, late = b + GE_BESIDE;          // CPI's two files are read this far, and cut to the window below
     let lostDef = false, lostKey = false; const own = [];    // own: what did not come of these two, which the banner says itself
     const [mg, cpi, lep, epi, h0] = await Promise.all([
       track("Geotail MGF field (key parameters)", hapi("GE_K0_MGF", ["IB_vector"], a, b, true)).catch(() => nil),
       // dataset order: SW_P_Den, SW_P_AVGE, SW_V[3], HP_P_Den, HP_P_AVGE, HP_V[2]
-      track("Geotail CPI plasma", hapi("GE_K0_CPI", ["SW_P_Den", "SW_P_AVGE", "SW_V", "HP_P_Den", "HP_P_AVGE", "HP_V"], a, b, true)).catch((e) => { lostKey = true; own.push(...(e.cuts || [])); return nil; }),
+      track("Geotail CPI plasma", hapi("GE_K0_CPI", ["SW_P_Den", "SW_P_AVGE", "SW_V", "HP_P_Den", "HP_P_AVGE", "HP_V"], early, late, true)).catch((e) => { lostKey = true; own.push(...(e.cuts || [])); return nil; }),
       // N0, V0[3], EA_E[32×4], EA_I[32×4], DQF, energy_e[32], energy_p[32]: columns 0, 1–3, 4–131, 132–259, 260, 261–292, 293–324
       track("Geotail LEP", hapi("GE_K0_LEP", ["N0", "V0", "EA_E", "EA_I", "DQF", "energy_e", "energy_p"], a, b, true)).catch(() => nil),
       track("Geotail EPIC", hapi("GE_K0_EPI", ["IDiffI_I", "EIntI_I"], a, b, true)).catch(() => nil),
-      // SW_Vc[3], SW_T, SW_P_Den; a record is up to 110 s long and stamped at its start, so the one under way as the window opens too
-      a < GE_DEFINITIVE_END ? track("Geotail CPI plasma (definitive)", hapi("GE_H0_CPI", ["SW_Vc", "SW_T", "SW_P_Den"], a - 55e3, b, true)).catch((e) => { lostDef = true; own.push(...(e.cuts || [])); return nil; }) : nil,
+      // SW_Vc[3], SW_T, SW_P_Den
+      early < GE_DEFINITIVE_END ? track("Geotail CPI plasma (definitive)", hapi("GE_H0_CPI", ["SW_Vc", "SW_T", "SW_P_Den"], early, late, true)).catch((e) => { lostDef = true; own.push(...(e.cuts || [])); return nil; }) : nil,
     ]);
     const sv = {}, zeros = {}, relabel = {}, pos = (x) => isFinite(x) && x > 0;
     if (mg.n) {                                               // 0.1-nT counts: the INT2 fill screened before the scaling
@@ -2458,11 +2465,12 @@
     const c = (k, i) => (cpi.cols[k] ? cpi.cols[k][i] : NaN), rows = (r, f) => { const out = []; for (let i = 0; i < r.n; i++) { const x = f(i); if (x) out.push([r.t[i], ...x]); } return out; };
     const above0 = (k) => rows(cpi, i => pos(c(k, i)) && [c(k, i)]), swN = above0(0), hpN = above0(5), hpE = above0(6);
     const swV = rows(cpi, i => { const v = [c(2, i), c(3, i), c(4, i)]; return v.every(isFinite) && v.some(x => x !== 0) && v; });
-    const hpV = rows(cpi, i => { const v = [c(7, i), c(8, i)]; return v.every(isFinite) && v.some(x => x !== 0) && v; });
-    const ions = geotailIons(rows(h0, i => h0.cols.map(q => q[i])), swN, swV, hpN, hpE, hpV), inView = (p) => p.filter(([t]) => t >= sec(a) && t <= sec(b));
-    const N = inView(ions.n), V = inView(ions.v), T = inView(ions.T), at = (p) => [f64(p.map(r => r[0])), 1];
-    // (with each record's source, for a saved file)
-    const sourced = (p, s) => Object.assign(s, { source: p.map(r => r[r.length - 1]), moved: ["GE_H0_CPI", Math.round(ions.half)] }), low = "In the solar wind, the density and velocity of GE_K0_CPI's solar-wind analyzer can read low.";
+    const hpVs = rows(cpi, i => { const v = [c(7, i), c(8, i)]; return v.every(isFinite) && v.some(x => x !== 0) && v; });
+    const ions = geotailIons(rows(h0, i => h0.cols.map(q => q[i])), swN, swV, hpN, hpE, hpVs), inView = (p) => p.filter(([t]) => t >= sec(a) && t <= sec(b));
+    const N = inView(ions.n), V = inView(ions.v), T = inView(ions.T), hpV = inView(hpVs), hasHot = inView(hpN).length > 0, hasBeam = inView(swN).length > 0, at = (p) => [f64(p.map(r => r[0])), 1];
+    // (with each record's source, for a saved file, and what the definitive ones were moved by: "48", or "48 to 49" where they differ)
+    const by = [...new Set(inView(ions.covered).map(r => Math.round(r[1])))].sort((p, q) => p - q), movedBy = by.length > 1 ? `${by[0]} to ${by[by.length - 1]}` : by[0];
+    const sourced = (p, s) => Object.assign(s, { source: p.map(r => r[r.length - 1]), ...(by.length ? { moved: ["GE_H0_CPI", movedBy] } : {}) }), low = "In the solar wind, the density and velocity of GE_K0_CPI's solar-wind analyzer can read low.";
     // What is said of the records left out, where there are any. In their place is the hot-plasma analyzer's density, which rises and falls with the
     // solar-wind one's on such days (from 10 to 37 cm⁻³ and from 3 to 13 on 2001-11-05).
     const tenth = (p) => p.length > N.length / 10, denied = inView(ions.denied), glitches = inView(ions.glitches).length, many = tenth(denied), denial = !many && !denied.some(r => r[1]) ? ""
@@ -2546,7 +2554,7 @@
     if (sv.cpiT) relabel.geT = named("Tᵢ, scalar  (", tFrom);
     if (speeds.length) relabel.geSpeed = named("Flow speed  |V|  (", speeds);
     const empty = !Object.keys(sv).length && !Object.keys(zeros).length;
-    const cpiDead = cpi.n && !cpi.short && !hpN.length && !swN.length && !V.length && !hpVn && !N.length;
+    const cpiDead = inView(rows(cpi, () => [0])).length && !cpi.short && !hasHot && !hasBeam && !V.length && !hpVn && !N.length;
     const some = nFrom.includes(GE_DEF) || vFrom.includes(GE_DEF);
     const none = inView(ions.covered).length ? "no velocity" : "nothing";
     const noDef = "CDAWeb did not send CPI's definitive file (GE_H0_CPI).", reads = !keyed ? null : [lostDef ? noDef : b > GE_DEFINITIVE_END ? "CPI's definitive file (GE_H0_CPI) ends on 2020-08-29."
@@ -2561,7 +2569,7 @@
     const notes = ["Geotail, via CDAWeb HAPI.",
       sv.fgm ? "Magnetic field in GSE, 64 s (MGF key parameters). The file holds 0.1-nT counts; they are scaled here, after its integer fill is dropped. The 3-s field ends in 2006." : "",
       // (Helios's words)
-      !V.length ? (hpN.length ? "Density is CPI's hot-plasma analyzer. The velocity panel is always the solar-wind analyzer, because the hot-plasma one publishes only two components." : swN.length ? "Density is CPI's solar-wind analyzer." : "")
+      !V.length ? (hasHot ? "Density is CPI's hot-plasma analyzer. The velocity panel is always the solar-wind analyzer, because the hot-plasma one publishes only two components." : hasBeam ? "Density is CPI's solar-wind analyzer." : "")
         : !some ? `Velocity is CPI's solar-wind analyzer. Density is the same analyzer's where it has a velocity, as in the solar wind and the magnetosheath, and the hot-plasma analyzer's elsewhere. In the solar wind the first catches part of the beam in some records, and its density and speed read low there. CPI's definitive file ${lostDef || h0.short ? "did not come" : b > GE_DEFINITIVE_END ? "ends on 2020-08-29" : `has ${none} in this window`}.`
         : nFrom.length + vFrom.length < 3 ? "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI)."
         : "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI), where that has a velocity. Elsewhere they are the key parameters', with the hot-plasma analyzer's density where there is no velocity.",
