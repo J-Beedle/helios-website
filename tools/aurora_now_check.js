@@ -59,6 +59,15 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
   ok("the highest chance in the dark is not above the highest at all", r[1].top.p <= r[1].any.p && r[-1].top.p <= r[-1].any.p, `${r[1].top.p} of ${r[1].any.p} %`);
   const north = A.townsInSight(X, 1, now), south = A.townsInSight(X, -1, now), all = (names, sg) => names.every(k => { const t = A.TOWNS.find(x => x[0] === k); return t && (t[1] < 0) === (sg < 0) && dark(t[1], t[2]); });
   ok("the towns named are in the dark, on that side", north.length > 0 && all(north, 1) && all(south, -1), `${north.length} in the north, ${north.slice(0, 5).join(", ")} …`); }
+{ // a town far on the poleward side of the aurora was named as in sight of it, while its own card said it is not (issue 1)
+  const t = Date.UTC(2026, 11, 27, 9), band = [], card = (X, k) => { const w = A.TOWNS.find(x => x[0] === k); return A.place(X.F, w[1], w[2], t).aurora; };
+  for (let i = 0; i < 360; i++) for (let a = -90; a <= 90; a++) band.push([i, a, a >= 46 && a <= 50 ? 80 : 0]);
+  const X = A.forecast(A.ovation({ ...sets.ovation(t, 47, 72, 17), coordinates: band })), names = A.townsInSight(X, 1, t);
+  ok("a town 1,270 km poleward of the aurora is not named, one under it and one toward the equator are", !names.includes("Yellowknife") && names.includes("Winnipeg") && names.includes("Denver"), ["Yellowknife", "Winnipeg", "Denver"].map(k => `${k} ${card(X, k)}`).join(", "));
+  for (const [name, Y] of [["a band", X], ["a storm's oval", A.forecast(A.ovation(sets.ovation(t, 47, 72, 17)))], ["a narrow storm's oval", A.forecast(A.ovation(sets.ovation(t, 44, 90, 10)))]]) {
+    const dark = A.darkAt([t, Y.at]);
+    ok(`${name}: the towns named are those whose card has the aurora above or in sight`, [1, -1].every(sg => { const L = A.townsInSight(Y, sg, t); return A.TOWNS.every(w => (w[1] < 0) !== (sg < 0) || !dark(w[1], w[2]) || L.includes(w[0]) === (card(Y, w[0]) !== "far")); }));
+  } }
 
 // ── the oval typical for a Kp (Starkov 1994, js/hsoview.js's own coefficients) ──
 { const src = require("fs").readFileSync(require("path").join(__dirname, "../js/hsoview.js"), "utf8"), a = src.indexOf("const STARKOV = ["), b = src.indexOf("// The view goes by the UTC minute on show");

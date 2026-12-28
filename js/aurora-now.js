@@ -156,10 +156,11 @@
     }
     return out;
   }
-  /** The towns of one side (sg 1 or −1) in the dark and within sight, the highest chance first: their names. */
+  /** The towns of one side (sg 1 or −1) in the dark and within sight, the highest chance first: their names. By the same rule as a
+   *  place's card (place), so a town too far on the aurora's poleward side is not named either. */
   function townsInSight(X, sg, now) {
-    const dark = darkAt([now, X.at]);
-    return TOWNS.filter(t => (t[1] < 0) === (sg < 0) && Math.abs(t[1]) >= X.sight[sg][((Math.round(t[2]) % 360) + 360) % 360] && dark(t[1], t[2]))
+    const dark = darkAt([now, X.at]), C = under(X.F, sg);
+    return TOWNS.filter(t => (t[1] < 0) === (sg < 0) && dark(t[1], t[2]) && seen(sample(X.F, t[1], t[2]), nearest(C, t[1], t[2])) !== "far")
       .map(t => ({ t, p: sample(X.F, t[1], t[2]) })).sort((a, b) => b.p - a.p || a.t[3] - b.t[3]).map(x => x.t[0]);
   }
 
@@ -286,6 +287,22 @@
     return out;
   }
 
+  /** The places of the 1° grid, on one side of the globe, that count as under the aurora: [{ la, lo, q (unit vector) }]. */
+  function under(F, sg) {
+    const out = [];
+    for (let i = 0; i < 360; i++) for (let j = 0; j <= 60; j++) if (F[sg].fine[i * K * NLAT + j * K] >= AURORA_AT) out.push({ la: sg * (LAT0 + j), lo: i, q: unit(sg * (LAT0 + j), i) });
+    return out;
+  }
+  /** The nearest of those to a place: { la, lo, km }, or null where there is none. */
+  function nearest(C, lat, lon) {
+    const u = unit(lat, lon);
+    let best = null, top = -2;
+    for (const x of C) { const c = u[0] * x.q[0] + u[1] * x.q[1] + u[2] * x.q[2]; if (c > top) { top = c; best = x; } }
+    return best && { la: best.la, lo: best.lo, km: RE * Math.acos(clamp(top, -1, 1)) };
+  }
+  /** Under the aurora ("over"), in sight of it ("sight") or not ("far"), by the chance at a place and the nearest place under it. */
+  const seen = (chance, near) => (chance >= AURORA_AT ? "over" : near && near.km <= SIGHT_KM ? "sight" : "far");
+
   /**
    * What the forecast means for one place: under the aurora ("over"), in sight of it ("sight") or not ("far"), with the
    * nearest point of the aurora { km, bearing, toward, high }, the light there ("dark", "dusk", "bright" twilight, "day") and the Moon.
@@ -297,18 +314,12 @@
     out.next = nextPass(lat, lon, ms, DARK);
     if (!F) return out;
     out.chance = sample(F, lat, lon);
-    let best = null;
-    const u = unit(lat, lon), sg = lat < 0 ? -1 : 1;          // its own side's oval: the other one is a third of the globe away
-    for (let i = 0; i < 360; i++) for (let j = 0; j <= 60; j++) {
-      if (F[sg].fine[i * K * NLAT + j * K] < AURORA_AT) continue;
-      const la = sg * (LAT0 + j), q = unit(la, i), c = u[0] * q[0] + u[1] * q[1] + u[2] * q[2];
-      if (!best || c > best.c) best = { c, la, lo: i };
-    }
+    const best = nearest(under(F, lat < 0 ? -1 : 1), lat, lon);   // its own side's oval: the other one is a third of the globe away
     if (best) {
-      const d = RE * Math.acos(clamp(best.c, -1, 1)), b = bearing(lat, lon, best.la, best.lo);
-      out.near = { km: d, bearing: b, toward: compass(b), high: elevation(d) };
+      const b = bearing(lat, lon, best.la, best.lo);
+      out.near = { km: best.km, bearing: b, toward: compass(b), high: elevation(best.km) };
     }
-    out.aurora = out.chance >= AURORA_AT ? "over" : best && out.near.km <= SIGHT_KM ? "sight" : "far";
+    out.aurora = seen(out.chance, best);
     return out;
   }
 
