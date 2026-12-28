@@ -864,6 +864,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     const notes = `${both} return w.map((x, i) => [x.getAttribute("aria-label"), x.querySelector(".fw-banner").hidden, k[i].hidden]);`;
     same(await P.until(`${both} return k.every(x => !x.hidden)`) && await P.js(notes), upTo(2, () => ["ARTEMIS-P1 data", false, false]), "two windows of one craft: the note and the button in both");
     const listed = 'return [...document.querySelectorAll("#la-tasks li")].map(x => [x.querySelector("span").textContent, x.querySelector("b").textContent]).filter(x => /ARTEMIS-P1 ESA energy sweep/.test(x[0]))';
+    await require("./page.js").wait(300);                     // (the list is told at most every 60 ms, after the windows)
     same(await P.js(listed), [["ARTEMIS-P1 ESA energy sweep", "no answer"]], "the data list names the request for the sweep");
     there = true; await P.js(`${both} k[0].click(); return 1`); await require("./page.js").wait(700);
     same(await P.js(listed), [["ARTEMIS-P1 ESA energy sweep", "fetching…"]], "asked again: the data list says so"); await P.until(`${both} return k.every(x => x.hidden)`, 8e3);
