@@ -73,6 +73,7 @@ CHECKS["an address without a time"] = async (open) => {
   { const v = await see("app.html", { w: 390, h: 844 }); is(v, "now", true, "leo", "on a phone too"); eq(v.gate, false, "where nothing holds it back"); }
   { const v = await see("app.html?t=yesterday", { says: true }); is(v, "now", true, "leo", "a time that cannot be read"); eq(v.says, "The time in the address could not be read. This is the present.", "is told"); }
   { const v = await see("app.html?open=omni"); is(v, null, false, "mag", "a window without a time"); eq([v.at, v.open], [OLD, "omni"], "at the moment named on the page"); }
+  { const v = await see("app.html#crescent=mms2"); is(v, null, false, "mag", "#crescent=mms2, which opens MMS2's window"); eq(v.at, OLD, "at the moment of that crescent"); }
   { const v = await see("app.html?t=2024-05-11T06:10:00Z"); eq([v.at, v.now, v.t], ["2024-05-11T06:10", false, "2024-05-11T06:10:00Z"], "an address with a time opens there"); }
   { const v = await see("app.html", { says: true, hook: `Object.defineProperty(window, "HSO_NOW", { get: () => undefined, set() {} });` }); is(v, "2015-10-16T13:07:02Z", false, "mag", "without js/hso-now.js"); ok(/^The present could not be opened/.test(v.says), `and says why: ${v.says}`); }
 };

@@ -18,8 +18,8 @@
     let none = !t;
     if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) { put(""); none = window.HSO_BADT = true; }
     // Without a time it is the present, whatever view is named (2026-12-27; it was the moment named on <body>). With a data window it stays that moment:
-    // most windows have no data for the present.
-    if (none && !solo && !q.get("open")) put("now");
+    // most windows have no data for the present. So does #crescent=mms2, which opens MMS's window on that moment (js/hso.js: fromHash).
+    if (none && !solo && !q.get("open") && !/crescent=mms[23]/.test(location.hash)) put("now");
   }
 
   // ── held back before anything is fetched: a browser without what the app needs, or a screen too small for it ──
