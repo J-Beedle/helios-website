@@ -94,7 +94,7 @@ async function said(o, t = 7200) {
     const p = await open({ mec: NOMEC, ssc: sats, index: () => NODATA }); p.words();
     p.view.setView("oval", false); eq(p.words(7200, "leo").filter(x => /oval is drawn/.test(x)), [], "no line for an oval that is not drawn");
     p.view.setView("oval", true); p.view.setView("auroraCard", true); p.view.setFieldModel("igrf"); p.words(7200, "leo");
-    eq([p.view.auroraInfo().feet, menu(p)], ["Spacecraft feet: IGRF-14 alone.", "IGRF-14 alone: the internal field, with no open flux, so every line closes."], "IGRF has no Kp");
+    eq([p.view.auroraInfo().feet, menu(p)], ["Spacecraft feet: IGRF-14 alone.", "IGRF-14 alone: the internal field, with no open flux. The trace stops at 60 Rₑ. A line that goes past it is dashed."], "IGRF has no Kp");
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exitCode = fails ? 1 : 0;

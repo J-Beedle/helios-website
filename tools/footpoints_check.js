@@ -324,6 +324,22 @@ for (const [rung, model] of VIEWS) {
     eq([card(rung, "t89", { kp: 2, kpSrc: "assumed", kpSrcNow: null }), card(rung, "t89", { kp: 2, kpSrc: "NOAA", kpSrcNow: "NOAA's Kp for 09:00–12:00 UTC" }), card(rung, "t89", ahead), card(rung, "t89", { kp: 2, kpSrc: "assumed" }), card(rung, "igrf", { kp: 2, kpSrc: "assumed", kpSrcNow: null })],
       ["IGRF-14 + T89, assumed Kp level 2", "IGRF-14 + T89, Kp level 2", "IGRF-14 + T89, forecast Kp level 2", "IGRF-14 + T89, assumed Kp level 2", "IGRF-14"], `${what}: an assumed Kp 2, a measured one, a forecast one, a past moment's assumed one, and IGRF alone`);
 }
+{ // a line that passes the trace's limit of 60 R_E is no open one with IGRF alone, which has no open flux: some of them close at 120 R_E (issue 30)
+  const held = (r) => ({ orbit: { t: Float32Array.from({ length: 481 }, (_, i) => -7200 + 60 * i), r: Float32Array.from({ length: 3 * 481 }, (_, i) => r[i % 3]) }, scene: alone });
+  const over = (p, kind, got) => { for (let y = 4; y < H; y += 5) for (let x = 4; x < W; x += 5) { p.canvas.heard[kind][0]({ clientX: x, clientY: y, preventDefault() {}, pointerType: "mouse" }); const s = got(); if (s) return s; } return null; };
+  const says = (model, r) => {
+    const p = on("mag", model, held(r)); p.at(TW[1]).still(); const key = p.key().innerHTML.replace(/<[^>]+>/g, "|"), dashed = p.paint().some(x => x.kind === "stroke" && x.width === 1.3 && x.dash === "6,4" && x.style.startsWith(MMS));
+    const card = over(p, "contextmenu", () => (/FIELD LINE · [^<]+<\/p><p>([^<]*)<\/p><p class="cc-m">([^<]*)<\/p><p class="cc-m">([^<]*)</.exec(p.card().innerHTML) || []).slice(1, 4).join(" / ").replace(/  \d[^/]*/g, " foot "));
+    const q = on("leo", model, held(r)); q.at(TW[1]).still(); return [card, over(q, "pointermove", () => (/ foot at 110 km: [^·]*· ([^·]*) ·/.exec(q.canvas.title) || [])[1]), /\|\|(open|past 60 Rₑ)\|/.exec(key)?.[1], dashed];
+  };
+  const NORTH = [-0.7, -2.74, 7.97], SOUTH = [0.7, 2.74, -7.97], IN = [6, 0, 1];
+  eq([says("igrf", NORTH), says("t89", NORTH)], [["past 60 Rₑ — north foot only / N foot / S  —", "line past 60 Rₑ", "past 60 Rₑ", true], ["open — north foot only / N foot / S  —", "open line", "open", true]], "north foot only: the card, the words at the foot, the key and the dashes, with IGRF alone and with T89");
+  eq([says("igrf", SOUTH)[0], says("t89", SOUTH)[0]], ["past 60 Rₑ — south foot only / N  — / S foot ", "open — south foot only / N  — / S foot "], "south foot only");
+  eq(["igrf", "t89"].map(m => says(m, IN)).map(s => [s[0].split(" ·")[0], s[1], s[3]]), [["closed", "closed line", false], ["closed", "closed line", false]], "a closed line is called that with both");
+  // the View panel, by its own lines in js/hso.js
+  const src = read("js/hso.js").toString(), line = /box\.querySelector\("\.hv-past"\)\.textContent = ([^;]*);/.exec(src)[1], cap = /st\.model === "igrf" \? ("IGRF-14 alone[^"]*")/.exec(src)[1];
+  eq([...["igrf", "t89"].map(m => new Function("st", `return ${line};`)({ model: m })), /<span class="hv-past">open<\/span>/.test(src), /closes|open line/.test(cap)], ["past 60 Rₑ", "open", true, false], "and the View panel's key and its sentence");
+}
 {
   const m = read("models.html").toString(); ok(/Region names, footpoints and dotted field lines go by Shue's surface too\./.test(m), "the Models page says what Shue's surface decides");
 }

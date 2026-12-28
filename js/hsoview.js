@@ -352,6 +352,8 @@
      *  lines, tracks, oval and their legends have one Kp. A past moment's lines have that of the moment loaded. */
     const kpShown = () => (S.kpSrcNow === undefined || !S.ovalAt || !o.epochMs ? { kp: S.kp ?? 2, kpFrom: S.kpSrc } : S.ovalAt(o.epochMs(time)));
     const kpField = () => (fieldModel === "igrf" ? -1 : kpShown().kp);
+    /** The Earth's internal field alone has no open flux: a line that passes the trace's limit of 60 Rₑ closes farther out, or its end is not known. So it is not called open. */
+    const pastLimit = () => fieldModel === "igrf";
     /** Whether a Kp is the default, for want of one: that of the lines, or the minute's own (S.ovalAt). */
     const kpGuessed = (x = kpShown()) => x.kpFrom === "assumed";
     const kpKind = (x) => (kpGuessed(x) ? "assumed " : x.kpWhat === "forecast" ? "forecast " : "");
@@ -4342,7 +4344,7 @@
       const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpTraced()}`;
       if (el.dataset.kp !== t) {
         el.dataset.kp = t;
-        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's (1998) magnetopause · ${t}`;
+        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>${pastLimit() ? "past 60 Rₑ" : "open"}<i class="k ln dot"></i>past Shue's (1998) magnetopause · ${t}`;
       }
     }
 
@@ -4978,7 +4980,7 @@
       const h = hit(x, y);
       cv.style.cursor = h ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
-      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? modelText(feetNow.model) : ""}`
+      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : !pastLimit() ? "open line" : fh.c.line.topology === "incomplete" ? "trace stopped at its length limit" : "line past 60 Rₑ"} · ${feetNow ? modelText(feetNow.model) : ""}`
         : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "cme" ? h.ring.name
@@ -5051,7 +5053,7 @@
       if (hit) {
         const l = hit.line, apex = l.topology === "closed" && l.line ? Math.max(...l.line.map(len3)) : null;
         const foot = (f, hemi) => { if (!f) return `${hemi}  —`; const mg = magOf(geoToGSE(f.geo)); return `${hemi}  ${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? "N" : "S"} ${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? "E" : "W"} · MLAT ${mg.mlat >= 0 ? "+" : ""}${mg.mlat.toFixed(1)}° · MLT ${mg.mlt.toFixed(1)} h`; };
-        const topo = { closed: "closed", openNorth: "open — north foot only", openSouth: "open — south foot only", unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
+        const past = pastLimit() ? "past 60 Rₑ" : "open", topo = { closed: "closed", openNorth: `${past} — north foot only`, openSouth: `${past} — south foot only`, unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
         traced = `<p class="cc-t">FIELD LINE · ${esc(modelText(feetNow.model))}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
       } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : followed || reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
       craftCard.innerHTML = `<div class="cc-h"><b>${esc(c.label)}</b><span>${o.clock(time)} UTC</span><button class="cc-copy" title="Copy as text">Copy</button><button class="cc-x" aria-label="Close">×</button></div>

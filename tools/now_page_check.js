@@ -235,7 +235,7 @@ const PARTS = {
     const plan = `est: (now) => minutes(now, (t) => (t < ${D("13:40")} ? 1 : 7)),`, [T, U] = await Promise.all([now(open, "13:31", plan, { model: "igrf" }), now(open, "13:31", plan, { model: null })]);
     await Promise.all([T.ready(), U.ready()]); const a = await pic(T, "mag", 7100), b = await pic(U, "mag", 7100); eq((await see(U)).model, "off", "no field lines until they are asked for");
     await T.run("return window.HSO_STAGE.S.kp === 7;", 120); await U.run("return window.HSO_STAGE.S.kp === 7;", 120); await shot(T, "models-igrf");
-    eq([await pic(T, "mag", 7100), await pic(U, "mag", 7100)], [a, b], "IGRF alone, and no lines, do not depend on Kp"); const s = await see(T); eq([s.model, s.cap], ["igrf", "IGRF-14 alone: the internal field, with no open flux, so every line closes."], "the model stays IGRF"); eq((await see(U)).cap, "Nothing is traced.", "and off stays off");
+    eq([await pic(T, "mag", 7100), await pic(U, "mag", 7100)], [a, b], "IGRF alone, and no lines, do not depend on Kp"); const s = await see(T); eq([s.model, s.cap], ["igrf", "IGRF-14 alone: the internal field, with no open flux. The trace stops at 60 Rₑ. A line that goes past it is dashed."], "the model stays IGRF"); eq((await see(U)).cap, "Nothing is traced.", "and off stays off");
     await T.js("document.querySelector('[data-model=t89]').click();"); eq((await see(T)).cap, CAP("7.0"), "T89 then, at the Kp of now");
   },
   async event(open) {                                        // the present opens on the globe by itself: a listed event of MMS does not stay there

@@ -4823,7 +4823,7 @@
         <p class="hv-cap"></p>
         <label class="hv-row"><input type="checkbox" data-view="lines"><span>Through each spacecraft<small>Craft inside the magnetopause, on the Magnetosphere view; their footpoints on the LEO globe</small></span></label>
         <div class="hv-noleo"><label class="hv-row"><input type="checkbox" data-view="ref"><span>Noon–midnight reference lines<small>62–82° magnetic latitude</small></span></label>
-        <p class="hv-key"><i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's (1998) magnetopause</p>
+        <p class="hv-key"><i class="k ln"></i>closed<i class="k ln dash"></i><span class="hv-past">open</span><i class="k ln dot"></i>past Shue's (1998) magnetopause</p>
         <p class="hv-h">Boundaries</p>
         <label class="hv-row"><input type="checkbox" data-view="mp"><span>Magnetopause<small>Lin et al. 2010, Petrinec &amp; Russell 1996 tail</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="bs"><span>Bow shock<small>Jelínek et al. 2012</small></span></label>
@@ -5230,6 +5230,7 @@
       viewDots();
       modelCap();
       box.querySelector(".hv-key").hidden = st.model === "off";
+      box.querySelector(".hv-past").textContent = st.model === "igrf" ? "past 60 Rₑ" : "open";   // (the internal field alone has no open flux: js/hsoview.js, pastLimit)
       try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* this visit only */ }
     };
     /** What the lines are traced through, and at which Kp: a past moment's own, with its time; the present's changes, and is said with whose it is (js/hsoview.js). */
@@ -5237,7 +5238,7 @@
       const kp = scene.kp.toFixed(1), words = scene.kpWords, said = scene.kpSaid, el = box.querySelector(".hv-cap");
       const at = scene.kpTime !== null ? (scene.kpAssumed ? `at an assumed Kp of ${kp}. ${scene.kpWhy}` : `for Kp ${kp} at ${scene.kpTime}.`)
         : !said ? `at the moment's Kp, ${kp}.` : /^assumed/.test(words) ? `at an ${words}. ${said}` : `at ${words.replace(/^forecast /, "")}. That is ${said}.`;
-      const t = st.model === "off" ? "Nothing is traced." : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes." : `IGRF-14 with T89 (Tsyganenko 1989) ${at}`;
+      const t = st.model === "off" ? "Nothing is traced." : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux. The trace stops at 60 Rₑ. A line that goes past it is dashed." : `IGRF-14 with T89 (Tsyganenko 1989) ${at}`;
       if (el.textContent !== t) el.textContent = t;
     };
     for (const e of ["hso-kp", "hso-fleet"]) window.addEventListener(e, modelCap);   // ("hso-fleet": also when the Kp of a past moment did not come)
