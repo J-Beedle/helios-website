@@ -4831,7 +4831,12 @@
     }
     /** Whose magnetopause a region's name goes by, and whose is drawn: near the cusps the two are up to a few R_E apart, and a craft can be inside the one and
      *  outside the other. Nothing for the names the bow shock decides: that one is drawn as it is judged. */
-    const mpWhose = (name) => (/^(—|Solar wind|Bow shock)$/.test(name) ? [] : [`Region: Shue 1998.${show.mp ? " Drawn: Lin 2010." : ""}`]);
+    const mpWhose = (name) => (/^(—|Solar wind|Bow shock)$/.test(name) ? [] : [`Region: Shue 1998.${show.mp ? " Drawn: Lin 2010." : ""}`, ...windFrom()]);
+    /** Which of OMNI's two versions the boundaries are drawn from: "Wind: OMNI HRO2.", and the field's where that is another's. Nothing for an assumed wind, nor at the present. */
+    function windFrom() {
+      const { plasma, field, joined } = G.w, [p, f] = [plasma, field].map(x => (x && x.from) || ""), none = joined && S.lacks && ((S.lacks().wind || {}).empty || []).includes("HRO2") ? " (HRO2 has no data here)" : "";
+      return !p && !f ? [] : [`Wind: OMNI ${p || f}${none}.${p && f && p !== f ? ` Its field: ${f}.` : ""}`];
+    }
     function showCard(h) {
       if (card.classList.contains("st")) { card.classList.remove("st"); stationKey = ""; }
       if (!h) { card.hidden = true; return; }

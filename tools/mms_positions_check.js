@@ -79,6 +79,9 @@ function element() {
 }
 /** OMNI's wind as its HRO has it: every minute of the span asked for, |B| 5, Bz −3 nT, 400 km/s, 5 cm⁻³. */
 const WIND = (a, b) => { const out = []; for (let t = Math.ceil(a / MIN) * MIN; t < b; t += MIN) out.push(`${iso(t)},5,2,3,-3,400,5,1.6\n`); return out.join(""); };
+const NODATA = '{\n"HAPI": "2.0",\n"status": {"code": 1201, "message": "OK - no data for time range"}\n}\n', VIEW = ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"];
+/** Rows of WIND's seven cells as an answer to all the parameters asked for: blanks for the others. (Rows of another length, and any other answer, as they are.) */
+const whole = (x, params) => (typeof x !== "string" || !/^\d/.test(x) ? x : x.replace(/^([^,\n]+),([^\n]*)$/gm, (l, t, c) => { const v = c.split(","); return v.length === 7 ? `${t},${params.map(p => (VIEW.includes(p) ? v[VIEW.indexOf(p)] : "")).join(",")}` : l; }));
 /** Until the view waits for nothing any more (S.waits) and nothing on the data list is loading, but what waits for an answer that never comes (`hung`: those requests' names in both). A view
  *  opens before the last of its answers: how the list stood then went by how busy this computer was. */
 const HUNG = { ssc: /^(mms|craft|better)$|SSCWeb/, wind: /^wind$|^OMNI/, kp: /^kp$|^Kp/ };
@@ -87,9 +90,9 @@ async function settled(source, S, hung) {
   for (let k = 0; k < 12000 && (k < 2 || busy()); k++) await new Promise(r => setTimeout(r, 5));
 }
 /** The page opened on `at`. mec: what mecRows takes, for each craft (1–4) or `all`; or an HTTP status. ssc: SSCWeb's positions (sscAnswer), a status, or "silent" (for MMS's). piece(k): the options of the k-th piece of MMS1's.
- *  wind(from, to), index(data set, from, to): OMNI's answers for the boundaries, and for Kp and AL: a text, an HTTP status or [status, text].
+ *  wind(from, to), wind2(from, to): OMNI's HRO and its HRO2 for the boundaries, a row the seven cells of WIND (no HRO2 unless a check has one); index(data set, from, to): for Kp and AL: a text, an HTTP status or [status, text].
  *  noaa(): NOAA's own list of Kp, which a moment of the last days asks for, the same way. */
-async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, index = () => 404, noaa = () => 404, at = Date.UTC(2026, 10, 9, 12) } = {}) {
+async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, wind2 = () => NODATA, index = () => 404, noaa = () => 404, at = Date.UTC(2026, 10, 9, 12) } = {}) {
   AT = at; T0 = AT - 2 * HOUR;
   const asks = [], frames = [], errors = [], made = [], hung = [];
   let pieces = 0, opens = 0;                                // (the page's waits are over at once here, but for the first of 1.5 s: the view's own, for the archives. With a silent one a second is 50 ms. The minute
@@ -106,7 +109,7 @@ async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, index = ()
       return typeof o === "number" ? o : mecRows(+m[1], Date.parse(q.get("time.min")), Date.parse(q.get("time.max")), o);
     }
     if (s) { asks.push(`ssc:${s[1].split(",")[0]}`); if (ssc === "silent") return /^mms/.test(s[1]) ? null : sscAnswer([], 0, 0); return typeof ssc === "number" ? ssc : ssc === "empty" ? sscAnswer([], 0, 0) : sscAnswer(s[1].split(","), when(s[2]), when(s[3]), ssc); }
-    if (/id=OMNI/.test(url)) { const q = new URL(url).searchParams, span = [Date.parse(q.get("time.min")), Date.parse(q.get("time.max"))]; return /parameters=F,/.test(url) ? wind(...span) : index(q.get("id"), ...span); }
+    if (/id=OMNI/.test(url)) { const q = new URL(url).searchParams, span = [Date.parse(q.get("time.min")), Date.parse(q.get("time.max"))]; if (/parameters=F,/.test(url)) { asks.push(q.get("id")); return whole(q.get("id") === "OMNI_HRO2_1MIN" ? wind2(...span) : wind(...span), q.get("parameters").split(",")); } return index(q.get("id"), ...span); }
     return 404;
   };
   const win = {
@@ -143,7 +146,7 @@ async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, index = ()
     for (let y = 4; y < 700; y += 6) for (let x = 4; x < 900; x += 6) { const c = box(); if (c) c.innerHTML = ""; for (const f of cv.heard[kind] || []) f({ clientX: x, clientY: y, pointerType: "mouse", preventDefault() {} }); const h = box() && box().innerHTML; if (h && has.test(h)) return h.replace(/<\/p>/g, "\n").replace(/<[^>]+>/g, "").split("\n").map(l => l.trim()).filter(Boolean); }
     return null;
   };
-  return { S, D, words, cardOf, get view() { return v; }, errors, list, asks, mec1: list["MMS ephemeris (MEC)"], rest: list["MMS2–4 positions (MEC)"], ssc: list["MMS positions (SSCWeb) and computed frames"] };
+  return { S, D, source: win.HSO_SOURCE, words, cardOf, get view() { return v; }, errors, list, asks, mec1: list["MMS ephemeris (MEC)"], rest: list["MMS2–4 positions (MEC)"], ssc: list["MMS positions (SSCWeb) and computed frames"] };
 }
 /** The frames there are (121: every five minutes), and how far (deg) the nearest one's Earth is from the Earth's own turn, at its worst. */
 function earth(S) {
@@ -156,7 +159,7 @@ function earth(S) {
 }
 const drawn = (w) => ({ sky: w.some(x => /BOW SHOCK/.test(x)), mms: w.includes("MMS"), formation: w.some(x => /km sep/.test(x)), dial: w.some(x => /^θc/.test(x)), error: w.find(x => /^error/.test(x)) || null });
 const ALL = { sky: true, mms: true, formation: true, dial: true, error: null }, NONE = { ...ALL, mms: false, formation: false }, ALONE = { ...ALL, formation: false };
-module.exports = { open, mecRows, WIND, AT, T0, MIN, HOUR, iso };
+module.exports = { open, mecRows, WIND, NODATA, AT, T0, MIN, HOUR, iso };
 if (require.main !== module) return;
 async function part(what, f) { console.log(what); try { await f(); } catch (e) { ok(false, `${what}: threw ${e && e.message}`); } }
 

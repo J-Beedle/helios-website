@@ -1,11 +1,11 @@
 /* What a reader sees of OMNI's two versions: the page itself in headless Chrome, with answers made here (the storm of 20 January 2026 from tools/omni_storm.json,
  * and a made-up wind). No request leaves this computer. tools/omni_check.js has the rules; this one looks at the figure, the 3-D view's line, the buttons and
- * the cards, and at what a click on "Ask again" does. The window joins HRO2 and HRO. The view asks HRO alone, and says nothing of HRO2.
+ * the cards, and at what a click on "Ask again" does. The window and the view join HRO2 and HRO, from the same two answers.
  *
  *   node tools/omni_page_check.js            (without Chrome it says so and passes; $CHROME names another one)
  */
 "use strict";
-const fs = require("fs"), path = require("path"), { sscweb } = require("./conditions_sets.js"), { run } = require("./page.js");
+const fs = require("fs"), path = require("path"), { sscweb } = require("./conditions_sets.js"), Omni = require("../js/omni.js"), { run } = require("./page.js");
 let passes = 0, fails = 0;
 function ok(cond, what) { if (cond) passes++; else { fails++; console.log(`  FAIL ${what}`); } }
 const eq = (v, ref, what) => ok(JSON.stringify(v) === JSON.stringify(ref), `${what}: ${JSON.stringify(v)} for ${JSON.stringify(ref)}`);
@@ -28,7 +28,7 @@ function answer(job, address) {
   const q = u.searchParams, id = q.get("id") || "", ps = (q.get("parameters") || "").split(","), a = Date.parse(q.get("time.min")), b = Date.parse(q.get("time.max")), V = { OMNI_HRO2_1MIN: "HRO2", OMNI_HRO_1MIN: "HRO" }[id];
   if (/_MEC_/.test(id)) { job.mec = (job.mec || 0) + 1; const s = mec(a, b, ps.length > 3 ? 17 : 3); return { body: job.gap && id.startsWith(job.gapIn || "MMS") ? s.split("\n").filter(l => !l.startsWith(job.gap)).join("\n") || NONE : s }; }
   if (!V || !ps.includes("F")) return { body: NONE };          // (AL and Kp alone: none here)
-  job.asked.push(ps.length < 14 ? `${V} for the view` : V); if (V === "HRO2" && ps.includes("PC_N_INDEX")) return { status: 404, body: J(1407, "unknown dataset parameter") };
+  job.asked.push(V); if (V === "HRO2" && ps.includes("PC_N_INDEX")) return { status: 404, body: J(1407, "unknown dataset parameter") };
   const x = job[V]; return typeof x === "number" ? { status: x, body: J(1500, "offline") } : { body: typeof x === "string" ? x : csv(x, ps, a, b), after: job.after || 0 };
 }
 
@@ -51,6 +51,8 @@ async function tab(open, job, { w, h, more = "" } = {}) {
   return P;
 }
 
+/** R0 at 05:45 as the window has it (js/omni.js; tools/omni_check.js holds it against the audit's numbers). */
+const R0 = (() => { const a = (V) => Omni.read(csv(storm(V), Omni[V].params, T0, T0 + 864e5), Omni[V].params, T0, T0 + 864e5), j = Omni.join(a("HRO2"), a("HRO")); return j.r0[j.ms.indexOf(Date.parse(AT))]; })();
 const NOPE = "OMNI did not answer.", ASSUMED = "The boundaries are drawn for an assumed 2 nPa and Bz 0.";
 const CHECKS = {
   async "both versions: the figure, its chips, the view"(open) {
@@ -59,18 +61,19 @@ const CHECKS = {
     const gray = await P.until("const k = __gray(); return k > 300 ? k : null"); ok(gray > 300, `HRO's minutes are gray (${gray} pixels)`);
     const chips = await P.js(`const c = [...document.querySelectorAll(".fw canvas")].filter(x => x.offsetParent).pop(), r = c.getBoundingClientRect(), from = __texts.length, out = new Set(); for (let k = 1; k < 60; k++) { const o = { clientX: r.x + r.width * k / 60, clientY: r.y + r.height * 0.4, bubbles: true, pointerType: "mouse" }; const e = document.elementFromPoint(o.clientX, o.clientY); if (!e) continue; for (const t of ["pointermove", "mousemove"]) e.dispatchEvent(new (t[0] === "p" ? PointerEvent : MouseEvent)(t, o)); await new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f))); } return __texts.map(t => t.s).filter(s => /km\\/s|HRO$|^V /.test(s)).slice(-400).map(s => (/ · HRO$/.test(s) ? "HRO" : "other")).filter((x, i, a) => a.indexOf(x) === i).sort();`);
     eq(chips, ["HRO", "other"], "under the pointer a value of HRO's is named so, and one of HRO2's is not");
-    const v = await P.js("const x = __view.boundaryAt(7200); return [x.mpR0, x.dpAssumed]"); ok(Math.abs(v[0] - 10.247379860) < 1e-6 && !v[1], `the view's magnetopause at 05:45, from HRO: ${v}`);
+    const v = await P.js("const x = __view.boundaryAt(7200); return [x.mpR0, x.dpAssumed]"); ok(Math.abs(v[0] - R0) < 1e-4 && !v[1], `the view's magnetopause at 05:45 is the window's, ${R0}: ${v}`);
+    eq(P.job.asked.sort(), ["HRO", "HRO2"], "one request for each version, for the two of them");
     eq([(await P.js("return __line()")).s, await P.js("return __ask()")], ["", null], "and it has nothing to say");
     await P.close();
   },
-  async "the view's version refused: the line, the button, the card, and asking again"(open) {
-    const P = await tab(open, { HRO2: NONE, HRO: 403 }, { w: 820, h: 1180 }), L = await P.until("const l = await __line(); return l && l.s ? l : null"), A = await P.until("return __ask()");
+  async "both refused: the line, the button, the card, and asking again"(open) {
+    const P = await tab(open, { HRO2: 403, HRO: 403 }, { w: 820, h: 1180 }), L = await P.until("const l = await __line(); return l && l.s ? l : null"), A = await P.until("return __ask()");
     eq(L && L.s, `${NOPE} ${ASSUMED}`, "the view's line"); ok(A && A.free && Math.max(L.right, A.right) <= A.W - 188 - 4, `clear of the formation's card: the line to ${L && L.right}, the button to ${A && A.right} of ${A && A.W}`);
     const why = await P.js(`const c = [...document.querySelectorAll("canvas")].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0], r = c.getBoundingClientRect(); for (let y = 0.15; y < 0.8; y += 0.01) for (let x = 0.15; x < 0.95; x += 0.02) { const o = { clientX: r.x + r.width * x, clientY: r.y + r.height * y, bubbles: true, pointerType: "mouse" }; c.dispatchEvent(new PointerEvent("pointermove", o)); c.dispatchEvent(new MouseEvent("mousemove", o)); const h = document.querySelector(".hc-r"); if (h && h.offsetParent) return [...h.parentElement.querySelectorAll(".hc-p")].map(x => x.textContent).filter(x => !/^GSE/.test(x)).join(" "); } return null;`);
     eq(why, "for an assumed 2 nPa and Bz 0", "a point of the orbit says what its region rests on");
-    const n = P.job.asked.length; Object.assign(P.job, { HRO: storm("HRO"), after: 1500 }); ok(await P.click(".hso-again"), "the button is there to click");
+    const n = P.job.asked.length; Object.assign(P.job, { HRO2: storm("HRO2"), HRO: storm("HRO"), after: 1500 }); ok(await P.click(".hso-again"), "the button is there to click");
     eq((await P.until("const l = await __line(); return /yet/.test(l.s) ? l : null", 1400) || {}).s, `The solar wind has not come yet. ${ASSUMED}`, "while it is on its way, that is said"); eq(await P.js("return __ask()"), null, "and nothing is there to ask again");
-    ok(await P.until("return !__view.boundaryAt(7200).dpAssumed"), "it comes: the boundaries are the storm's"); eq([(await P.js("return __line()")).s, await P.js("return __ask()"), [...new Set(P.job.asked.slice(n))]], ["", null, ["HRO for the view"]], "the line and the button are gone, and HRO2 was not asked for");
+    ok(await P.until("return !__view.boundaryAt(7200).dpAssumed"), "it comes: the boundaries are the storm's"); eq([(await P.js("return __line()")).s, await P.js("return __ask()"), P.job.asked.slice(n).sort()], ["", null, ["HRO", "HRO2"]], "the line and the button are gone, and each was asked for once");
     await P.close();
   },
   async "a phone on its side"(open) {
@@ -80,16 +83,17 @@ const CHECKS = {
   },
   async "the window's own Ask again"(open) {
     const P = await tab(open, { HRO2: 403, HRO: storm("HRO") }, { more: "&open=omni" });
-    eq(await P.until("const f = __fw(); return f && f.ask && /^OMNI/.test(f.note) ? f : null"), { note: "OMNI HRO, 1-minute. OMNI_HRO2_1MIN data from 02:44 to 08:46 UT did not load: CDAWeb did not deliver them. OMNI_HRO_1MIN is drawn in place of OMNI_HRO2_1MIN.", ask: true }, "HRO alone: named, and what failed");
-    ok(await P.js("return __gray()") < 20, "with one version nothing is gray"); eq((await P.js("return __line()")).s, "", "the view, which has HRO, has nothing to say");
+    eq(await P.until("const f = __fw(); return f && f.ask && /^OMNI /.test(f.note) ? f : null"), { note: "OMNI HRO, 1-minute. OMNI_HRO2_1MIN data from 02:44 to 08:46 UT did not load: CDAWeb did not deliver them. OMNI_HRO_1MIN is drawn in place of OMNI_HRO2_1MIN.", ask: true }, "HRO alone: named, and what failed");
+    ok(await P.js("return __gray()") < 20, "with one version nothing is gray"); eq((await P.js("return __line()")).s, "OMNI's HRO2 did not answer: the boundaries are drawn from its HRO.", "and the view says it too");
     Object.assign(P.job, { HRO2: storm("HRO2") }); ok(await P.click(".fw-again"), "asked again");
     ok(await P.until("return /gray/.test(__fw().note) && !__fw().ask && __gray() > 300"), "the open figure takes HRO2 in, and HRO's minutes go gray");
+    eq((await P.until("const l = await __line(); return l && !l.s ? l : null") || {}).s, "", "and so do the boundaries: nothing is said any more"); ok(Math.abs(await P.js("return __view.boundaryAt(7200).mpR0") - R0) < 1e-4, "which are HRO2's now");
     await P.close();
   },
   async "HRO refused, for the window and the view"(open) {
     const P = await tab(open, { HRO2: storm("HRO2"), HRO: 403 }, { more: "&open=omni" });
-    eq(await P.until("const f = __fw(); return f && f.ask && /^OMNI/.test(f.note) ? f : null"), { note: "OMNI HRO2, 1-minute. OMNI_HRO_1MIN data from 02:44 to 08:46 UT did not load: CDAWeb did not deliver them.", ask: true }, "the window has HRO2, and says that nothing fills it");
-    eq((await P.until("const l = await __line(); return l && l.s ? l : null") || {}).s, `${NOPE} ${ASSUMED}`, "the view says that its boundaries are drawn for an assumed wind");
+    eq(await P.until("const f = __fw(); return f && f.ask && /^OMNI /.test(f.note) ? f : null"), { note: "OMNI HRO2, 1-minute. OMNI_HRO_1MIN data from 02:44 to 08:46 UT did not load: CDAWeb did not deliver them.", ask: true }, "the window has HRO2, and says that nothing fills it");
+    eq([(await P.js("return __line()")).s, await P.js("return __view.boundaryAt(7200).dpAssumed"), await P.js("return HSO_SOURCE.tasks().find(x => x[0] === 'OMNI solar wind')[1]")], ["", false, "short"], "the view has HRO2 too: nothing of its boundaries is missing, and the data list says incomplete");
     await P.close();
   },
   async "MMS's orbit without a day's file"(open) {

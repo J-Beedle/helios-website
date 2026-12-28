@@ -473,10 +473,10 @@ const cdaURL = (id, params, a, b, more = "") => `https://cdaweb.gsfc.nasa.gov/ha
   w = await wind((q) => (q.n === 1 ? lineEnd(q, 100) : "silent")); same(w.waits(W).slice(1), [10000], "…and so does a window");
 
   // ── OMNI: the view's, and its window's ──
-  m = await page(MAT, { cut: (q) => (q.id === "OMNI_HRO_1MIN" && q.n === 1 ? 3000 : undefined) }); let c = await m.S.load(); same([c.ctx.omni.t.length, m.S.short()], [360, ""], "the view's solar wind, cut");
-  m = await page(MAT, { cut: (q) => (q.id === "OMNI_HRO_1MIN" ? (q.n === 1 ? 3000 : "refused") : undefined) }); c = await m.S.load();
-  ok(/^OMNI_HRO_1MIN data from \d\d:\d\d to 15:00 UT did not load: CDAWeb's answer broke off\.$/.test(m.S.short("view")) && !m.S.short("omni"), `…that stays short: the view says it, the OMNI window does not (${m.S.short("view")})`);
   Object.assign(SETS, { OMNI_HRO2_1MIN: { step: 60, cols: 14 } }); SETS.OMNI_HRO_1MIN.cols = 15;
+  m = await page(MAT, { cut: (q) => (/^OMNI_HRO/.test(q.id) && q.n === 1 ? 3000 : undefined) }); let c = await m.S.load(); same([c.ctx.omni.t.length, m.S.short()], [362, ""], "the view's solar wind, cut");
+  m = await page(MAT, { cut: (q) => (q.id === "OMNI_HRO_1MIN" ? (q.n === 1 ? 3000 : "refused") : undefined) }); c = await m.S.load();
+  ok(/^OMNI_HRO_1MIN data from \d\d:\d\d to 15:01 UT did not load: CDAWeb's answer broke off\.$/.test(m.S.short("view")) && !m.S.short("omni"), `…that stays short: the view says it, the OMNI window does not (${m.S.short("view")})`);
   const omni = async (cut) => { const q = await page(MAT, { cut: (x) => (x.id === "OMNI_HRO2_1MIN" ? cut(x) : undefined) }), r = await q.S.mission("omni"); return { n: Object.values(r.sv)[0].t.length, said: q.S.short("omni") }; };
   const o0 = await omni(() => undefined), o1 = await omni(nth(1, () => 9000)), o2 = await omni((q) => (q.n === 1 ? 9000 : "refused"));
   same([o0.n > 300, o0.said, o1.n, o1.said, o2.n], [true, "", o0.n, "", o0.n], "OMNI's window, HRO2 cut: the same minutes");

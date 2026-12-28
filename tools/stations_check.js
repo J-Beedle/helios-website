@@ -667,7 +667,7 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     ok(!mag.sets.some(x => /MONTAGE/.test(x)) && mag.sets.length === 3, "another view asks for none");
   });
   await part("archives that do not answer do not keep the view shut", async () => {
-    const T = "2024-05-11T06:00:00Z", at = Date.UTC(2024, 4, 11, 6), NOW = Date.UTC(2026, 11, 21, 12), row = (ms) => `${new Date(ms).toISOString().replace(".000", "")},5,1,2,-3,450,6,2\n`;   // the 7 columns of the view's wind (js/omni.js, VIEW)
+    const T = "2024-05-11T06:00:00Z", at = Date.UTC(2024, 4, 11, 6), NOW = Date.UTC(2026, 11, 21, 12), row = (ms) => `${new Date(ms).toISOString().replace(".000", "")},5,1,2,-3,450,6,,2,,,,,,,\n`;   // HRO's 15 columns (js/omni.js, HRO.params); HRO2 has none here
     const wind = () => new Response(Array.from({ length: 60 }, (_, k) => row(at - 30 * MIN + k * MIN)).join(""));
     // the page over 400 s: when the scene opened, when the wind first joined it (0: there from the start), and the minutes of wind at both times
     const both = async (o) => {

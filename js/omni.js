@@ -32,7 +32,6 @@
   // (the Na/Np ratio sits in its place).
   const HRO = { id: "OMNI_HRO_1MIN", name: "HRO", params: ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "T", "Pressure", "E", "Beta", "Mach_num", "Mgs_mach_num", "AE_INDEX", "SYM_H", "PC_N_INDEX"] };
   const HRO2 = { id: "OMNI_HRO2_1MIN", name: "HRO2", params: HRO.params.slice(0, -1) };
-  const VIEW = ["F", "BX_GSE", "BY_GSM", "BZ_GSM", "flow_speed", "proton_density", "Pressure"];   // what the 3-D view asks for
   HRO.bare = HRO2.params;                                   // asked for where HRO is refused with 1407 (it may lose the PC index too: its values are worth more)
   const NAME = ["", "HRO", "HRO2"];                         // a product as the columns below hold it: 0 none, 1 HRO, 2 HRO2
 
@@ -296,7 +295,7 @@
              again: missed || (!!v && !!lost && (bad.length > 0 || ended.length > 0)) };
   }
 
-  const api = { HOLD, REACH, FRESH, DEFAULT, HRO, HRO2, VIEW, NAME, FIELD, PLASMA, INDEX, failed, empty, status, timeOf, value, read, lacks, whole, cutShort, goingOn, reaches, csv, settled, pressure, pressureOf, shue, join, versionOf, winds, forView, verdict, drawn, note, title, words };
+  const api = { HOLD, REACH, FRESH, DEFAULT, HRO, HRO2, NAME, FIELD, PLASMA, INDEX, failed, empty, status, timeOf, value, read, lacks, whole, cutShort, goingOn, reaches, csv, settled, pressure, pressureOf, shue, join, versionOf, winds, forView, verdict, drawn, note, title, words };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.Omni = api;
 })(typeof window !== "undefined" ? window : globalThis);

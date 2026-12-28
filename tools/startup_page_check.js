@@ -259,10 +259,14 @@ for (const touched of [false, true]) checks[`late: MMS${touched ? ", after a zoo
 };
 checks["late: the rest of a wind that broke off"] = async (open) => {
   // (the first answer stops at 14:00, inside a row; the request for what follows is held for a while)
-  const g = gate(), P = await look(open, { rule: (k, url) => (k !== "WIND" ? null : /time\.min=2015-10-16T10:07:00Z/.test(url) ? { cut: "2015-10-16T14:00" } : g.p) }), at = await P.ready(); ok(at < 3, `a wind that broke off: the view stands (${at} s)`);
+  const g = gate(), P = await look(open, { rule: (k, url) => (k !== "WIND" ? null : /time\.min=2015-10-16T10:06:00Z/.test(url) ? { cut: "2015-10-16T14:00" } : g.p) }), at = await P.ready(); ok(at < 3, `a wind that broke off: the view stands (${at} s)`);
   ok(await P.until("return !__SC.boundaryAt(__SC.time).dpAssumed", 3e3), "what came of it is drawn while the rest is asked for"); await P.js(`__SC.setTime(__SC.time + 95 * 60);`);
-  has(await P.words(), /The rest of OMNI's HRO has not come yet\./, "at 14:42 the view says that more is to come"); g.go(); await wait(1200);
+  has(await P.words(), /The rest of OMNI's HRO2 has not come yet\./, "at 14:42 the view says that more is to come"); g.go(); await wait(1200);
   ok(!(await P.facts()).assumed, "and it is mended when it has"); lacks(await P.words(), /OMNI/, "with nothing left to say"); await P.close();
+};
+checks["late: OMNI's HRO before its HRO2"] = async (open) => {
+  const from = async (hro, hro2) => { const P = await look(open, { rule: (k, u) => (k !== "WIND" ? null : wait(/HRO2/.test(u) ? hro2 : hro)), more: `window.__from = []; window.addEventListener("hso-wind", () => { const w = window.__O && __O.omni; if (w && w.plasma) __from.push(w.plasma.length ? w.plasma[0] : 0); });` }); await P.ready(); await wait(3600); const r = await P.js("return __from.filter((x, i, a) => x && x !== a[i - 1]);"); await P.close(); return r; };
+  same([await from(2200, 2450), await from(2000, 3200), await from(2450, 2200)], [[2], [1, 2], [2]], "a little before: drawn once, from HRO2. Longer: from HRO, and then from HRO2. After it: from HRO2 at once");
 };
 checks["well: the first picture is the whole one"] = async (open) => {
   const P = await look(open, {}), at = await P.ready(); ok(at < 1.6, `archives that answer well: the view stands at ${at} s`); await wait(200);
@@ -298,7 +302,7 @@ checks["again: with a click"] = async (open) => {
 };
 checks["again: one more round, and only while the page is looked at"] = async (open) => {
   const P = await look(open, { rule: when(nasa, "silent"), fast: 40 }), n = () => P.asked.filter(x => nasa(x.kind, x.url)).length, wind = () => P.asked.filter(x => x.kind === "WIND").length; await P.ready(); await P.till(40); await P.quiet(); await P.js(`__see("hidden");`); const a = n(), w = wind();
-  await P.till(160); ok(n() === a, `a hidden page asks for nothing more (${n() - a})`); await P.js(`__see("visible");`); await P.until("return __O.S.waits.wind > 0", 2e3); await wait(300); ok(n() > a && wind() === w + 1, "looked at again, it asks once");
+  await P.till(160); ok(n() === a, `a hidden page asks for nothing more (${n() - a})`); await P.js(`__see("visible");`); await P.until("return __O.S.waits.wind > 0", 2e3); await wait(300); ok(n() > a && wind() === w + 2, "looked at again, it asks once for each of the two");
   await P.till(420); const b = n(); has(await P.words(), NOTHING, "that failed too: the line stays"); ok(await P.link() !== null, "with its link"); await P.till(700); ok(n() === b, `and the page does not ask a third time (${n() - b})`); await P.close();
 };
 checks["again: not for what an archive has no data of"] = async (open) => {
@@ -307,10 +311,10 @@ checks["again: not for what an archive has no data of"] = async (open) => {
 };
 checks["again: what is missing, and no more"] = async (open) => {
   // MMS3 and THEMIS's list refused, the wind cut at 14:00 with its rest refused; then well
-  let well = false; const bad = (k, u) => k === "MEC3" || /^SSC:themisa/.test(k) ? "refuse" : k !== "WIND" ? null : /time\.min=2015-10-16T10:07:00Z/.test(u) ? { cut: "2015-10-16T14:00" } : "refuse";
+  let well = false; const bad = (k, u) => k === "MEC3" || /^SSC:themisa/.test(k) ? "refuse" : k !== "WIND" ? null : /time\.min=2015-10-16T10:06:00Z/.test(u) ? { cut: "2015-10-16T14:00" } : "refuse";
   const P = await look(open, { rule: (k, u) => (well ? null : bad(k, u)), fast: 10 }); await P.ready(); await P.till(35); ok(await P.js("return __O.S.mms.t.length > 500 && !__SC.boundaryAt(__SC.time).dpAssumed;"), "what came is drawn"); has(await P.words(), /Some spacecraft positions are missing: NASA's SSCWeb did not send them\./, "the view names what did not");
-  await P.js("__SC.setTime(__SC.time + 95 * 60);"); has(await P.words(), /OMNI's HRO answer stops at 13:59\./, "at 14:42 also where the wind stops"); well = true; const n = P.asked.length; await P.click(".hso-again"); ok(await P.whole(5e3), "asked again, all of it is there"); await wait(300);
-  const again = P.asked.slice(n).filter(x => nasa(x.kind, x.url)).map(x => `${x.kind}${x.kind === "WIND" ? ` ${/time\.min=([^&]+)/.exec(x.url)[1]}` : ""}`); ok(again.length === 3 && again.includes("MEC3") && again.some(x => /^SSC:themisa/.test(x)) && again.some(x => /^WIND 2015-10-16T(13:59|14:00)/.test(x)), `only these were asked for: ${again}`);
+  await P.js("__SC.setTime(__SC.time + 95 * 60);"); has(await P.words(), /OMNI's HRO2 answer stops at 13:59\./, "at 14:42 also where the wind stops"); well = true; const n = P.asked.length; await P.click(".hso-again"); ok(await P.whole(5e3), "asked again, all of it is there"); await wait(300);
+  const again = P.asked.slice(n).filter(x => nasa(x.kind, x.url)).map(x => `${x.kind}${x.kind === "WIND" ? ` ${/time\.min=([^&]+)/.exec(x.url)[1]}` : ""}`); ok(again.length === 4 && again.includes("MEC3") && again.some(x => /^SSC:themisa/.test(x)) && again.filter(x => /^WIND 2015-10-16T(13:59|14:00)/.test(x)).length === 2, `only these were asked for: ${again}`);
   lacks(await P.words(), /stops|missing|not/, "nothing is said to be missing"); ok(!P.errors.length, `no script error: ${P.errors[0]}`); await P.close();
 };
 checks["again: on the LEO view"] = async (open) => {
@@ -341,7 +345,7 @@ checks["HTTP 404 for one of MMS and for one GOES"] = async (open) => {
 };
 checks["a window of the address, the view's positions silent"] = async (open) => {
   const P = await look(open, { rule: (k) => (/^MEC|^(STA|SOLO|PSP)$|^SSC:/.test(k) ? "silent" : null), address: `${ADDRESS}&solo=omni`, hash: "" }); await P.until("return window.__at && window.__now && __now() > 2.5", 20e3);
-  ok(P.asked.some(x => x.kind === "WIND" && /T,/.test(new URL(x.url).searchParams.get("parameters"))), `the OMNI window's own request is under way: ${P.asked.map(x => x.kind)}`); await P.close();
+  const l = await P.list(); same([l["OMNI window"], P.asked.filter(x => x.kind === "WIND").length], ["ok", 2], "the OMNI window has its data, from the view's two requests"); await P.close();
 };
 checks["on a phone the CMEs card leaves the L1 view's lines free"] = async (open) => {
   const P = await look(open, { rule: when(nasa, "silent"), hash: "#rung=l1", w: 390, h: 844 }); await P.ready(); await wait(600); await P.words();

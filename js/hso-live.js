@@ -1585,13 +1585,19 @@
     if (got.state === "failed" && !short) throw Object.assign(new Error(`${id}: ${got.why}`), P ? {} : { cuts: [missing(o, a, true, true)] });
     return { got, short };
   }
+  /** A version of it over the span of OMNI's window, which the view asks for too: HRO without its PC index where the archive has not that name (1407). */
+  const omniVersion = (V, P = null) => {
+    const ask = (params) => omniOf(V, params, window_[0] - 3600e3, window_[1] + 3600e3, P);
+    return ask(V.params).catch((e) => { if (e.code === 1407 && V.bare) return ask(V.bare); throw e; });
+  };
+  const omniAsked = [null, null], SHARED = 5000;            // the view's requests, HRO2's and HRO's: the window takes their answers, and asks by itself only past SHARED ms
   /** OMNI's 1-minute data at the bow shock's nose, as Helios's OMNI window rows (OmniPanel.rows): HRO2, and HRO where that has no value (Omni.join). */
   async function omniWindow() {
-    const a = window_[0] - 3600e3, b = window_[1] + 3600e3;
     let no = null;                                          // a version was refused
     const version = async (V) => {
-      const ask = (params) => omniOf(V, params, a, b).then(({ got, short }) => (short ? withShort(Omni.cutShort(got, "the answer was cut short"), short) : got));
-      try { return await ask(V.params).catch((e) => { if (e.code === 1407 && V.bare) return ask(V.bare); throw e; }); } catch (e) {
+      const asked = omniAsked[V === Omni.HRO2 ? 0 : 1];
+      if (asked) await inTime(asked.catch(() => {}), SHARED);   // (what came is held: hold())
+      try { const { got, short } = await omniVersion(V); return short ? withShort(Omni.cutShort(got, "the answer was cut short"), short) : got; } catch (e) {
         if (e.told) return Omni.empty(e.message);
         no = e; return withShort(Omni.failed(e.message || String(e)), e.cuts);
       }
@@ -1602,6 +1608,7 @@
       if (no && !r.some(x => x.rows.length)) throw no;
       return both;
     })).catch(() => both);                                  // (neither: failed in the list, and an empty window with a note)
+    if (!WAITS.wind && both.some((x, k) => x.state === "usable" && Omni.lacks(windGot[k]) && !Omni.lacks(x))) askWind(true);   // (the view lacked it: it takes the answer held)
     if (one.state === "usable") inPlace(two, HRO_INSTEAD);
     const j = Omni.join(two, one), v = Omni.verdict(two, one), keys = [...Omni.FIELD, ...Omni.PLASMA, "ae", "symh", "pcn", "r0"];
     const S = set(Object.assign({ t: [Float64Array.from(j.ms, ms => sec(ms) + 30), 1] }, Object.fromEntries(keys.map(k => [k, [f32(j[k]), 1]]))));   // each record at the middle of its minute
@@ -3699,28 +3706,30 @@
   const ORBIT = { t: f32([]), r: f32([]), cols: { t: 1, r: 3 } };
   const WIND = { t: f32([]), cols: {} };
 
-  let windGot = null;                                       // OMNI's answer as js/omni.js has it: usable, empty or failed; null while it is not in
-  /** OMNI's 1-minute wind over [a, b) in ms, of HRO alone, for the boundaries (omniOf): windGot is its answer. One that broke off is drawn as far as it goes.
-   *  `had`: what an earlier answer brought, which stays until there is more. */
-  async function omniWind(a, b, had = null) {
-    const last = (x) => x.rows[x.rows.length - 1][0], more = (x) => x.state === "usable" && (!had || last(x) >= last(had));
-    const part = (x) => { if (more(x)) { windGot = Omni.goingOn(x); windCame(); } };   // (an answer that broke off: drawn as far as it goes while the rest is asked for)
+  // The wind for the boundaries is OMNI's HRO2, and its HRO where that has none (Omni.join), as in OMNI's window. Both are asked for at once, for all that the
+  // window shows, so one answer of each does for the two. windGot: the answers as js/omni.js has them, HRO2's and HRO's: usable, empty or failed; null while
+  // one is not in. windDrawn: those of them that the boundaries are drawn from, which is what the view's words are about.
+  const OMNIS = ["HRO2", "HRO"], SECOND = 500;        // SECOND: how long HRO2 is waited for before the boundaries are drawn from HRO alone, ms
+  let windGot = [null, null], windDrawn = [null, null], windHold = 0, windUp = () => {};
+  const blows = (x) => !!x && x.rows.some(r => r.slice(1, 7).some(isFinite));   // it has a field or a plasma (not only the indices)
+  const windFirst = new Promise((r) => { windUp = r; });    // there is a wind to draw, or none will come
+  /** Version k of it. One that broke off is drawn as far as it goes. `had`: what an earlier answer brought, which stays until there is more. */
+  async function omniWind(k, had = null) {
+    const last = (x) => x.rows[x.rows.length - 1][0], more = (x) => x.state === "usable" && (!had || last(x) >= last(had)), is = (x) => { windGot[k] = x; windCame(); return x; };
+    const part = (x) => { if (more(x)) is(Omni.goingOn(x)); };   // (an answer that broke off: drawn as far as it goes while the rest is asked for)
     try {
-      const { got, short } = await opening((P) => omniOf(Omni.HRO, Omni.VIEW, a, b, { ...P, part }));
-      windGot = !short ? got : Omni.cutShort(!had || more(got) ? got : had, "the answer was cut short");
-      if (windGot.state === "failed") throw new Error(`${Omni.HRO.id}: ${windGot.why}`);
-      return { empty: windGot.state === "empty", short };
-    } catch (e) {
-      windGot = had ? Omni.cutShort(had, "the answer was cut short") : Omni.failed(e.message || String(e));
-      throw e;
-    }
+      const { got, short } = await (omniAsked[k] = opening((P) => omniVersion(Omni[OMNIS[k]], { ...P, part })));
+      return is(!short ? got : Omni.cutShort(!had || more(got) ? got : had, "the answer was cut short"));
+    } catch (e) { return is(had ? Omni.cutShort(had, "the answer was cut short") : Omni.failed(e.message || String(e))); }
   }
-  /** What became of the request, for the view's words (Omni.verdict's two sources: HRO2 is not asked for here, and nothing is said of it). */
-  const windVerdict = () => Omni.verdict(windGot && windGot.state === "usable" ? Omni.empty() : windGot, windGot);
+  /** What became of the two requests, for the view's words. */
+  const windVerdict = () => Omni.verdict(...windDrawn);
 
-  /** The view's wind from windGot. (The present's is already in the shape, its times the arrivals at the nose.) */
-  const fillWind = () => { if (!NOW) Object.assign(WIND, Omni.forView(Omni.join(null, windGot), T0)); return WIND; };
-  const windCame = () => { fillWind(); window.dispatchEvent(new Event("hso-wind")); };
+  /** The view's wind from what is in. (The present's is already in the shape, its times the arrivals at the nose.) */
+  const fillWind = () => { if (!NOW) { windDrawn = windGot.slice(); Object.assign(WIND, Omni.forView(Omni.join(...windDrawn), T0)); } return WIND; };
+  const windDraw = () => { clearTimeout(windHold); windHold = 0; fillWind(); if (NOW || windGot.every(Boolean) || windGot.some(blows)) windUp(); window.dispatchEvent(new Event("hso-wind")); };
+  /** Something of it came. HRO's comes first now and then: drawn at once, the boundaries would jump as soon as HRO2's is in. */
+  const windCame = () => { if (!NOW && !blows(windGot[0]) && !windGot.every(Boolean)) windHold = windHold || setTimeout(windDraw, SECOND); else windDraw(); };
   let windP = null;
   const WIND_TASK = "OMNI solar wind";
   /** The wind for the boundaries, asked once: OMNI's, at the present NOAA's. It fills WIND as it comes, and never rejects:
@@ -3728,12 +3737,19 @@
   function askWind(again = false) {
     if (windP && !again) return windP;
     WAITS.wind++;
-    const had = again && windGot && windGot.state === "usable" ? windGot : null;
-    if (again) { windGot = had && Omni.goingOn(had); windCame(); }
     if (NOW && !again && window.HSO_NOW.place) trackView("Position of the L1 monitor (NOAA SWPC)", window.HSO_NOW.place()).catch(() => {});
-    windP = (NOW ? trackView(NOW_WIND, window.HSO_NOW.wind()).then((w) => { Object.assign(WIND, w); }) : trackView(WIND_TASK, omniWind(T0 - 3600e3, T0 + (SPAN + 3600) * 1000, had)))
-      .catch(() => {}).then(() => { WAITS.wind--; windCame(); });
+    windP = (NOW ? trackView(NOW_WIND, window.HSO_NOW.wind()).then((w) => { Object.assign(WIND, w); }) : trackView(WIND_TASK, omniWinds(again)))
+      .catch(() => {}).then(() => { WAITS.wind--; windDraw(); });
     return windP;
+  }
+  /** Both versions, or `again` those of them that lack something. Failed where none can be drawn and one did not come, short where one is missing beside the other. */
+  async function omniWinds(again) {
+    const which = [0, 1].filter(k => !again || !windGot[k] || Omni.lacks(windGot[k])), had = windGot.map(x => (x && x.state === "usable" ? x : null));
+    if (again) { for (const k of which) windGot[k] = had[k] && Omni.goingOn(had[k]); windDraw(); }
+    await Promise.all(which.map(k => omniWind(k, again ? had[k] : null)));
+    const bad = windGot.findIndex(Omni.lacks), any = windGot.some(x => x.state === "usable");
+    if (bad >= 0 && !any) throw new Error(`${Omni[OMNIS[bad]].id}: ${windGot[bad].why}`);
+    return { empty: !any, short: bad >= 0 };
   }
   const KP_TASK = "Kp (OMNI2) and AL (OMNI)";
   const DRIVER = {};                                        // what sizes the oval, as far as it has come (auroralDriver)
@@ -3746,7 +3762,7 @@
   }
 
   async function context() {
-    const wind = askWind(), [first] = await Promise.all([byThen(mec()), byThen(wind)]);
+    askWind(); const [first] = await Promise.all([byThen(mec()), byThen(windFirst)]);
     const [m1] = first === LATE ? framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3) : first;
     if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC nor SSCWeb has any. MMS launched in March 2015.");
     if (!m1.noMMS) Object.assign(ORBIT, orbitOf(m1));
@@ -3997,9 +4013,9 @@
       const has = (k) => which.includes(k), fleets = askFleets(has);
       which.forEach(k => second.add(k)); patience = STALLED; trust();
       if (has("wind")) askWind(true).then(() => look());
+      if (has("mms")) { mecP = null; askMMS(have.mms && !have.mms.some(x => x && x.lost) ? "better" : "mms"); }   // ("better": SSCWeb's stand in for MEC's, and nothing is missing)
       if (has("kp")) { driverP = null; askKp(); }
       if (has(NOAA_KP)) askNOAA();
-      if (has("mms")) { mecP = null; askMMS(have.mms && !have.mms.some(x => x && x.lost) ? "better" : "mms"); }   // ("better": SSCWeb's stand in for MEC's, and nothing is missing)
       fleets.forEach(craft);
       if (has(GOES_TASK)) askGoes(fleets.length ? Promise.any(fleets) : Promise.resolve()).forEach(craft);
       sunCraft(has);
@@ -4018,7 +4034,7 @@
       if (hidden(back)) return;
       opening((P) => ssc(["moon"], AT, AT + 3600e3, P), "ssc").then(() => { round = 0; ask(ofSSC()); }, () => { round = 0; look(); });
     }
-    const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), byThen(Promise.all([askWind(), kpP, mmsP, ...craftP, ...sunCraft()]))]);
+    const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), byThen(Promise.all([windFirst, kpP, mmsP, ...craftP, ...sunCraft()]))]);
     if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, FRAME_BY);
     // The craft of the scene from the positions in hand.
     const craftOf = (m1, others, fleetData) => {

@@ -3,6 +3,7 @@
  *   - plasma and field each from the nearest minute that has them, at most 30 minutes from the time shown. Past that: 2 nPa and Bz 0;
  *   - the view says so in one line, and so does each card that names a region. A wind more than 5 minutes old is said with its age;
  *   - "no data" and "failed" in the data list are two things, and neither is a check mark;
+ *   - HRO2 is drawn for, and HRO where that has nothing, by js/omni.js's join. The cards name the version, and the view says where HRO2 did not answer;
  *   - the IMF dial and the faint outlines of one and two hours before follow the time shown.
  * The page's own scripts on made-up answers (tools/mms_positions_check.js). No network.
  * Run: node tools/wind_check.js      (exit status 1 on any failure; some 10 s)
@@ -37,10 +38,27 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const cases = [["fills alone", rows(() => `${FILL},${NOFLOW}`), "none"], ["HAPI's 1201", () => NODATA, "none"], ["1201 with a 404", () => [404, NODATA], "none"], ["1405, past the set's end", () => [400, json(1405)], "none"], ["204", () => 204, "none"], ["an empty answer", () => "", "none"],
       ["404", () => 404, "error"], ["500", () => [403, "offline"], "error"], ["HAPI's 1500", () => json(1500), "error"], ["a page in place of data", () => "<html><body>Service unavailable</body></html>\n", "error"], ["rows with cells missing", rows(() => "5,1"), "error"]];
     for (const [what, answer, status] of cases) {
-      const p = await open({ wind: answer }), w = p.words(), hover = p.cardOf("pointermove"), card = p.cardOf("contextmenu", /MMS/);
+      const p = await open({ wind: answer, wind2: answer }), w = p.words(), hover = p.cardOf("pointermove"), card = p.cardOf("contextmenu", /MMS/);
       eq([wind(p), drawn(p), line(w)], [status, ["2 assumed", "0 assumed"], `${status === "none" ? "OMNI has no data here." : "OMNI did not answer."} ${NONE}`], what);
       eq([hover && hover[1], card && card.find(l => /assumed/.test(l)), dial(w)], ["for an assumed 2 nPa and Bz 0", "for an assumed 2 nPa and Bz 0", null], `${what}: the hover card, the spacecraft's card, and no IMF dial`);
     }
+  });
+  await part("HRO2, and HRO where it has nothing", async () => {
+    // HRO2: 2.5 nPa and Bz -6, HRO: 1.6 and -3
+    const TWO = "8,2,3,-6,500,5,2.5", HRO = rows(() => `${FIELD},${FLOW}`);
+    const says = async (o) => { const p = await open({ wind: HRO, ...o }), w = p.words(), c = p.cardOf("contextmenu", /MMS/) || []; return [wind(p), drawn(p), line(w)]; };
+    eq(await says({ wind2: rows(() => TWO) }), ["ok", [2.5, -6], ""], "HRO2 is drawn for, and nothing is said");
+    eq(await says({ wind2: rows(m => (m < -1 || m > 1 ? TWO : `${FILL},${NOFLOW}`)) }), ["ok", [2.5, -3], ""], "three minutes without it: the plasma is its next minute's, the field HRO's own minute");
+    eq(await says({ wind2: rows(m => (Math.abs(m) > 9 ? TWO : `${FILL},${NOFLOW}`)) }), ["ok", [1.6, -3], ""], "19 minutes: HRO fills them");
+    eq(await says({ wind2: () => NODATA }), ["ok", [1.6, -3], ""], "HRO2 has nothing here: HRO");
+    eq(await says({ wind2: () => 403 }), ["short", [1.6, -3], "OMNI's HRO2 did not answer: the boundaries are drawn from its HRO."], "HRO2 refused: HRO, and the view says so");
+    eq(await says({ wind: () => 403, wind2: rows(() => TWO) }), ["short", [2.5, -6], ""], "HRO refused: nothing of the boundaries is missing");
+    const p = await open({ wind: HRO, wind2: rows(() => TWO) });
+    eq(p.asks.filter(x => /^OMNI/.test(x)).sort(), ["OMNI_HRO2_1MIN", "OMNI_HRO_1MIN"], "one request for each");
+    await p.source.mission("omni"); eq(p.asks.filter(x => /^OMNI/.test(x)).length, 2, "and none more for OMNI's window: it takes the same answers");
+    const near = { ssc: (id) => (id === "goes19" || id === "themisa" ? [8 * 6371.2, 0, 0] : null), mec: { all: { rows: () => false } } }, card = async (o) => { const x = await open({ wind: HRO, ...near, ...o }); x.words(); return (x.cardOf("contextmenu", /THEMIS-A|GOES/) || []).filter(l => /^(Region|Wind)/.test(l)); };
+    eq([await card({ wind2: rows(() => TWO) }), await card({}), await card({ wind2: () => 403 }), await card({ wind2: rows(m => (m < -1 || m > 1 ? TWO : `${FILL},${NOFLOW}`)) }), await card({ wind: () => 403, wind2: () => 403 })].map(l => l.slice(1).join(" ")),
+      ["Wind: OMNI HRO2.", "Wind: OMNI HRO (HRO2 has no data here).", "Wind: OMNI HRO.", "Wind: OMNI HRO2. Its field: HRO.", ""], "a spacecraft's card names the version drawn");
   });
   await part("the nearest minute, at most 30 minutes away", async () => {
     const at = async (from, to, cells) => { const p = await open({ wind: only(from, to, cells) }), w = p.words(); return [...drawn(p), line(w)]; };
