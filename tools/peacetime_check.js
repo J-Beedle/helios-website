@@ -193,7 +193,16 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     ok(Math.abs(at(tag[k] + 1) - code) <= EPS && at(tag[k] + 3.6) !== -1, `an empty cell ${what} (${at(tag[k] + 1)})`);
   }
 
-  // ── 8. ESA's deliveries whole, where they are at hand ──
+  // ── 8. a range from one tag to another holds both, to the millisecond (as single floats, half of the tags stood up to 0.5 ms late) ──
+  {
+    const tag = Array.from({ length: 6 }, (_, i) => 12000123 + 4000 * i), P = page(T0, delivery(tag.map((t, i) => ({ t: T0 + t, half: [2, 2], f: FLUX[i % 3] })))), D = view(P, await P.api.peaceSpectra("C2", T0, T0 + 4 * HOUR));
+    const saved = (a, b) => files(P, D, a, b).slice(1).flatMap(x => x.text.trim().split("\n").slice(1).map(l => Date.parse(l.split(",")[0]) - T0));
+    same(Array.from(D.sv.esp.t), tag.map(t => t / 1000), "ESA's tags, exactly");
+    same(saved(tag[1] / 1000, tag[4] / 1000), tag.slice(1, 5), "a range from the second tag to the fifth");
+    same(saved((tag[1] + 1) / 1000, (tag[4] - 1) / 1000), tag.slice(2, 4), "and one a millisecond inside them");
+  }
+
+  // ── 9. ESA's deliveries whole, where they are at hand ──
   const beside = process.env.SKYMAP_FIXTURES && path.join(process.env.SKYMAP_FIXTURES, "../peace"), dir = process.env.PEACE_FIXTURES || (beside && fs.existsSync(beside) ? beside : null);
   const tgz = dir ? fs.readdirSync(dir).filter(f => /^C\d_.*\.tgz$/.test(f)).sort() : [];
   for (const f of tgz) {

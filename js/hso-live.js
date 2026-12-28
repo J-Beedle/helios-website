@@ -789,7 +789,7 @@
     return out;
   };
   const f32 = (a) => Float32Array.from(a || []);
-  const f64 = (a) => Float64Array.from(a || []);            // times: float32 holds 1 ms at 4 h, coarser than burst stamps
+  const f64 = (a) => Float64Array.from(a || []);            // times: float32 holds 1 ms at 4 h, coarser than burst stamps, and moves a tag past the edge of a range
 
   /** 8-bit log10 flux, 0 = no data (prepare_hso_demo.spec8). */
   function spec8(flux, n, nc, sp, zerosBlank = false) {
@@ -1516,11 +1516,11 @@
       if (m) sv.dis = m;
       // heavy-ion composition: O⁺, He⁺, He⁺⁺ densities, fill and ≤ 0 dropped rather than plotted; each species keeps only
       // the records it has, so its line joins them as Helios's composition chart does
-      const ct = f32(cis.t);
+      const ct = cis.t;
       [["cmpO", 1], ["cmpHe1", 2], ["cmpHe2", 3]].forEach(([k, c]) => {
         const v = col(cis, c), keep = [];
         for (let i = 0; i < cis.n; i++) if (v[i] > 0 && v[i] < MAX_N) keep.push(i);
-        if (keep.length) sv[k] = set({ t: [Float32Array.from(keep, i => ct[i]), 1], v: [Float32Array.from(keep, i => v[i]), 1] });
+        if (keep.length) sv[k] = set({ t: [Float64Array.from(keep, i => ct[i]), 1], v: [Float32Array.from(keep, i => v[i]), 1] });
       });
     }
     // PEACE moments: PP first, then CSA's ground-computed CP_PEA_MOMENTS for whatever lies past PP's last record (PP
@@ -3408,7 +3408,7 @@
     rows.forEach((r, i) => { for (let k = 0; k < r.length; k++) flux[i * nc + k] = r[k]; });
     const etab = new Float32Array(tabs.length * nc);              // a shorter sweep is padded past its top level, as THEMIS's
     tabs.forEach((tb, j) => { for (let c = 0; c < nc; c++) etab[j * nc + c] = c < tb.length ? tb[c] : tb[tb.length - 1] * (1 + 1e-3 * (c - tb.length + 1)); });
-    const S = set({ t: [Float32Array.from(T), 1], spec: [spec8(flux, n, nc, "des"), nc], etab: [etab, nc], eidx: [Uint16Array.from(eidx), 1] });
+    const S = set({ t: [Float64Array.from(T), 1], spec: [spec8(flux, n, nc, "des"), nc], etab: [etab, nc], eidx: [Uint16Array.from(eidx), 1] });
     if (tabs.some(tb => tb.length < nc)) S.etabN = tabs.map(tb => tb.length);
     // ESA's tag is the middle of the spin, and the file gives the seconds from it to either end, about 2 (the header:
     // "Actual Lower Epoch Edge = time_tags - time_tags_DeltaLower"); hso.js's cadence() places each spin by them, and
@@ -4425,7 +4425,7 @@
       for (const g of got) if (g) { t.push(...g[k].t); f.push(...g[k].f); }
       const m = t.length, flux = new Float32Array(m * 63);
       f.forEach((row, i) => row.forEach((v, e) => { flux[i * 63 + e] = v >= 0 ? v : NaN; }));   // no counts, 0, is drawn white as before
-      sets[key] = set({ t: [Float32Array.from(t, sec), 1], spec: [spec8(flux, m, 63, "hpca", true), 63], etab: [Float32Array.from(HPCA_E), 63], eidx: [new Uint8Array(m), 1] });
+      sets[key] = set({ t: [Float64Array.from(t, sec), 1], spec: [spec8(flux, m, 63, "hpca", true), 63], etab: [Float32Array.from(HPCA_E), 63], eidx: [new Uint8Array(m), 1] });
     });
     return { sets, empty: !got.some(Boolean), short: gone, note: gone ? "no answer" : "" };
   }
