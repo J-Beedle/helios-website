@@ -3569,7 +3569,8 @@
   // SSCWeb's definitive THEMIS and ARTEMIS files end days to weeks before today (2026-11-15: ARTEMIS P1 on Nov 7, P2 and
   // THEMIS A/D/E on Nov 10), so a recent moment drew none of them (user report: ARTEMIS missing on 2026-11-12). As
   // Helios's FleetClient: the definitive file where it holds the whole time bar, SSCWeb's predicted one where it does not, or where
-  // the definitive one has a hole over the moment loaded. One file for the whole time bar: the two are never joined. The bar holds two hours either side of
+  // the definitive one has a hole over the moment loaded. (With a hole elsewhere in the bar it stays, and the craft is not drawn there.) One file for
+  // the whole time bar: the two are never joined. The bar holds two hours either side of
   // the moment (hso.js, barTo). More is asked for, for the dashed orbits: one drawn from a definitive file ends where that ends. The present's strip of
   // time, and the bar of its other views, can go wherever KEEP does.
   const SSC_PRED = { themisa: "themisapred", themisd: "themisdpred", themise: "themisepred", artemisp1: "artemisp1pred", artemisp2: "artemisp2pred" };
