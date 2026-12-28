@@ -135,7 +135,16 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
   const holes = (x) => { try { A.ovation(x); return false; } catch (e) { return /holes/.test(e.message); } };
   ok("a grid with a place absent, empty or not 0 to 100 is refused", [undefined, null, "", NaN, -1, 101].every(v => holes(put(60, v)) && holes(put(-60, v))));
   ok("a true 0 % and a true 100 % are taken", A.chance(A.ovation(put(60, 0)), 60, 100) === 0 && A.chance(A.ovation(put(60, 100)), 60, 100) === 100);
-  ok("a hole near the equator, which nothing uses, does no harm", !!A.ovation(put(10, null))); }
+  ok("a hole near the equator, which nothing uses, does no harm", !!A.ovation(put(10, null)));
+  // + makes 0 of a blank, false and an empty list, and 1 of true (issue 3)
+  ok("nor is a blank, false, true or a list a number", ["  ", "\n", false, true, [], [5], {}, "5x", "0x10", Infinity].every(v => holes(put(60, v)) && holes(put(-60, v))));
+  ok("a number sent as text is taken", A.chance(A.ovation(put(60, "37")), 60, 100) === 37 && A.chance(A.ovation(put(60, " 4e1 ")), 60, 100) === 40);
+  const at = (c) => ({ ...g0, coordinates: g0.coordinates.map(([a, b, v]) => (a === 0 && b === 60 ? [...c, v] : [a, b, v])) });
+  ok("nor is one a longitude or a latitude", [[false, 60], ["", 60], [[], 60], [null, 60], [0, "60°"], [0, [60]]].every(c => holes(at(c))) && !!A.ovation(at(["0", "60"])));
+  // a place that comes twice
+  const twice = (...rows) => ({ ...g0, coordinates: [...put(60, 5).coordinates, ...rows] }), two = (x) => { try { A.ovation(x); return false; } catch (e) { return /two numbers/.test(e.message); } };
+  ok("a place with two different numbers is refused, whichever comes first", two(twice([100, 60, 80])) && two(twice([100, 60, 0])) && two(twice([100, 60.3, 80])) && two(twice([100, 60, 5.2])));
+  ok("the same number twice does no harm", A.chance(A.ovation(twice([100, 60, 5], [100, 60, "5"])), 60, 100) === 5); }
 
 // ── a town by its name ──
 { const q = (s) => { const t = A.findTown(s); return t ? t.name : "none"; };
