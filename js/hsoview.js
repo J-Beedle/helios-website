@@ -403,8 +403,10 @@
     fit();
     /** Whether one of the times (in order) is within s seconds of t. */
     const holds = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t - s) i = m + 1; else hi = m; } return i < ts.length && ts[i] <= t + s; };
-    const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position)
-      if (!holds(O.t, t, 150)) return null;
+    /** Whether t lies between two times that are more than s seconds apart: in a hole. */
+    const inHole = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t) i = m + 1; else hi = m; } return i > 0 && i < ts.length && ts[i] > t && ts[i] - ts[i - 1] > s; };
+    const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position. Until 2026-12-27 it went on into a hole for 150 s, straight toward the row behind it)
+      if (!holds(O.t, t, 150) || inHole(O.t, t, 300)) return null;
       let i = 1, hi = O.t.length - 1;                      // the first sample at or after t, from the second on
       while (i < hi) { const m = (i + hi) >> 1; if (O.t[m] < t) i = m + 1; else hi = m; }
       const f = clamp((t - O.t[i - 1]) / (O.t[i] - O.t[i - 1]), 0, 1);
@@ -4497,7 +4499,7 @@
     }
     function formationAt(t) {                               // (null where one of the four has no position)
       const F = S.mms.formation, rel = { 1: [0, 0, 0] };
-      if (!holds(F.t, t, 300)) return null;
+      if (!holds(F.t, t, 300) || inHole(F.t, t, 600) || !orbitAt(t)) return null;
       for (const n of [2, 3, 4]) rel[n] = lerpTrack(F.t, F.rel[n], t);
       const cen = [0, 1, 2].map(i => (rel[1][i] + rel[2][i] + rel[3][i] + rel[4][i]) / 4);
       const v = [1, 2, 3, 4].map(n => [n, [0, 1, 2].map(i => rel[n][i] - cen[i])]);

@@ -5,7 +5,7 @@
  *   - MMS's positions are MEC's where MMS1's rows hold the whole time bar, else SSCWeb's. SSCWeb without any: what there is of MEC;
  *   - the Earth turns on where MEC has no row: its frames are worked out for that minute;
  *     While SSCWeb is asked, what MEC has of the moment is drawn;
- *   - no formation where one of the four has no position, and no MMS where MMS has none;
+ *   - no formation where one of the four has no position, and no MMS where MMS has none, from the first second of a hole on;
  *   - the data list: refused or short is "error", nothing for the moment is "none";
  *   - the other craft stand where SSCWeb's rows have them, at every row;
  *   - and nowhere before their first row, after their last one, and in a hole between two;
@@ -200,6 +200,13 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const all = { rows: (t) => t < AT - 5 * HOUR || t > AT - 1.5 * HOUR }, p = await open({ mec: { all } }), q = await open({ mec: { all }, ssc: 503 });
     eq([earth(p.S), sourceAt(p.S, 0), drawn(p.words(0))], [[121, "right"], "SSCWeb", ALL], "MMS is SSCWeb's");
     eq([earth(q.S), drawn(q.words(0)), drawn(q.words())], [[121, "right"], NONE, ALL], "SSCWeb refuses: no MMS in those hours, and the Earth turns");
+  });
+  await part("a hole in MEC, and SSCWeb refuses", async () => {   // (issue 12: MMS went on into it for 150 s, and the formation for 300)
+    const gap = (from, to) => ({ mec: { all: { rows: (t) => t <= AT + from * MIN || t >= AT + to * MIN } }, ssc: 503 }), p = await open(gap(30, 150)), at = (q, min) => { const d = drawn(q.words(7200 + min * 60)); return [d.mms, d.formation].map(Number).join(""); };
+    eq([0, 28, 30, 30.2, 32, 34, 90, 146, 149.8, 150, 155].map(m => at(p, m)), ["11", "11", "10", "00", "00", "00", "00", "00", "00", "11", "11"], "a hole of two hours: MMS to the row before it and from the row after it on, the formation to the last of its rows, one in four minutes");
+    ok(p.view.regionsAt(7200 + 31 * 60).every(k => !/MMS/.test(k.name)) && p.view.regionsAt(7200 + 29.5 * 60).some(k => /MMS/.test(k.name)), "and no region is told for it there");
+    const q = await open(gap(30, 34)); eq([30, 31, 32, 33, 34].map(m => at(q, m)[0]), ["1", "1", "1", "1", "1"], "three rows missing: MMS goes on");
+    const r = await open(gap(30, 37)); eq([30, 31, 33, 36, 37].map(m => at(r, m)), ["11", "00", "00", "00", "11"], "six rows missing: no MMS, and no formation without it");
   });
   await part("one of MMS2–4 is missing", async () => {
     for (const [what, m3] of [["refused", 503], ["without a row", { rows: () => false }], ["all fills", { fill: () => true }]]) {
