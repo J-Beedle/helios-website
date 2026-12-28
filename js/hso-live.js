@@ -2362,7 +2362,8 @@
    *     key-parameter record there has a velocity of the solar-wind analyzer. The file has a velocity from 0.5 cm⁻³ on, and just above that it can be the
    *     background's: 274 km/s for three hours of 2006-04-03, inside the magnetopause, where LEP has 11 km/s.
    *  A record gives the same source, value and time in every window that holds it: what decides on it lies within 15 minutes, and that much more is read at
-   *  both ends (GE_BESIDE).
+   *  both ends (GE_BESIDE). The exception is a density of the solar-wind analyzer without a velocity: it is drawn only where all the hours read have no
+   *  velocity and no density of the hot-plasma analyzer.
    *  def: [t, Vx, Vy, Vz, T in K, n], stamped at the start; swN, hpN, hpE: [t, value] above 0; swV: [t, Vx, Vy, Vz]; hpV: [t, Vx, Vy]; t in s, ascending.
    *  → n, T: [t, value, source]; v: [t, Vx, Vy, Vz, source]; source: GE_DEF, GE_KEY or GE_HOT; covered: [t, what it was moved by], the definitive file's
    *    records; and as [t]: glitches, those left out; slow, the definitive records in slow magnetosheath, where the hot-plasma
@@ -2373,8 +2374,8 @@
   const GE_DEF = "CPI solar wind, GE_H0_CPI", GE_KEY = "CPI solar wind, GE_K0_CPI", GE_HOT = "CPI hot plasma, GE_K0_CPI";
   const GE_LEP = "LEP, GE_K0_LEP";
   function geotailIons(def, swN, swV, hpN, hpE, hpV) {
-    // The records are 48 s apart to March 2006 and about 100 s later. Each goes to half of the way to the next one, or of 48 or 99 s where a gap follows: a
-    // step of more than one and a half records.
+    // The records are 48 s apart to March 2006 and about 100 s later. Each goes to half of the way to the next one, at most 55 s, or to half of 48 or 99 s
+    // where a gap follows: a step of more than one and a half records.
     const half = def.map(([tag], i) => {
       const usual = T0 + tag * 1000 > Date.UTC(2006, 2, 15) ? 99 : 48, step = i + 1 < def.length ? def[i + 1][0] - tag : 0;
       return (step > 0 && step <= 1.5 * usual ? Math.min(step, 110) : usual) / 2;
