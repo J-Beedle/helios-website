@@ -9,7 +9,8 @@
  *   - the data list: refused or short is "error", nothing for the moment is "none";
  *   - the other craft stand where SSCWeb's rows have them, at every row;
  *   - and nowhere before their first row, after their last one, and in a hole between two;
- *   - THEMIS and ARTEMIS from the definitive file, or from the predicted one where that does not span the window or has a hole over the moment;
+ *   - THEMIS and ARTEMIS from the definitive file, or from the predicted one where that does not span the window or has a hole over the moment. The card of a
+ *     right click says so;
  *   - MEC refused and SSCWeb without any: that is no word on whether there was an MMS. The view says that its positions are missing.
  * The page's own scripts run here on made-up answers from the archives: nothing leaves this machine. The canvas refuses a gradient at a coordinate that
  * is not a number, as a browser's does.
@@ -286,6 +287,9 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const from = (h) => p.view.regionsAt(7200 + h * 3600).filter(k => /THEMIS|ARTEMIS/.test(k.name)).map(k => `${k.name.slice(-2).replace("-", "")} ${k.r === 11 ? "predicted" : k.r === 10 ? "definitive" : k.r}`);
     eq(from(0), ["A definitive", "D predicted", "E definitive", "P1 predicted"], "whole: definitive; a hole over the moment, or an end before the window's: predicted; a hole and no prediction: not drawn");
     eq([from(-1.9), from(1.9)], [["A definitive", "D predicted", "E definitive", "P1 predicted"], ["A definitive", "D predicted", "P1 predicted"]], "one file for the whole time bar, and in a hole away from the moment the craft is not drawn");
+    // (all four at one place each: a card at a time, by its name)
+    const says = async (id, name) => { const one = await open({ at, mec: { all: { rows: () => false } }, ssc: (k, t) => (k.replace("pred", "") === id && (/pred$/.test(k) || gone[id]((t - at) / HOUR) || id === "themisa") ? [(/pred$/.test(k) ? 11 : 10) * RE, 0, 0] : null) }); one.words(); return (one.cardOf("contextmenu", new RegExp(name)) || ["no card"]).filter(l => /redicted|no card/.test(l)); };
+    eq([await says("themisa", "THEMIS-A"), await says("themisd", "THEMIS-D"), await says("artemisp1", "ARTEMIS-P1")], [[], ["Predicted orbit (SSCWeb)."], ["Predicted orbit (SSCWeb)."]], "a right click says it where the orbit is the predicted one, and only there");
     const q = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR; return id === "themisa" && h < 5 ? [10 * RE, 0, 0] : id === "themisapred" && Math.abs(h) > 1 ? [11 * RE, 0, 0] : null; } });
     eq(q.S.themis.map(x => [x.id, x.pos[0]]), [["A", 10]], "a definitive file that ends before the window does, and a hole in the prediction over the moment: definitive");
   });

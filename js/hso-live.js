@@ -4044,7 +4044,7 @@
     for (const [id, L] of [["themisa", "A"], ["themisd", "D"], ["themise", "E"]]) {
       const o = fleetData[id];
       if (!stands(o)) { if (NOW) missing.push(`THEMIS-${L}`); continue; }
-      th.push({ id: L, pos: r3(posAt(o, HALF)), track: thin(o, HALF - 12 * 3600, HALF + 12 * 3600, 150), timeline: timeline(o) });
+      th.push({ id: L, pos: r3(posAt(o, HALF)), track: thin(o, HALF - 12 * 3600, HALF + 12 * 3600, 150), timeline: timeline(o), predicted: o.predicted });
     }
     const FLEET = [["moon", "Moon", "moon", 0], ["artemisp1", "ARTEMIS-P1", "artemis", 150], ["artemisp2", "ARTEMIS-P2", "artemis", 150],
                    ["ace", "ACE", "l1", 0], ["dscovr", "DSCOVR", "l1", 0], ["wind", "Wind", "l1", 0], ["sdo", "SDO", "sdo", 130],
@@ -4085,7 +4085,7 @@
           orbit = use.map(i => { const mi = posAt(mo, o.t[i]); return r3([0, 1, 2].map(c => o.p[i][c] - mi[c] + m0[c])); });
         }
       }
-      fleet.push({ id: name, cat, pos: r3(pos), orbit, anchor, timeline: timeline(o) });
+      fleet.push({ id: name, cat, pos: r3(pos), orbit, anchor, timeline: timeline(o), predicted: o.predicted });
     }
     return { mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, missing };
     };

@@ -5027,9 +5027,9 @@
     function craftAt(name) {
       if (name === "MMS" || /^MMS[1-4]$/.test(name)) { const p = hasMMS ? orbitAt(time) : null; return p && { label: name === "MMS" ? "MMS1–4" : name, p, seed: "mms" }; }
       const th = /^THEMIS-([A-Z])$/.exec(name);
-      if (th) { const x = inFlight(S.themis).find(t => t.id === th[1]); return x ? { label: name, p: posAt(x, time), seed: `th${x.id}` } : null; }
+      if (th) { const x = inFlight(S.themis).find(t => t.id === th[1]); return x ? { label: name, p: posAt(x, time), seed: `th${x.id}`, predicted: x.predicted } : null; }
       const f = inFlight(S.fleet).find(f => f.id === name);
-      return f ? { label: name, p: posAt(f, time), seed: f.id } : null;
+      return f ? { label: name, p: posAt(f, time), seed: f.id, predicted: f.predicted } : null;   // (predicted: from SSCWeb's predicted file, js/hso-live.js sscBest)
     }
     const hm = (h) => { const m = Math.round(h * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
     function showCraftCard(name, x, y) {
@@ -5049,7 +5049,7 @@
       } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : followed || reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
       craftCard.innerHTML = `<div class="cc-h"><b>${esc(c.label)}</b><span>${o.clock(time)} UTC</span><button class="cc-copy" title="Copy as text">Copy</button><button class="cc-x" aria-label="Close">×</button></div>
         <p class="cc-r" style="--c:${rgba(regCol)}"><i></i>${reg}</p>${[...why, ...mpWhose(reg)].map(s => `<p class="cc-w">${s}</p>`).join("")}
-        <p class="cc-t">L-SHELL · MLT <span>IGRF-14 centered dipole, SM</span></p>${rows.map(([k, v]) => `<p class="cc-k"><span>${k}</span><b>${v}</b></p>`).join("")}${traced}`;
+        <p class="cc-t">L-SHELL · MLT <span>IGRF-14 centered dipole, SM</span></p>${rows.map(([k, v]) => `<p class="cc-k"><span>${k}</span><b>${v}</b></p>`).join("")}${c.predicted ? `<p class="cc-n">Predicted orbit (SSCWeb).</p>` : ""}${traced}`;
       craftCard.hidden = false;
       const W_ = root.clientWidth, H_ = root.clientHeight, w = craftCard.offsetWidth, h = craftCard.offsetHeight;
       craftCard.style.left = `${clamp(x + 14, 6, W_ - w - 6)}px`; craftCard.style.top = `${clamp(y - 12, 6, H_ - h - 6)}px`;
