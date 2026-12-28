@@ -1994,7 +1994,7 @@
           const Dsp = Rw.specD;
           if (!Dsp) { out.push({ title, missing: true }); continue; }
           const groups = new Map(), undrawn = [0, 0, 0, 0];   // THEMIS: its samples that are not drawn, by the reason (S.why)
-          let coded = false, held = false;                    // held: drawn here from a record whose tag lies outside the span
+          let coded = false, held = false, bins = null;       // bins: PEACE's values, and those of them whose mean lacks some pitch-angle bins (S.part). held: drawn here from a record whose tag lies outside the span
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
@@ -2008,13 +2008,14 @@
               for (let j = 0; j < nr; j++) {
                 if (S.specLog) { const l = S.specLog[i * nc + j]; row[j] = 10 ** l; }   // −∞ is a flux of 0, NaN a missing one
                 else { const v = S.spec[i * nc + j]; row[j] = v ? 10 ** (store[0] + (v - 1) / 254 * (store[1] - store[0])) : NaN; coded = true; }
+                if (S.part && !isNaN(row[j])) { bins = bins || [0, 0]; bins[0]++; bins[1] += S.part[i * nc + j]; }
               }
               g.t.push(S.t[i]); g.rows.push(row); if (S.unsure) g.unsure += S.unsure[i];
             }
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, filled: !!Rw.filled, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, filled: !!Rw.filled, bins, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -3832,6 +3833,7 @@
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
                 : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
+              + (row.bins && !j ? ` In ${row.bins[1].toLocaleString("en-US")} of ${row.bins[0].toLocaleString("en-US")} values some pitch-angle bins have no data.` : "")
               + (row.filled && !j ? " A channel that is empty in a single sample is drawn with the value of the sample before it. The file has nan there." : "")
               + unseen(row) + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
               + (again && !j ? ` ${again === 1 ? "1 record has" : `${again} records have`} the time of another one, as the archive sent them.` : "") + "\n";

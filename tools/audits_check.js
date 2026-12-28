@@ -48,10 +48,11 @@ const reader = () => [line(live, "const NUMERAL ="), line(live, "const num = (x)
 
 const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
 /** The CSV rows the window would write for one spectrogram: table() on its own over the set. */
-function csv(S, spec = "s", craft = {}) {
+function csv(S, spec = "s", craft = {}, range = null) {
   const T = Array.from(S.t), ctx = { T0, LMN: ["L", "M", "N"], cfg: { mission: "c4" }, D0: { n: 1, craft: { 1: craft } }, plainText: (x) => String(x), legendOf: (l) => l.label };
   const Dsp = { sv: { [spec]: S }, segs: {} };
   ctx.L = { a: T[0] - 1, b: T[T.length - 1] + 1, R: null, D: {}, rows: [{ row: { key: "x", label: "x", unit: "(eV)", spec, range: "dis" }, specD: Dsp }] };
+  if (range) [ctx.L.a, ctx.L.b] = range;
   const { table, cadence, g7 } = cut([...draw(), fn(hso, "table")], ["table", "cadence", "g7"], ctx);
   cadence(S);
   const row = table().rows[0];
@@ -377,6 +378,16 @@ group("PEACE: energies as sent, zeros as 0, an edge of its own for a short sweep
   cadence(S); edges([S]);
   near(10 ** S.edges[1][2], 30 * Math.sqrt(3), 1e-3, "the short sweep's top edge, eV");
   ok(S.edges[1].every((e, i) => !i || e >= S.edges[1][i - 1]), "and the edges only rise");
+});
+group("PEACE: a mean that lacks some of the pitch-angle bins keeps its value, and is counted for the README (issue 29)", async () => {
+  // [30° × three energies, 90° × three]: at 0 s two values lack a bin and one lacks both; at 4 s none lacks any, and one is a measured 0; at 8 s one lacks a bin
+  const E = [30, 10, 5], S = await CSA(delivery([["C3_CP_PEA_PITCH_SPIN_DEFlux__1.cef", pitch([[0, E, [10, -1, -1, -1, 20, -1]], [4, E, [10, 0, 6, 20, 0, 6]], [8, E, [-1, 3, 4, 8, 3, 4]]])]])).peaceSpectra("C3", T0, T0 + 6e5, () => {});
+  const c = csv(S, "esp"), of = (a, b) => csv(S, "esp", {}, [a, b]).row.bins;
+  same(c.groups[0].rows.map(r => r.map(x => (x === "nan" ? null : +(+x).toFixed(3)))), [[null, 20, 10], [6, 0, 16.667], [4, 3, 8]], "the means are those of the bins with data");
+  same([c.row.bins, of(-1, 1), of(3, 5), of(3, 9)], [[8, 3], [2, 2], [3, 0], [6, 1]], "[values, those of them that lack a bin], over the range that is saved; one with no bin at all is no value");
+  const said = (bins) => { const t = files({ a: 0, b: 60, tier: "native", rows: [{ title: "PEACE e⁻", unit: "f", axisUnit: "eV", about: "ABOUT.", bins, spec: [{ energies: [1], t: [1], rows: [[1]] }, { energies: [2], t: [2], rows: [[1]] }] }] }, {}, "c4")[0].text; return t.match(/ ABOUT\.| In [^.]* pitch-angle bins have no data\./g); };
+  same([said([6060, 1204]), said([6060, 0]), said(null)], [[" ABOUT.", " In 1,204 of 6,060 values some pitch-angle bins have no data."], [" ABOUT.", " In 0 of 6,060 values some pitch-angle bins have no data."], [" ABOUT."]], "said once, and not of a spectrogram without pitch angles");
+  ok(fs.readFileSync(path.join(__dirname, "../app.html"), "utf8").includes("A value of PEACE's spectrogram is the mean over the pitch-angle bins that have data, also where some have none."), "About the data says what a value is");
 });
 group("PEACE: any number of energy tables, each record with its own", async () => {
   const recs = Array.from({ length: 300 }, (_, i) => [i * 4, [900 + i, 90, 9], [1, 1, 1, 1, 1, 1]]);
