@@ -461,6 +461,12 @@ group("the README says what the files hold", () => {
   ok(g.includes("moved from the archive's time tag, their start, to their middle: GE_H0_CPI by 24 s.\nLOW.\n") && g.includes("1 rows. From CPI solar wind, GE_H0_CPI; CPI hot plasma, GE_K0_CPI."), "records that were moved, their sources, and what is doubtful of them");
   ok(!/moved from|rows\. From/.test(q), "and none of that where it does not apply");
 });
+group("lines share a file only where all of their times are the same", () => {
+  const of = (...lines) => files({ a: 0, b: 600, tier: "native", rows: [{ title: "F", unit: "f", lines: lines.map(([name, t, v]) => ({ name, t, v })) }] }, {}, "goes").slice(1).map(f => f.text);
+  same(of(["p", [0, 300, 600], [1, 0, 3]], ["q", [0, 300, 600], [4, 5, 6]]), [`time_utc,p,q\n${at(0)},1,4\n${at(300)},0,5\n${at(600)},3,6\n`], "the same times: one file, and a 0 stays 0");
+  same(of(["p", [0, 300, 600], [1, 2, 3]], ["e", [0, 360, 600], [4, 5, 6]], ["q", [0, 300, 600], [7, 8, 9]]),
+    [`time_utc,p,q\n${at(0)},1,7\n${at(300)},2,8\n${at(600)},3,9\n`, `time_utc,e\n${at(0)},4\n${at(360)},5\n${at(600)},6\n`], "one time between the ends differs: a file of its own, with its own times");
+});
 group("the zip is one that Terminal's unzip reads", async () => {
   const { zipBlob } = cut([line(hso, "let crcTable ="), fn(hso, "crc32"), fn(hso, "zipBlob")], ["zipBlob"]);
   const u = Buffer.from(await zipBlob([{ name: "03 Vₑ.csv", text: "a\n" }]).arrayBuffer()), c = u.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));

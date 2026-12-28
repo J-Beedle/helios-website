@@ -3796,10 +3796,10 @@
           });
           return;
         }
-        // lines that share a time base (same count, same first and last stamp) become one table, a column each
+        // lines that share a time base (every stamp the same) become one table, a column each
         const groups = [];
         for (const l of row.lines) {
-          const g = groups.find(g => g[0].t.length === l.t.length && g[0].t[0] === l.t[0] && g[0].t[g[0].t.length - 1] === l.t[l.t.length - 1]);
+          const g = groups.find(g => g[0].t.length === l.t.length && l.t.every((x, i) => x === g[0].t[i]));
           if (g) g.push(l); else groups.push([l]);
         }
         const kept = groups.filter(g => g[0].t.length);
