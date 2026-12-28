@@ -516,6 +516,13 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       }
       { const { D } = await make("thb", { flag: flags(T0, () => 1) }); same([!!D.sv.isp, D.banner], [false, null], "the solar wind's sweep, no ions"); }
     }
+    // a flux of 0 is a value: the channels above the last count stay on the axis and in the files; only one without any value leaves them
+    {
+      for (const [what, zero] of [["the 29 highest", c => c > 0 && c < 30], ["all", c => c > 0]]) for (const [key, src, n] of [["thb", "reduced", 31], ["thb", "full", 31]]) {
+        const { P, D } = await make(key, { src, e: tags.map(t => ({ t, v: vals().map((v, c) => (zero(c) ? 0 : v)) })) }), g = saved(P, D), E = FILE.magnetosphere[1];
+        ok(g.length === 1 && g[0].E.length === n && Math.abs(g[0].E[n - 1] / E[1] - 1) < 1.3e-3 && g[0].rows.every(r => r.every((v, j) => v === (zero(31 - j) ? 0 : v) && isFinite(v))), `${what} channels with a flux of 0, ${src} mode: ${g.map(x => x.E.length)} channels in the file`);
+      }
+    }
     // a flag that stands alone keeps its word where what is beside it is fill, or 5 minutes away
     {
       const a = await make("thb", { flag: flags(T0, t => (t > 1298 && t < 1301 ? 1 : 255)) }), g = saved(a.P, a.D); ok(g.length === 1 && right(g[0], FILE.solar[1]) && g[0].at.length > 100, "one flag among fill: the samples within 5 minutes take it");

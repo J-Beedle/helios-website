@@ -1318,14 +1318,14 @@
         let k = keys.indexOf(key);
         if (k < 0) { keys.push(key); tabs.push(tab); top.push(o.full && last === 31 ? tab.length - 2 : -1); sweeps.push(sweep); k = tabs.length - 1; }
         eidx[i] = k; tabled[i] = 1; used++;
-        for (let c = 0; c < Math.min(tab.length, vals.length, 32); c++) { flux[i * 32 + c] = vals[c]; if (vals[c] > 0) top[k] = Math.max(top[k], c); }
+        for (let c = 0; c < Math.min(tab.length, vals.length, 32); c++) { flux[i * 32 + c] = vals[c]; if (isFinite(vals[c])) top[k] = Math.max(top[k], c); }   // (a flux of 0 is a value)
       }
       if (used || !seenOf[sp].all) Object.assign(seenOf[sp], seen);
       if (!used) return null;
       // (past a short table's top full mode's 15 channels go on in their own steps: others reach higher, and the last must end at its own edge)
       const etab = new Float32Array(tabs.length * 32), pad = (tb, k) => (o.full ? (tb[tb.length - 1] / tb[tb.length - 2]) ** k : 1 + 1e-3 * k);
       tabs.forEach((tb, k) => { for (let c = 0; c < 32; c++) etab[k * 32 + c] = (c < tb.length ? tb[c] : tb[tb.length - 1] * pad(tb, c - tb.length + 1)) * cal; });
-      // channels empty at every record (the dead top one) stay off the axis, as Helios drops them
+      // channels without a value at every record (the dead top one) stay off the axis, as Helios drops them
       return { spec: [spec8(flux, n, 32, sp), 32], etab: [etab, 32], eidx: [eidx, 1], etabN: top.map((t, k) => Math.max(2, t + 1)), t: r.t, tabled, unsure, sweeps: o.sweeps ? sweeps : null };
     };
     // the length of a spin: the step of FGM's fits, one a spin
