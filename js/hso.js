@@ -676,8 +676,8 @@
         }
       }
       // an isolated empty cell takes the value before it: never in a sample whose energies are not known (S.tabled), nor from a sample on another
-      // energy table, whose channels are other energies
-      const fill = S.fillGaps && i > 0 && i + 1 < tt.length && (!S.tabled || S.tabled[i]) && S.eidx[i - 1] === S.eidx[i] && S.eidx[i + 1] === S.eidx[i], spc = S.spec;
+      // energy table, whose channels are other energies, nor across a gap, from a sample that is not itself carried on to this one (Helios's holdRow)
+      const fill = S.fillGaps && i > 0 && i + 1 < tt.length && S.until[i - 1] >= tt[i] && (!S.tabled || S.tabled[i]) && S.eidx[i - 1] === S.eidx[i] && S.eidx[i + 1] === S.eidx[i], spc = S.spec;
       for (let y = 0, o = x; y < H; y++, o += W) {            // one 32-bit write a pixel, its color looked up once per code
         const j = ok ? rm[y] : -1;
         let q = many ? colMax[y] : j < 0 ? 0 : spc[base + j];

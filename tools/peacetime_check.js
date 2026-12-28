@@ -186,7 +186,14 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     ok(/out\.held \? "Nothing to save: the times of the samples drawn lie outside this range\."/.test(hso), "and the button says why there is no file");
   }
 
-  // ── 7. ESA's deliveries whole, where they are at hand ──
+  // ── 7. an empty cell between two full ones takes the value before it (THEMIS, MMS, TRACERS), but not one from before a gap ──
+  for (const [tag, k, code, what] of [[[0, 3, 6, 9, 12], 2, 128, "between samples that follow one another: the value before it"], [[0, 3, 93, 96, 99], 2, -1, "in the first sample after a gap: white"]]) for (const mid of [3, 0]) {
+    const P = page(T0, null), n = tag.length, flux = new Float32Array(n * NE).map((_, i) => FLUX[Math.floor(i / NE) % 3]), S = P.api.set({ t: [Float64Array.from(tag), 1], spec: [P.api.spec8(flux.fill(NaN, k * NE, (k + 1) * NE), n, NE, "des"), NE], etab: [Float32Array.from(ENERGY.slice().reverse()), NE], eidx: [new Uint8Array(n), 1] });
+    const D = view(P, Object.assign(S, { fillGaps: true }, mid ? { mid } : {})), a = tag[k] - 2, c = paint(P, D, a, a + 10, 1000, WIN), at = (t) => c[Math.round((t - a) * 100)];
+    ok(Math.abs(at(tag[k] + 1) - code) <= EPS && at(tag[k] + 3.6) !== -1, `an empty cell ${what} (${at(tag[k] + 1)})`);
+  }
+
+  // ── 8. ESA's deliveries whole, where they are at hand ──
   const beside = process.env.SKYMAP_FIXTURES && path.join(process.env.SKYMAP_FIXTURES, "../peace"), dir = process.env.PEACE_FIXTURES || (beside && fs.existsSync(beside) ? beside : null);
   const tgz = dir ? fs.readdirSync(dir).filter(f => /^C\d_.*\.tgz$/.test(f)).sort() : [];
   for (const f of tgz) {
