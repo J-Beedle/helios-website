@@ -2554,6 +2554,7 @@
     if (!empty) letGo(own);
     const banner = empty ? (lostDef || lostKey ? ["No Geotail data came for this window.", lostDef && noDef, blind].filter(Boolean).join(" ") : "No Geotail data for this window on CDAWeb (MGF, CPI, LEP and EPIC).")
       : cpiDead ? `CPI was not operating in this window: every sample is 0, its no-measurement marker. That is a gap, not the end of CPI, which reports plasma through 2022-06-27.${sv.lepE || sv.lepI ? " LEP's count spectra cover this window: add them under Plot selection." : ""}`
+      : !Object.keys(sv).length ? "Only EPIC's electron flux came for this window. It is 0 throughout and is not drawn. A saved file has it."
       : !sv.dis && !sv.lep && (sv.lepE || sv.lepI) ? [lostDef || lostKey || cpi.short ? "No plasma moments came for this window." : "No plasma moments in this window.", lostDef && noDef, blind, "LEP's count spectra cover it: add them under Plot selection."].filter(Boolean).join(" ")
       : [many && denial, slow, wild, heated, blind, reads].filter(Boolean).join(" ") || null;
     const notes = ["Geotail, via CDAWeb HAPI.",

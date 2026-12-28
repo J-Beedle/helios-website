@@ -1970,13 +1970,13 @@
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }, a spectrogram
      *  drawn only from a record whose own time lies outside the span as { title, held: true }; `held` beside its records
      *  says that such a one is drawn too. Last the rows that are not drawn, as no value of theirs is above 0 on a log axis:
-     *  { …, unseen: true }. So are the products that are 0 in all of the loaded data (hso-live.js orZeros), which have no row in the figure: those
-     *  of the figure's rows, and of `dropped`, the rows it has lost for want of data. */
-    function table(dropped) {
+     *  { …, unseen: true }. So are the products that are 0 in all of the loaded data (hso-live.js orZeros): all of them, as the reader
+     *  can neither choose nor leave out what has no row in the figure and none to pick under Plot selection. */
+    function table() {
       if (!L) return null;
       // of the records in the span: the sets that were moved from the archive's tag to their middle (id → seconds), and what is to be said of a source
       const a = L.a, b = L.b, R = L.R, out = [], moved = new Map(), says = new Set();
-      const zeros = Object.entries(((D0.craft && D0.craft[D0.n]) || {}).zeros || {}).filter(([k]) => (cfg.stack && cfg.stack.includes(k)) || (dropped && dropped.has(k))).map(([key, z]) => {
+      const zeros = Object.entries(((D0.craft && D0.craft[D0.n]) || {}).zeros || {}).map(([key, z]) => {
         const row = Object.assign({ key }, kindOf(cfg.mission, key), z.row, { unseen: true }), E = (cfg.edits || {})[key] || {}, Dz = { sv: z.sets, segs: {} };
         if (row.spec) return { row, specD: Dz };
         if (E.logY != null) row.log = E.logY;
@@ -3763,7 +3763,7 @@
     //    folder in Downloads; a browser cannot, so the same folder comes as a zip, named as Helios names the folder. ──
     function dataFiles() {
       W.drawNow();
-      const T = W.panel.table(W.dropped);
+      const T = W.panel.table();
       if (!T) return null;
       const name = CRAFT[W.n].name, mms = C.mission === "mms";
       const fixes = [];
@@ -3854,7 +3854,7 @@
           readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${unseen(row)}${without(row.leftOut)}\n`;
         });
       });
-      for (const q of new Set([...W.dropped || [], ...C.stack || []])) { const r = W.view.relabel && W.view.relabel[q]; if (r && r.leftOut && r.leftOut.length && !r.lines.length) readme += `${plainText(r.label)}: not saved.${without(r.leftOut)}\n`; }
+      for (const r of Object.values(W.view?.relabel || {})) { if (r.leftOut && r.leftOut.length && !r.lines.length) readme += `${plainText(r.label)}: not saved.${without(r.leftOut)}\n`; }
       for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x)) left.push(x); }
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
       if (held.length) readme += `\nNot saved, as the times of the samples lie outside the range: ${held.join(", ")}.\n`;
