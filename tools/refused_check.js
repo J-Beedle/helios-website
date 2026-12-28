@@ -51,6 +51,7 @@ function page(at, { empty = NONE["1201"], rows = false, refuse = () => null, win
     }
     if (/\/info$/.test(u.pathname)) return Response.json({ startDate: "2000-01-01T00:00:00Z", stopDate: "2027-01-01T00:00:00Z", parameters: [{ name: "Time" }, ...(u.searchParams.get("parameters") || "X").split(",").map(p => ({ name: p, size: [30], bins: [{ centers: Array.from({ length: 30 }, (_, i) => 10 * 1.3 ** i) }] }))] });
     if (MEC.test(id)) return new Response(position);
+    if (/\/TH[A-E]_L2_ESA\//.test(url)) return new Response("", { status: 404 });   // (no L2 file with ESA's energies: the flags' rule stands)
     if (/cdasr/.test(url)) return P.rows && /\/data\//.test(url) ? new Response("", { status: 400 }) : Response.json({});   // (no CDF subsets here: HAPI has the rows)
     if (/csa-sl-tap|\/pub\/data\//.test(url)) return new Response("", { status: 404 });
     if (/swpc/.test(url)) return Response.json([]);
@@ -73,7 +74,14 @@ function page(at, { empty = NONE["1201"], rows = false, refuse = () => null, win
   return Object.assign(P, { api, pass, marks: (s = /error|short/) => api.tasks().filter(x => s.test(x[1])).map(x => `${x[0]}: ${x[1]}`),
     /** { v } or { e }, and after how many seconds of the page's clock. */
     async run(p) { let out = null; const t0 = now; Promise.resolve(p).then((v) => { out = { v }; }, (e) => { out = { e }; }); for (let k = 0; k < 9000 && !out; k++) await pass(k ? 250 : 0); return Object.assign(out || { hangs: true }, { s: (now - t0) / 1000 }); },
-    load: (key) => P.run(isNaN(key) ? api.mission(key) : api.craft(+key)) });
+    load: (key) => P.run(isNaN(key) ? api.mission(key).then(joined) : api.craft(+key)) });
+}
+/** THEMIS's window with its spectra once more, when the energies of the L2 file have come or have not (hso.js joins them on). */
+async function joined(v) {
+  if (v.kind !== "tha") return v;
+  v = { ...v, sv: { ...v.sv } };
+  for (let p = v.later; p;) { const { later, says, ...sets } = (await p) || {}; Object.assign(v, says); Object.assign(v.sv, sets); p = later; }
+  return v;
 }
 /** What a request asks for: its archive, its set and its parameters. The CDF subset and HAPI are two ways to one product of MMS's or TRACERS's. */
 function nameOf(url) {
@@ -85,8 +93,8 @@ function nameOf(url) {
   return u.hostname + u.pathname.replace(/\d{8}T\d{6}Z?/g, "…");
 }
 /** Asked for beside the figure: the dates a set runs to, for a sentence; the file lists; which stretches have burst data; IMAP's motion; TRACERS' position; MMS's energy tables; and the
- *  flag of THEMIS's energy sweeps, whose loss the banner has words of its own for (tools/centertags_check.js). */
-const SPARE = /^info |sp_phys\/datasets$|sscweb|_BRST_| files$|\/pub\/data\/|_eesa_solarwind_flag$/;
+ *  flag of THEMIS's energy sweeps and the energies of ESA's L2 file, whose loss the banner has words of its own for (tools/centertags_check.js). */
+const SPARE = /^info |sp_phys\/datasets$|sscweb|_BRST_| files$|\/pub\/data\/|_eesa_solarwind_flag$|^CDAWeb TH[A-E]_L2_ESA$/;
 const setOf = (name) => (name.split(" ")[1] || name.replace(/^.*\/|\.csv$/g, "")).replace(/@\d+$/, "");
 const CLAIM = /\bno\b[^.]*\bdata\b|\bno (MAG|HOPE|field|plasma)\b|recorded nothing/i;
 const fine = (sv) => Object.keys(sv).filter(k => sv[k] && sv[k].t && sv[k].t.length).sort();

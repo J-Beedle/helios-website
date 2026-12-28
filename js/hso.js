@@ -363,7 +363,7 @@
       const wait = (p) => {                                  // a step can name the next: { esp, later }
         C.later = p || null;
         if (!p) { C.due = []; return; }
-        p.then((x) => { const { later, ...sets } = x || {}; wait(later); take(sets); }, () => wait(null));
+        p.then((x) => { const { later, says, ...sets } = x || {}; Object.assign(C, says); wait(later); take(sets); }, () => wait(null));   // (says: what the window says from now on)
       };
       wait(C.later);
       return (D.craft[key] = C);
@@ -1992,7 +1992,7 @@
         if (r.spec) {
           const Dsp = Rw.specD;
           if (!Dsp) { out.push({ title, missing: true }); continue; }
-          const groups = new Map(), undrawn = [0, 0, 0, 0];   // THEMIS: its samples that are not drawn, by the reason (S.why)
+          const groups = new Map(), undrawn = [0, 0, 0, 0], table = {};   // THEMIS: its samples that are not drawn, by the reason (S.why), and ESA's that are not at their own energies, by what became of these (S.ownIs)
           let coded = false, held = false;                    // held: drawn here from a record whose tag lies outside the span
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
@@ -2000,7 +2000,8 @@
               const inside = S.t[i] >= a && S.t[i] <= b;
               if (S.sweeps && !S.tabled[i]) { if (inside) undrawn[S.why[i]]++; continue; }   // THEMIS: no energies are known, and nothing is drawn
               if (!inside) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
-              const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = en.join();
+              const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = `${S.sweeps && S.sweeps[e] === "own" ? "own" : ""}${en}`;
+              if (S.ownIs && S.sweeps[e] !== "own") table[S.ownIs] = (table[S.ownIs] || 0) + 1;
               let g = groups.get(key);
               if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0 });
               const row = new Array(nr);
@@ -2013,7 +2014,7 @@
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, table, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -3821,6 +3822,10 @@
             const n = row.undrawn ? row.undrawn[k] : 0;
             if (n) readme += `${row.title}: ${n} ${n > 1 ? "samples" : "sample"} of the archive in this range ${n > 1 ? "are" : "is"} not drawn and not saved. ${reason}\n`;
           }
+          for (const [k, reason] of [["waits", "The L2 file's energies were still loading."], ["lost", "CDAWeb did not send the L2 file's energies."], ["none", "CDAWeb has no L2 energies for this window."], ["came", "The L2 file does not give them."]]) {
+            const n = row.table ? row.table[k] : 0;
+            if (n) readme += `${row.title}: the energies of ${n} ${n > 1 ? "samples are" : "sample are"} from a table in the page. ${reason}\n`;
+          }
           if (!row.spec.length) { left.push(row.title); return; }
           const axis = /Hz$/.test(row.axisUnit || "") ? `frequency bin centers (${row.axisUnit})` : `energy bin centers${row.axisUnit ? ` (${row.axisUnit})` : ""}`;
           const tags = row.spec.flatMap(g => g.t), again = tags.length - new Set(tags).size;   // (each is saved, and drawn beside the other)
@@ -3829,7 +3834,7 @@
             for (let i = 0; i < g.t.length; i++) out.push(isoMs(g.t[i]) + "," + g.rows[i].map(g7).join(","));
             files.push({ name: fname, text: out.join("\n") + "\n" });
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
-              + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
+              + (!g.sweep ? "" : g.sweep === "own" ? " The energies are each sample's own, from the L2 file." : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
                 : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
               + unseen(row) + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
               + (again && !j ? ` ${again === 1 ? "1 record has" : `${again} records have`} the time of another one, as the archive sent them.` : "") + "\n";

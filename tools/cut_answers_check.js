@@ -250,7 +250,9 @@ const cdaURL = (id, params, a, b, more = "") => `https://cdaweb.gsfc.nasa.gov/ha
 
   // ── THEMIS's flag of the energy sweep, which is not drawn, and MOM's data quality ──
   Object.assign(SETS, { "THA_L2_FGM@0": { step: 3, cols: 4 }, "THA_L2_ESA@3": { step: 3, cols: 40 }, "THA_L2_ESA@6": { step: 3, cols: 1, zero: 0 }, "THA_L2_MOM@3": { step: 3, cols: 1, zero: 0 }, "THA_L2_MOM@0": { step: 3, cols: 8, zero: 0 }, "THA_L2_MOM@1": { step: 3, cols: 8, zero: 0 } });
-  const tha = async (cuts_) => { const q = await page(WAT, { cut: (x) => cuts_[x.id] && cuts_[x.id](x) }), r = await q.S.mission("tha"); return { ...q, r, got: [r.sv.esp ? r.sv.esp.tabled.reduce((s, x) => s + x, 0) : 0, r.banner, r.again, q.S.short("tha")] }; };
+  /** A window with what follows it, as hso.js joins it on. NONE: CDAWeb has no L2 file with ESA's energies here (tools/centertags_check.js has those with one). */
+  const joined = async (r) => { r = { ...r, sv: { ...r.sv } }; for (let p = r.later; p;) { const { later, says, ...sets } = (await p) || {}; Object.assign(r, says); Object.assign(r.sv, sets); p = later; } return r; }, NONE = () => new Response("", { status: 404 });
+  const tha = async (cuts_) => { const q = await page(WAT, { cdas: NONE, cut: (x) => cuts_[x.id] && cuts_[x.id](x) }), r = await joined(await q.S.mission("tha")); return { ...q, r, got: [r.sv.esp ? r.sv.esp.tabled.reduce((s, x) => s + x, 0) : 0, r.banner, r.again, q.S.short("tha")] }; };
   const FLAG = "THA_L2_ESA@6", COPY = "THA_L2_MOM@3", half = (q) => (q.n === 1 ? lineEnd(q, 2400) + 9 : "refused"), ALL = 4840;
   same((await tha({})).got, [ALL, null, false, ""], "THEMIS-A, every answer whole");
   same((await tha({ [FLAG]: nth(1, (q) => lineEnd(q, 2400) + 9) })).got, [ALL, null, false, ""], "the flag cut once: mended");
@@ -424,7 +426,7 @@ const cdaURL = (id, params, a, b, more = "") => `https://cdaweb.gsfc.nasa.gov/ha
     // ── the flag of ESA's energy sweep: what is known of a past moment stays known, and at the present it is known as far as it went ──
     { let how = "refused"; const q = await page(WAT, { cut: (x) => (x.id === FLAG ? how : undefined) }), a_ = await drawn(q.S, "tha"); how = "silent"; q.S.forget("tha"); const b_ = await drawn(q.S, "tha"); same([!!a_.sets["sv.esp.spec"], differ(a_, b_), b_.note, q.asks(FLAG).length], [true, [], "", 1], "the flag refused and its copy drawn by, then no answer: the spectrogram stays"); }
     { const c1 = { ms: NOW0 }, on = ["THA_L2_FGM@0", "THA_L2_FIT@1", "THA_L2_ESA@2", "THA_L2_ESA@3", FLAG, COPY, "THA_L2_MOM@0", "THA_L2_MOM@1"]; let how; const to = (ms) => on.forEach(id => { SETS[id] = { ...SETS[id], ends: ms }; }); to(NOW0 - 300e3);
-      const q = await page("", { now: true, clock: c1, cut: (x) => ([FLAG, COPY].includes(x.id) ? how : undefined) }), drew = async () => { q.S.forget("tha"); const r = await q.S.mission("tha"); return [r.sv.esp ? r.sv.esp.tabled.reduce((n, x) => n + x, 0) : 0, r.banner, r.again]; }, a_ = await drew();
+      const q = await page("", { now: true, clock: c1, cdas: NONE, cut: (x) => ([FLAG, COPY].includes(x.id) ? how : undefined) }), drew = async () => { q.S.forget("tha"); const r = await joined(await q.S.mission("tha")); return [r.sv.esp ? r.sv.esp.tabled.reduce((n, x) => n + x, 0) : 0, r.banner, r.again]; }, a_ = await drew();
       c1.ms += 1200e3; to(NOW0 + 900e3); for (how of ["refused", "silent"]) { const b_ = await drew(); same([a_[0] > 2000, a_[1], b_[0] - a_[0], /did not answer the request for the flag of ESA's energy sweep\. 301 of \d+ electron samples are not drawn\./.test(b_[1]) || b_[1], b_[2]], [true, null, 99, true, true], `the present, and the flag ${how}: the samples it had are drawn, and the note says it of the others`); }
       on.forEach(id => { delete SETS[id].ends; }); }
 
