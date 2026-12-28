@@ -9,6 +9,7 @@
  *   - the data list: refused or short is "error", nothing for the moment is "none";
  *   - the other craft stand where SSCWeb's rows have them, at every row;
  *   - and nowhere before their first row, after their last one, and in a hole between two;
+ *   - THEMIS and ARTEMIS from the definitive file, or from the predicted one where that does not span the window or has a hole over the moment;
  *   - MEC refused and SSCWeb without any: that is no word on whether there was an MMS. The view says that its positions are missing.
  * The page's own scripts run here on made-up answers from the archives: nothing leaves this machine. The canvas refuses a gradient at a coordinate that
  * is not a number, as a browser's does.
@@ -276,6 +277,15 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     eq([at(31.5), at(36.5)], ["D E C1 C2", "D E C1 C2"], "two rows missing of one a minute, or one of one every 12 minutes, is no hole");
     const none = await open({ at: at0, mec, ssc: (id, t) => (id === "themisa" ? (Math.abs(m(t)) > 60 ? slow(t) : null) : id === "themisd" ? slow(t) : id === "ace" ? (Math.abs(m(t) - 0.5) === 60 ? slow(t) : null) : null) });
     eq([none.S.themis.map(x => x.id), none.S.fleet.map(x => x.id)], [["D"], []], "a hole over the moment: that craft is not on the view, also with only two rows two hours apart");
+  });
+  await part("THEMIS and ARTEMIS: the definitive file or the predicted one", async () => {
+    // the predicted orbit is 11 R_E out, the definitive one 10
+    const at = Date.UTC(2019, 4, 11, 12), gone = { themisa: () => false, themisd: (h) => Math.abs(h) < 1, themise: (h) => h > 1 && h < 2, artemisp1: (h) => h > 5, artemisp2: (h) => Math.abs(h) < 1 };
+    const p = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => (/pred$/.test(id) ? (id === "artemisp2pred" ? null : [11 * RE, 0, 0]) : gone[id] && !gone[id]((t - at) / HOUR) ? [10 * RE, 0, 0] : null) });
+    p.words();
+    const from = (h) => p.view.regionsAt(7200 + h * 3600).filter(k => /THEMIS|ARTEMIS/.test(k.name)).map(k => `${k.name.slice(-2).replace("-", "")} ${k.r === 11 ? "predicted" : k.r === 10 ? "definitive" : k.r}`);
+    eq(from(0), ["A definitive", "D predicted", "E definitive", "P1 predicted"], "whole: definitive; a hole over the moment, or an end before the window's: predicted; a hole and no prediction: not drawn");
+    eq([from(-1.9), from(1.9)], [["A definitive", "D predicted", "E definitive", "P1 predicted"], ["A definitive", "D predicted", "P1 predicted"]], "one file for the whole time bar, and in a hole away from the moment the craft is not drawn");
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

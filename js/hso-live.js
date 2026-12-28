@@ -3488,14 +3488,15 @@
   }
   // SSCWeb's definitive THEMIS and ARTEMIS files end days to weeks before today (2026-11-15: ARTEMIS P1 on Nov 7, P2 and
   // THEMIS A/D/E on Nov 10), so a recent moment drew none of them (user report: ARTEMIS missing on 2026-11-12). As
-  // Helios's FleetClient: the definitive file where it spans the window, SSCWeb's predicted one where it does not.
+  // Helios's FleetClient: the definitive file where it spans the window, SSCWeb's predicted one where it does not, or where
+  // the definitive one has a hole over the moment loaded. One file for the whole time bar: the two are never joined.
   const SSC_PRED = { themisa: "themisapred", themisd: "themisdpred", themise: "themisepred", artemisp1: "artemisp1pred", artemisp2: "artemisp2pred" };
   async function sscBest(ids, a, b, P = null) {
     const got = await ssc(ids.concat(ids.filter(id => SSC_PRED[id]).map(id => SSC_PRED[id])), a, b, P), out = {};
     const spans = (o) => o && o.t.length && o.t[0] <= sec(a) + 900 && o.t[o.t.length - 1] >= sec(b) - 900;
     for (const id of ids) {
       const d = got[id], pr = SSC_PRED[id] && got[SSC_PRED[id]];
-      const use = spans(d) || !(pr && pr.t.length) ? d : pr;
+      const use = (spans(d) && stands(d)) || !(pr && pr.t.length) ? d : pr;
       if (use) out[id] = Object.assign(use, { predicted: use === pr });
     }
     return out;
