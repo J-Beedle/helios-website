@@ -3513,6 +3513,15 @@
   }
   /** Whether an ephemeris holds the moment loaded. */
   const covers = (o) => !!o && o.t.length > 0 && o.t[0] <= HALF && o.t[o.t.length - 1] >= HALF;
+  /** The holes in an ephemeris: [the last row before, the first one after], where more than two rows running are missing. SSCWeb's rows are 1 to 12 minutes
+   *  apart, even for each craft; with too few of them to tell, 12 is taken. */
+  function holes(o) {
+    const d = o.t.slice(1).map((x, i) => x - o.t[i]), usual = d.length < 8 ? 720 : d.slice().sort((x, y) => x - y)[d.length >> 1], out = [];
+    d.forEach((x, i) => { if (x > 3 * usual) out.push([o.t[i], o.t[i + 1]]); });
+    return out;
+  }
+  /** Whether it has the moment loaded between two rows that stand next to each other: in a hole a craft has no position. */
+  const stands = (o) => covers(o) && !holes(o).some(([a, b]) => a < HALF && b > HALF);
   /** Every k-th sample, at most m of them, over [a, b] seconds. */
   function thin(o, a, b, m) {
     const idx = []; for (let i = 0; i < o.t.length; i++) if (o.t[i] >= a && o.t[i] <= b) idx.push(i);
@@ -3524,7 +3533,7 @@
   function timeline(o) {
     const t = [], p = [];
     for (let i = 0; i < o.t.length; i++) if (o.t[i] >= KEEP[0] - 900 && o.t[i] <= KEEP[1] + 900) { t.push(o.t[i]); p.push(o.p[i]); }
-    return { t, p };
+    return { t, p, holes: holes(o) };
   }
   function lunarRing(q, a, b) {                               // Helios's lunarRing: the circle through the Moon in the arc's plane
     const R = Math.hypot(...q), cr = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -4021,7 +4030,7 @@
     const th = [], missing = [];                            // missing: asked of SSCWeb, but no position for the present
     for (const [id, L] of [["themisa", "A"], ["themisd", "D"], ["themise", "E"]]) {
       const o = fleetData[id];
-      if (!covers(o)) { if (NOW) missing.push(`THEMIS-${L}`); continue; }
+      if (!stands(o)) { if (NOW) missing.push(`THEMIS-${L}`); continue; }
       th.push({ id: L, pos: r3(posAt(o, HALF)), track: thin(o, HALF - 12 * 3600, HALF + 12 * 3600, 150), timeline: timeline(o) });
     }
     const FLEET = [["moon", "Moon", "moon", 0], ["artemisp1", "ARTEMIS-P1", "artemis", 150], ["artemisp2", "ARTEMIS-P2", "artemis", 150],
@@ -4042,7 +4051,7 @@
     for (const [id, name, cat, m] of FLEET) {
       if (FLEET_UNTIL[id] && AT >= FLEET_UNTIL[id]) continue;
       const o = fleetData[id];
-      if (!covers(o)) {
+      if (!stands(o)) {
         if (NOW && cat !== "moon") missing.push(name);           // (at the present every craft in the list is asked for)
         continue;
       }

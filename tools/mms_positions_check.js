@@ -8,6 +8,7 @@
  *   - no formation where one of the four has no position, and no MMS where MMS has none;
  *   - the data list: refused or short is "error", nothing for the moment is "none";
  *   - the other craft stand where SSCWeb's rows have them, at every row;
+ *   - and nowhere before their first row, after their last one, and in a hole between two;
  *   - MEC refused and SSCWeb without any: that is no word on whether there was an MMS. The view says that its positions are missing.
  * The page's own scripts run here on made-up answers from the archives: nothing leaves this machine. The canvas refuses a gradient at a coordinate that
  * is not a number, as a browser's does.
@@ -261,6 +262,20 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
       ok(rows.every(s => Math.abs(r(s) - Math.hypot(...f(start + s * 1000))) < 0.001), `${name}: at each it is drawn there`);
       ok(rows.every(s => Math.abs(r(s - 30) - Math.hypot(...f(start + (s - 30) * 1000))) < 6), `${name}: and within 6 km halfway between two`);
     }
+  });
+  await part("the other craft where SSCWeb has no position", async () => {
+    const at0 = Date.UTC(2019, 4, 11, 12), mec = { all: { rows: () => false } }, slow = (t) => { const w = (t - AT) / (24 * HOUR) * 2 * Math.PI; return [10 * RE * Math.cos(w), 10 * RE * Math.sin(w), 0]; };
+    // A: none from 20 to 140 minutes after the moment; D: none after the 60th; E: two rows running missing; Cluster-1: a row every 12 minutes, one missing; Cluster-2: from an hour before the moment on
+    const m = (t) => (t - AT) / MIN, sats = { themisa: (t) => m(t) < 20 || m(t) > 140, themisd: (t) => m(t) <= 60, themise: (t) => m(t) < 30 || m(t) > 32, cluster1: (t) => { const k = Math.floor(m(t)); return k % 12 === 0 && k !== 36; }, cluster2: (t) => m(t) >= -60 };
+    const p = await open({ at: at0, mec, ssc: (id, t) => (sats[id] && sats[id](t) ? slow(t) : null) });
+    p.words();
+    const at = (min) => p.view.regionsAt(7200 + min * 60).filter(k => /THEMIS|Cluster/.test(k.name)).map(k => (Math.abs(k.r - 10) < 0.02 ? "" : "off ") + k.name.replace(/THEMIS-|luster-/, "")).join(" "), all = "A D E C1 C2";
+    eq([at(0), at(19.5), at(20), at(80), at(140), at(140.5)], [all, all, "D E C1 C2", "E C1 C2", "E C1 C2", "A E C1 C2"], "in a hole of two hours a craft is not drawn, at the rows on either side it is");
+    eq([at(59.5), at(60), at(80), at(59.5)], ["D E C1 C2", "E C1 C2", "E C1 C2", "D E C1 C2"], "nor after its last row, and going back it is there again");
+    eq([at(-59.5), at(-60), at(-80)], [all, "A D E C1", "A D E C1"], "nor before its first one");
+    eq([at(31.5), at(36.5)], ["D E C1 C2", "D E C1 C2"], "two rows missing of one a minute, or one of one every 12 minutes, is no hole");
+    const none = await open({ at: at0, mec, ssc: (id, t) => (id === "themisa" ? (Math.abs(m(t)) > 60 ? slow(t) : null) : id === "themisd" ? slow(t) : id === "ace" ? (Math.abs(m(t) - 0.5) === 60 ? slow(t) : null) : null) });
+    eq([none.S.themis.map(x => x.id), none.S.fleet.map(x => x.id)], [["D"], []], "a hole over the moment: that craft is not on the view, also with only two rows two hours apart");
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

@@ -412,7 +412,8 @@
     };
     // Whether the time shown is in the hours that positions of a craft are at hand for: the present's strip of time runs on past them. (In a gap of theirs orbitAt has none.)
     const mmsHere = (t = time) => hasMMS && t > O.t[0] - 150 && t < O.t[O.t.length - 1] + 150;
-    const flying = (x, t = time) => { const q = x.timeline && x.timeline.t; return !q || !q.length || (t > q[0] - 900 && t < q[q.length - 1] + 900); };
+    // (Until 2026-12-27 a craft stood at its last position for 15 minutes more, and went straight across the hours its positions are missing for.)
+    const flying = (x, t = time) => { const L = x.timeline, q = L && L.t; return !q || !q.length || (t >= q[0] && t <= q[q.length - 1] && !(L.holes || []).some(([a, b]) => t > a && t < b)); };
     const inFlight = (list, t = time) => list.filter(x => flying(x, t));
     const calmQ = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null, calm = () => !!calmQ && calmQ.matches;
     /** The Earth's radius as drawn now [R_E]: it goes to a new one (a craft with a lower perigee has come) as the framing does.
