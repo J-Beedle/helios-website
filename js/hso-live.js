@@ -152,7 +152,7 @@
    *  Kp that answer later join the open view ("hso-fleet", "hso-wind", "hso-kp"); S.waits and S.lacks tell the view what to write of them. (2026-12-25: with
    *  SSCWeb silent it opened after 6 minutes, with one stuck request after 1 to 3.) */
   const OPEN_BY = 1500, openBy = sleep(OPEN_BY);
-  const FRAME_BY = 500;                                     // and this much longer for MMS alone, where the archives do answer: the Magnetosphere view is framed on its orbit, and would widen a moment after it opened
+  const FRAME_BY = 1200;                                    // and this much longer for MMS alone, where the archives do answer: the Magnetosphere view is framed on its orbit, and would widen a moment after it opened (CDAWeb's last three answers of it are asked for after 2 s: turn(). While only SSCWeb has said anything: 500)
   const LATE = Symbol("late");                              // what byThen gives for an answer that has not come
   const byThen = (p) => Promise.race([p, openBy.then(() => LATE)]);
   /** One of the page's own files, or null where it did not come or `read`(response) finds something else in it. The page goes on without any of them. */
@@ -160,24 +160,58 @@
   // A page that is left asks for nothing more. A browser keeps a left page for a while, to come back to: its requests and their further tries held all six
   // connections to CDAWeb for a minute, and the next moment waited in line behind them (2026-12-25).
   let visit = new AbortController(), going = 0, cutOff = false;   // going: requests on their way, with the pauses between their tries
-  window.addEventListener("pagehide", () => { cutOff = going > 0 || active > 0 || queue.length > 0; visit.abort(); });
+  window.addEventListener("pagehide", () => { cutOff = going > 0 || active > 0 || queue.length > 0; visit.abort(); next(); });
   window.addEventListener("pageshow", (e) => { if (!e.persisted) return; if (cutOff) location.reload(); else visit = new AbortController(); });
-  /** Runs fn when one of MAXQ slots is free; `first` jumps the queue (a VDF cut the viewer is waiting on). `view`: a request of the view's own. These leave one
-   *  slot to a window that the address opens, and to any once the view is up: with the positions silent they held all six, and a window stood empty for a minute. */
+  /** Runs fn when one of MAXQ slots is free; `first` jumps the queue (a VDF cut the viewer is waiting on). `view`: a request of the view's own, "later" for one
+   *  that it can do without at first. These leave one slot to a window that the address opens, and to any once the view is up: with the positions silent they held
+   *  all six, and a window stood empty for a minute. `url`: what fn asks for. One for CDAWeb begins only when a request to it may leave (turn): until then it
+   *  holds no slot, and those for other archives go before it. */
   let viewing = 0, spare = q.get("solo") || q.get("open") ? 1 : 0;   // viewing: the view's among the active
   openBy.then(() => { spare = 1; });
-  async function slot(fn, first, view = false) {
+  let batch = 0, asked = 0, windowsTurn = false;            // batch: what is asked for at the same moment, which stays in its order
+  async function slot(fn, first, view = false, url = "") {
     await relay;
     return new Promise((res, rej) => {
-      const run = () => { active++; viewing += view; fn().then(res, rej).finally(() => { active--; viewing -= view; next(); }); };
-      queue[first ? "unshift" : "push"]({ run, view }); next();
+      const cda = hostOf(url) === "CDAWeb", now = Date.now(); if (Math.abs(now - asked) > 50) batch++; asked = now;
+      const run = () => {
+        active++; viewing += !!view;
+        if (cda) { coming++; setTimeout(() => { coming--; next(); }, 0); }   // (it is at turn() by then, or waits for something else)
+        fn().then(res, rej).finally(() => { active--; viewing -= !!view; next(); });
+      };
+      queue.push({ run, view, cda, first, batch, who: cda ? "CDAWeb" : "", at: now }); next();
     });
   }
-  function next() {
-    const k = active < MAXQ ? queue.findIndex(x => !x.view || viewing < MAXQ - spare) : -1;
-    if (k >= 0) queue.splice(k, 1)[0].run();
+  // CDAWeb is sent STARTS requests in any second and no more, whoever asks: a window, the view, the ground magnetometers; also those asked again, what follows an
+  // answer, and the file that its subset service has made. Answers that this browser has kept do not count. (Until 2026-12-27 up to eleven left in one second.)
+  const STARTS = 3, STARTS_IN = 1000, LOW_FOR = 2000;       // LOW_FOR: how long a request in the background lets the others go before it
+  const sent = [], line = [];                               // when the last ones left; those that wait to leave
+  let coming = 0, tick = 0;                                 // coming: slots given this instant to a request that is not in the line yet
+  /** How many may leave now. (A clock that was set back does not stop them, and those of a page that is left end by themselves.) */
+  const room = () => { const now = Date.now(); while (sent.length && !(now >= sent[0] && now - sent[0] < STARTS_IN)) sent.shift(); return visit.signal.aborted ? Infinity : STARTS - sent.length; };
+  /** Resolves when a request to CDAWeb may leave, and rejects where `sig` ends before. `low`: in the background. */
+  const turn = (sig = null, { view = false, low = false } = {}) => new Promise((res, rej) => {
+    const end = () => { const k = line.indexOf(x); if (k >= 0) line.splice(k, 1); rej(new DOMException("cancelled", "AbortError")); };
+    const x = { view, low, at: Date.now(), go: () => { line.splice(line.indexOf(x), 1); if (sig) sig.removeEventListener("abort", end); sent.push(Date.now()); res(); } };
+    if (sig && sig.aborted) { end(); return; }
+    if (sig) sig.addEventListener("abort", end, { once: true });
+    line.push(x); next();
+  });
+  /** The next of the queue: the view's first requests in turn with what a window waits for (the latest first), then the view's later ones, then the rest. -1: none may begin. */
+  function pick() {
+    const free = room() > coming, may = (x) => (!x.view || viewing < MAXQ - spare) && (!x.cda || free), at = (f) => queue.findIndex(x => may(x) && f(x));
+    const late = Math.max(0, ...queue.map(x => (!x.view && x.first && may(x) ? x.batch : 0))), v = at(x => x.view && x.view !== "later"), w = at(x => !x.view && x.first && x.batch === late);
+    if (v >= 0 && w >= 0) { windowsTurn = !windowsTurn; return windowsTurn ? v : w; }
+    return [v, w, at(x => x.view), at(() => true)].find(k => k >= 0) ?? -1;
   }
-  /** What the view needs from an archive (`who`: "cda" for CDAWeb, "ssc" for SSCWeb). `ask` is given { view, signal, add } to pass on to hapi() or ssc().
+  /** Lets go all that may: the line, then the queue, then what is in the background. */
+  function next() {
+    for (let x; room() > 0 && (x = line.find(y => y.view) || line.find(y => !y.low || Date.now() - y.at >= LOW_FOR));) x.go();
+    for (let k; active < MAXQ && (k = pick()) >= 0;) queue.splice(k, 1)[0].run();
+    while (line.length && room() > coming) line[0].go();
+    clearTimeout(tick);
+    if (room() <= 0 && (line.length || queue.some(x => x.cda))) tick = setTimeout(next, Math.min(STARTS_IN, Math.max(1, sent[0] + STARTS_IN - Date.now())));
+  }
+  /** What the view needs from an archive (`who`: "cda" for CDAWeb, "ssc" for SSCWeb; `view` as slot()'s). `ask` is given { view, signal, add } to pass on to hapi() or ssc().
    *  The request is dropped, and the view says what is missing, once that archive has been silent for SILENT from the start, or for STALLED after its last
    *  answer or bytes: long enough for a request it sits on to be asked again. (On 2026-12-21, and again on the 25th, CDAWeb took every request and
    *  answered none.) */
@@ -186,7 +220,7 @@
   const heard = { cda: 0, ssc: 0 };                         // when each last sent anything
   const hanging = new Set();                                // for "Ask again": each gives up its request where that has had no word for HANGS (the link is not there while all is awaited, so no click follows on another)
   const HANGS = 5e3;
-  function opening(ask, who = "cda") {
+  function opening(ask, who = "cda", view = true) {
     return new Promise((res, rej) => {
       const ac = new AbortController(), from = Date.now(); views.add(ac.signal);
       let timer = 0, word = from;
@@ -196,16 +230,17 @@
         if (left > 0) timer = setTimeout(look, left); else end();
       };
       look(); hanging.add(drop);
-      ask({ view: true, signal: ac.signal, add: () => { heard[who] = word = Date.now(); } }).then(res, rej).finally(() => { clearTimeout(timer); hanging.delete(drop); });
+      ask({ view, signal: ac.signal, add: () => { heard[who] = word = Date.now(); } }).then(res, rej).finally(() => { clearTimeout(timer); hanging.delete(drop); });
     });
   }
   /** fetch, retried three times (1.5, 3, 6 s apart; `tries` in all) on a network error, a 5xx/429 answer, or nothing new
    *  within `wait` ms: no answer (CDAWeb sometimes sits on a request under load, then answers a retry in seconds), or no
-   *  further byte of one. The wait begins again with each piece, so a slow line has the time it needs. */
-  async function get(url, init, wait = 45000, onBytes = null, tries = 4) {
+   *  further byte of one. The wait begins again with each piece, so a slow line has the time it needs. A request to CDAWeb leaves when it may
+   *  (turn), and its wait begins then; left(): told of it. */
+  async function get(url, init, wait = 45000, onBytes = null, tries = 4, left = null) {
     const stop = new AbortController(), end = () => stop.abort(), by = [visit.signal, init && init.signal].filter(Boolean);   // the page is left, or the caller's own cancel: at once, and no retry after it
     for (const x of by) if (x.aborted) end(); else x.addEventListener("abort", end);
-    const me = { who: hostOf(url), at: Date.now(), view: !!(init && init.signal && views.has(init.signal)) }, short = isShut(me.who);
+    const me = { who: hostOf(url), at: Date.now(), left, view: !!(init && init.signal && views.has(init.signal)) }, short = isShut(me.who);
     if (short && Date.now() - (mute.get(me.who) ?? -Infinity) < REST) throw new Error(`${me.who} does not answer`);
     going++; if (me.who) waiting.add(me);
     try { return await tried(url, init, wait, onBytes, short ? 1 : tries, stop.signal, me, short); }
@@ -228,8 +263,8 @@
   const HOSTS = { "cdaweb.gsfc.nasa.gov": "CDAWeb", "sscweb.gsfc.nasa.gov": "SSCWeb", "csa.esac.esa.int": "ESA", "lasp.colorado.edu": "LASP", "services.swpc.noaa.gov": "NOAA SWPC", "www.ncei.noaa.gov": "NOAA/NCEI", "amda.irap.omp.eu": "CDPP/AMDA" };
   const waiting = new Set(), word = new Map(), views = new WeakSet();   // the requests on their way; when each archive last sent anything; the signals of the view's own requests
   const hostOf = (url) => (url.startsWith(HAPI) ? "CDAWeb" : url.startsWith(SSC) ? "SSCWeb" : HOSTS[(/^https:\/\/([^/]+)/.exec(url) || [])[1]]);   // (the relay's answers are the archives')
-  /** The archives that a window asked something of since `from` (ms), and that have sent nothing for `ms`. */
-  const silentOnes = (ms, from = 0) => [...new Set([...waiting].filter(x => !x.view && x.at >= from && (isShut(x.who) || Date.now() - Math.max(x.at, word.get(x.who) || 0) >= ms)).map(x => x.who))];
+  /** The archives that a window asked something of since `from` (ms), and that have sent nothing for `ms`. (Also one that does not answer, whose next request is still in the queue.) */
+  const silentOnes = (ms, from = 0) => [...new Set([...waiting, ...queue.filter(x => x.cda && isShut(x.who))].filter(x => !x.view && x.at >= from && (isShut(x.who) || Date.now() - Math.max(x.at, word.get(x.who) || 0) >= ms)).map(x => x.who))];
   async function tried(url, init, wait, onBytes, tries, stop, me, once = false) {
     const heardOf = () => word.get(me.who) >= me.at;
     let whole = me.who === "CDAWeb" && !word.has(me.who) ? Math.min(wait, WHOLE) : wait, quiet = 0;   // (its subset service has longer, but not before CDAWeb has said anything); quiet: tries that heard nothing from it
@@ -238,9 +273,11 @@
       const ac = new AbortController(); me.drop = () => ac.abort();
       let timer = 0, spent = false;
       const late = (ms = wait) => { clearTimeout(timer); timer = setTimeout(() => { spent = true; ac.abort(); }, ms); };
-      late(once ? Math.min(ONCE, wait) : quiet && me.who !== "ESA" ? Math.min(NEXT, whole) : whole);
       stop.addEventListener("abort", () => ac.abort(), { once: true });
       try {
+        if (me.who === "CDAWeb") { await turn(ac.signal, me); if (!k) me.at = Date.now(); }
+        if (me.left) me.left();
+        late(once ? Math.min(ONCE, wait) : quiet && me.who !== "ESA" ? Math.min(NEXT, whole) : whole);
         const r = await fetch(url, Object.assign({}, init, { signal: ac.signal }));
         const came = () => { const who = url.startsWith(HAPI) ? "cda" : url.startsWith(SSC) ? "ssc" : "", at = Date.now(); if (who) heard[who] = at; word.set(me.who, at); shut.delete(me.who); mute.delete(me.who); whole = wait; late(); };
         came();
@@ -424,7 +461,7 @@
   async function toEnd(u8, o, broke = false) {
     const a = Math.floor(o.a / 1000) * 1000, b = Math.floor(o.b / 1000) * 1000, sig = o.P && o.P.signal;   // the address has whole seconds
     const whole = () => ({ u8, short: null }), ends = (x) => (o.blank && !x.length) || statusEnds(x);
-    const view = !!(o.P && o.P.view), [wait, tries] = o.wait > 60000 ? [20e3, 2] : [10e3, 1];   // (what there is waits for it: once, for 10 s. A distribution takes CDAWeb long to cut)
+    const view = (o.P && o.P.view) || false, [wait, tries] = o.wait > 60000 ? [20e3, 2] : [10e3, 1];   // (what there is waits for it: once, for 10 s. A distribution takes CDAWeb long to cut)
     for (let n = 0; ; n++) {                                // (broke: half a record was seen after the last one, so there is more)
       const st = ends(u8);
       if (st) return whole();
@@ -448,7 +485,7 @@
           if (!r.ok && !NOTHING.test(textOf(body.subarray(0, 600)))) throw new Error(`HTTP ${r.status}`);
           bytes += body.length; emit();
           return body;
-        }, true, view);
+        }, true, view, o.url);
         said = true;
       } catch (e) { if (sig && sig.aborted) throw e; console.warn(`${o.id}: what follows ${iso(last ?? a)} did not come`, e.message || e); }
       const end = said && ends(more), refused = end && !NOTHING.test(textOf(more.subarray(0, 600))) && textOf(more.subarray(0, 600)).trim();
@@ -474,7 +511,7 @@
    *  queue), keep, bad(response) → null, or it throws. Returns { u8 (null: the archive has nothing under this address), short }. */
   async function records(o) {
     let short = null, u8, came = false;                     // came: the archive answered, or this visit has some of it
-    const part = parts.get(o.url), last = part && part.whole ? part : null, on = last ? null : part, view = !!(o.P && o.P.view), off = () => o.P && o.P.signal && o.P.signal.aborted;
+    const part = parts.get(o.url), last = part && part.whole ? part : null, on = last ? null : part, view = (o.P && o.P.view) || false, off = () => o.P && o.P.signal && o.P.signal.aborted;
     try { u8 = await kept(o.url, on ? async () => on.u8 : () => slot(async () => {
       const r = await get(o.url, o.P && o.P.signal ? { signal: o.P.signal } : undefined, o.wait || 45000, o.P && o.P.add);   // P: progress, and a cancel
       if (!r.ok) {
@@ -487,7 +524,7 @@
       if (isError(body)) throw new Error(`${o.id}: an error in place of data: ${textOf(body.subarray(0, 200)).replace(/\s+/g, " ")}`);
       came = true;
       return body;
-    }, o.first, view), o.keep || hapiKeep, false, null, async (b) => {
+    }, o.first, view, o.url), o.keep || hapiKeep, false, null, async (b) => {
       const r = await toEnd(b, o, !!on && b === on.u8 && on.sure); short = r.short;
       if (short && last && last.last > short[0].from) { short[0].from = last.last; return { u8: last.u8, short }; }   // (it went further last time)
       const t = NOW && !short && !((o.blank && !r.u8.length) || statusEnds(r.u8)) ? o.format.ends(r.u8).t[0] : undefined;
@@ -730,7 +767,7 @@
   async function hapiInfo(id, params, first) {
     await relay;
     const url = `${HAPI}/info?id=${encodeURIComponent(id)}&parameters=${params}`;
-    const u8 = await kept(url, () => wholeOf(`${id}'s description`, () => slot(async () => { const r = await get(url); return r.ok ? bodyOf(r) : null; }, first), describes), describes)
+    const u8 = await kept(url, () => wholeOf(`${id}'s description`, () => slot(async () => { const r = await get(url); return r.ok ? bodyOf(r) : null; }, first, false, url), describes), describes)
       .catch((e) => { if (e instanceof BrokenOff) return null; throw e; });
     return u8 ? jsonOf(u8) : null;
   }
@@ -895,7 +932,7 @@
           if (!r.ok) throw new Error(`CDF ${r.status}`);
           const b = new Uint8Array(await r.arrayBuffer()); bytes += b.length; emit();
           return b;
-        }, true);
+        }, true, false, url);
         return all.then(b => b.subarray(k * CH, (k + 1) * CH));
       }
       if (!chunks.has(k)) chunks.set(k, slot(async () => {
@@ -903,7 +940,7 @@
         if (!(r.status === 206 || r.status === 200)) throw new Error(`CDF ${r.status}`);
         const b = new Uint8Array(await r.arrayBuffer()); bytes += b.length; emit();
         return r.status === 200 ? b.subarray(k * CH, (k + 1) * CH) : b;
-      }, true));
+      }, true, false, url));
       return chunks.get(k);
     };
     const read = async (off, len) => {                     // len bytes at off, across chunks
@@ -1008,7 +1045,7 @@
       const files = [];
       for (const day of days) {
         const [y, m, d] = day.split("-"), dir = `${CDA}/mms${n}/fpi/fast/l2/${sp}-moms/${y}/${m}/`;
-        const page = await wholeOf(dir, () => slot(async () => { const r = await get(dir, undefined, 20000); if (!r.ok && r.status !== 404) throw new Error(`${dir}: HTTP ${r.status}`); return r.ok ? bodyOf(r) : null; }, true), (u8) => /<\/html>\s*$/i.test(textOf(u8.subarray(-200))));
+        const page = await wholeOf(dir, () => slot(async () => { const r = await get(dir, undefined, 20000); if (!r.ok && r.status !== 404) throw new Error(`${dir}: HTTP ${r.status}`); return r.ok ? bodyOf(r) : null; }, true, false, dir), (u8) => /<\/html>\s*$/i.test(textOf(u8.subarray(-200))));
         if (!page) continue;
         const html = textOf(page), best = {};
         for (const f of html.match(new RegExp(`mms${n}_fpi_fast_l2_${sp}-moms_${y}${m}${d}\\d{6}_v[\\d.]+\\.cdf`, "g")) || []) {
@@ -1106,7 +1143,7 @@
           if (r.status === 404) return new TextEncoder().encode("{}");   // no files in the interval
           if (!r.ok) throw new Error(`${ds} files: HTTP ${r.status}`);
           return bodyOf(r);
-        }, true), reads), (x) => x.length > 1 && x[0] === 123 && reads(x));
+        }, true, false, url), reads), (x) => x.length > 1 && x[0] === 123 && reads(x));
         const out = [];
         const files = (jsonOf(u8).FileDescription || []).map(f => [Date.parse(f.StartTime), Date.parse(f.EndTime)]).filter(f => isFinite(f[0]) && isFinite(f[1])).sort((p, q) => p[0] - q[0]);
         for (const [f0, f1] of files) {
@@ -2562,7 +2599,7 @@
       const r = await get(url, { headers: { Accept: "application/json" } }, 30000);
       if (!r.ok) throw new Error(`TRACERS catalog: HTTP ${r.status}`);
       return bodyOf(r);
-    }, true), reads), (x) => x.length > 20 && x[0] === 123 && reads(x)).then((u8) => {
+    }, true, false, url), reads), (x) => x.length > 20 && x[0] === 123 && reads(x)).then((u8) => {
       const out = {};
       for (const d of jsonOf(u8).DatasetDescription || []) {
         const ti = d.TimeInterval || {}, s = Date.parse(ti.Start), e = Date.parse(ti.End);
@@ -3869,7 +3906,7 @@
       return { now: window.HSO_NOW.kpNow() };                // from what has come by now, also if one of its two files has not
     }
     const end = T0 + SPAN * 1000, block = (ms, d) => (Math.floor(ms / KP_BLOCK) + d) * KP_BLOCK;
-    const as = (key, ask) => (had[key] && !had[key].short ? Promise.resolve(had[key]) : opening(ask).then(key === "k" ? (v) => v : alMinutes).then((v) => { heard({ [key]: v }); return v; }, () => had[key] || null));
+    const as = (key, ask) => (had[key] && !had[key].short ? Promise.resolve(had[key]) : opening(ask, "cda", "later").then(key === "k" ? (v) => v : alMinutes).then((v) => { heard({ [key]: v }); return v; }, () => had[key] || null));
     const index = (key, id) => as(key, (P) => hapi(id, ["AL_INDEX"], (minuteOf(T0) - 30) * MINUTE, (minuteOf(end) + 30) * MINUTE, true, undefined, P));
     const [k, hro2, hro] = await Promise.all([as("k", (P) => hapi("OMNI2_H0_MRG1HR", ["KP1800"], block(T0, 0) - 7200e3, block(end, 1) + 7200e3, true, undefined, P)),
                                               index("hro2", "OMNI_HRO2_1MIN"), index("hro", "OMNI_HRO_1MIN")]);
@@ -3981,7 +4018,7 @@
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
     const sunTask = (name) => `${name} position (CDAWeb HELIO1HR)`;
-    const near = (name, id, h) => trackView(sunTask(name), opening((P) => hapi(`${id}_HELIO1HR_POSITION`, ["RAD_AU", "SE_LAT", "SE_LON"], AT - h * 3600e3, AT + h * 3600e3, undefined, undefined, P)));
+    const near = (name, id, h) => trackView(sunTask(name), opening((P) => hapi(`${id}_HELIO1HR_POSITION`, ["RAD_AU", "SE_LAT", "SE_LON"], AT - h * 3600e3, AT + h * 3600e3, undefined, undefined, P), "cda", "later"));
     const SUN = { sta: () => near("STEREO-A", "STA", 2) };
     // STEREO-B the same way, while it flew (launch 2006-10-26; contact lost 2014-10-01): its COR1 and COR2 discs hang
     // on its own line of sight, so they need where it was.
@@ -4035,7 +4072,7 @@
       opening((P) => ssc(["moon"], AT, AT + 3600e3, P), "ssc").then(() => { round = 0; ask(ofSSC()); }, () => { round = 0; look(); });
     }
     const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), byThen(Promise.all([windFirst, kpP, mmsP, ...craftP, ...sunCraft()]))]);
-    if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, FRAME_BY);
+    if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, heard.cda ? FRAME_BY : 500);
     // The craft of the scene from the positions in hand.
     const craftOf = (m1, others, fleetData) => {
     // MMS1's track every 4 minutes over ±43 h, one period of it drawn; MMS2–4 beside it in km
@@ -4332,7 +4369,7 @@
     if (noFiles.has(url)) return null;
     const u8 = await kept(url, () => wholeOf(id, () => slot(async () => {
       // no-store: the answer names a temporary file, so a copy of it in the browser's HTTP cache would point at nothing later
-      const r = await gated(() => { if (on) on.start(); return get(url, { headers: { Accept: "application/json" }, cache: "no-store", signal }, 120000); });
+      const r = await gated(() => get(url, { headers: { Accept: "application/json" }, cache: "no-store", signal }, 120000, null, 4, on && on.start));
       if (on) on.answer();
       if (r.status === 404) return new Uint8Array(0);        // CDAS's "no data in the interval"
       if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
@@ -4345,7 +4382,7 @@
       if (!fr.ok) throw new Error(`CDF ${fr.status}`);
       const body = await bodyOf(fr); bytes += body.length; emit();
       return body;
-    }, true), (b2) => !b2.length || (b2.length >= len && cdfEnds(b2))), (b2) => b2.length > 8 && cdfEnds(b2));
+    }, true, false, url), (b2) => !b2.length || (b2.length >= len && cdfEnds(b2))), (b2) => b2.length > 8 && cdfEnds(b2));
     if (!u8.length && !NOW) noFiles.add(url);                // (asked again, it is not asked twice: a refusal then would unsay it)
     return u8 && u8.length > 8 ? cdfFile(null, true, P, u8) : null;
   }
@@ -4676,6 +4713,7 @@
     sky: true,                                        // the sky mosaic (js/leo-sky*.js) is drawn on this page
     burstHalf: BURST_HALF,
     cdasTurn: gated,                                        // the line for CDAWeb's subset service: the magnetometers' requests (js/ground.js) stand in it too
+    cdaTurn: () => turn(null, { low: true }),               // when one of them may leave
     /** For the LMN workbench and the Formation view (lmn-panel.js, formation.js): one HAPI request through this page's
      *  queue, relay and cache — times in ms, rows back in s after T0 — and MMS1–4's MEC positions as the page holds
      *  them ({ n: { t, r: [[x, y, z] km GSE] } }; SSCWeb's where MEC has not reached the moment). */

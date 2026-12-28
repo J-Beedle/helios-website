@@ -5,7 +5,8 @@
  *   - the archives silent, refusing, or with one request stuck: the view stands within 3 s, with what has come, and says what has not;
  *   - what comes later is drawn into it with everything that is made from it: the solar wind, Kp and AL, MMS. The time stays, and so does the camera of a
  *     visitor who has zoomed. An answer that breaks off is drawn as far as it goes while the rest is asked for;
- *   - archives that answer well: the first picture is the whole one. The list of sources is shown on a slow page alone;
+ *   - archives that answer well: the first picture has the wind, MMS and the other craft of the Earth's surroundings, whose requests to CDAWeb are the first to
+ *     leave (three a second). Kp, AL and the craft near the Sun join within 3 s more, and nothing moves. The list of sources is shown on a slow page alone;
  *   - a card that is open when the wind comes gets the region that this wind gives. The LEO view and the Aurora card say what the footprints rest on while
  *     the wind is an assumed one, the Sun's view that a craft's position is missing, the Now panel what the boundaries are drawn for;
  *   - what failed is asked for once more by itself, a minute later, and whenever "Ask again" is clicked. What came, and what an archive has no data of, is not.
@@ -167,7 +168,7 @@ const STANDS = {
 for (const [name, c] of Object.entries(STANDS)) checks[`stands: ${name}`] = async (open) => {
   const P = await look(open, c), at = await P.ready();
   ok(at < 3, `${name}: the view stands within 3 s (${at} s)`);
-  await P.until("return __now() > 2.5", 5e3); const f = await P.facts(), w = await P.words();
+  await P.until(`return __now() > ${c.kp || c.sun ? 5 : 2.5}`, 8e3); const f = await P.facts(), w = await P.words();
   ok(!!f.assumed === !c.wind, `${name}: the wind ${c.wind ? "is measured" : "is an assumed one"}: ${f.dp} nPa`); ok(!!c.mms === f.mms > 500, `${name}: ${c.mms ? "MMS is there" : "no MMS yet"} (${f.mms})`);
   ok(!!c.craft === f.fleet > 5 && !!c.craft === f.themis > 1, `${name}: the other craft are ${c.craft ? "there" : "not there yet"} (${f.fleet}, ${f.themis})`); ok(f.time === f.epoch || c.address === "app.html?t=now", `${name}: at its moment`);
   if (c.say) has(w, c.say, `${name}: the view says what has not come`); if (c.not) lacks(w, c.not, `${name}: and nothing else`);
@@ -268,11 +269,12 @@ checks["late: OMNI's HRO before its HRO2"] = async (open) => {
   const from = async (hro, hro2) => { const P = await look(open, { rule: (k, u) => (k !== "WIND" ? null : wait(/HRO2/.test(u) ? hro2 : hro)), more: `window.__from = []; window.addEventListener("hso-wind", () => { const w = window.__O && __O.omni; if (w && w.plasma) __from.push(w.plasma.length ? w.plasma[0] : 0); });` }); await P.ready(); await wait(3600); const r = await P.js("return __from.filter((x, i, a) => x && x !== a[i - 1]);"); await P.close(); return r; };
   same([await from(2200, 2450), await from(2000, 3200), await from(2450, 2200)], [[2], [1, 2], [2]], "a little before: drawn once, from HRO2. Longer: from HRO, and then from HRO2. After it: from HRO2 at once");
 };
-checks["well: the first picture is the whole one"] = async (open) => {
-  const P = await look(open, {}), at = await P.ready(); ok(at < 1.6, `archives that answer well: the view stands at ${at} s`); await wait(200);
-  const f = await P.facts(), cam = await P.camera(); ok(f.mms > 500 && f.fleet > 5 && f.themis > 1 && !f.assumed && f.kpSrc === "OMNI2" && f.al === -600 && f.sun.length >= 2, `with all of it: ${JSON.stringify(f)}`);
-  const late = await P.js(`const r = __at["hso-ready"][0]; return ["hso-fleet", "hso-wind"].flatMap(k => (__at[k] || []).filter(t => t > r));`); ok(!late.length, `nothing is drawn in after it: ${late}`);
-  await wait(1500); ok(JSON.stringify(await P.camera()) === JSON.stringify(cam), "and nothing moves"); lacks(await P.words(), /not come yet|did not|assumed/, "nothing is said to be missing"); await P.close();
+checks["well: the first picture has all that is near the Earth"] = async (open) => {
+  const P = await look(open, {}), at = await P.ready(); ok(at < 2.5, `archives that answer well: the view stands at ${at} s`); await wait(200);
+  const f = await P.facts(), cam = await P.camera(); ok(f.mms > 500 && f.fleet > 5 && f.themis > 1 && !f.assumed && f.kpSrc === "MEC", `with all that is near the Earth: ${JSON.stringify(f)}`);
+  await P.until("return __now() > 5.2", 8e3); const g = await P.facts(); ok(g.kpSrc === "OMNI2" && g.al === -600 && g.sun.length >= 2 && g.mms === f.mms && g.fleet === f.fleet && g.dp === f.dp, `the rest after it: ${JSON.stringify(g)}`);
+  const late = await P.js(`const r = __at["hso-ready"][0]; return ["hso-fleet", "hso-wind"].flatMap(k => (__at[k] || []).filter(t => t > r + 3));`); ok(!late.length, `within three seconds: ${late}`);
+  await wait(300); ok(JSON.stringify(await P.camera()) === JSON.stringify(cam), "and nothing moves"); lacks(await P.words(), /not come yet|did not|assumed/, "nothing is said to be missing"); await P.close();
 };checks["well: MMS a moment after the rest"] = async (open) => {
   // (its orbit frames the Magnetosphere view: the view waits up to half a second for it where the archives answer, and does not open to widen at once)
   const g = gate(), P = await look(open, { rule: (k) => (/^MEC/.test(k) ? g.p : null) }); await P.until("return __now() > 1.62", 5e3); g.go(); const at = await P.ready();

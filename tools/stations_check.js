@@ -698,10 +698,10 @@ function leoView(p, { pics = () => [], sky = true, drawn = true, feet = null } =
     const pos = (ids) => Object.fromEntries(ids.filter(x => ["sdo", "wind", "cluster1"].includes(x)).map(x => [x, Array.from({ length: 800 }, (_, k) => [at - 66 * HOUR + k * 10 * MIN, [40000, 1000 * (k % 20), 500]])]));
     const kp = (id) => (id === "OMNI2_H0_MRG1HR" ? Array.from({ length: 24 }, (_, k) => [at - 12 * HOUR + k * HOUR + 30 * MIN, 80]) : null);
     const late = await both({ sscweb: pos, sscAfter: 15000, hapi: kp }), ALL = "Wind,SDO,Cluster-1", end = late.fleet.find(x => x[1] === ALL) || [];
-    ok(late.scene <= 2 && end[0] >= 15 && end[0] <= 40, `SSCWeb after 15 s: open after ${late.scene} s, ${end[1]} after ${end[0]} s`);
+    ok(late.scene <= 3 && end[0] >= 15 && end[0] <= 40, `SSCWeb after 15 s: open after ${late.scene} s, ${end[1]} after ${end[0]} s`);
     eq(end[2], 8, "with the Kp of the moment kept"); ok(!late.p.S.waits.craft && !late.p.S.lacks().craft && late.p.S.fleet.map(f => f.id).join() === ALL, "then nothing is waited for or missed of them");
     const soon = await both({ sscweb: pos, sscAfter: 200, hapi: kp });
-    ok(soon.scene < 2 && soon.fleet.every(x => x[1] === ALL) && soon.p.S.fleet.map(f => f.id).join() === ALL, `SSCWeb at once: open after ${soon.scene} s with ${soon.p.S.fleet.length} craft, and nothing joins later`);
+    ok(soon.scene <= 3 && soon.fleet.every(x => x[1] === ALL) && soon.p.S.fleet.map(f => f.id).join() === ALL, `SSCWeb at once: open after ${soon.scene} s with ${soon.p.S.fleet.length} craft, and nothing joins later`);
   });
 
   console.log(`\n${passes} passed, ${fails} failed`);

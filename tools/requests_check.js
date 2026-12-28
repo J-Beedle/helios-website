@@ -8,7 +8,10 @@
  *     again if something was unfinished;
  *   - a piece of a long request that fails for good ends the other pieces of the view's, and a window draws the others;
  *   - an answer without one record is not asked for again at once by the view, and once by a window;
- *   - the view leaves one of the six slots to a window that the address opens.
+ *   - the view leaves one of the six slots to a window that the address opens;
+ *   - CDAWeb is sent three requests in any second and no more, those asked again and the files of its subset service too. Other archives do not wait for that.
+ *     The view's first requests take turns with a window's, and its later ones follow. Nothing is left in the line: not with a silent archive, a cancel, a
+ *     page that is left, or a clock that is set back.
  * js/hso-live.js runs here on a made-up clock and made-up archives: nothing leaves this machine, and no time is spent waiting.
  * Run: node tools/requests_check.js [another site folder]      (exit status 1 on any failure; under a second)
  */
@@ -27,6 +30,7 @@ function clock(start) {
     Date: class extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } },
     set: (f, ms = 0, ...x) => { line.set(++n, { at: now + Math.max(0, +ms || 0), f: () => f(...x) }); return n; }, clear: (id) => { line.delete(id); },
     /** Lets `s` seconds pass, or less when done() says so. */
+    jump(ms) { now += ms; for (const t of line.values()) t.at += ms; },   // (the computer's clock is set; timers do not care)
     async pass(s, done = () => false) {
       const end = now + s * 1000;
       for (await settle(); !done(); await settle()) {
@@ -66,7 +70,7 @@ async function page(answer, search = "") {
     ...Object.fromEntries(["Event", "CustomEvent", "URL", "URLSearchParams", "Response", "ReadableStream", "Blob", "AbortController", "AbortSignal", "DOMException", "TextDecoder", "TextEncoder"].map(k => [k, globalThis[k]])) };
   env.window = env;
   if (!CODE.includes(TAP)) throw new Error(`js/hso-live.js has no "${TAP}"`);
-  vm.runInNewContext(CODE.replace(TAP, `window.TAP = { get, opening, ssc, hapi, hapiChunked, slot, state: () => ({ active, queue: queue.length }) }; ${TAP}`), env, { filename: "js/hso-live.js" });
+  vm.runInNewContext(CODE.replace(TAP, `window.TAP = { get, opening, ssc, hapi, hapiChunked, slot, turn: typeof turn === "function" ? turn : null, kept, state: () => ({ active, queue: queue.length, ...(typeof line === "object" ? { line: line.length } : {}) }) }; ${TAP}`), env, { filename: "js/hso-live.js" });
   await C.pass(0);
   return { C, asked, T: env.TAP, env };
 }
@@ -157,6 +161,35 @@ const places = (ids, n) => JSON.stringify(["r", { Result: ["r", { StatusCode: "S
   // (the second round, a minute on: the view is up)
   p = await page((u) => (/WINDOW/.test(u) ? { ms: 300, body: csv(5) } : null)); await p.C.pass(5); for (let i = 0; i < 8; i++) watch(p.C, p.T.opening((P) => hour(p, P))); await p.C.pass(1);
   w = watch(p.C, p.T.hapi("WINDOW", ["x"], A, B)); await p.C.pass(5, () => w.at !== undefined); ok(w.v && p.asked.length === 6 && w.at < 7, `once the view is up, any window has its place: ${w.v ? `an answer after ${(w.at - 6).toFixed(1)} s` : "it waits"}`);
+
+  // ── three requests a second to CDAWeb ──
+  const perSecond = (xs) => Math.max(0, ...xs.map(x => xs.filter(y => y.at >= x.at && y.at < x.at + 0.999).length)), cdaOf = (p) => p.asked.filter(x => /cdaweb/.test(x.url)), slots = (p, n, o = {}) => Array.from({ length: n }, (_, i) => { const u = `${o.at || CDA}${o.name || "Q"}${i}`; return watch(p.C, p.T.slot(() => p.T.get(u), o.first, o.view, u)); });
+  p = await page(() => ({ ms: 100, body: csv(5) })); all = slots(p, 12); await p.C.pass(60, () => all.every(x => x.at !== undefined));
+  ok(all.every(x => x.v) && perSecond(cdaOf(p)) === 3 && Math.abs(p.C.at - 3.1) < 0.1, `twelve at once: at most ${perSecond(cdaOf(p))} in a second, all in at ${p.C.at} s`);
+  ok(cdaOf(p).slice(0, 3).every(x => x.at === 0), "the first three leave at once");
+  p = await page((u, n) => (n < 3 ? { ms: 50, status: 503 } : { ms: 50, body: csv(5) })); all = slots(p, 9); await p.C.pass(120, () => all.every(x => x.at !== undefined));
+  ok(all.every(x => x.v && x.v.ok) && cdaOf(p).length === 27 && perSecond(cdaOf(p)) === 3, `those asked again count: ${cdaOf(p).length} requests, at most ${perSecond(cdaOf(p))} in a second, all in at ${p.C.at} s`);
+  p = await page(() => ({ ms: 100, body: csv(5) })); all = Array.from({ length: 10 }, (_, i) => watch(p.C, p.T.get(`${CDA}D${i}`))); await p.C.pass(60, () => all.every(x => x.at !== undefined)); ok(all.every(x => x.v) && perSecond(cdaOf(p)) === 3, `and those that ask without the queue: ${perSecond(cdaOf(p))} in a second`);
+  p = await page(() => ({ ms: 100, body: csv(5) })); all = slots(p, 9); const else_ = slots(p, 3, { at: "https://sscweb.gsfc.nasa.gov/WS/sscr/2/" }); await p.C.pass(1, () => else_.every(x => x.at !== undefined));
+  ok(else_.every(x => x.v) && p.C.at < 0.3, `other archives do not wait for that: SSCWeb's three are in at ${p.C.at} s, with ${p.T.state().queue} for CDAWeb in the queue`);
+  // (what this browser holds is not asked for: no turn)
+  p = await page(() => ({ ms: 10, body: csv(5) })); const keep = () => p.T.kept(`${CDA}K`, () => p.T.slot(async () => new Uint8Array(await (await p.T.get(`${CDA}K`)).arrayBuffer()), true, false, `${CDA}K`)); w = watch(p.C, keep()); await p.C.pass(5); const from = p.C.at; all = slots(p, 3); const held = watch(p.C, keep()); await p.C.pass(0.5); ok(w.v && held.v && held.at === from && p.asked.length === 4, `a kept answer takes no turn: at ${held.at - from} s, ${p.asked.length} requests`);
+  // (whose come first)
+  const order = (p) => { const out = []; for (const x of cdaOf(p)) (out[Math.round(x.at)] = out[Math.round(x.at)] || []).push(x.url.slice(CDA.length)); return out.map(g => g.sort().join("")).join(" "); };   // (second by second)
+  p = await page(() => ({ ms: 100, body: csv(5) }), "&open=1"); all = [...slots(p, 3, { view: "later", name: "L" }), ...slots(p, 4, { name: "R" }), ...slots(p, 4, { view: true, name: "V" }), ...slots(p, 4, { first: true, name: "W" })]; await p.C.pass(60, () => all.every(x => x.at !== undefined));
+  ok(all.every(x => x.v) && order(p) === "L0L1V0 V1W0W1 V2V3W2 L2R0W3 R1R2R3", `the view's first requests take turns with the window's, and the rest follows: ${order(p)}`);
+  p = await page(() => ({ ms: 100, body: csv(5) })); all = slots(p, 9, { first: true, name: "A" }); await p.C.pass(0.5); all.push(...slots(p, 3, { first: true, name: "B" })); await p.C.pass(60, () => all.every(x => x.at !== undefined));
+  ok(order(p) === "A0A1A2 B0B1B2 A3A4A5 A6A7A8", `what was asked for last goes first, in its own order: ${order(p)}`);
+  // (the magnetometers')
+  p = await page(() => ({ ms: 100, body: csv(5) })); all = slots(p, 12); await p.C.pass(0.1); const back = watch(p.C, p.T.turn(null, { low: true })), lone = await page(() => null), idle = watch(lone.C, lone.T.turn(null, { low: true })); await lone.C.pass(0.1); await p.C.pass(60, () => back.at !== undefined);
+  ok(idle.at === 0 && back.at >= 1.9 && back.at < 3.1, `one in the background leaves at once where nothing waits (${idle.at} s), and after 2 s or so where much does (${back.at} s)`);
+  // (nothing stays)
+  p = await page(() => null); all = slots(p, 20); await p.C.pass(3600, () => all.every(x => x.at !== undefined)); ok(all.every(x => x.e) && Object.values(p.T.state()).every(n => n === 0), `with CDAWeb silent all twenty end, the last at ${Math.round(p.C.at)} s, and none is left: ${JSON.stringify(p.T.state())}`);
+  p = await page(() => ({ ms: 100, body: csv(5) })); const acs = Array.from({ length: 12 }, () => new AbortController()); all = acs.map((c, i) => watch(p.C, p.T.get(`${CDA}C${i}`, { signal: c.signal }))); await p.C.pass(0.5); acs.slice(3, 9).forEach(c => c.abort()); await p.C.pass(60, () => all.every(x => x.at !== undefined));
+  ok(all.slice(3, 9).every(x => x.e && x.at === 0.5) && all.slice(9).every(x => x.v && x.at < 1.2) && p.asked.length === 6, `six that are given up in the line end at once and send nothing, and those behind them take their places: ${p.asked.length} requests, ${JSON.stringify(p.T.state())}`);
+  p = await page(() => null); all = [...slots(p, 12), ...Array.from({ length: 5 }, (_, i) => watch(p.C, p.T.get(`${CDA}G${i}`)))]; await p.C.pass(0.5); gone(p, "pagehide", { persisted: true }); await p.C.pass(600);
+  ok(all.every(x => x.e && x.at === 0.5) && p.asked.length === 3 && Object.values(p.T.state()).every(n => n === 0), `a page that is left while they wait: all end at once, ${p.asked.length} had left, ${JSON.stringify(p.T.state())}`);
+  for (const [what, ms] of [["an hour back", -36e5], ["an hour on", 36e5]]) { p = await page(() => ({ ms: 100, body: csv(5) })); all = slots(p, 9); await p.C.pass(0.5); p.C.jump(ms); const n = p.asked.length; await p.C.pass(30, () => all.every(x => x.at !== undefined)); ok(n === 3 && all.every(x => x.v), `the clock is set ${what}: ${all.filter(x => x.v).length} of 9 come`); }
 
   console.log(fails ? `requests_check: ${passes} checks passed, ${fails} FAILED` : `requests_check: all ${passes} checks passed`);
   process.exit(fails ? 1 : 0);

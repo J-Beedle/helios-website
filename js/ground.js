@@ -61,11 +61,12 @@
     async function cdaDay(s, day, every) {
       const a = day - (every === 1 ? MIN / 2 : 0), at = (ms) => new Date(ms).toISOString();
       // (the page's own requests to this service stand in one line, four at a time, since a sixth is refused: these stand in it too)
-      const line = (root.HSO_SOURCE && root.HSO_SOURCE.cdasTurn) || ((f) => f());
-      const file = await line(() => gate.ask(CDAS, "json", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ TextRequest: {
+      const { cdasTurn: line = (f) => f(), cdaTurn: turn = async () => {} } = root.HSO_SOURCE || {};   // (turn: CDAWeb is sent three requests a second, the page's own before these)
+      const file = await line(async () => { await turn(); return gate.ask(CDAS, "json", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ TextRequest: {
         TimeInterval: { Start: at(a), End: at(a + DAY) }, DatasetRequest: { DatasetId: s.cda, VariableName: [`thg_mag_${s.code.toLowerCase()}`] }, Compression: "Gzip", Format: "CSV",
-        BinData: { Interval: every * 60, InterpolateMissingValues: false, SigmaMultiplier: 0, OverrideDefaultBinning: true } } }) }, parseMade));
+        BinData: { Interval: every * 60, InterpolateMissingValues: false, SigmaMultiplier: 0, OverrideDefaultBinning: true } } }) }, parseMade); });
       if (!file) return { t: [], v: [], grade: "", by: "" };  // no data that day
+      await turn();
       return gate.ask(file, "gzip", {}, (text) => parseCda(text, s, every));
     }
     async function loadDay(src, s, day) {

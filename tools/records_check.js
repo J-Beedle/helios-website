@@ -13,7 +13,7 @@
  */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
-const root = path.resolve(process.argv[2] || path.join(__dirname, "..")), src = ["omni", "igrf14", "hso-live"].map(n => new vm.Script(fs.readFileSync(path.join(root, `js/${n}.js`), "utf8"), { filename: `${n}.js` }));
+const root = path.resolve(process.argv[2] || path.join(__dirname, "..")), src = ["omni", "igrf14", "hso-live"].map(n => new vm.Script(fs.readFileSync(path.join(root, `js/${n}.js`), "utf8").replace("STARTS = 3,", "STARTS = 1e9,"), { filename: `${n}.js` }));
 const ROWS = {
   "WI_H1_SWE": `
 2024-05-10T14:33:01.950Z,10,455,-455,9.09,-6.44,30.8,14
