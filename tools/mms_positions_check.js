@@ -286,6 +286,8 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const from = (h) => p.view.regionsAt(7200 + h * 3600).filter(k => /THEMIS|ARTEMIS/.test(k.name)).map(k => `${k.name.slice(-2).replace("-", "")} ${k.r === 11 ? "predicted" : k.r === 10 ? "definitive" : k.r}`);
     eq(from(0), ["A definitive", "D predicted", "E definitive", "P1 predicted"], "whole: definitive; a hole over the moment, or an end before the window's: predicted; a hole and no prediction: not drawn");
     eq([from(-1.9), from(1.9)], [["A definitive", "D predicted", "E definitive", "P1 predicted"], ["A definitive", "D predicted", "P1 predicted"]], "one file for the whole time bar, and in a hole away from the moment the craft is not drawn");
+    const q = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR; return id === "themisa" && h < 5 ? [10 * RE, 0, 0] : id === "themisapred" && Math.abs(h) > 1 ? [11 * RE, 0, 0] : null; } });
+    eq(q.S.themis.map(x => [x.id, x.pos[0]]), [["A", 10]], "a definitive file that ends before the window does, and a hole in the prediction over the moment: definitive");
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

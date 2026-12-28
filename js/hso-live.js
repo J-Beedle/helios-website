@@ -3496,7 +3496,7 @@
     const spans = (o) => o && o.t.length && o.t[0] <= sec(a) + 900 && o.t[o.t.length - 1] >= sec(b) - 900;
     for (const id of ids) {
       const d = got[id], pr = SSC_PRED[id] && got[SSC_PRED[id]];
-      const use = (spans(d) && stands(d)) || !(pr && pr.t.length) ? d : pr;
+      const use = (spans(d) && stands(d)) || !stands(pr) ? d : pr;        // (a prediction without the moment serves nothing)
       if (use) out[id] = Object.assign(use, { predicted: use === pr });
     }
     return out;
