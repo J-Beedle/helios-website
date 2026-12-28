@@ -1347,7 +1347,7 @@
       const timesOf = (is) => Array.from(r.t, (t, i) => { const k = lastOf(i) + 1; return k && is(k) ? t + (o.shift || 0) : NaN; }), needsFlag = (k) => !tables.magnetosphere[k] || !!tables["solar-wind"][k];
       const flagOf = (is) => ofSamples({ n: flag.n, t: flag.t, cols: [flags] }, timesOf(is), x => (x === 0 || x === 1 ? x : NaN), o.far), all = o.sweeps && flagOf(() => true);
       const solar = o.sweeps && flagOf(needsFlag).map((x, i) => (isFinite(x) ? x : all[i]));
-      const low = o.sweeps && ofSamples(ion ? mi : me, timesOf(() => true), q => (Number.isInteger(q) && q >= 0 && q < 1e6 ? +((q & (ion ? 8 : 4)) > 0) : NaN), o.far);   // (fill or a fraction is no word of the quality's)
+      const low = o.sweeps && ofSamples(ion ? mi : me, timesOf(() => true), q => (Number.isInteger(q) && q >= 0 && q < 128 ? +((q & (ion ? 8 : 4)) > 0) : NaN), o.far);   // (the team defines seven bits, 1 to 64: fill, a fraction or 128 and more is no word of the quality's)
       const sweepOf = (i, k) => (o.full && k === 15 ? "magnetosphere" : needsFlag(k) && solar[i] === 1 ? "solar-wind" : low[i] === 1 ? "low-energy" : solar[i] === 0 || !needsFlag(k) ? "magnetosphere" : null);   // null: the archive does not say
       for (let i = 0; i < n; i++) {
         const row = []; for (let c = 0; c < nc; c++) row.push(r.cols[off + c] ? r.cols[off + c][i] : NaN);
@@ -1415,8 +1415,9 @@
       const own = degenerate(live.length) ? null : { t: live.map(i => m.t[i]) };
       let out, onMOM = false;
       if (await orElse(m, own, `The ${who} moments are from ESA's reduced mode, in place of MOM's.`, async () => r, `${key} ${sp} moments`) === own && own) {
-        const keep = live.filter(i => { const q = m.cols[0][i]; return !(isFinite(q) && q >= 0 && q < 1e6) || (Math.round(q) & drop) === 0; });
-        const flagged = live.length - keep.length, cold = live.filter(i => Math.round(m.cols[0][i]) & 32).length, photo = live.filter(i => Math.round(m.cols[0][i]) & 16).length;
+        const word = (i) => { const q = m.cols[0][i]; return q >= 0 && q < 128 ? Math.round(q) : 0; };   // (0: also where the quality says nothing)
+        const keep = live.filter(i => (word(i) & drop) === 0);
+        const flagged = live.length - keep.length, cold = live.filter(i => word(i) & 32).length, photo = live.filter(i => word(i) & 16).length;
         const pct = (k) => { const p = 100 * k / Math.max(1, live.length); return p < 1 ? "<1 %" : `${p.toFixed(0)} %`; };
         if (flagged) notes.push(`MOM quality flags: dropped ${who} moments ${ion ? "in ESA low-energy mode or a maneuver" : "with no spacecraft potential, in low-energy mode or a maneuver"} (${pct(flagged)} of ${who} records).`);
         if (ion && cold) notes.push(`Kept but flagged: Nᵢ > 2 Nₑ, possible cold ions (${pct(cold)}).`);
