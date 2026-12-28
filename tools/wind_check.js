@@ -32,7 +32,7 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const p = await open(), w = p.words();
     eq([wind(p), drawn(p), line(w)], ["ok", [1.6, -3], ""], "drawn for it, and nothing is said");
     ok(dial(w) === "θc 135°", `the IMF dial: ${dial(w)}`);
-    eq([p.cardOf("pointermove").length, p.cardOf("contextmenu", /MMS/).some(l => /assumed|earlier|later/.test(l))], [3, false], "the cards name the region as they did");
+    eq([p.cardOf("pointermove").length, p.cardOf("contextmenu", /MMS/).some(l => /assumed|earlier|later/.test(l))], [4, false], "the cards name the region, and whose wind it is drawn for");
   });
   await part("OMNI has nothing, or does not answer", async () => {
     const cases = [["fills alone", rows(() => `${FILL},${NOFLOW}`), "none"], ["HAPI's 1201", () => NODATA, "none"], ["1201 with a 404", () => [404, NODATA], "none"], ["1405, past the set's end", () => [400, json(1405)], "none"], ["204", () => 204, "none"], ["an empty answer", () => "", "none"],
@@ -59,6 +59,7 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const near = { ssc: (id) => (id === "goes19" || id === "themisa" ? [8 * 6371.2, 0, 0] : null), mec: { all: { rows: () => false } } }, card = async (o) => { const x = await open({ wind: HRO, ...near, ...o }); x.words(); return (x.cardOf("contextmenu", /THEMIS-A|GOES/) || []).filter(l => /^(Region|Wind)/.test(l)); };
     eq([await card({ wind2: rows(() => TWO) }), await card({}), await card({ wind2: () => 403 }), await card({ wind2: rows(m => (m < -1 || m > 1 ? TWO : `${FILL},${NOFLOW}`)) }), await card({ wind: () => 403, wind2: () => 403 })].map(l => l.slice(1).join(" ")),
       ["Wind: OMNI HRO2.", "Wind: OMNI HRO (HRO2 has no data here).", "Wind: OMNI HRO.", "Wind: OMNI HRO2. Its field: HRO.", ""], "a spacecraft's card names the version drawn");
+    eq(await card({ wind2: rows(() => TWO), ssc: (id) => (id === "themisa" ? [25 * 6371.2, 0, 0] : null) }), ["Wind: OMNI HRO2."], "and so does that of one in the solar wind, whose region the bow shock decides");
   });
   await part("the nearest minute, at most 30 minutes away", async () => {
     const at = async (from, to, cells) => { const p = await open({ wind: only(from, to, cells) }), w = p.words(); return [...drawn(p), line(w)]; };
