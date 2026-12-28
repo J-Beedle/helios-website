@@ -68,6 +68,10 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
     const dark = A.darkAt([t, Y.at]);
     ok(`${name}: the towns named are those whose card has the aurora above or in sight`, [1, -1].every(sg => { const L = A.townsInSight(Y, sg, t); return A.TOWNS.every(w => (w[1] < 0) !== (sg < 0) || !dark(w[1], w[2]) || L.includes(w[0]) === (card(Y, w[0]) !== "far")); }));
   } }
+{ // exactly 8° counts as in sight, whichever way the last digit falls (issue 4)
+  const at = (la, off) => { const F = { 1: { fine: new Float32Array(A.NLON * A.NLAT) }, "-1": { fine: new Float32Array(A.NLON * A.NLAT) } }; F[1].fine[100 * A.K * A.NLAT + (la - A.LAT0) * A.K] = 100; return A.place(F, la + off, 100, now).aurora; };
+  const all = Array.from({ length: 43 }, (_, i) => 39 + i), each = (off, want) => all.every(la => at(la, off) === want && at(la, -off) === want);
+  ok("8° from the aurora is in sight, a hair less too, a hair more is not", each(8, "sight") && each(7.9999, "sight") && each(8.0001, "far")); }
 
 // ── the oval typical for a Kp (Starkov 1994, js/hsoview.js's own coefficients) ──
 { const src = require("fs").readFileSync(require("path").join(__dirname, "../js/hsoview.js"), "utf8"), a = src.indexOf("const STARKOV = ["), b = src.indexOf("// The view goes by the UTC minute on show");

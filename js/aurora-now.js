@@ -304,8 +304,9 @@
     for (const x of C) { const c = u[0] * x.q[0] + u[1] * x.q[1] + u[2] * x.q[2]; if (c > top) { top = c; best = x; } }
     return best && { la: best.la, lo: best.lo, km: RE * Math.acos(clamp(top, -1, 1)) };
   }
-  /** Under the aurora ("over"), in sight of it ("sight") or not ("far"), by the chance at a place and the nearest place under it. */
-  const seen = (chance, near) => (chance >= AURORA_AT ? "over" : near && near.km <= SIGHT_KM ? "sight" : "far");
+  /** Under the aurora ("over"), in sight of it ("sight") or not ("far"), by the chance at a place and the nearest place under it.
+   *  (A millimeter is given: the arithmetic of a distance of exactly 8° comes out a hair above it or below.) */
+  const seen = (chance, near) => (chance >= AURORA_AT ? "over" : near && near.km <= SIGHT_KM + 1e-6 ? "sight" : "far");
 
   /**
    * What the forecast means for one place: under the aurora ("over"), in sight of it ("sight") or not ("far"), with the
