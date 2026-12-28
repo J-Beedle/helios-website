@@ -1971,8 +1971,9 @@
      *  drawn only from a record whose own time lies outside the span as { title, held: true }; `held` beside its records
      *  says that such a one is drawn too. Last the rows that are not drawn, as no value of theirs is above 0 on a log axis:
      *  { …, unseen: true }. So are the products that are 0 in all of the loaded data (hso-live.js orZeros): all of them, as the reader
-     *  can neither choose nor leave out what has no row in the figure and none to pick under Plot selection. */
-    function table() {
+     *  can neither choose nor leave out what has no row in the figure and none to pick under Plot selection. `more`: the keys of spectrograms
+     *  that have no row in the figure, as none of their samples has energies (hso-live.js, THEMIS's `bare`): their samples are counted. */
+    function table(more = []) {
       if (!L) return null;
       // of the records in the span: the sets that were moved from the archive's tag to their middle (id → seconds), and what is to be said of a source
       const a = L.a, b = L.b, R = L.R, out = [], moved = new Map(), says = new Set();
@@ -1986,7 +1987,7 @@
         const inSpan = (S, f) => S.t.some((t, i) => t >= a && t <= b && (!f || isFinite(f(i))));
         return specD ? inSpan(specD.sv[row.spec]) : accs.some((acc, k) => rrs[k].some(([S]) => acc(S) && inSpan(S, acc(S))));
       });
-      for (const Rw of L.rows.filter(({ row }) => !zeros.some(z => z.row.key === row.key)).concat(L.unseen || [], zeros)) {
+      for (const Rw of L.rows.filter(({ row }) => !zeros.some(z => z.row.key === row.key)).concat(L.unseen || [], zeros, more.filter(q => !L.rows.some(({ row }) => row.key === q)).map(q => ({ row: Object.assign({}, kindOf(cfg.mission, q), D0.relabel && D0.relabel[q]) })))) {
         const r = Rw.row, label = R && r.comp != null ? r.label.replace(/\{[xyz]\}/, `{${LMN[r.comp]}}`) : r.label;
         const title = plainText(label), unit = plainText(String(r.unit || "").replace(/^\((.*)\)$/, "$1"));
         if (r.spec) {
@@ -2917,7 +2918,7 @@
       queued = true;
       requestAnimationFrame(() => { queued = false; W.drawNow(); });
     };
-    W.drawNow = () => { if (W.n && !el.hidden) { lastDraw = performance.now(); ensureLazy(); sync(); W.panel.draw(); placeBadges(); W.note(); gapNote(); } };
+    W.drawNow = () => { if (W.n && !el.hidden) { lastDraw = performance.now(); ensureLazy(); sync(); W.panel.draw(); placeBadges(); W.note(); gapNote(); if (W.csvWords) W.csvWords(); } };
     /** What is to be said over the figure: the window's own note, as Helios's (Cluster-2's dead CIS; for OMNI, which of its versions the range on show has),
      *  what of its data did not come, and ESA's own warnings for the PEACE data on show, cut to WARN_MOST characters with the rest one click away. Its × hides
      *  it until its text changes (Helios's dismissedNote). Where a request had no answer (data.again) or a short one, a button asks for this window's data
@@ -3775,7 +3776,8 @@
     //    folder in Downloads; a browser cannot, so the same folder comes as a zip, named as Helios names the folder. ──
     function dataFiles() {
       W.drawNow();
-      const T = W.panel.table();
+      const none = (D.craft[W.n] || {}).bare || {};          // (the figure leaves their rows out where it has others)
+      const T = W.panel.table([...new Set([...W.dropped || [], ...C.stack || []])].filter(q => KINDS[q] && none[Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).spec]));
       if (!T) return null;
       const name = CRAFT[W.n].name, mms = C.mission === "mms";
       const fixes = [];
@@ -3888,17 +3890,20 @@
     }
     W.dataFiles = dataFiles;                                // (for checking the files against the figure)
     const csvBtn = $(".fw-csv", el), csvSays = csvBtn.title;
-    let csvTimer = null;
+    let csvTimer = null, csvAt = "";
+    // the words on a save that gave nothing hold for the data and the range they were said of
+    const csvOf = () => { const Cd = D.craft[W.n] || {}; return [W.n, A.a, A.b, C.stack, Cd.banner, Cd.due].join("|"); }, csvNot = (words) => { csvBtn.title = words; csvAt = csvOf(); };
+    W.csvWords = () => { if (csvAt && csvAt !== csvOf()) { csvBtn.title = csvSays; csvAt = ""; } };
     csvBtn.addEventListener("click", () => {
       if (!W.n || !W.panel.rows) return;
       let out;
-      try { out = dataFiles(); } catch (err) { console.error(err); csvBtn.title = "The data could not be saved."; return; }
-      if (!out || out.files.length < 2) { csvBtn.title = out && out.lacks ? out.lacks : out && out.held ? "Nothing to save: the times of the samples drawn lie outside this range." : "There is no data in this range to save."; return; }
+      try { out = dataFiles(); } catch (err) { console.error(err); csvNot("The data could not be saved."); return; }
+      if (!out || out.files.length < 2) { csvNot(out && out.lacks ? out.lacks : out && out.held ? "Nothing to save: the times of the samples drawn lie outside this range." : "There is no data in this range to save."); return; }
       const blob = zipBlob(out.files.map(f => ({ name: `${out.folder}/${f.name}`, text: f.text })));
       const url = URL.createObjectURL(blob), link = Object.assign(document.createElement("a"), { href: url, download: `${out.folder}.zip` });
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      csvBtn.innerHTML = SAVED; csvBtn.classList.add("done"); csvBtn.title = csvSays;
+      csvBtn.innerHTML = SAVED; csvBtn.classList.add("done"); csvBtn.title = csvSays; csvAt = "";
       clearTimeout(csvTimer);
       csvTimer = setTimeout(() => { csvBtn.innerHTML = CSV; csvBtn.classList.remove("done"); }, 1600);
     });

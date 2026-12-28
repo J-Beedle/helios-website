@@ -833,14 +833,24 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "asked_again.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     await P.close();
   }, "samples without energies": async (open) => {
-    const odd = themisCSV(T0, "reduced", [], e.map(x => ({ t: x.t, v: x.v.map((v, c) => (c < 20 ? v : NaN)) })), []);
-    const P = await open("app.html?t=2013-11-05T06:00:00Z&solo=thb&stack=elecSpec", { h: 1000, answer: (url) => {
-      const q = new URL(url).searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
-      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : /solarwind_flag/.test(par[0]) ? { body: flags(T0) } : { body: (/ESA@3/.test(id) && odd(id, par)) || NONE };
-    } });
+    const odd = themisCSV(T0, "reduced", [], e.map(x => ({ t: x.t, v: x.v.map((v, c) => (c < 20 ? v : NaN)) })), upTo(4800, i => 3 * i));
+    let give = () => {}; const late = new Promise(r => { give = r; }), answer = (url) => {
+      const u = new URL(url), q = u.searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
+      if (/THB_L2_ESA\/data/.test(u.pathname)) return late;  // (the L2 file: CDAWeb has none, and says so late)
+      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : /solarwind_flag/.test(par[0]) ? { body: flags(T0) } : { body: (/ESA@3|FGM/.test(id) && odd(id, par)) || NONE };
+    }, P = await open("app.html?t=2013-11-05T06:00:00Z&solo=thb&stack=elecSpec", { h: 1000, answer }), words = () => P.js('return document.querySelector("#solo-win .fw-csv").title');
+    await P.until('return / yet\\./.test(document.querySelector("#solo-win .fw-banner").textContent)'); const usual = await words(); await P.click("#solo-win .fw-csv");
+    same(await words(), "Nothing to save yet: the energies of the samples in this range are still loading.", "before the file: the button that saves the data says that the energies are loading"); give({ status: 404, body: "" });
     const said = await P.until('const b = document.querySelector("#solo-win .fw-banner"), t = b.querySelector(".fw-bt").textContent; return b.hidden || / yet\\./.test(t) || !/left out/.test(t) ? null : t');
     ok(/The electron spectrogram is left out\. The page has no energies for the number of channels of the electron samples\./.test(said), `the note over the figure: ${said}`);
-    await P.click("#solo-win .fw-csv"); same([await P.js('return document.querySelector("#solo-win .fw-csv").title'), P.errors], ["Nothing to save: the page has no energies for the number of channels of the samples in this range.", []], "and the button that saves the data says it"); await P.close();
+    same(await P.until(`return document.querySelector("#solo-win .fw-csv").title === ${JSON.stringify(usual)}`), true, "the button no longer says that they are loading");
+    await P.click("#solo-win .fw-csv"); same([await words(), P.errors], ["Nothing to save: the page has no energies for the number of channels of the samples in this range.", []], "and the button that saves the data says it");
+    await P.click("#solo-win .fw-range"); await P.click('#solo-win .fw-range [data-m="10"]'); same(await P.until(`return document.querySelector("#solo-win .fw-csv").title === ${JSON.stringify(usual)}`), true, "another range: the words of the last one are gone"); await P.close();
+    // beside rows that have data the figure has no row for the electrons: the README of the files counts them all the same
+    const Q = await open("app.html?t=2013-11-05T06:00:00Z&solo=thb", { h: 1000, answer, hook: "window.__saved = []; const make = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved.push(b); return make.call(URL, b); };" });
+    await Q.until('return /left out/.test(document.querySelector("#solo-win .fw-banner").textContent)');
+    const text = await Q.until('window.__saved.length = 0; document.querySelector("#solo-win .fw-csv").click(); await new Promise(r => setTimeout(r, 100)); const b = window.__saved[0]; return b && b.text()') || "";
+    same([text.split("\n").filter(l => /^Electrons: |^Not saved, /.test(l)), /B\.csv — B/.test(text), Q.errors], [["Electrons: 1200 samples of the archive in this range are not drawn and not saved. The page has no energies for this number of channels.", "Not saved, as the energies of the samples are not known: Electrons."], true, []], "the electrons' samples are counted beside the rows that are saved"); await Q.close();
   }, "the loading card": async (open) => {
     let give = () => {}; const late = new Promise(r => { give = r; });
     const P = await open("app.html?t=2013-11-05T06:00:00Z&open=thb", { w: 1500, h: 1000, answer: async (url) => {
