@@ -547,6 +547,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       const i = await make("tha", { quality: mom(0), ionq: mom(-2147483648), i: tags.map(t => ({ t, v: vals() })) }); same(i.D.banner, SAID.replace("electron", "ion"), "the ions' quality is fill");
       const f = await make("thb", { flag: flags(T0, () => 255), copy: flags(T0, () => 1) }), h = saved(f.P, f.D); same([h.length === 1 && right(h[0], FILE.solar[1]), f.D.banner], [true, null], "ESA's flag is fill throughout: MOM's copy is read");
       const l = await make("thb", { flag: flags(T0, () => 255), copy: LOST }); same([!!l.D.sv.esp, l.D.again], [false, true], "ESA's flag is fill and MOM's copy does not come: the button asks again");
+      const o = await make("thb", { flag: LOST, copy: flags(T0, () => 255) }); same([!!o.D.sv.esp, o.D.banner.startsWith("CDAWeb did not answer the request for the flag"), o.D.again], [false, true, true], "ESA's flag does not come and MOM's copy is fill throughout: the button asks again");
     }
     // no plasma data at all: the archive's word that it has none, or requests without an answer, and then the button asks again
     {

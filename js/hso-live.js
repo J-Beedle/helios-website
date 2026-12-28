@@ -1240,7 +1240,7 @@
     const flagOf = (id) => allOf(hapi(`TH${L}_L2_${id}`, [`th${l}_eesa_solarwind_flag`], a, b, true)).catch((e) => (e instanceof BrokenOff && !e.refused ? { ...lost, broke: true, note: "broke off" } : lost));   // (half a flag is none: the copy may be whole)
     const had = flagWas.get(key);                              // (for a past moment it does not change, and is not asked for again)
     const tells = (r) => r.n > 0 && r.cols[0].some(x => x === 0 || x === 1), asked = had && !NOW ? Promise.resolve(had) : flagOf("ESA@6").then(async (r) => { if (tells(r)) return r;   // (nothing but fill is no flag)
-      const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
+      const copy = await flagOf("MOM@3"); return tells(copy) || !r.lost ? copy : r; });   // MOM's file has a copy
     asked.then((r) => { if (tells(r)) flagWas.set(key, r); });
     const others = Promise.all([
       track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(gone)),
