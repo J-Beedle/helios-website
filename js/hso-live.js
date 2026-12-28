@@ -1242,12 +1242,15 @@
     const tells = (r) => r.n > 0 && r.cols[0].some(x => x === 0 || x === 1), asked = had && !NOW ? Promise.resolve(had) : flagOf("ESA@6").then(async (r) => { if (tells(r)) return r;   // (nothing but fill is no flag)
       const copy = await flagOf("MOM@3"); return tells(copy) || !r.lost ? copy : r; });   // MOM's file has a copy
     asked.then((r) => { if (tells(r)) flagWas.set(key, r); });
+    // what stands in for a data set that has nothing here is asked for later, and is on the list too while it is awaited
+    for (const x of ["ion", "electron"]) for (const what of [`GMOM ${x} spectra`, `ESA full-mode ${x} spectra`, `ESA full-mode ${x} temperatures`]) tasks.delete(`${P} ${what}`);   // (asked again: they may not be needed now)
+    const later = (label, p) => track(label, p.then(r => (r.n ? r : Object.assign(r === none ? { ...none } : r, { empty: true }))));
     const others = Promise.all([
-      track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(gone)),
-      track(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).then(seen, missed)),
-      track(`${P} ESA electron spectra`, hapi(`TH${L}_L2_ESA@3`, esa("er"), a, b, true).then(seen, missed)),
-      track(`${P} ion moments (MOM)`, hapi(`TH${L}_L2_MOM@0`, mom("i"), a, b, true).then(seen, missed)),
-      track(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).then(seen, missed)),
+      later(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(gone)),
+      later(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).then(seen, missed)),
+      later(`${P} ESA electron spectra`, hapi(`TH${L}_L2_ESA@3`, esa("er"), a, b, true).then(seen, missed)),
+      later(`${P} ion moments (MOM)`, hapi(`TH${L}_L2_MOM@0`, mom("i"), a, b, true).then(seen, missed)),
+      later(`${P} electron moments (MOM)`, hapi(`TH${L}_L2_MOM@1`, mom("e"), a, b, true).then(seen, missed)),
       hapi(`TH${L}_L2_FIT@1`, [`th${l}_efs_dot0_gse`], a, b, true).catch(() => null),
     ]);
     // the flag: asked first, and waited for no longer than SILENT once the others are in
@@ -1342,7 +1345,7 @@
       const noFlag = () => flag.lost && seenOf[sp].blank > 0;       // GMOM needs the flag too, and full mode in its place would pass the loss over
       const fromGMOM = async () => {
         if (noFlag()) return null;
-        const gm = await hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).then(seen, missed);
+        const gm = await later(`${P} GMOM ${ion ? "ion" : "electron"} spectra`, hapi(`TH${L}_L2_GMOM@${ion ? 2 : 3}`, [`th${l}_pt${ion ? "i" : "e"}rf_en_eflux`], a, b, true).then(seen, missed));
         const g = inside(gm) ? spectra(gm, 0, ion ? { magnetosphere: { 40: GMOM_I40, 48: GMOM_I48 }, "solar-wind": { 32: GMOM_I32_SOLAR }, "low-energy": { 40: GMOM_I40_LOW, 48: GMOM_I48_LOW } }
           : { magnetosphere: { 46: GMOM_E46 }, "solar-wind": { 46: GMOM_E46_SOLAR } }, sp, { nc: gm.cols.length, below: ion ? 24000 : 26900, sweeps: true, shift: spin / 2 }) : null;
         return orElse(gm, as(g, "GMOM (its ESA range)"), "", fromFull, `${key} ${sp} GMOM`);
@@ -1350,7 +1353,7 @@
       const fromFull = async () => {
         if (noFlag()) return null;
         // full mode: a sample every 32nd or 128th spin (up to 430 s apart), each drawn until the next, so the next one after the window too
-        const FAR = 480e3, fu = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).then(seen, missed);
+        const FAR = 480e3, fu = await later(`${P} ESA full-mode ${ion ? "ion" : "electron"} spectra`, hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${ion ? "i" : "e"}f_en_eflux`], a - FAR, b + FAR, true).then(seen, missed));
         const f = inside(fu) ? spectra(fu, 0, ion ? { magnetosphere: { 32: ION32 }, "solar-wind": { 16: ION_SOLAR }, "low-energy": { 32: ION32_LOW } }
           : { magnetosphere: { 15: ESAF_E15, 32: ELEC32 }, "solar-wind": { 32: ELEC_SOLAR }, "low-energy": { 32: ELEC_LOW } }, sp, { nc: fu.cols.length, desc: true, sweeps: true, full: !ion, far: FAR / 1000 }) : null;
         return as(f, "ESA full mode");
@@ -1391,7 +1394,7 @@
       const fa = (T, tt) => { const k = T.length, tpar = new Float32Array(k), tperp = new Float32Array(k); T.forEach((x, i) => { tpar[i] = x[2]; tperp[i] = 0.5 * (x[0] + x[1]); }); return { tt: f64(tt), tpar, tperp }; };
       let tf = out.t3 ? fa(out.t3, out.t[0]) : null, scalar = null;
       if (!tf) {                                              // ESA full mode: magt3, then the diagonalized t3 as a scalar
-        const e = await hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${sp}f_t3`, `th${l}_pe${sp}f_magt3`], a, b, true).then(seen, missed);
+        const e = await later(`${P} ESA full-mode ${ion ? "ion" : "electron"} temperatures`, hapi(`TH${L}_L2_ESA@${ion ? 0 : 1}`, [`th${l}_pe${sp}f_t3`, `th${l}_pe${sp}f_magt3`], a, b, true).then(seen, missed));
         const mg = [], eg = [];
         for (let i = 0; i < e.n; i++) { const M = [e.cols[3][i], e.cols[4][i], e.cols[5][i]], G = [e.cols[0][i], e.cols[1][i], e.cols[2][i]]; if (M.every(isFinite)) mg.push([e.t[i], M]); if (G.every(isFinite)) eg.push([e.t[i], G]); }
         if (mg.length) { tf = fa(mg.map(x => x[1]), mg.map(x => x[0])); notes.push(`T${ion ? "ᵢ" : "ₑ"}: ESA full-mode field-aligned temperatures (MOM ${away(m) ? "did not come" : "has none here"}).`); }
@@ -1602,6 +1605,7 @@
     if (one.state === "usable") inPlace(two, HRO_INSTEAD);
     const j = Omni.join(two, one), v = Omni.verdict(two, one), keys = [...Omni.FIELD, ...Omni.PLASMA, "ae", "symh", "pcn", "r0"];
     const S = set(Object.assign({ t: [Float64Array.from(j.ms, ms => sec(ms) + 30), 1] }, Object.fromEntries(keys.map(k => [k, [f32(j[k]), 1]]))));   // each record at the middle of its minute
+    S.moved = ["OMNI's 1-minute records", 30];             // (a saved file says it)
     S.from = (key, i) => Omni.NAME[Omni.versionOf(j, key, i)];   // whose a value is, and which versions a range of the figure's rows holds
     S.drawn = (cols, from, to) => Omni.drawn(j, cols, T0 + from * 1000, T0 + to * 1000);
     const banner = v.status === "error" ? "No OMNI data came for this window." : null;

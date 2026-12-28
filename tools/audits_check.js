@@ -459,7 +459,9 @@ group("the README says what the files hold", () => {
   // the sets that were moved from the archive's tag, where a line's records are from, and what is doubtful of them (tools/records_check.js has what a window says)
   const g = files({ a: 0, b: 60, tier: "native", moved: [["GE_H0_CPI", 24]], says: ["LOW."], rows: [{ title: "N", unit: "cm⁻³", lines: [{ name: "Nᵢ", t: [1], v: [5], src: ["CPI solar wind, GE_H0_CPI", "CPI hot plasma, GE_K0_CPI"] }] }] }, {}, "geotail")[0].text;
   ok(g.includes("moved from the archive's time tag, their start, to their middle: GE_H0_CPI by 24 s.\nLOW.\n") && g.includes("1 rows. From CPI solar wind, GE_H0_CPI; CPI hot plasma, GE_K0_CPI."), "records that were moved, their sources, and what is doubtful of them");
-  ok(!/moved from|rows\. From/.test(q), "and none of that where it does not apply");
+  ok(!/moved from|rows\. From|FPI's times/.test(q), "and none of that where it does not apply");
+  const o = files({ a: 0, b: 60, tier: "native", fpi: true, moved: [["OMNI's 1-minute records", 30]], rows: [{ title: "N", unit: "cm⁻³", lines: [{ name: "N", t: [30], v: [5] }] }] })[0].text;
+  ok(o.includes("moved from the archive's time tag, their start, to their middle: OMNI's 1-minute records by 30 s.\n") && o.includes("FPI's times mark the start of each record (CMAD §4.3.1.1)"), "OMNI's half minute, and what FPI's times mark");
 });
 group("records of a spectrogram with the same time are all saved, and the README counts them", () => {
   const of = (...tables) => files({ a: 0, b: 60, tier: "native", rows: [{ title: "Ions", unit: "f", axisUnit: "eV", spec: tables.map((t, k) => ({ energies: [10 + k, 20], t, rows: t.map((_, i) => [i, 1]) })) }] }, {}, "tha");

@@ -2021,7 +2021,8 @@
         });
         out.push({ title, unit, lines, unseen: !!r.unseen, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
-      return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says] };
+      const fpi = cfg.mission === "mms" && L.rows.some(({ row: r }) => /^(des|dis)$/.test(r.spec || "") || (r.lines || []).some(l => /^(des|dis)$/.test(l.ds || "")));
+      return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says], fpi };
     }
     return { draw, overlay, cfg, rowAt, table, warnings, momentless, get info() { return info; }, get versions() { return versions; }, get rows() { return L ? L.rows.length : 0; } };
   }
@@ -3772,6 +3773,7 @@
         readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n${S.energies ? `${S.energies}\n` : ""}`;
       }
       if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer.\n";
+      if (T.fpi) readme += "FPI's times mark the start of each record (CMAD §4.3.1.1), and these files keep them. A record lasts 4.5 s in fast survey. In burst it lasts 150 ms for ions and 30 ms for electrons. V⊥ and −V×B are at the middle of each record.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;
       const gone = notCome(), note = (D.craft[W.n] || {}).banner;

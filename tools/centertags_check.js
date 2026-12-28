@@ -48,7 +48,7 @@ const LOST = { lost: true }, SILENCE = { silent: true };
 function page(T0, csv, LIVE = true) {
   const c = {
     console: { log() {}, info() {}, warn() {}, error: console.error }, TextDecoder, URL, URLSearchParams, T0, SPAN: 4 * 3600, LIVE, missionsIndex: null,
-    track: (_, p) => p, allOf: (p) => p, orNone: (none) => () => none, inPlace() {}, letGo() {}, BrokenOff: class extends Error {}, sleep: (ms) => new Promise(r => setTimeout(r, ms / 1000)), hapiBins: async () => null, asked: [],
+    track: (_, p) => p, tasks: new Map(), allOf: (p) => p, orNone: (none) => () => none, inPlace() {}, letGo() {}, BrokenOff: class extends Error {}, sleep: (ms) => new Promise(r => setTimeout(r, ms / 1000)), hapiBins: async () => null, asked: [],
     window: { dispatchEvent() {} }, CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o.detail; } }, setTimeout, SOLO: null, MARS_WIN: new Set(), PANELS: {}, location: null,
     document: { title: "", body: { classList: { add() {}, contains: () => false }, appendChild() {} }, createElement: () => ({ setAttribute() {} }) },
     fetch: async (f) => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(path.join(TOP, f), "utf8")), arrayBuffer: async () => { const b = fs.readFileSync(path.join(TOP, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }),
