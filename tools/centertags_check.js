@@ -516,6 +516,15 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       }
       { const { D } = await make("thb", { flag: flags(T0, () => 1) }); same([!!D.sv.isp, D.banner], [false, null], "the solar wind's sweep, no ions"); }
     }
+    // a quality that is fill or no whole number says nothing of the sweep, as none does; a flag that is nothing but fill sends the page to MOM's copy
+    {
+      const SAID = "The archive does not say whether the electron samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.";
+      for (const q of [-1, -2147483648, 1e6, 3.6]) { const c = await make("tha", { quality: mom(q) }); same([c.D.banner, saved(c.P, c.D)[0].E.length], [SAID, 31], `MOM's quality ${q}`); }
+      const c = await make("tha", { quality: text(T0, upTo(4900, i => [-60 + 3 * i, i % 2 ? 20 : -2147483648, 5, 1, 2, 3, 10, 10, 10])) }), g = saved(c.P, c.D); same([g.length === 1 && right(g[0], FILE.low[1]), c.D.banner], [true, null], "MOM's quality, fill in every second record: the others tell");
+      const i = await make("tha", { quality: mom(0), ionq: mom(-2147483648), i: tags.map(t => ({ t, v: vals() })) }); same(i.D.banner, SAID.replace("electron", "ion"), "the ions' quality is fill");
+      const f = await make("thb", { flag: flags(T0, () => 255), copy: flags(T0, () => 1) }), h = saved(f.P, f.D); same([h.length === 1 && right(h[0], FILE.solar[1]), f.D.banner], [true, null], "ESA's flag is fill throughout: MOM's copy is read");
+      const l = await make("thb", { flag: flags(T0, () => 255), copy: LOST }); same([!!l.D.sv.esp, l.D.again], [false, true], "ESA's flag is fill and MOM's copy does not come: the button asks again");
+    }
     // no plasma data at all: the archive's word that it has none, or requests without an answer, and then the button asks again
     {
       const CAME = "No ARTEMIS-P1 plasma data came for this window.", at = (csv) => open(page(T0, csv), "thb"), said = (D) => [D.banner.startsWith("CDAWeb has no ARTEMIS-P1 plasma data in this window (no MOM, ESA or GMOM records).") || D.banner, D.again];

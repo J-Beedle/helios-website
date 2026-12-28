@@ -1239,8 +1239,9 @@
     const gone = (e) => (e && e.cuts ? withShort({ ...lost }, e.cuts) : lost), missed = (e) => { unheard = true; return gone(e); }, seen = (r) => { broken = broken || !!r.short; return r; };
     const flagOf = (id) => allOf(hapi(`TH${L}_L2_${id}`, [`th${l}_eesa_solarwind_flag`], a, b, true)).catch((e) => (e instanceof BrokenOff && !e.refused ? { ...lost, broke: true, note: "broke off" } : lost));   // (half a flag is none: the copy may be whole)
     const had = flagWas.get(key);                              // (for a past moment it does not change, and is not asked for again)
-    const asked = had && !NOW ? Promise.resolve(had) : flagOf("ESA@6").then(async (r) => { if (r.n) return r; const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
-    asked.then((r) => { if (r.n) flagWas.set(key, r); });
+    const tells = (r) => r.n > 0 && r.cols[0].some(x => x === 0 || x === 1), asked = had && !NOW ? Promise.resolve(had) : flagOf("ESA@6").then(async (r) => { if (tells(r)) return r;   // (nothing but fill is no flag)
+      const copy = await flagOf("MOM@3"); return copy.n || !r.lost ? copy : r; });   // MOM's file has a copy
+    asked.then((r) => { if (tells(r)) flagWas.set(key, r); });
     const others = Promise.all([
       track(`${P} FGM`, hapi(`TH${L}_L2_FGM@0`, [`th${l}_fgs_btotal`, `th${l}_fgs_gse`], a, b, true).catch(gone)),
       track(`${P} ESA ion spectra`, hapi(`TH${L}_L2_ESA@2`, esa("ir"), a, b, true).then(seen, missed)),
@@ -1298,7 +1299,7 @@
       const timesOf = (is) => Array.from(r.t, (t, i) => { const k = lastOf(i) + 1; return k && is(k) ? t + (o.shift || 0) : NaN; }), needsFlag = (k) => !tables.magnetosphere[k] || !!tables["solar-wind"][k];
       const flagOf = (is) => ofSamples({ n: flag.n, t: flag.t, cols: [flags] }, timesOf(is), x => (x === 0 || x === 1 ? x : NaN), o.far), all = o.sweeps && flagOf(() => true);
       const solar = o.sweeps && flagOf(needsFlag).map((x, i) => (isFinite(x) ? x : all[i]));
-      const low = o.sweeps && ofSamples(ion ? mi : me, timesOf(() => true), q => (isFinite(q) ? +(q >= 0 && q < 1e6 && (Math.round(q) & (ion ? 8 : 4)) > 0) : NaN), o.far);
+      const low = o.sweeps && ofSamples(ion ? mi : me, timesOf(() => true), q => (Number.isInteger(q) && q >= 0 && q < 1e6 ? +((q & (ion ? 8 : 4)) > 0) : NaN), o.far);   // (fill or a fraction is no word of the quality's)
       const sweepOf = (i, k) => (o.full && k === 15 ? "magnetosphere" : needsFlag(k) && solar[i] === 1 ? "solar-wind" : low[i] === 1 ? "low-energy" : solar[i] === 0 || !needsFlag(k) ? "magnetosphere" : null);   // null: the archive does not say
       for (let i = 0; i < n; i++) {
         const row = []; for (let c = 0; c < nc; c++) row.push(r.cols[off + c] ? r.cols[off + c][i] : NaN);
