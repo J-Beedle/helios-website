@@ -1978,8 +1978,9 @@
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
-              if (S.t[i] < a || S.t[i] > b) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
-              if (S.sweeps && !S.tabled[i]) { undrawn[S.why[i]]++; continue; }   // THEMIS: no energies are known, and nothing is drawn
+              const inside = S.t[i] >= a && S.t[i] <= b;
+              if (S.sweeps && !S.tabled[i]) { if (inside) undrawn[S.why[i]]++; continue; }   // THEMIS: no energies are known, and nothing is drawn
+              if (!inside) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
               const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = en.join();
               let g = groups.get(key);
               if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0 });

@@ -183,6 +183,9 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     same(said(107.6, 196.2), [1, true, false, false, true], "one sample saved, another drawn before it: said beside it");
     same(said(98, 103.4), [2, false, false, false, true], "every sample drawn is saved: nothing is said");
     same(said(150, 160), [0, false, false, false, false], "nothing drawn, nothing said of it");
+    // THEMIS: a sample whose energies are not known is drawn nowhere, so nothing is said of it either
+    Object.assign(D.sv.esp, { sweeps: ["magnetosphere"], tabled: Uint8Array.from(tag, (_, i) => +(i !== 2)) });
+    same([said(107.6, 196.2), said(107, 107.4)].map(x => x.slice(0, 4)), [[1, false, false, false], [0, false, false, false]], "nor of a sample that has no energies, and is not drawn");
     ok(/out\.held \? "Nothing to save: the times of the samples drawn lie outside this range\."/.test(hso), "and the button says why there is no file");
   }
 
