@@ -5902,7 +5902,7 @@
                    mars: "assets/data/mars.json?v=1", mavenTrack, mro: "assets/data/mro/", tianwen: "assets/data/tianwen1/", marsJson: SRC.json,   // the Mars rung (js/mars.js)
                    mercury: "assets/data/mercury.json?v=1", ...(SRC.amda ? { messengerTrack } : {}),       // the Mercury rung (js/mercury.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onPass: (k) => window.dispatchEvent(new CustomEvent("hso-pass", { detail: k })), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
-                   feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=40" } } : {};
+                   feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=41" } } : {};
   }
   /** Live: a station's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel), following the view's time.
    *  `time`: the time machine — its span [s after T0] and move(t); a click on the keogram beyond the span moves the page's
