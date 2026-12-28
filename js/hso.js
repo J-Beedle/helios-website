@@ -3787,6 +3787,7 @@
           }
           if (!row.spec.length) { left.push(row.title); return; }
           const axis = /Hz$/.test(row.axisUnit || "") ? `frequency bin centers (${row.axisUnit})` : `energy bin centers${row.axisUnit ? ` (${row.axisUnit})` : ""}`;
+          const tags = row.spec.flatMap(g => g.t), again = tags.length - new Set(tags).size;   // (each is saved, and drawn beside the other)
           row.spec.forEach((g, j) => {
             const fname = base + (row.spec.length > 1 ? ` (${j + 1})` : "") + ".csv", out = ["time_utc," + g.energies.map(g7).join(",")];
             for (let i = 0; i < g.t.length; i++) out.push(isoMs(g.t[i]) + "," + g.rows[i].map(g7).join(","));
@@ -3794,7 +3795,8 @@
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
                 : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
-              + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "") + "\n";
+              + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
+              + (again && !j ? ` ${again === 1 ? "1 record has" : `${again} records have`} the time of another one, as the archive sent them.` : "") + "\n";
           });
           return;
         }
