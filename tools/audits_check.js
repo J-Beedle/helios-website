@@ -131,11 +131,17 @@ group("MAVEN's key parameters: a species or a flux of 0 is 0, a temperature of 0
 });
 group("GOES and Geotail: a particle flux of 0 is 0", async () => {
   const latis = async (id) => (/part/.test(id) ? [[0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0], [300, NaN, 6, 0, 0, 0, 0, 2, 0, 0, 0, 0], [600, 3, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0]] : []);
-  const code = [...store(), line(live, "const pos ="), line(live, "const seen = (x)"), fn(live, "swpcBands"), fn(live, "goesWindow")];
+  const code = [...store(), ...zeroes(), fn(live, "swpcBands"), fn(live, "goesWindow")];
   const { goesWindow } = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, tasks: new Map(), latis, swpcGoes: async () => [] });
-  const { sv, relabel } = await goesWindow("g16");
-  same([relabel.gP.leftOut, relabel.gE.leftOut], [[">10 MeV", ">30 MeV", ">50 MeV", ">60 MeV", ">100 MeV", ">500 MeV"], [">2 MeV", ">4 MeV"]], "…and is named, for the README");
-  same([words(sv.gpro.f), words(sv.gele.f)], [[0, 5, "nan", 6, 3, 7], [0, 2, 0]], "the integral fluxes (a channel of zeros alone has no line, as before)");
+  const { sv, zeros, relabel, empty } = await goesWindow("g16"), rest = (Z) => Object.values(Z).map(z => [z.row.label, z.row.lines.map(l => l.label), Object.values(z.sets).map(q => words(q.f))]);
+  same([words(sv.gpro.f), words(sv.gele.f), empty], [[0, 5, "nan", 6, 3, 7], [0, 2, 0], false], "the integral fluxes (a channel of zeros alone has no line, as before)");
+  same([relabel.gP.lines.map(l => l.label), relabel.gE.lines.map(l => l.label)], [[">1 MeV", ">5 MeV"], [">0.8 MeV"]], "…the lines that are drawn");
+  same(rest(zeros), [["Protons >E, primary feed (0 throughout)", [">10 MeV", ">30 MeV", ">50 MeV", ">60 MeV", ">100 MeV", ">500 MeV"], [Array(18).fill(0)]], ["Electrons >E, primary feed (0 throughout)", [">2 MeV", ">4 MeV"], [Array(6).fill(0)]]], "…and the channels of zeros alone are kept for the CSV");
+  // LASP's fill, -100000, is what a channel without data has (electrons >0.8 and >4 MeV): it is no zero
+  const csvOf = (rows) => `time,a\n${rows.map((q, i) => [new Date(T0 + 3e5 * i).toISOString(), ...q].join()).join("\n")}\n`, F = -100000, text = csvOf([[1, 1, 1, 1, 1, 1, F, 0, F, 1, 0], [1, 1, 1, 1, 1, 1, F, F, F, 1, 0]]);
+  const { latis: asSent } = cut([...reader(), line(live, "const sec ="), line(live, "const LATIS ="), fn(live, "latis")], ["latis"], { T0, CSV: null, iso: (t) => new Date(t).toISOString(), withShort: (x) => x, records: async () => ({ u8: text }), textOf: (x) => x });
+  const sent = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, tasks: new Map(), latis: async (id) => (/part/.test(id) ? asSent(id, T0, T0 + 1e6) : []), swpcGoes: async () => [] }), G = await sent.goesWindow("g16");
+  same([rest(G.zeros), G.sv.gele, G.relabel.gE.lines], [[["Protons >E, primary feed (0 throughout)", [">500 MeV"], [[0, 0]]], ["Electrons >E, primary feed (0 throughout)", [">2 MeV"], [[0, "nan"]]]], undefined, []], "a channel of fill alone is absent, and a missing record of one with zeros is nan");
   const feed = [["2026-12-20T00:00:00Z", 0, "80 keV"], ["2026-12-20T00:05:00Z", null, "80 keV"], ["2026-12-20T00:10:00Z", 4, "80 keV"], ["2026-12-20T00:00:00Z", 0, "0.1-0.8nm"]].map(([time_tag, flux, energy]) => ({ time_tag, flux, energy, satellite: 19 }));
   const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([...reader(), line(live, "const sec ="), line(live, "const SWPC_J ="), line(live, "const swpcLast ="), fn(live, "swpcFile"), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, cuts: new Map(), emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
   same((await swpcGoes("primary", "differential-electrons", a, a + 36e5)).map(r => [r.t, r.e, r.f]), [[0, "80 keV", 0], [600, "80 keV", 4]], "SWPC's differential fluxes: 0 stays, null is missing, and X-rays of 0 are none");

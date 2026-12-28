@@ -2040,7 +2040,7 @@
           }
           return { from: from.length ? from : null, src: [...src], name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
         });
-        out.push({ title, unit, lines, unseen: !!r.unseen, linear: !r.log, leftOut: r.leftOut, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
+        out.push({ title, unit, lines, unseen: !!r.unseen, linear: !r.log, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       const fpi = cfg.mission === "mms" && L.rows.some(({ row: r }) => /^(des|dis)$/.test(r.spec || "") || (r.lines || []).some(l => /^(des|dis)$/.test(l.ds || "")));
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says], fpi };
@@ -3811,8 +3811,6 @@
       readme += "\n";
       const files = [], left = [], held = [];
       const unseen = (row) => (row.unseen ? ` Not drawn: none of its own values is above 0${row.spec ? ", and the color scale is logarithmic" : row.linear ? "" : ", and the axis is logarithmic"}.` : "");
-      // GOES's channels that are 0 all through the window (hso-live.js allZero)
-      const without = (names) => (names && names.length ? ` Channels without a value above 0 in the loaded data are left out: ${names.join(", ")}. It is not known whether the satellite has them.` : "");
       const safe = (x) => x.replace(/[\/:\\?%*|"<>\n]/g, "-").split(/\s+/).filter(Boolean).join(" ");
       T.rows.forEach((row, k) => {
         const base = `${pad2(k + 1)} ${safe(row.title)}`;
@@ -3855,10 +3853,9 @@
           for (let i = 0; i < t.length; i++) { let line = isoMs(t[i]); for (const l of g) line += "," + g7(l.v[i]) + (l.from ? "," + l.from[i] : ""); out.push(line); }
           files.push({ name: fname, text: out.join("\n") + "\n" });
           const src = [...new Set(g.flatMap(l => l.src))];
-          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${unseen(row)}${without(row.leftOut)}\n`;
+          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${unseen(row)}\n`;
         });
       });
-      for (const r of Object.values(W.view?.relabel || {})) { if (r.leftOut && r.leftOut.length && !r.lines.length) readme += `${plainText(r.label)}: not saved.${without(r.leftOut)}\n`; }
       for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x)) left.push(x); }
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
       if (held.length) readme += `\nNot saved, as the times of the samples lie outside the range: ${held.join(", ")}.\n`;

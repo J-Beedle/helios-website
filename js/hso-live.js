@@ -3154,20 +3154,22 @@
       sv.fgm = set({ t: [Float32Array.from(rows, r => r[0]), 1], b: [b4, 4] });
     }
     // integral fluxes, ascending by threshold: P1 P5 P10 P30 P50 (P60) P100 (P500); E 0.8, 2, 4 MeV
-    const many = (cols) => {
-      const keep = cols.filter(c => part.some(r => r[c] > 0));
-      if (!keep.length) return null;
+    const fluxOf = (keep) => {
       const n = part.length, f = new Float32Array(n * keep.length);
       part.forEach((r, i) => keep.forEach((c, k) => { f[i * keep.length + k] = seen(r[c]) ? r[c] : NaN; }));
-      return { set: set({ t: [Float32Array.from(part, r => r[0]), 1], f: [f, keep.length] }), keep };
+      return set({ t: [Float32Array.from(part, r => r[0]), 1], f: [f, keep.length] });
     };
-    // A channel that is 0 all through the window is not in the figure, and not in the CSV either, where the other missions' are (orZeros): it is not
-    // known whether LASP sends 0 or fill for a channel that a satellite lacks. The CSV's README names the channels left out.
-    const allZero = (cols, names) => cols.filter(c => part.some(r => r[c] === 0) && !part.some(r => r[c] > 0)).map(c => `${names[c]} MeV`);
-    const PC = [1, 2, 3, 4, 5, 10, 6, 11], EC = [7, 8, 9], P = many(PC), E = many(EC);
+    const many = (cols) => { const keep = cols.filter(c => part.some(r => r[c] > 0)); return keep.length ? { set: fluxOf(keep), keep } : null; };
+    const PC = [1, 2, 3, 4, 5, 10, 6, 11], EC = [7, 8, 9], P = many(PC), E = many(EC), zeros = {};
     const PL = { 1: ">1", 2: ">5", 3: ">10", 4: ">30", 5: ">50", 10: ">60", 6: ">100", 11: ">500" }, EL = { 7: ">0.8", 8: ">2", 9: ">4" };
     if (P) sv.gpro = P.set;
     if (E) sv.gele = E.set;
+    // A channel that is 0 all through the window is not in the figure, and the CSV has it (orZeros), in a file beside that of the drawn ones. LASP sends -100000
+    // for a channel that a satellite has no data of, as the electrons >0.8 and >4 MeV of GOES-16, 18 and 19 (asked on 2026-12-28): so 0 is a measurement.
+    for (const [key, ds, cols, names, what] of [[P ? "gP0" : "gP", "gpro", PC, PL, "Protons"], [E ? "gE0" : "gE", "gele", EC, EL, "Electrons"]]) {   // (a name of its own beside a subplot that is drawn)
+      const none = cols.filter(c => part.some(r => r[c] === 0) && !part.some(r => r[c] > 0));
+      if (none.length) orZeros(sv, zeros, key, ds, [0], () => fluxOf(none), { label: `${what} >E, ${pf} feed (0 throughout)`, unit: "(cm⁻²s⁻¹sr⁻¹)", log: true, lines: none.map((c, k) => ({ ds, name: "f", c: k, color: "#000", label: `${names[c]} MeV` })) });
+    }
     let ownX = null;
     if (xrs.length) {
       const n = xrs.length, f = new Float32Array(n * 2);
@@ -3197,8 +3199,8 @@
     const band = (e) => e.replace(/^(\d+)-(\d+) keV$/, (_, p, q) => (+p >= 1000 ? `${+(p / 1000).toPrecision(3)}–${+(q / 1000).toPrecision(3)} MeV` : `${p}–${q} keV`));
     const PCOL = ["#001af2", "#d90d0d", "#008000", "#ff9900", "#7f33b3", "#008c8c"], ECOL = PCOL;   // Helios's fluxPalette, in order of appearance
     const relabel = {
-      gP: { lines: (P ? P.keep : []).map((c, k) => ({ ds: "gpro", name: "f", c: k, color: PCOL[k % 6], label: `${PL[c]} MeV` })), title: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, leftOut: allZero(PC, PL) },
-      gE: { lines: (E ? E.keep : []).map((c, k) => ({ ds: "gele", name: "f", c: k, color: ECOL[k % 6], label: `${EL[c]} MeV` })), title: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, leftOut: allZero(EC, EL) },
+      gP: { lines: (P ? P.keep : []).map((c, k) => ({ ds: "gpro", name: "f", c: k, color: PCOL[k % 6], label: `${PL[c]} MeV` })), title: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed` },
+      gE: { lines: (E ? E.keep : []).map((c, k) => ({ ds: "gele", name: "f", c: k, color: ECOL[k % 6], label: `${EL[c]} MeV` })), title: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed` },
     };
     if (DP) relabel.gDP = { lines: DP.bands.map((e, k) => ({ ds: "gdpro", name: "f", c: k, color: PCOL[k % 6], label: band(e) })), title: `Protons (diff.), ${DP.sat || `${pf} feed`}`, label: `Protons (diff.), ${DP.sat || `${pf} feed`}` };
     if (DE) relabel.gDE = { lines: DE.bands.map((e, k) => ({ ds: "gdele", name: "f", c: k, color: ECOL[k % 6], label: band(e) })), title: `Electrons (diff.), ${DE.sat || `${pf} feed`}`, label: `Electrons (diff.), ${DE.sat || `${pf} feed`}` };
@@ -3206,8 +3208,9 @@
     if (fromFeed) relabel.b = { title: "B — payload frame (Hp, He, Hn)", lines: [{ ds: "fgm", name: "b", c: 3, color: "#151515", label: "|B|" },
       { ds: "fgm", name: "b", c: 0, color: "#2a46d6", label: "H_{p}", vec: true }, { ds: "fgm", name: "b", c: 1, color: "#1e8a36", label: "H_{e}", vec: true },
       { ds: "fgm", name: "b", c: 2, color: "#d8282a", label: "H_{n}", vec: true }] };
-    const empty = !Object.keys(sv).length;
-    return { sv, bu: null, kind: "goes", label: `GOES-${sat}`, relabel, empty, banner: empty ? `No GOES-${sat} data for this window at LASP's portal${recent ? " or NOAA SWPC" : ""}.` : null,
+    const empty = !Object.keys(sv).length && !Object.keys(zeros).length;
+    return { sv, zeros, bu: null, kind: "goes", label: `GOES-${sat}`, relabel, empty, banner: empty ? `No GOES-${sat} data for this window at LASP's portal${recent ? " or NOAA SWPC" : ""}.`
+               : !Object.keys(sv).length ? "Only integral particle fluxes came for this window. They are 0 throughout and are not drawn. A saved file has them." : null,
              notes: `GOES-${sat} via LASP's Space Weather Portal (LaTiS), as Helios reads it. ${fromFeed ? `The field is the ${feedName}'s, in the payload Hp/He/Hn frame: GOES-${sat}'s own L2 magnetometer file did not come from LASP's portal for this interval. The feed's field is from the satellite SWPC had on that feed, which may not be GOES-${sat}.` : `The field is GOES-${sat}'s own NOAA L2 1-minute product, in GSE.`} Integral particle fluxes exist only as the ${feedName}, which may be another satellite.` +
                     (xFeed ? ` The X-rays are SWPC's real-time ${xFeed}-feed record from GOES-${sat} (electron-corrected): NOAA's per-satellite L2 file has not reached this interval yet.` : "") +
                     (DP || DE ? ` The differential fluxes are SWPC's real-time ${pf}-feed products (SEISS SGPS protons, MPS-HI electrons), kept for 7 days only, so they appear for recent moments alone; each is named by the satellite that served it.` : "") };
