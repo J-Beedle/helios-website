@@ -104,6 +104,12 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
 { const g0 = sets.ovation(now, 47, 72, 17), refuses = (x) => { try { A.ovation(x); return false; } catch (e) { return /columns/.test(e.message); } };
   ok("another order of the columns is refused, by name and by what they hold", refuses({ ...g0, "Data Format": "[Latitude, Longitude, Aurora]" }) && refuses({ ...g0, "Data Format": undefined, coordinates: g0.coordinates.map(([a, b, c]) => [b, a, c]) }));
   ok("no name at all is taken by what the columns hold", !!A.ovation({ ...g0, "Data Format": undefined })); }
+// ── a place without a number is not a chance of 0 % (issue 3) ──
+{ const g0 = sets.ovation(now, 47, 72, 17), put = (la, v) => ({ ...g0, coordinates: g0.coordinates.flatMap(([a, b, c]) => (a === 100 && b === la ? (v === undefined ? [] : [[a, b, v]]) : [[a, b, c]])) });
+  const holes = (x) => { try { A.ovation(x); return false; } catch (e) { return /holes/.test(e.message); } };
+  ok("a grid with a place absent, empty or not 0 to 100 is refused", [undefined, null, "", NaN, -1, 101].every(v => holes(put(60, v)) && holes(put(-60, v))));
+  ok("a true 0 % and a true 100 % are taken", A.chance(A.ovation(put(60, 0)), 60, 100) === 0 && A.chance(A.ovation(put(60, 100)), 60, 100) === 100);
+  ok("a hole near the equator, which nothing uses, does no harm", !!A.ovation(put(10, null))); }
 
 // ── a town by its name ──
 { const q = (s) => { const t = A.findTown(s); return t ? t.name : "none"; };
