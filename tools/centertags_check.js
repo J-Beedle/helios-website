@@ -516,6 +516,13 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       }
       { const { D } = await make("thb", { flag: flags(T0, () => 1) }); same([!!D.sv.isp, D.banner], [false, null], "the solar wind's sweep, no ions"); }
     }
+    // a flag that stands alone keeps its word where what is beside it is fill, or 5 minutes away
+    {
+      const a = await make("thb", { flag: flags(T0, t => (t > 1298 && t < 1301 ? 1 : 255)) }), g = saved(a.P, a.D); ok(g.length === 1 && right(g[0], FILE.solar[1]) && g[0].at.length > 100, "one flag among fill: the samples within 5 minutes take it");
+      const far = [1000, 1310, 1620], b = await make("thb", { flag: text(T0, far.map((t, i) => [t, i % 2])), e: far.map(t => ({ t, v: vals() })) }), S = b.D.sv.esp;
+      same([...S.eidx].map(k => S.sweeps[k]), ["magnetosphere", "solar-wind", "magnetosphere"], "flags more than 5 minutes apart: each keeps its own");
+      const near = [1000, 1003, 1006], c = await make("thb", { flag: text(T0, near.map((t, i) => [t, i % 2])), e: near.map(t => ({ t, v: vals() })) }), Q = c.D.sv.esp; same([...Q.eidx].map(k => Q.sweeps[k]), ["magnetosphere", "magnetosphere", "magnetosphere"], "one flag between two spins that say otherwise");
+    }
     // a quality that is fill or no whole number says nothing of the sweep, as none does; a flag that is nothing but fill sends the page to MOM's copy
     {
       const SAID = "The archive does not say whether the electron samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.";

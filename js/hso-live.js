@@ -1282,8 +1282,10 @@
       return before.map((x, i) => (x === after[i] || !(after[i] >= 0) ? x : x >= 0 ? NaN : after[i]));
     };
     // a flag that differs from both its neighbors for one spin is taken as theirs: at a change of sweep the spin that full mode sends can carry the
-    // other sweep's flag (ARTEMIS-P2, 2009-10-16 18:36:36: its counts and temperature are those of the spins beside it)
-    const f = flag.n ? flag.cols[0] : [], flags = Float64Array.from(f, (x, i) => (i > 0 && i + 1 < f.length && f[i - 1] === f[i + 1] ? f[i - 1] : x));
+    // other sweep's flag (ARTEMIS-P2, 2009-10-16 18:36:36: its counts and temperature are those of the spins beside it).
+    // Fill beside it is no flag, and one 5 minutes away or more does not stand beside it
+    const f = flag.n ? flag.cols[0] : [], beside = (i, k) => (f[k] === 0 || f[k] === 1) && Math.abs(flag.t[k] - flag.t[i]) < 300;
+    const flags = Float64Array.from(f, (x, i) => (i > 0 && i + 1 < f.length && f[i - 1] === f[i + 1] && beside(i, i - 1) && beside(i, i + 1) ? f[i - 1] : x));
     const inView = (t) => t >= 0 && t <= SPAN;
     const zero = () => ({ all: 0, blank: 0, noQuality: 0 }), seenOf = { dis: zero(), des: zero() };   // of the ion and the electron samples in the window
     // o.full: full mode's electrons. Their 15 channels are the magnetosphere's sweep alone, whatever the flag and the quality say; of the 32, the highest is sent first and is
