@@ -106,8 +106,8 @@ function painted(c, a, b) {
 }
 /** The files of a window drawn over [a, b] with one spectrogram. */
 function files(P, D, ds, label, a, b) {
-  P.W.view = { sv: D.sv }; P.D.craft[1] = D;
-  P.L = { a, b, R: null, D: {}, rows: [{ row: { label, unit: "(eV)", spec: ds, range: "dis" }, specD: D }] };
+  P.W.view = { sv: D.sv }; P.D.craft[1] = D; P.D0 = { n: 1, craft: { 1: D } };
+  P.L = { a, b, R: null, D: {}, rows: [{ row: { label, unit: "(eV)", spec: ds, range: "dis" }, specD: D.sv[ds] && D }] };   // (as draw() gives them: a set that is not there has no specD)
   return P.api.dataFiles().files;
 }
 
@@ -515,8 +515,8 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
         for (const [what, opt, banner, again] of [["the quality refused, no flag in the archive", { flag: null, ionq: LOST }, ONE + AS("other ion"), true], ["the quality and the flag refused", { flag: LOST, copy: LOST, ionq: LOST }, LOSTFLAG + ONE + AS("other ion"), true], ["neither in the archive", { flag: null }, ONE + TELL("199 of 200 ion"), false]]) {
           const c = await make("tha", { ...opt, i: lone, e: [] }), g = saved(c.P, c.D, "isp"); same([g.map(x => x.at.length), c.D.banner, c.D.again], [[199], banner, again], `one ion sample that is not drawn, ${what}`);
         }
-        // samples that are not in the figure are not spoken of: electrons of 16 channels, for which the page has no energies (THEMIS-A, 2007-03-07 21:00)
-        { const { D } = await make("tha", { quality: LOST, ionq: mom(0), i: ions(32), e: ions(16) }); same([!!D.sv.isp, !!D.sv.esp, D.banner, D.again], [true, false, null, false], "electrons that are not drawn, without an answer for their quality"); }
+        // the missing quality is not spoken of for samples that are not in the figure: electrons of 16 channels, for which the page has no energies (THEMIS-A, 2007-03-07 21:00)
+        { const { D } = await make("tha", { quality: LOST, ionq: mom(0), i: ions(32), e: ions(16) }); same([!!D.sv.isp, !!D.sv.esp, D.banner, D.again], [true, false, "The electron spectrogram is left out. The page has no energies for the number of channels of the electron samples.", false], "electrons that are not drawn, without an answer for their quality"); }
       }
       { const { D } = await make("thb", { flag: flags(T0, () => 1) }); same([!!D.sv.isp, D.banner], [false, null], "the solar wind's sweep, no ions"); }
     }
@@ -622,6 +622,29 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       {
         const E16 = upTo(32, c => (c < 16 ? 29299 / 1.7255 ** c : NaN)), few = tags.map((t, k) => ({ t, v: k % 40 ? vals() : vals().map((v, c) => (c < 16 ? v : NaN)) })), x = await done(await make("tha", { e: few, file: cdf("tha", of((_, i) => (i % 40 ? wide : E16))) })), g = saved(x.P, x.D);
         same([g.map(y => y.at.length), g[0] && g[0].E.length, readme(x).filter(l => /not saved\. /.test(l))], [[5, 195], 15, []], "samples of 16 channels: drawn at their own energies, and none is missing"); ok(g[0] && Math.abs(g[0].E[14] / E16[1] - 1) < 1e-4 && Math.abs(g[0].rows[0][14] / vals()[1] - 1) < 1e-4, "each at its own");
+      }
+      // …and where no sample of a spectrogram has energies, the window says so with the reason, and so does the button that has nothing to save
+      {
+        const of20 = (t) => ({ t, v: vals().map((v, c) => (c < 20 ? v : NaN)) }), e = tags.map(of20), LEFT = "The electron spectrogram is left out. ", WHY = (w) => `The page has no energies for the number of channels of ${w}.`, NOTE = LEFT + WHY("the electron samples");
+        const BTN = "Nothing to save: the page has no energies for the number of channels of the samples in this range.", UNKNOWN = "Nothing to save: the energies of the samples in this range are not known.", LOAD = "Nothing to save yet: the energies of the samples in this range are still loading.", NOT = "Not saved, as the energies of the samples are not known: Electrons.";
+        /** What a click on the button has: how many files beside the README, the button's words, and what the README says is not saved. */
+        const click = ({ P, D }, a = 900, b = 1700, ds = "esp") => { const f = files(P, D, ds, ds === "esp" ? "Electrons" : "Ions", a, b); return [f.length - 1, P.api.dataFiles().lacks, f[0].text.split("\n").filter(l => /^(Electrons|Ions): \d|^Not saved, (as|with)/.test(l))]; };
+        const N = (n, why = "The page has no energies for this number of channels.") => `Electrons: ${n} ${n > 1 ? "samples" : "sample"} of the archive in this range ${n > 1 ? "are" : "is"} not drawn and not saved. ${why}`;
+        const x = await done(await make("thb", { e })); same([!!x.D.sv.esp, x.D.banner, x.D.again, click(x)], [false, NOTE, false, [0, BTN, [N(200), NOT]]], "20 channels in every sample, and no file");
+        same(click(x, 5000, 6000), [0, "", ["Not saved, with no data in the range or still loading: Electrons."]], "…a range without a sample: no data, as ever");
+        const y = await done(await make("thb", { e, file: cdf("thb", of(low)) })); same([y.D.banner, click(y)], [null, [1, "", []]], "…with the file: drawn at their own energies and saved, and nothing to say");
+        let give; const held = new Promise(f => { give = f; }), w = await make("thb", { e, file: () => held }); same([w.D.banner, w.D.again, click(w)], ["The electron spectrogram is not drawn yet. The energies of these samples are still loading.", false, [0, LOAD, [N(200, "The L2 file's energies were still loading."), "Not saved, with no data in the range or still loading: Electrons."]]], "…before the file");
+        give(LOST); await done(w); same([w.D.banner, w.D.again, click(w)], [`CDAWeb did not send the energies of the L2 file. ${NOTE}`, true, [0, BTN, [N(200), NOT]]], "…and refused: the button asks again");
+        // a part of the window: the rest is drawn, so the window has no note, and the button speaks for the range
+        const part = await done(await make("thb", { e: elec.map(r => (r.t > 1100 && r.t < 1300 ? of20(r.t) : r)) })), n = tags.filter(t => t > 1101 && t < 1280).length;
+        same([part.D.banner, click(part, 1120, 1280)[1], click(part, 1101, 1280), click(part).slice(0, 2)], [null, BTN, [0, BTN, [N(n), NOT]], [1, ""]], "20 channels in a part of the window: a range within it, and all of it");
+        // samples without a flag, alone and beside those of 20 channels; one sample; one before the window that is drawn does not count
+        const u = await done(await make("thb", { flag: null })); same([u.D.banner, click(u).slice(0, 2)], [`${LEFT}The energies of these samples are not known.`, [0, UNKNOWN]], "no flag: the button says that the energies are not known");
+        const mix = await done(await make("thb", { flag: text(T0, upTo(100, i => [900 + 3 * i, 0])), e })), k = tags.filter(t => t <= 1197 + 300).length; same([mix.D.banner, click(mix).slice(0, 2)], [`${LEFT}The energies of these samples are not known. ${WHY(`${k} of 200 electron samples`)}`, [0, UNKNOWN]], "20 channels, and no flag for the last of them");
+        const one = await done(await make("thb", { e: [{ t: -30, v: vals() }, of20(1000)] })); same([!!one.D.sv.esp, one.D.banner, click(one).slice(0, 2)], [true, LEFT + WHY("the electron sample"), [0, BTN]], "one sample, and a drawn one before the window");
+        // both species, and another product in their place
+        const both = await done(await make("thc", { e, i: e })); same([both.D.banner, click(both)[1], click(both, 900, 1700, "isp")[1]], [`The ion and electron spectrograms are left out. ${WHY("the ion and the electron samples")}`, BTN, BTN], "both species");
+        const s = await done(await make("thb", { e, again: (id, p) => (/GMOM@3/.test(id) ? text(T0, tags.map(t => [t - 1.5, ...upTo(46, () => 1e6)])) : null) })); same([s.D.banner, /Electron spectrogram from GMOM/.test(s.D.notes), click(s).slice(0, 2)], [null, true, [1, ""]], "GMOM in their place: drawn, and named in the notes");
       }
       // full mode, asked for after its fluxes: a sample with a hole is drawn too, and the file's record 384 s on is not another's
       {
@@ -809,6 +832,15 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     same([spectra.length, new Set(spectra).size, spectra.filter(x => x < "THB_L2_ESA@3 2013-11-05T07:59").length, P.errors], [2, 2, 1, []], "nothing that had come is asked for again, and no errors");
     if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "asked_again.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     await P.close();
+  }, "samples without energies": async (open) => {
+    const odd = themisCSV(T0, "reduced", [], e.map(x => ({ t: x.t, v: x.v.map((v, c) => (c < 20 ? v : NaN)) })), []);
+    const P = await open("app.html?t=2013-11-05T06:00:00Z&solo=thb&stack=elecSpec", { h: 1000, answer: (url) => {
+      const q = new URL(url).searchParams, id = q.get("id") || "", par = (q.get("parameters") || "").split(",");
+      return !/^THB_L2/.test(id) ? { status: 404, body: "" } : /solarwind_flag/.test(par[0]) ? { body: flags(T0) } : { body: (/ESA@3/.test(id) && odd(id, par)) || NONE };
+    } });
+    const said = await P.until('const b = document.querySelector("#solo-win .fw-banner"), t = b.querySelector(".fw-bt").textContent; return b.hidden || / yet\\./.test(t) || !/left out/.test(t) ? null : t');
+    ok(/The electron spectrogram is left out\. The page has no energies for the number of channels of the electron samples\./.test(said), `the note over the figure: ${said}`);
+    await P.click("#solo-win .fw-csv"); same([await P.js('return document.querySelector("#solo-win .fw-csv").title'), P.errors], ["Nothing to save: the page has no energies for the number of channels of the samples in this range.", []], "and the button that saves the data says it"); await P.close();
   }, "the loading card": async (open) => {
     let give = () => {}; const late = new Promise(r => { give = r; });
     const P = await open("app.html?t=2013-11-05T06:00:00Z&open=thb", { w: 1500, h: 1000, answer: async (url) => {

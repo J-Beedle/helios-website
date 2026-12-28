@@ -1395,7 +1395,8 @@
     const f = flag.n ? flag.cols[0] : [], beside = (i, k) => (f[k] === 0 || f[k] === 1) && Math.abs(flag.t[k] - flag.t[i]) < 300;
     const flags = Float64Array.from(f, (x, i) => (i > 0 && i + 1 < f.length && f[i - 1] === f[i + 1] && beside(i, i - 1) && beside(i, i + 1) ? f[i - 1] : x));
     const inView = (t) => t >= 0 && t <= SPAN;
-    const zero = () => ({ all: 0, blank: 0, noQuality: 0 }), seenOf = { dis: zero(), des: zero() };   // of the ion and the electron samples in the window
+    const zero = () => ({ all: 0, blank: 0, noTable: 0, noQuality: 0 }), seenOf = { dis: zero(), des: zero() };   // of the ion and the electron samples in the window. blank: of an unknown sweep; noTable: with a number of channels that the page has no energies for
+    const bareOf = { dis: null, des: null };                  // { t, why } of an answer of which no sample is drawn, for the files
     // o.full: full mode's electrons. Their 15 channels are the magnetosphere's sweep alone, whatever the flag and the quality say; of the 32, the highest is sent first and is
     // always empty, and a sample counts only with all of the others.
     // o.own: esaOwn's function. A sample that it knows stands at its own energies, every channel that has one, whatever the flags say.
@@ -1426,6 +1427,7 @@
         unsure[i] = +(L === "A" && sweep === "magnetosphere" && !isFinite(low[i]) && !(o.full && last === 14));   // the low-energy sweep, for all that is known
         if (sweep !== "" && inView(r.t[i])) { seen.all++; if (!of) seen.blank++; else seen.noQuality += unsure[i]; }
         let tab = of && of[last + 1];
+        if (sweep !== "" && of && !tab && inView(r.t[i])) seen.noTable++;
         if (sweep !== "" && last >= 0) why[i] = !of ? 1 : !tab ? 2 : 3;   // why it is not drawn, for the files: its sweep, its number of channels, a channel without a value
         if (!tab || (o.full && last === 31 && (isFinite(row[0]) || !row.slice(1).every(isFinite)))) continue;
         let vals = row.slice(0, last + 1);
@@ -1438,7 +1440,7 @@
         eidx[i] = k; tabled[i] = 1; why[i] = 0; used++;
         for (let c = 0; c < Math.min(tab.length, vals.length, 32); c++) { flux[i * 32 + c] = vals[c]; if (isFinite(vals[c])) top[k] = Math.max(top[k], c); }   // (a flux of 0 is a value)
       }
-      if (used || !seenOf[sp].all) Object.assign(seenOf[sp], seen);
+      if (used || !seenOf[sp].all) { Object.assign(seenOf[sp], seen); bareOf[sp] = used ? null : { t: r.t, why }; }
       if (!used) return null;
       // (past a short table's top full mode's 15 channels go on in their own steps: others reach higher, and the last must end at its own edge)
       const etab = new Float32Array(tabs.length * 32), pad = (tb, k) => (o.full || o.own ? (tb[tb.length - 1] / tb[tb.length - 2]) ** k : 1 + 1e-3 * k);
@@ -1555,23 +1557,27 @@
     const fileOf = (sp, is) => (inside(sp === "dis" ? ir : er) && own.red.is === is) || !!(fulls[sp] && own.full && own.full.is === is);
     // What is said over the figure and in the notes, with `sv` drawn: said again when the samples' own energies have come, or have not
     const told = (sv) => {
-      const both = [["ion", seenOf.dis, mi, sv.isp, "dis"], ["electron", seenOf.des, me, sv.esp, "des"]], left = both.filter(([, s]) => s.blank), taken = both.filter(([, s, , drawn]) => drawn && s.noQuality);
+      const both = [["ion", seenOf.dis, mi, sv.isp, "dis"], ["electron", seenOf.des, me, sv.esp, "des"]], lack = (s) => s.all > 0 && s.blank + s.noTable === s.all;   // (none of its samples has energies)
+      const left = both.filter(([, s]) => s.blank || lack(s)), taken = both.filter(([, s, , drawn]) => drawn && s.noQuality && !lack(s));
       const noPlasma = !sv.isp && !sv.esp && !sv.dis.t.length && !sv.des.t.length && !left.length, wait = left.some(([, , , , k]) => fileOf(k, "waits")), noOwn = !wait && left.some(([, , , , k]) => fileOf(k, "lost"));
-      const names = (q) => q.map(([w]) => w).join(" and "), out = left.filter(([, s]) => s.blank === s.all), asIf = taken.filter(([, , m]) => m.lost), cutOff = taken.filter(([, , m]) => !m.lost && m.short), untold = taken.filter(([, , m]) => !m.lost && !m.short);
-      const some = (q) => q.map(([w, s]) => `${s.noQuality === s.all ? "the" : `${s.noQuality} of ${s.all}`} ${w}`).join(" and ");
+      const names = (q) => q.map(([w]) => w).join(" and "), out = left.filter(([, s]) => lack(s)), odd = out.filter(([, s]) => s.noTable), dark = left.filter(([, s]) => s.blank), asIf = taken.filter(([, , m]) => m.lost), cutOff = taken.filter(([, , m]) => !m.lost && m.short), untold = taken.filter(([, , m]) => !m.lost && !m.short);
+      const some = (q, of = "noQuality") => q.map(([w, s]) => `${s[of] === s.all ? "the" : `${s[of]} of ${s.all}`} ${w}`).join(" and "), count = (q, f) => q.reduce((n, [, s]) => n + f(s), 0);
       const banner = noPlasma && (unheard || broken) ? `No ${label} plasma data came for this window.`   // (what did not come, and why: shortNote)
         : noPlasma ? `CDAWeb has no ${label} plasma data in this window (no MOM, ESA or GMOM records). Where CDAWeb's copy of a day is broken, Helios reads the THEMIS archive at UC Berkeley instead; that archive does not accept requests from a web page.`
-        : [left.length && (flag.broke ? "CDAWeb's answer with the flag of ESA's energy sweep broke off." : flag.lost && "CDAWeb did not answer the request for the flag of ESA's energy sweep."),
+        : [dark.length && (flag.broke ? "CDAWeb's answer with the flag of ESA's energy sweep broke off." : flag.lost && "CDAWeb did not answer the request for the flag of ESA's energy sweep."),
           noOwn && "CDAWeb did not send the energies of the L2 file.",
           out.length && `The ${names(out)} ${out.length > 1 ? "spectrograms are" : "spectrogram is"} ${wait ? "not drawn yet" : "left out"}.`,
           ...left.filter(q => !out.includes(q)).map(([w, s]) => `${s.blank} of ${s.all} ${w} samples ${s.blank > 1 ? "are" : "is"} not drawn${wait ? " yet" : ""}.`),
-          left.length && `The energies of ${left.reduce((n, [, s]) => n + s.blank, 0) > 1 ? "these samples" : "this sample"} ${wait ? "are still loading" : "are not known"}.`,
+          (dark.length || wait) && `The energies of ${count(left, s => (lack(s) ? s.all : s.blank)) > 1 ? "these samples" : "this sample"} ${wait ? "are still loading" : "are not known"}.`,
+          odd.length && !wait && `The page has no energies for the number of channels of ${some(odd, "noTable")} ${count(odd, s => s.all) > 1 ? "samples" : "sample"}.`,
           asIf.length && `CDAWeb did not answer the request for MOM's data quality. The quality marks ESA's low-energy sweep. The ${asIf.some(q => left.includes(q)) ? "other " : ""}${names(asIf)} samples are drawn as if that sweep was not used.`,
           cutOff.length && `MOM's data quality did not come for ${some(cutOff)} samples. The quality marks ESA's low-energy sweep. These samples are drawn as if that sweep was not used.`,
           untold.length && `The archive does not say whether ${some(untold)} samples were measured with ESA's low-energy sweep. They are drawn at the energies of the magnetosphere's sweep.`].filter(Boolean).join(" ") || null;
-      const again = noPlasma ? unheard : !!(left.length && flag.lost || noOwn || asIf.length);   // the banner's button asks again (hso.js)
+      const again = noPlasma ? unheard : !!(dark.length && flag.lost || noOwn || asIf.length);   // the banner's button asks again (hso.js)
       const more = [...notes, ...sourceNotes()];
-      return { banner, again, notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode. ESA's energies are each sample's own, from the L2 file. Where that does not give them, and for GMOM, they are those of the sweep that ESA used: the magnetosphere's, the solar wind's or the low-energy one." + (more.length ? " " + more.join(" ") : "") };
+      // the samples of a spectrogram that is left out, for the files and their button
+      const bare = Object.fromEntries([["isp", "dis"], ["esp", "des"]].filter(([ds, sp]) => !sv[ds] && bareOf[sp]).map(([ds, sp]) => [ds, { ...bareOf[sp], waits: fileOf(sp, "waits") }]));
+      return { banner, again, bare, notes: "THEMIS L2 (UC Berkeley) via CDAWeb HAPI, live, as Helios reads them: FGM; moments from MOM (spin cadence, non-Q, screened by its quality bits) with field-aligned temperatures; E from FIT; spectra from ESA reduced mode, then GMOM, then ESA full mode. ESA's energies are each sample's own, from the L2 file. Where that does not give them, and for GMOM, they are those of the sweep that ESA used: the magnetosphere's, the solar wind's or the low-energy one." + (more.length ? " " + more.join(" ") : "") };
     };
     // the samples' own energies, where the figure did not have them yet: its spectra once more. The flags' rule may have left all samples of reduced
     // mode out and sent the window to another product: they take their place again

@@ -1991,14 +1991,18 @@
         const title = plainText(label), unit = plainText(String(r.unit || "").replace(/^\((.*)\)$/, "$1"));
         if (r.spec) {
           const Dsp = Rw.specD;
-          if (!Dsp) { out.push({ title, missing: true }); continue; }
+          if (!Dsp) {
+            const B = (((D0.craft && D0.craft[D0.n]) || {}).bare || {})[r.spec], undrawn = [0, 0, 0, 0];   // (THEMIS: none of its samples is drawn, hso-live.js)
+            if (B) B.t.forEach((t, i) => { if (t >= a && t <= b) undrawn[B.why[i]]++; });
+            out.push(undrawn[1] + undrawn[2] ? { title, spec: [], undrawn, waits: B.waits } : { title, missing: true }); continue;
+          }
           const groups = new Map(), undrawn = [0, 0, 0, 0], table = {};   // THEMIS: its samples that are not drawn, by the reason (S.why), and ESA's that are not at their own energies, by what became of these (S.ownIs)
-          let coded = false, held = false;                    // held: drawn here from a record whose tag lies outside the span
+          let coded = false, held = false, waits = false;     // held: drawn here from a record whose tag lies outside the span
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
               const inside = S.t[i] >= a && S.t[i] <= b;
-              if (S.sweeps && !S.tabled[i]) { if (inside) undrawn[S.why[i]]++; continue; }   // THEMIS: no energies are known, and nothing is drawn
+              if (S.sweeps && !S.tabled[i]) { if (inside) { undrawn[S.why[i]]++; waits = S.ownIs === "waits"; } continue; }   // THEMIS: no energies are known, and nothing is drawn
               if (!inside) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
               const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = `${S.sweeps && S.sweeps[e] === "own" ? "own" : ""}${en}`;
               if (S.ownIs && S.sweeps[e] !== "own") table[S.ownIs] = (table[S.ownIs] || 0) + 1;
@@ -2012,9 +2016,9 @@
               g.t.push(S.t[i]); g.rows.push(row); if (S.unsure) g.unsure += S.unsure[i];
             }
           }
-          if (held && !groups.size) { out.push({ title, held }); continue; }
+          if (held && !groups.size && !(undrawn[1] + undrawn[2])) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, table, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, waits, table, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -3815,7 +3819,7 @@
         readme += w.unread ? `PEACE: ${unreadWords(w)}: ${w.file}.\n`
           : `PEACE: ESA's warning for these data, ${isoMs(w.from)} – ${isoMs(w.to)} UTC: ${w.text}${/[.!?]$/.test(w.text) ? "" : "."} Source: ${w.file}, sent with the data by ESA's Cluster Science Archive.\n`;
       readme += "\n";
-      const files = [], left = [], held = [];
+      const files = [], left = [], held = [], bare = [], lacks = new Set();   // bare: spectrograms of which no sample in the range has energies; lacks: why
       const unseen = (row) => (row.unseen ? ` Not drawn: none of its own values is above 0${row.spec ? ", and the color scale is logarithmic" : row.linear ? "" : ", and the axis is logarithmic"}.` : "");
       // GOES's channels that are 0 all through the window (hso-live.js allZero)
       const without = (names) => (names && names.length ? ` Channels without a value above 0 in the loaded data are left out: ${names.join(", ")}. It is not known whether the satellite has them.` : "");
@@ -3827,13 +3831,17 @@
         if (row.spec) {
           for (const [k, reason] of [[1, "The energies are not known."], [2, "The page has no energies for this number of channels."], [3, "A channel is missing."]]) {
             const n = row.undrawn ? row.undrawn[k] : 0;
-            if (n) readme += `${row.title}: ${n} ${n > 1 ? "samples" : "sample"} of the archive in this range ${n > 1 ? "are" : "is"} not drawn and not saved. ${reason}\n`;
+            if (n) readme += `${row.title}: ${n} ${n > 1 ? "samples" : "sample"} of the archive in this range ${n > 1 ? "are" : "is"} not drawn and not saved. ${row.waits && k < 3 ? "The L2 file's energies were still loading." : reason}\n`;
           }
           for (const [k, reason] of [["waits", "The L2 file's energies were still loading."], ["lost", "CDAWeb did not send the L2 file's energies."], ["none", "CDAWeb has no L2 energies for this window."], ["came", "The L2 file does not give them."]]) {
             const n = row.table ? row.table[k] : 0;
             if (n) readme += `${row.title}: the energies of ${n} ${n > 1 ? "samples are" : "sample are"} from a table in the page. ${reason}\n`;
           }
-          if (!row.spec.length) { left.push(row.title); return; }
+          if (!row.spec.length) {
+            const of = row.undrawn ? [1, 2].filter(k => row.undrawn[k]) : [];
+            for (const k of of) lacks.add(row.waits ? 0 : k);
+            (of.length && !row.waits ? bare : left).push(row.title); return;
+          }
           const axis = /Hz$/.test(row.axisUnit || "") ? `frequency bin centers (${row.axisUnit})` : `energy bin centers${row.axisUnit ? ` (${row.axisUnit})` : ""}`;
           const tags = row.spec.flatMap(g => g.t), again = tags.length - new Set(tags).size;   // (each is saved, and drawn beside the other)
           row.spec.forEach((g, j) => {
@@ -3867,28 +3875,30 @@
         });
       });
       for (const r of Object.values(W.view?.relabel || {})) { if (r.leftOut && r.leftOut.length && !r.lines.length) readme += `${plainText(r.label)}: not saved.${without(r.leftOut)}\n`; }
-      for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x)) left.push(x); }
+      for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x) && !bare.includes(x)) left.push(x); }
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
+      if (bare.length) readme += `\nNot saved, as the energies of the samples are not known: ${bare.join(", ")}.\n`;
       if (held.length) readme += `\nNot saved, as the times of the samples lie outside the range: ${held.join(", ")}.\n`;
       readme += "\nNot saved: painted regions, VDF cuts and pins.\n";
       readme += "\nPython: pandas.read_csv(path, parse_dates=[\"time_utc\"]) reads each file.\n";
       files.unshift({ name: "README.txt", text: readme });
       const hm = (t) => clock(t).slice(0, 5).replace(":", ""), day = new Date(T0 + T.a * 1000).toISOString().slice(0, 10);
-      return { folder: `${name} ${day} ${hm(T.a)}-${hm(T.b)} UT data`, files, held: held.length > 0 };
+      return { folder: `${name} ${day} ${hm(T.a)}-${hm(T.b)} UT data`, files, held: held.length > 0,
+        lacks: !lacks.size ? "" : lacks.has(0) ? "Nothing to save yet: the energies of the samples in this range are still loading." : lacks.has(1) ? "Nothing to save: the energies of the samples in this range are not known." : "Nothing to save: the page has no energies for the number of channels of the samples in this range." };
     }
     W.dataFiles = dataFiles;                                // (for checking the files against the figure)
-    const csvBtn = $(".fw-csv", el);
+    const csvBtn = $(".fw-csv", el), csvSays = csvBtn.title;
     let csvTimer = null;
     csvBtn.addEventListener("click", () => {
       if (!W.n || !W.panel.rows) return;
       let out;
       try { out = dataFiles(); } catch (err) { console.error(err); csvBtn.title = "The data could not be saved."; return; }
-      if (!out || out.files.length < 2) { csvBtn.title = out && out.held ? "Nothing to save: the times of the samples drawn lie outside this range." : "There is no data in this range to save."; return; }
+      if (!out || out.files.length < 2) { csvBtn.title = out && out.lacks ? out.lacks : out && out.held ? "Nothing to save: the times of the samples drawn lie outside this range." : "There is no data in this range to save."; return; }
       const blob = zipBlob(out.files.map(f => ({ name: `${out.folder}/${f.name}`, text: f.text })));
       const url = URL.createObjectURL(blob), link = Object.assign(document.createElement("a"), { href: url, download: `${out.folder}.zip` });
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      csvBtn.innerHTML = SAVED; csvBtn.classList.add("done");
+      csvBtn.innerHTML = SAVED; csvBtn.classList.add("done"); csvBtn.title = csvSays;
       clearTimeout(csvTimer);
       csvTimer = setTimeout(() => { csvBtn.innerHTML = CSV; csvBtn.classList.remove("done"); }, 1600);
     });
