@@ -6,6 +6,7 @@
  *   - An archive that refuses is not one with no data: the window says what did not come, and "Ask again" fills it in. (tools/refused_check.js has every
  *     loader; here is what the reader sees. The energies of THEMIS's electrons are in tools/centertags_check.js.)
  *   - Geotail's rows say whose their values are, under the pointer, in the tools and in a saved file. (tools/records_check.js has which values those are.)
+ *   - A subplot on a log axis whose values are all 0 is not drawn beside others, and a saved file has its zeros and says so.
  *   - Alone in its tab (?solo=…) a window's subplot editor stands beside it, in sight. (The rule that puts the page's own parts away hid it too.)
  *
  *   node tools/windows_page_check.js        (without Chrome it says so and passes; $CHROME names another one)
@@ -122,6 +123,20 @@ CHECKS["what a figure is made from, and what did not come: two sentences"] = asy
   const P = await open(`app.html?t=${AT}&solo=idx`, { w: 1440, h: 900, answer: (url) => (!/cdaweb.*\/hapi\/data/.test(url) ? null : /OMNI2_H0/.test(url) ? { status: 503, body: "" } : { body: rows(url) }) });
   const s = await P.until(`const s = (() => { ${SHOWN} })(); return /OMNI2_H0/.test(s.says) && s;`, 30e3);
   ok(s && /shifted to the bow-shock nose\. OMNI2_H0_MRG1HR data from /.test(s.says), `the indices' window: ${s && s.says}`); eq(P.errors, [], "no error in the page"); await P.close();
+};
+CHECKS["a flux of 0 all through the window: not drawn on a log axis, and in the saved file"] = async (open) => {
+  // STEREO-A's field and two HET channels: always 0; 0 and a missing one; and one with a value above 0
+  const LINES = `[0, 1].map(c => ({ ds: "het", name: "f", c, color: "#000", label: "p" + c }))`, source = (values) => `(() => { let V; Object.defineProperty(window, "HSO_SOURCE", { configurable: true, get: () => V, set(v) { V = v; v.mission = async () => {
+    const t = () => Float64Array.from({ length: 3 }, (_, i) => (${Date.parse(AT)} - V.t0) / 1000 + 60 * i), b = new Float32Array(12).fill(5);
+    return { sv: { fgm: { t: t(), b, cols: { t: 1, b: 4 } }, het: { t: t(), f: Float32Array.from(${values}), cols: { t: 1, f: 2 } } }, bu: null, kind: "sta", label: "STEREO-A", relabel: { stHet: { lines: ${LINES} } } }; }; } }); })();`;
+  const FRAMES = "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));", hetOf = (z) => (/time_utc,p0[^\n]*\n([\s\S]*?\n)(?!\d{4}-)/.exec(z.replace(/PK[\s\S]{0,30}?(?=\n|$)/g, "\n")) || ["", ""])[1].split("\n").filter(l => /^\d{4}-/.test(l)).map(l => l.split(",").slice(1, 3).map(x => /^[\d.nan]+/.exec(x)[0]).join());
+  for (const [values, drawn, cells] of [["[0, 0, 0, 0, 0, 0]", false, ["0,0", "0,0", "0,0"]], ["[0, NaN, 0, 0, 0, 0]", false, ["0,nan", "0,0", "0,0"]], ["[0, 0, 0, 3, 0, 0]", true, ["0,0", "0,3", "0,0"]], ["[NaN, NaN, NaN, NaN, NaN, NaN]", null, []]]) {
+    const P = await open(`app.html?t=${AT}&solo=sta`, { answer: none, hook: source(values), w: 1440, h: 900 }); await P.until(`const b = document.querySelector(".fw .panel-loading"); return b && b.hidden`); await P.js(FRAMES);
+    await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "";
+    const line = (/\d\d HET flux\.csv — [^\n]*/.exec(z) || [""])[0];
+    eq([/HET flux\.csv — /.test(z), /Not drawn: none of its own values is above 0, and the axis is logarithmic\./.test(line), hetOf(z)], [drawn !== null, drawn === false, cells], `HET ${values}: ${line}`);
+    ok(/ B[^\n]*\.csv — [^\n]*3 rows/.test(z), `the field beside it is saved as before: ${(/README[\s\S]{0,900}/.exec(z) || [z.slice(0, 300)])[0]}`); eq(P.errors, [], "no error in the page"); await P.close();
+  }
 };
 CHECKS["Geotail's rows and where they are from"] = async (open) => {
   // made-up records in the files' units: two hours in the magnetosphere, where the definitive file has no velocity, and two in the wind, slow in the second hour

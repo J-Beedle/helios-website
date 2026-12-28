@@ -1506,7 +1506,10 @@
       D = LIVE && mission === "mms" && app.home ? tierView(D0, app.fullBurst || b - a <= FULL_BELOW ? "native" : tierOf(app.home[1] - app.home[0])) : D0;
       if (D.sv.efiN && mission === "mms") D.sv.efi = D0.sv.efi = b - a <= 240 ? D.sv.efiN : b - a <= 7200 ? D.sv.efi15 : D.sv.efi45;
       let rows = keys.map(k => Object.assign({ key: k }, kindOf(mission, k), D.relabel && D.relabel[k])).filter(r => r.title && r.avail !== false);
-      // live, other missions: as Helios, which fetches only the window, a subplot with nothing in the window is left out
+      // live, other missions: as Helios, which fetches only the window, a subplot with nothing in the window is left out. One on a log axis with
+      // records there of which none is above 0 is not drawn either: its zeros are measurements, and a saved file has them (L.unseen, table())
+      const edits = cfg.edits || {};
+      let unseen = [];
       if (LIVE && mission !== "mms") {
         const inWin = (ds, acc, log) => runs(D, ds, a, b, true).some(([S, i0, i1]) => {
           const f = acc ? acc(S) : null;
@@ -1515,12 +1518,15 @@
           for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) if (S.t[i] >= a && S.t[i] <= b && (!f || (log ? f(i) > 0 : isFinite(f(i))))) return true;   // (0 has no place on a log axis)
           return false;
         });
-        const kept = rows.filter(r => (r.spec ? inWin(r.spec, null) : r.lines.some(line => inWin(line.ds, accessor(line, null), r.log))));
+        const isLog = (r) => r.log && ((cfg.edits || {})[r.key] || {}).logY !== false;   // (the editor can make the axis linear)
+        const kept = rows.filter(r => (r.spec ? inWin(r.spec, null) : r.lines.some(line => inWin(line.ds, accessor(line, null), isLog(r)))));
+        const zeros = rows.filter(r => isLog(r) && !kept.includes(r) && r.lines.some(line => inWin(line.ds, accessor(line, null), false)));
         if (kept.length) rows = kept;
+        if (kept.length) unseen = zeros;
       }
+      rows = rows.concat(unseen.map(r => Object.assign({}, r, { unseen: true })));   // (they take the editor's changes with the others)
       // the subplot editor's changes (right-click a subplot): its own lines hidden, other quantities overplotted (another
       // unit against a right-hand axis), log y, axis and color limits
-      const edits = cfg.edits || {};
       rows = rows.map((r) => {
         const E = edits[r.key];
         if (!E) return r;
@@ -1543,11 +1549,14 @@
         if (!lines.length || lines.length === r.lines.length) return r;
         return Object.assign({}, r, { lines }, r.titleAlone ? { title: r.titleAlone } : {});
       });
+      unseen = rows.filter(r => r.unseen && r.lines.length);
+      rows = rows.filter(r => !r.unseen);
       const R = cfg.lmn ? cfg.lmn.R : null;
       const cvr = LIVE && mission === "mms" && D0.craft && D0.craft[D0.n] ? D0.craft[D0.n].coverage || null : null, tier = D.tier || "native";
       barOn = !!(cfg.coverage && mission === "mms" && (D0.bu || (cvr && ((cvr.burst && cvr.burst.length) || (cvr.fast && cvr.fast.length)))));
       L = layout(ctx, w, h, rows);
       L.yOf = []; L.acc = []; L.yOf2 = []; L.D = D; L.R = R; L.a = a; L.b = b;   // the tier, frame and span drawn, for table()
+      L.unseen = unseen.map(row => ({ row, accs: row.lines.map(line => accessor(line, R, row.key)), rrs: row.lines.map(line => runs(D, line.ds, a, b, true)) }));
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
       const Pl = L.plot, xOf = (t) => Pl.x + (t - a) / (b - a) * Pl.w;
       info = { burst: null, e: null };
@@ -1952,12 +1961,13 @@
      *  in the span, after the window's corrections and LMN frame and at the tier drawn; each spectrogram's records with
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }, a spectrogram
      *  drawn only from a record whose own time lies outside the span as { title, held: true }; `held` beside its records
-     *  says that such a one is drawn too. */
+     *  says that such a one is drawn too. Last the rows that are not drawn, as no value of theirs is above 0 on a log axis:
+     *  { …, unseen: true }. */
     function table() {
       if (!L) return null;
       // of the records in the span: the sets that were moved from the archive's tag to their middle (id → seconds), and what is to be said of a source
       const a = L.a, b = L.b, R = L.R, out = [], moved = new Map(), says = new Set();
-      for (const Rw of L.rows) {
+      for (const Rw of L.rows.concat(L.unseen || [])) {
         const r = Rw.row, label = R && r.comp != null ? r.label.replace(/\{[xyz]\}/, `{${LMN[r.comp]}}`) : r.label;
         const title = plainText(label), unit = plainText(String(r.unit || "").replace(/^\((.*)\)$/, "$1"));
         if (r.spec) {
@@ -2008,7 +2018,7 @@
           }
           return { from: from.length ? from : null, src: [...src], name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
         });
-        out.push({ title, unit, lines, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
+        out.push({ title, unit, lines, unseen: !!r.unseen, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says] };
     }
@@ -3816,7 +3826,7 @@
           for (let i = 0; i < t.length; i++) { let line = isoMs(t[i]); for (const l of g) line += "," + g7(l.v[i]) + (l.from ? "," + l.from[i] : ""); out.push(line); }
           files.push({ name: fname, text: out.join("\n") + "\n" });
           const src = [...new Set(g.flatMap(l => l.src))];
-          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}\n`;
+          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${row.unseen ? " Not drawn: none of its own values is above 0, and the axis is logarithmic." : ""}\n`;
         });
       });
       for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x)) left.push(x); }
