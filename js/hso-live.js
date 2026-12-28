@@ -3519,14 +3519,11 @@
     const k = Math.max(1, Math.ceil(idx.length / m));
     return idx.filter((_, j) => j % k === 0).map(i => r3(o.p[i]));
   }
-  /** The timeline the view interpolates: samples every 10 minutes across KEEP, one past each end. */
+  /** The timeline the view interpolates: every row SSCWeb sent across KEEP, one past each end. (One in ten minutes until 2026-12-27: the straight line
+   *  between two of those ran up to some 400 km below the orbit near a low perigee, and through the Earth there.) */
   function timeline(o) {
     const t = [], p = [];
-    let last = -Infinity;
-    for (let i = 0; i < o.t.length; i++) {
-      if (o.t[i] < KEEP[0] - 900 || o.t[i] > KEEP[1] + 900 || o.t[i] - last < 595) continue;
-      t.push(+o.t[i].toFixed(1)); p.push(r3(o.p[i])); last = o.t[i];
-    }
+    for (let i = 0; i < o.t.length; i++) if (o.t[i] >= KEEP[0] - 900 && o.t[i] <= KEEP[1] + 900) { t.push(o.t[i]); p.push(o.p[i]); }
     return { t, p };
   }
   function lunarRing(q, a, b) {                               // Helios's lunarRing: the circle through the Moon in the arc's plane

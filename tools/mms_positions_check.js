@@ -7,6 +7,7 @@
  *     While SSCWeb is asked, what MEC has of the moment is drawn;
  *   - no formation where one of the four has no position, and no MMS where MMS has none;
  *   - the data list: refused or short is "error", nothing for the moment is "none";
+ *   - the other craft stand where SSCWeb's rows have them, at every row;
  *   - MEC refused and SSCWeb without any: that is no word on whether there was an MMS. The view says that its positions are missing.
  * The page's own scripts run here on made-up answers from the archives: nothing leaves this machine. The canvas refuses a gradient at a coordinate that
  * is not a number, as a browser's does.
@@ -56,6 +57,12 @@ function sscAnswer(ids, a, b, sats) {
   }
   return JSON.stringify(["r", { Result: ["r", { StatusCode: "SUCCESS", Data: ["l", data] }] }, " ".repeat(400)]);
 }
+/** An orbit about the Earth in a plane, km, by its lowest and highest distance from the center [km] and a time at the lowest. */
+const kepler = (low, high, t0) => (ms) => {
+  const a = (low + high) / 2, e = (high - low) / (high + low), M = Math.sqrt(398600.4418 / a ** 3) * (ms - t0) / 1000;
+  let E = M; for (let k = 0; k < 60; k++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+  return [a * (Math.cos(E) - e), a * Math.sqrt(1 - e * e) * Math.sin(E), 0];
+};
 const MMS = (id, ms) => (/^mms/.test(id) ? place(+id[3], ms, FAR) : null);
 
 // ───────────────────────── the page ─────────────────────────
@@ -242,6 +249,18 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     eq([drawn(late.words()), late.S.mms.none, earth(late.S), late.ssc], [NONE, true, [121, "right"], "none"], "positions that do not hold the moment are none");
     const th = await open({ ssc: (id, t) => (id === "themisa" ? (t < AT - HOUR ? [60000, 0, 0] : null) : id === "themisd" ? [60000, 10000, 0] : null) });
     eq(th.S.themis.map(x => x.id), ["D"], "THEMIS-A's end an hour before: only THEMIS-D stands on the view");
+  });
+  await part("the other craft stand where SSCWeb has them", async () => {
+    const at = Date.UTC(2019, 4, 11, 12), start = at - 2 * HOUR, orb = kepler(RE + 230, 5.8 * RE, at - 80 * MIN), low = kepler(RE + 590, RE + 590, at);   // (a perigee at 230 km, 80 minutes before the moment)
+    const p = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => (id === "rbspa" ? orb(t) : id === "rbspb" ? low(t) : null) });
+    p.words();
+    for (const [name, f] of [["RBSP-A", orb], ["RBSP-B", low]]) {
+      const x = p.S.fleet.find(k => k.id === name).timeline, r = (s) => p.view.regionsAt(s).find(k => k.name === name).r * RE, far = (v, q) => Math.hypot(...[0, 1, 2].map(k => v[k] * RE - q[k]));
+      const rows = []; for (let s = 14370; s >= 0; s -= 60) rows.push(s);   // (played backwards)
+      ok(rows.every(s => { const i = x.t.indexOf(s); return i >= 0 && far(x.p[i], f(start + s * 1000)) < 0.001; }), `${name}: every row of the time bar is held, within a meter`);
+      ok(rows.every(s => Math.abs(r(s) - Math.hypot(...f(start + s * 1000))) < 0.001), `${name}: at each it is drawn there`);
+      ok(rows.every(s => Math.abs(r(s - 30) - Math.hypot(...f(start + (s - 30) * 1000))) < 6), `${name}: and within 6 km halfway between two`);
+    }
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);
