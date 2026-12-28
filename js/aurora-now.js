@@ -11,6 +11,9 @@
  * northeast counts too. NOAA says the same more roughly: from as much as 1,000 km, when it is bright (spaceweather.gov, Tips
  * on viewing the aurora). Aurora at 110 km stands 3° above the horizon at 890 km. Cloud is not in it.
  *
+ * What is said of a place, the towns in sight and the line all go by NOAA's own numbers, cell by cell (forecast). Only the light
+ * that is drawn goes by a smoothed copy of them (field).
+ *
  * Where there is no forecast (another time of the strip, or no answer) the oval of Starkov (1994) that is typical for a Kp stands
  * in, its shape given by js/hsoview.js (starkov). From G1 on the same 8° are then measured from its edge toward the equator (a
  * lower Kp's oval is faint, and is not said to be in sight). That is a rough guide by Kp alone, not the rule of Case et al., and
@@ -71,7 +74,8 @@
 
   /**
    * A field on the 1° grid (`at(lonIndex, latIndex)` → percent) as a finer one ready to draw: [lon 0…360) × [|lat| 30…90],
-   * `K` samples a degree, smoothed over a degree or two so OVATION's bins do not show. One per hemisphere.
+   * `K` samples a degree, smoothed over a degree or two so OVATION's bins do not show. One per hemisphere. It is for drawing
+   * alone: it lowers a narrow arc, so no answer about a place comes from it.
    */
   const K = 3, LAT0 = 30, NLON = 360 * K, NLAT = (90 - LAT0) * K + 1;
   function field(at) {
@@ -109,21 +113,26 @@
     return (f[a + j] * (1 - v) + f[a + j + 1] * v) * (1 - u) + (f[b + j] * (1 - v) + f[b + j + 1] * v) * u;
   }
 
-  /** The aurora's equatorward edge for each degree of longitude east of Greenwich: the lowest |latitude| where the field
-   *  reaches `at` percent, NaN where it does not. */
-  function edge(F, sg, at = AURORA_AT) {
-    const S = F[sg], out = new Float64Array(360).fill(NaN);
-    for (let i = 0; i < 360; i++) for (let j = 0; j < NLAT; j++) if (S.fine[i * K * NLAT + j] >= at) { out[i] = LAT0 + j / K; break; }
+  /** The cells of NOAA's grid, on one side of the globe, that count as under the aurora: [{ la, lo, q (unit vector) }]. */
+  function under(g, sg) {
+    const out = [];
+    for (let i = 0; i < 360; i++) for (let a = LAT0; a <= 90; a++) if (chance(g, sg * a, i) >= AURORA_AT) out.push({ la: sg * a, lo: i, q: unit(sg * a, i) });
     return out;
   }
-  /** From how far that edge can be seen: for each degree of longitude the lowest |latitude| within `km` of any point of the
-   *  edge, NaN where none is. (A circle of angular radius g about (φ, λ) reaches down to φ′ at Δλ, where
-   *  sin φ sin φ′ + cos φ cos φ′ cos Δλ = cos g.) */
-  function sightLine(E, km = SIGHT_KM) {
+  /** The aurora's equatorward edge for each degree of longitude east of Greenwich: the lowest |latitude| of those cells, NaN
+   *  where there is none. */
+  function edge(C) {
+    const out = new Float64Array(360).fill(NaN);
+    for (const c of C) if (!(Math.abs(c.la) >= out[c.lo])) out[c.lo] = Math.abs(c.la);
+    return out;
+  }
+  /** From how far places can be seen: for each degree of longitude the lowest |latitude| within `km` of any of them, NaN where
+   *  none is. P: [|latitude|, degree of longitude] each. (A circle of angular radius g about (φ, λ) reaches down to φ′ at Δλ,
+   *  where sin φ sin φ′ + cos φ cos φ′ cos Δλ = cos g.) */
+  function lowest(P, km = SIGHT_KM) {
     const g = km / RE, cg = Math.cos(g), out = new Float64Array(360).fill(NaN);
-    for (let i = 0; i < 360; i++) {
-      if (!isFinite(E[i])) continue;
-      const ph = E[i] * DEG, sp = Math.sin(ph), cp = Math.cos(ph), reach = Math.sin(g) / cp, m = reach >= 1 ? 180 : Math.floor(Math.asin(reach) / DEG);
+    for (const [la, i] of P) {
+      const ph = la * DEG, sp = Math.sin(ph), cp = Math.cos(ph), reach = Math.sin(g) / cp, m = reach >= 1 ? 180 : Math.floor(Math.asin(reach) / DEG);
       for (let d = -m; d <= m; d++) {
         const c = cp * Math.cos(d * DEG), R = Math.hypot(sp, c), x = cg / R;
         if (x > 1) continue;
@@ -131,8 +140,17 @@
         if (!(lat >= out[k])) out[k] = lat;
       }
     }
-    // the envelope of circles, eased over ±4° so single cells do not make steps
-    const s = new Float64Array(360).fill(NaN);
+    return out;
+  }
+  /** That line for the cells of a forecast (under). It is not eased: a place just inside it is one whose card has the aurora in
+   *  sight. (A cell with others beside it and toward the equator adds nothing to the line, and is passed over.) */
+  function forecastLine(C) {
+    const at = new Set(C.map(c => c.lo * 91 + Math.abs(c.la))), has = (i, a) => at.has(((i + 360) % 360) * 91 + a);
+    return lowest(C.map(c => [Math.abs(c.la), c.lo]).filter(([a, i]) => !(has(i, a - 1) && has(i - 1, a) && has(i + 1, a))));
+  }
+  /** And for the edge of the oval typical for a Kp (ovalEdge), eased over ±4° so that single degrees do not make steps. */
+  function sightLine(E, km = SIGHT_KM) {
+    const out = lowest([...E].map((la, i) => [la, i]).filter(([la]) => isFinite(la)), km), s = new Float64Array(360).fill(NaN);
     for (let i = 0; i < 360; i++) {
       if (!isFinite(out[i])) continue;
       let a = 0, n = 0;
@@ -142,10 +160,12 @@
     return s;
   }
 
-  /** NOAA's grid (ovation) made ready to draw and to ask: { at, obs, F (field), edge, sight (each for 1 and −1) }. */
+  /** NOAA's grid (ovation) made ready to draw and to ask: { g, at, obs, F (field, for the light alone), and from its own cells
+   *  under, edge, sight (each for 1 and −1) and near: the names of the towns under the aurora or in sight of it }. */
   function forecast(g) {
-    const F = field((i, j) => g.p[i * 181 + j]), out = { g, at: g.at, obs: g.obs, F, edge: {}, sight: {} };
-    for (const sg of [1, -1]) { out.edge[sg] = edge(F, sg); out.sight[sg] = sightLine(out.edge[sg]); }
+    const out = { g, at: g.at, obs: g.obs, F: field((i, j) => g.p[i * 181 + j]), under: {}, edge: {}, sight: {} };
+    for (const sg of [1, -1]) { const C = out.under[sg] = under(g, sg); out.edge[sg] = edge(C); out.sight[sg] = forecastLine(C); }
+    out.near = new Set(TOWNS.filter(t => aurora(out, t[1], t[2]).state !== "far").map(t => t[0]));
     return out;
   }
   /** From where a forecast's aurora can be seen, for each side of the globe: { low: the |latitude| nearest the equator, null where
@@ -163,9 +183,9 @@
   /** The towns of one side (sg 1 or −1) in the dark and within sight, the highest chance first: their names. By the same rule as a
    *  place's card (place), so a town too far on the aurora's poleward side is not named either. */
   function townsInSight(X, sg, now) {
-    const dark = darkAt([now, X.at]), C = under(X.F, sg);
-    return TOWNS.filter(t => (t[1] < 0) === (sg < 0) && dark(t[1], t[2]) && seen(sample(X.F, t[1], t[2]), nearest(C, t[1], t[2])) !== "far")
-      .map(t => ({ t, p: sample(X.F, t[1], t[2]) })).sort((a, b) => b.p - a.p || a.t[3] - b.t[3]).map(x => x.t[0]);
+    const dark = darkAt([now, X.at]);
+    return TOWNS.filter(t => (t[1] < 0) === (sg < 0) && X.near.has(t[0]) && dark(t[1], t[2]))
+      .map(t => ({ t, p: chance(X.g, t[1], t[2]) })).sort((a, b) => b.p - a.p || a.t[3] - b.t[3]).map(x => x.t[0]);
   }
 
   // ───────────────────────── distances on the ground ─────────────────────────
@@ -291,13 +311,7 @@
     return out;
   }
 
-  /** The places of the 1° grid, on one side of the globe, that count as under the aurora: [{ la, lo, q (unit vector) }]. */
-  function under(F, sg) {
-    const out = [];
-    for (let i = 0; i < 360; i++) for (let j = 0; j <= 60; j++) if (F[sg].fine[i * K * NLAT + j * K] >= AURORA_AT) out.push({ la: sg * (LAT0 + j), lo: i, q: unit(sg * (LAT0 + j), i) });
-    return out;
-  }
-  /** The nearest of those to a place: { la, lo, km }, or null where there is none. */
+  /** The nearest of a forecast's cells under the aurora (under) to a place: { la, lo, km }, or null where there is none. */
   function nearest(C, lat, lon) {
     const u = unit(lat, lon);
     let best = null, top = -2;
@@ -307,24 +321,26 @@
   /** Under the aurora ("over"), in sight of it ("sight") or not ("far"), by the chance at a place and the nearest place under it.
    *  (A millimeter is given: the arithmetic of a distance of exactly 8° comes out a hair above it or below.) */
   const seen = (chance, near) => (chance >= AURORA_AT ? "over" : near && near.km <= SIGHT_KM + 1e-6 ? "sight" : "far");
+  /** That for a place by a forecast: { chance: NOAA's own of the nearest cell, near, state }. Its own side's oval counts: the other
+   *  one is a third of the globe away. */
+  function aurora(X, lat, lon) { const p = chance(X.g, lat, lon), near = nearest(X.under[lat < 0 ? -1 : 1], lat, lon); return { chance: p, near, state: seen(p, near) }; }
 
   /**
    * What the forecast means for one place: under the aurora ("over"), in sight of it ("sight") or not ("far"), with the
    * nearest point of the aurora { km, bearing, toward, high }, the light there ("dark", "dusk", "bright" twilight, "day") and the Moon.
-   * `F` null: no forecast, only the light.
+   * X: the forecast (forecast), or null: only the light.
    */
-  function place(F, lat, lon, ms) {
+  function place(X, lat, lon, ms) {
     const out = { lat, lon, aurora: null, near: null, sun: sunHeight(lat, lon, ms), moon: moonAt(lat, lon, ms) };
     out.light = out.sun < DARK ? "dark" : out.sun < DUSK ? "dusk" : out.sun < SET ? "bright" : "day";
     out.next = nextPass(lat, lon, ms, DARK);
-    if (!F) return out;
-    out.chance = sample(F, lat, lon);
-    const best = nearest(under(F, lat < 0 ? -1 : 1), lat, lon);   // its own side's oval: the other one is a third of the globe away
+    if (!X) return out;
+    const { chance, near: best, state } = aurora(X, lat, lon);
     if (best) {
       const b = bearing(lat, lon, best.la, best.lo);
       out.near = { km: best.km, bearing: b, toward: compass(b), high: elevation(best.km) };
     }
-    out.aurora = seen(out.chance, best);
+    out.chance = chance; out.aurora = state;
     return out;
   }
 
@@ -384,7 +400,7 @@
     return best;
   }
 
-  const api = { AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
+  const api = { AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
                 sunOver, moonOver, sunHeight, moonAt, nextPass, place, parsePlace, degText, TOWNS, townNear, wrap };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.AURORA_NOW = api;

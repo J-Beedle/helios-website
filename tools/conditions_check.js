@@ -207,7 +207,7 @@ is(plain(W.auroraPart(calm(), view(strong), Array.from({ length: 11 }, (_, i) =>
 is(W.auroraPart(calm(), view(strong), [], null).time, "", "at the present no word of another time");
 is(plain(W.auroraPart(calm(), view(strong), [], null, { ms: at("2026-12-25T06:00Z"), kp: { kp: 5 }, forecast: false }).time), "The present, 04:40 UTC. The globe shows Dec 25, 06:00 UTC: the typical oval for Kp 5.", "another time on the globe: the part says which is which");
 is(W.auroraPart(calm(), view(faint), [], null).sight, "OVATION gives at most 12 % where it is dark on this side, too little for the line.", "no line");
-is(W.auroraPart(calm(), view({ low: null, top: spot(18, 64, -68), any: spot(18, 64, -68) }), [], null).sight, "OVATION gives 18 % where it is dark on this side, but in too small an area for the line.", "no line although one cell has 18 %");
+is(W.auroraPart(calm(), view({ low: null, top: spot(18, 64, -68), any: spot(18, 64, -68) }), [], null).sight, "OVATION gives 18 % where it is dark on this side, but it is not dark where the line would run.", "no line although it is dark under the aurora");
 ok(/^NOAA's OVATION forecast does not answer\. The oval drawn is the typical one for the Kp/.test(W.auroraPart(calm({ asked: () => false }), view(null), [], null).sight), "no forecast: the oval drawn is named");
 ok(/not a forecast/.test(W.auroraPart(calm(), view(null), [], null).green), "no forecast: the green is not called one");
 { const p = W.cmePart(calm({ cmes: [cme("2026-12-25T10:00Z", { runs: 3 }), cme("2026-12-26T04:00Z", { glancing: true })] }));
@@ -317,34 +317,34 @@ async function page(set, t) {
   return { m, view: { south: false, forecast: f, had: false }, W: w.NowWords, kpAt: N.kpAt, hp: N.data.hp };
 }
 const TEXTS = {
-  quiet: ["Quiet. The aurora is faint.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "348 km/s, B_z −1 nT | now at Earth, measured at L1 at 03:32 UTC", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+",
+  quiet: ["Quiet. The aurora may be seen as far south as 53° N.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "348 km/s, B_z −1 nT | now at Earth, measured at L1 at 03:32 UTC", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+",
     "Kp at most 1+, B3.2 flare | Kp 1+ so far since 03 UTC", "both quiet | X-rays B9.7, protons 0.3 pfu, 04:35 UTC", "inside the magnetosphere | model magnetopause at 11.0 R_E, these satellites at 6.6", "B3.2 flare, the largest of these 24 hours"],
   storm: ["Extreme geomagnetic storm (G5). The aurora may be seen as far south as 31° N.", "up to 91 % chance overhead | near Halifax. Forecast for 05:18 UTC", "796 km/s, B_z −25 nT | now at Earth, measured at L1 at 04:10 UTC",
     "[G3] or more until 13:40 UTC | Strong storm or stronger, NOAA's warning. A CME may arrive Dec 23", "Kp reached 9, X3.9 flare | Kp 9 so far since 03 UTC", "[S1] minor radiation storm | X-rays C4.3, protons 55 pfu, 04:35 UTC",
     "some may be outside the magnetosphere | model magnetopause at 5.9 R_E, these satellites at 6.6 (!)",
     "Extreme geomagnetic storm (G5), Kp 9; Minor radiation storm (S1), protons up to 55 pfu; Severe geomagnetic storm (G4), Kp 8; Shock measured at L1; CME at 1,520 km/s, may arrive Dec 23; X3.9 flare, strong radio blackout (R3)"],
-  southturn: ["Quiet. Faster wind with a southward field reaches Earth about 04:53 UTC and may brighten the aurora.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "348 km/s, B_z −1 nT | faster, 496 km/s, about 04:53 UTC, an estimate",
+  southturn: ["Quiet. Faster wind with a southward field reaches Earth about 04:53 UTC and may brighten the aurora.", "up to 18 % chance overhead | near Iqaluit. In sight from 53° N. Forecast for 05:18 UTC", "348 km/s, B_z −1 nT | faster, 496 km/s, about 04:53 UTC, an estimate",
     "no geomagnetic storm | in NOAA's forecast, Kp at most 2+", "Kp at most 2−, B3.2 flare | Kp 2− so far since 03 UTC", "both quiet | X-rays B9.7, protons 0.3 pfu, 04:35 UTC", "inside the magnetosphere | model magnetopause at 11.0 R_E, these satellites at 6.6", "B3.2 flare, the largest of these 24 hours"],
-  flare: ["Moderate radiation storm (S2) and radio blackout (R2).", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "348 km/s, B_z −1 nT | now at Earth, measured at L1 at 03:32 UTC", "[S1] or more until Dec 24 02:40 UTC | Minor radiation storm or stronger, NOAA's warning. No geomagnetic storm in NOAA's forecast, Kp at most 2+. A CME may arrive Dec 24", "Kp at most 2, X2.3 flare | Kp 2 so far since 03 UTC",
+  flare: ["Moderate radiation storm (S2) and radio blackout (R2). The aurora may be seen as far south as 53° N.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "348 km/s, B_z −1 nT | now at Earth, measured at L1 at 03:32 UTC", "[S1] or more until Dec 24 02:40 UTC | Minor radiation storm or stronger, NOAA's warning. No geomagnetic storm in NOAA's forecast, Kp at most 2+. A CME may arrive Dec 24", "Kp at most 2, X2.3 flare | Kp 2 so far since 03 UTC",
     "[R2] blackout [S2] storm | X-rays M5.6, protons 128 pfu, 04:35 UTC", "inside the magnetosphere | model magnetopause at 11.0 R_E, these satellites at 6.6", "Moderate radiation storm (S2); CME at 1,480 km/s, may arrive Dec 24; X2.3 flare, strong radio blackout (R3)"],
-  stale: ["Quiet. The aurora is faint.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "old data | the last minute from L1 is 5 h 31 min old (!)", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+", "Kp at most 2, B3.2 flare | Kp 2 so far since 03 UTC",
+  stale: ["Quiet. The aurora may be seen as far south as 53° N.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "old data | the last minute from L1 is 5 h 31 min old (!)", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+", "Kp at most 2, B3.2 flare | Kp 2 so far since 03 UTC",
     "both quiet | X-rays B9.7, protons 0.3 pfu, 04:35 UTC", "not known now | model magnetopause at 11.5 R_E for the last wind measured (!)", "B3.2 flare, the largest of these 24 hours"],
   refused: ["NOAA does not answer. The globe shows the night side and a typical oval.", "no answer | the typical oval is drawn", "no answer | ", "no answer | ", "no answer | ", "no answer | ", "not known without the wind | ", ""],
   silent: ["NOAA has not answered yet. The globe shows the night side and a typical oval.", "– | ", "– | ", "– | ", "– | ", "– | ", "– | ", ""],
   // what went wrong on 2026-12-24 (found by the check of the truth): each of these sets once gave another sentence
-  kpreset: ["Moderate geomagnetic storm (G2).", "", "", "[G1] forecast Dec 23 | Kp 5, NOAA", "Kp reached 6, B3.2 flare | Kp 6 from 00 to 03 UTC (estimated), 1+ so far since", "", "",
+  kpreset: ["Moderate geomagnetic storm (G2). The aurora may be seen as far south as 53° N.", "", "", "[G1] forecast Dec 23 | Kp 5, NOAA", "Kp reached 6, B3.2 flare | Kp 6 from 00 to 03 UTC (estimated), 1+ so far since", "", "",
     "B3.2 flare, the largest of these 24 hours; Moderate geomagnetic storm (G2), Kp 6−"],
-  kpstopped: ["Quiet. The aurora is faint.", "", "", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+", "Kp at most 1+ until 03:00 UTC, B3.2 flare | Kp 1+ from 00 to 03 UTC", "", "", "B3.2 flare, the largest of these 24 hours"],
-  messages: ["Quiet. The aurora is faint.", "", "", "[G1] possible Dec 24 | Minor storm, NOAA's watch", "Kp at most 1+, B3.2 flare | Kp 1+ so far since 03 UTC", "", "", "Watch: minor storm (G1) possible Dec 24; B3.2 flare, the largest of these 24 hours"],
-  protonwarning: ["Quiet. The aurora is faint.", "", "", "[S1] or more until 13:40 UTC | Minor radiation storm or stronger, NOAA's warning. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "both quiet | X-rays B9.7, protons 0.3 pfu, 04:35 UTC", "", null],
-  norun: ["Quiet. The aurora is faint.", "", "", "A CME may arrive Dec 25, no model run yet | NASA DONKI, by its speed and drag. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", "B3.2 flare, the largest of these 24 hours; CME at 800 km/s, may arrive Dec 25"],
-  nokplist: ["Quiet. The aurora is faint.", "", "", "", "Kp at most 1+ since 00:00 UTC, B3.2 flare | Kp 1+ so far since 03 UTC", "", "", null],
-  kpold: ["NOAA's newest Kp is from Dec 22, 15 to 18 UTC. The aurora is faint.", "", "", "", "", "", "", null],
-  cmelate: ["Quiet. The aurora is faint.", "", "", "A CME may arrive Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", null],
-  cmegraze: ["Quiet. The aurora is faint.", "", "", "A CME may graze Earth Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", "B3.2 flare, the largest of these 24 hours; CME at 460 km/s, may graze Earth Dec 26"],
-  flarenow: ["Quiet. The aurora is faint.", "", "", "", "Kp at most 1+, M5.1 flare | Kp 1+ so far since 03 UTC", "", "", "M5.1 flare so far, moderate radio blackout (R2)"],
-  untimed: ["Quiet. The aurora is faint.", "", "346 km/s, B_z +1 nT | at L1 at 04:39 UTC. When it reaches Earth is not known", "", "", "", "not known without the wind | ", null],
-  untimedlate: ["Quiet. The aurora is faint.", "", "– | ", "", "", "", "– | ", null],
+  kpstopped: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+", "Kp at most 1+ until 03:00 UTC, B3.2 flare | Kp 1+ from 00 to 03 UTC", "", "", "B3.2 flare, the largest of these 24 hours"],
+  messages: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "[G1] possible Dec 24 | Minor storm, NOAA's watch", "Kp at most 1+, B3.2 flare | Kp 1+ so far since 03 UTC", "", "", "Watch: minor storm (G1) possible Dec 24; B3.2 flare, the largest of these 24 hours"],
+  protonwarning: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "[S1] or more until 13:40 UTC | Minor radiation storm or stronger, NOAA's warning. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "both quiet | X-rays B9.7, protons 0.3 pfu, 04:35 UTC", "", null],
+  norun: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "A CME may arrive Dec 25, no model run yet | NASA DONKI, by its speed and drag. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", "B3.2 flare, the largest of these 24 hours; CME at 800 km/s, may arrive Dec 25"],
+  nokplist: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "", "Kp at most 1+ since 00:00 UTC, B3.2 flare | Kp 1+ so far since 03 UTC", "", "", null],
+  kpold: ["NOAA's newest Kp is from Dec 22, 15 to 18 UTC. The aurora may be seen as far south as 53° N.", "", "", "", "", "", "", null],
+  cmelate: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "A CME may arrive Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", null],
+  cmegraze: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "A CME may graze Earth Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", "B3.2 flare, the largest of these 24 hours; CME at 460 km/s, may graze Earth Dec 26"],
+  flarenow: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "", "Kp at most 1+, M5.1 flare | Kp 1+ so far since 03 UTC", "", "", "M5.1 flare so far, moderate radio blackout (R2)"],
+  untimed: ["Quiet. The aurora may be seen as far south as 53° N.", "", "346 km/s, B_z +1 nT | at L1 at 04:39 UTC. When it reaches Earth is not known", "", "", "", "not known without the wind | ", null],
+  untimedlate: ["Quiet. The aurora may be seen as far south as 53° N.", "", "– | ", "", "", "", "– | ", null],
 };
 (async () => {
   for (const [set, want] of Object.entries(TEXTS)) {

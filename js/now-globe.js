@@ -303,7 +303,7 @@
   }
   function placeWords() {
     const f = light.forecast(shownMs);
-    return W.place(A.place(f && f.F, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f ? null : typical(), night: tonight() });
+    return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f ? null : typical(), night: tonight() });
   }
   const CARD_HTML = `<canvas class="ng-sky" role="img" aria-label="The sky of this place, drawn, not a picture"></canvas>
     <p class="ng-ph"><b></b><button type="button" data-ng="unplace" aria-label="Close" title="Close (Esc)">×</button></p>

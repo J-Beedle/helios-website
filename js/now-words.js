@@ -237,7 +237,7 @@
       time: !other ? "" : `The present, ${utc(m.t)}. The globe shows ${day(other.ms)}, ${utc(other.ms)}${other.forecast ? "" : `: the typical oval for ${other.kp ? `Kp ${kpLabel(other.kp.kp)}` : "an assumed Kp 2"}`}.`,
       sight: !g ? `${v.had ? "The last OVATION forecast is too old." : m.asked("aurora") ? "Asking NOAA for OVATION's forecast." : "NOAA's OVATION forecast does not answer."} The oval drawn is the typical one for ${isFinite(m.kp) ? "the Kp" : "an assumed Kp 2"} (Starkov 1994).`
         : r.low === null ? (!r.top.p ? "OVATION gives no aurora where it is dark on this side." : r.top.p < A.AURORA_AT ? `OVATION gives at most ${r.top.p} % where it is dark on this side, too little for the line.`
-          : `OVATION gives ${r.top.p} % where it is dark on this side, but in too small an area for the line.`)
+          : `OVATION gives ${r.top.p} % where it is dark on this side, but it is not dark where the line would run.`)
         : `In sight of it, dark or in twilight: ${first.length ? `${first.join(", ")}${rest ? ` and ${rest} more of the page's towns` : ""}` : "none of the towns drawn"}.`,
       power: power ? `OVATION puts ${whole(power.n)} GW into the northern aurora and ${whole(power.s)} GW into the southern at ${utc(power.tf)}.` : "",
       green: g ? `Green: the chance of aurora overhead, NOAA SWPC's OVATION model, made from the wind measured at ${utc(g.obs)} for ${utc(g.at)}.` : "Green: that oval, brighter for a higher Kp. It is not a forecast.",

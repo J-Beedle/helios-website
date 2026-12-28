@@ -16,6 +16,7 @@
  *     forecast, the oval of Starkov (1994) that is typical for that time's Kp stands in, as light of the same kind. Its brightness
  *     follows Kp: it is a drawing, not a chance, and the key beside the globe says which of the two is shown. From G1 on it has
  *     a dashed line too, 8° from its own edge, with a name of its own: by Kp alone, a rougher guide than the forecast's.
+ *   - The light is NOAA's grid smoothed. The line and the towns in sight go by the grid itself, as the card of a place does.
  *   - By day aurora cannot be seen, so its light is a fifth as bright there.
  */
 (function (root) {
@@ -199,10 +200,10 @@
       for (const q of points) if (q && (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 9)) { taken.push([q[0] - 4, q[1] - 4, 8, 8]); last = q; }
     }
     /** Towns, so a reader knows where the line runs: white in the dark within sight of the aurora, gray elsewhere (a lighter gray
-     *  over ground in daylight, which can be ice). */
+     *  over ground in daylight, which can be ice). In sight by the forecast as the Aurora part lists them, by the typical oval inside its line. */
     function towns(ctx, V, taken, sight, dark) {
       const phone = host.phone(), most = phone ? 9 : 22, rank = V.zoom > 2.4 ? 3 : V.zoom > 1.5 || !phone ? 2 : 1, size = V.W > 1650 ? 12.6 : 10.5;
-      const inSight = ([, lat, lon]) => !!sight && Math.abs(lat) >= sight[((Math.round(lon) % 360) + 360) % 360] && dark(lat, lon);
+      const inSight = ([name, lat, lon]) => !!sight && (drawn.near ? drawn.near.has(name) : Math.abs(lat) >= sight[((Math.round(lon) % 360) + 360) % 360]) && dark(lat, lon);
       const p = host.place(), here = (t) => !!p && A.km(p.lat, p.lon, t[1], t[2]) < 60;   // (the place asked about has a mark and a name of its own)
       const list = A.TOWNS.filter(t => (t[1] < 0) === (V.lat < 0) && t[3] <= rank && !here(t)).map(t => ({ t, q: V.at(t[1], t[2]) }))
         .filter(({ q }) => q[2] > 0.2 && q[0] > 4 && q[0] < V.W - 4 && q[1] > 4 && q[1] < V.H - 4)

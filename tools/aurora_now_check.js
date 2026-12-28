@@ -30,19 +30,19 @@ for (const [name, x] of [["storm", g], ["quiet", q]]) {
   const F = A.field((i, j) => x.p[i * 181 + j]);
   let worst = 0; for (let lon = -180; lon < 180; lon += 7) for (let lat = 45; lat < 85; lat += 5) worst = Math.max(worst, Math.abs(A.sample(F, lat, lon) - A.chance(x, lat, lon)));
   ok(`${name}: the drawn field keeps to the grid`, worst < 9, `at most ${worst.toFixed(1)} % apart`);
-  const E = A.edge(F, 1), L = A.sightLine(E), some = [...L].some(isFinite);
+  const X = A.forecast(x), E = X.edge[1], L = X.sight[1], some = [...L].some(isFinite);
   ok(`${name}: ${name === "storm" ? "a line is drawn" : "no line is drawn below 18 %"}`, some === (name === "storm"));
   if (!some) continue;
   // each point of the line lies 8° (890 km) from the nearest point of the 18 % edge
   let lo = Infinity, hi = 0;
   for (let i = 0; i < 360; i += 5) { let d = Infinity; for (let j = 0; j < 360; j++) if (isFinite(E[j])) d = Math.min(d, A.km(L[i], i, E[j], j)); lo = Math.min(lo, d); hi = Math.max(hi, d); }
   ok("storm: the line lies 8° from the aurora's edge", lo > 850 && hi < 930, `${lo.toFixed(0)}–${hi.toFixed(0)} km`);
-  const at = (la, lo_) => A.place(F, la, lo_, now);
+  const at = (la, lo_) => A.place(X, la, lo_, now);
   ok("a place under it", at(50, -65).aurora === "over", `${Math.round(at(50, -65).chance)} %`);
   const s = at(L[290] + 1, 290 - 360); ok("a place just inside the line", s.aurora === "sight" && s.near.km <= A.SIGHT_KM, `${Math.round(s.near.km)} km ${s.near.toward}`);
   ok("a place just outside it", at(L[290] - 1, 290 - 360).aurora === "far");
-  { const N = A.field((i, j) => (j > 90 ? x.p[i * 181 + j] : 0)), h = A.place(N, -42.9, 147.3, now), y = A.place(N, 62, -114, now);     // Hobart was told of the northern oval, 16,400 km off (2026-12-24)
-    ok("a southern place is not told of the northern oval", h.near === null && h.aurora === "far" && y.near !== null && A.place(F, -42.9, 147.3, now).near.km < 9000); }
+  { const N = A.forecast({ ...x, p: x.p.map((v, k) => (k % 181 > 90 ? v : 0)) }), h = A.place(N, -42.9, 147.3, now), y = A.place(N, 62, -114, now);     // Hobart was told of the northern oval, 16,400 km off (2026-12-24)
+    ok("a southern place is not told of the northern oval", h.near === null && h.aurora === "far" && y.near !== null && A.place(X, -42.9, 147.3, now).near.km < 9000); }
   ok("dark, twilight, day", at(50, -65).light === "dark" && at(50, 100).light === "day", `${at(50, -65).light}, ${at(50, 100).light}`);
 }
 { const L = [...Array(101).keys()].map(A.light);
@@ -60,7 +60,7 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
   const north = A.townsInSight(X, 1, now), south = A.townsInSight(X, -1, now), all = (names, sg) => names.every(k => { const t = A.TOWNS.find(x => x[0] === k); return t && (t[1] < 0) === (sg < 0) && dark(t[1], t[2]); });
   ok("the towns named are in the dark, on that side", north.length > 0 && all(north, 1) && all(south, -1), `${north.length} in the north, ${north.slice(0, 5).join(", ")} …`); }
 { // a town far on the poleward side of the aurora was named as in sight of it, while its own card said it is not (issue 1)
-  const t = Date.UTC(2026, 11, 27, 9), band = [], card = (X, k) => { const w = A.TOWNS.find(x => x[0] === k); return A.place(X.F, w[1], w[2], t).aurora; };
+  const t = Date.UTC(2026, 11, 27, 9), band = [], card = (X, k) => { const w = A.TOWNS.find(x => x[0] === k); return A.place(X, w[1], w[2], t).aurora; };
   for (let i = 0; i < 360; i++) for (let a = -90; a <= 90; a++) band.push([i, a, a >= 46 && a <= 50 ? 80 : 0]);
   const X = A.forecast(A.ovation({ ...sets.ovation(t, 47, 72, 17), coordinates: band })), names = A.townsInSight(X, 1, t);
   ok("a town 1,270 km poleward of the aurora is not named, one under it and one toward the equator are", !names.includes("Yellowknife") && names.includes("Winnipeg") && names.includes("Denver"), ["Yellowknife", "Winnipeg", "Denver"].map(k => `${k} ${card(X, k)}`).join(", "));
@@ -69,9 +69,31 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
     ok(`${name}: the towns named are those whose card has the aurora above or in sight`, [1, -1].every(sg => { const L = A.townsInSight(Y, sg, t); return A.TOWNS.every(w => (w[1] < 0) !== (sg < 0) || !dark(w[1], w[2]) || L.includes(w[0]) === (card(Y, w[0]) !== "far")); }));
   } }
 { // exactly 8° counts as in sight, whichever way the last digit falls (issue 4)
-  const at = (la, off) => { const F = { 1: { fine: new Float32Array(A.NLON * A.NLAT) }, "-1": { fine: new Float32Array(A.NLON * A.NLAT) } }; F[1].fine[100 * A.K * A.NLAT + (la - A.LAT0) * A.K] = 100; return A.place(F, la + off, 100, now).aurora; };
+  const at = (la, off) => { const g = { p: new Uint8Array(360 * 181) }; g.p[100 * 181 + 90 + la] = 100; return A.place({ g, under: { 1: A.under(g, 1), "-1": [] } }, la + off, 100, now).aurora; };
   const all = Array.from({ length: 43 }, (_, i) => 39 + i), each = (off, want) => all.every(la => at(la, off) === want && at(la, -off) === want);
   ok("8° from the aurora is in sight, a hair less too, a hair more is not", each(8, "sight") && each(7.9999, "sight") && each(8.0001, "far")); }
+
+{ // the card, the towns and the line go by NOAA's own numbers; the smoothing is the drawn light's alone (issue 2)
+  const t = Date.UTC(2026, 11, 27, 9), of = (p) => { const c = []; for (let i = 0; i < 360; i++) for (let a = -90; a <= 90; a++) c.push([i, a, p(i, a)]); return A.forecast(A.ovation({ ...sets.ovation(t, 47, 72, 17), coordinates: c })); };
+  const X = of((i, a) => (i === 100 && a === 60 ? 100 : 0)), p = A.place(X, 60, 100, t), L = X.sight[1];
+  ok("one cell of 100 % is 100 % on the card of a place there, and overhead", p.chance === 100 && p.aurora === "over", `${p.chance} %, ${p.aurora}; as light ${A.sample(X.F, 60, 100).toFixed(1)} %`);
+  ok("and has a line 8° from it", X.edge[1][100] === 60 && Math.abs(L[100] - 52) < 0.01 && L.filter(isFinite).length > 30 && L.every((la, i) => !isFinite(la) || Math.abs(A.km(la, i, 60, 100) - A.SIGHT_KM) < 1), `${L.filter(isFinite).length}° of longitude`);
+  const Y = of((i, a) => (Math.round(a) === 58 + Math.round(3 * Math.sin(i / 20)) ? 19 : 0));
+  ok("an arc one cell wide at 19 % is under the aurora all along, though its light is lower", Y.edge[1].every(isFinite) && Y.sight[1].every(isFinite) && Y.edge[1].every((la, i) => A.place(Y, la, i, t).chance === 19) && A.sample(Y.F, Y.edge[1][0], 0) < 18);
+  for (let i = 0; i < 360; i += 13) { const la = 50 + (i % 30), g = Y.g; if (A.place(Y, la + 0.3, i + 0.4, t).chance !== g.p[i * 181 + 90 + la]) ok("the card's percentage is that of the nearest cell", false, `${la}, ${i}`); }
+  // on ovals of every kind, noisy ones and single cells too: just inside the line the card has the aurora in sight, just outside it does not, and the line is not in bits
+  let r = 7; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647, base = sets.ovation(t, 60, 26, 6).coordinates, noise = new Map(base.map(([i, a]) => [Math.floor(i / 4) * 200 + a, 0])); for (const k of noise.keys()) noise.set(k, Math.exp(1.6 * (rnd() - 0.5) * 2));
+  const spots = new Set(Array.from({ length: 12 }, () => Math.floor(rnd() * 360) * 200 + 55 + Math.floor(rnd() * 15)));
+  const kinds = { "a storm's oval": A.forecast(A.ovation(sets.ovation(t, 47, 72, 17))), "a weak oval": A.forecast(A.ovation(sets.ovation(t, 63, 20, 8))), "a noisy oval": of((i, a) => Math.min(100, Math.round(base[i * 181 + a + 90][2] * noise.get(Math.floor(i / 4) * 200 + a)))), "single cells": of((i, a) => (spots.has(i * 200 + a) ? 18 : 0)), "an arc one cell wide": Y };
+  for (const [name, Z] of Object.entries(kinds)) for (const sg of [1, -1]) {
+    const S = Z.sight[sg], inside = (i, off) => A.place(Z, sg * (S[i] + off), i, t).aurora, all = [...S.keys()].filter(i => isFinite(S[i]));
+    if (!all.length) continue;
+    let bits = [], n = 0; const from = S.findIndex(v => !isFinite(v)); for (let k = 0; k < 360; k++) { if (isFinite(S[(k + Math.max(from, 0)) % 360])) n++; else { if (n) bits.push(n); n = 0; } } if (n) bits.push(n);
+    ok(`${name}, ${sg > 0 ? "north" : "south"}: the line and the card agree`, all.every(i => inside(i, 0.02) !== "far" && inside(i, -0.02) === "far"), `${all.length}° of longitude`);
+    ok(`${name}, ${sg > 0 ? "north" : "south"}: no piece of the line is short`, Math.min(...bits) >= 16, `shortest ${Math.min(...bits)}°, ${bits.length} in all`);
+    const dark = A.darkAt([t, Z.at]), named = A.townsInSight(Z, sg, t);
+    ok(`${name}, ${sg > 0 ? "north" : "south"}: no town is named beyond the line, and none in the dark is left out that has the aurora in sight`, A.TOWNS.every(w => (w[1] < 0) !== (sg < 0) || !dark(w[1], w[2]) || (named.includes(w[0]) === (A.place(Z, w[1], w[2], t).aurora !== "far") && (!named.includes(w[0]) || Math.abs(w[1]) >= Math.min(S[((Math.floor(w[2]) % 360) + 360) % 360], S[((Math.ceil(w[2]) % 360) + 360) % 360]) - 0.1))), named.join(", "));
+  } }
 
 // ── the oval typical for a Kp (Starkov 1994, js/hsoview.js's own coefficients) ──
 { const src = require("fs").readFileSync(require("path").join(__dirname, "../js/hsoview.js"), "utf8"), a = src.indexOf("const STARKOV = ["), b = src.indexOf("// The view goes by the UTC minute on show");
