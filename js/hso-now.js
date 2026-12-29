@@ -72,7 +72,11 @@
     const kept = JSON.parse(localStorage.getItem(HELD_KEY) || "{}");
     for (const k of Object.keys(kept).slice(0, 50)) { const u = kept[k] && kept[k].until; if (u > Date.now() && u <= Date.now() + HELD_MOST) HELD.set(k, { until: u, said: /^HTTP \d{3}$/.test(kept[k].said) ? kept[k].said : "refused" }); }
   } catch (e) { /* none kept */ }
-  const address = (url) => url.split("?")[0], heldFor = (url) => { const h = HELD.get(address(url)); return h ? Math.max(0, h.until - Date.now()) : 0; };
+  const address = (url) => url.split("?")[0], heldFor = (url) => {
+    const h = HELD.get(address(url)), left = h ? h.until - Date.now() : 0;
+    if (left > HELD_MOST) HELD.delete(address(url));           // (the computer's clock was set back: the time is no longer a time to wait for)
+    return left > HELD_MOST ? 0 : Math.max(0, left);
+  };
   function hold(url, rest, said) {
     const until = Date.now() + rest, was = HELD.get(address(url));
     if (was && was.until >= until) return;
@@ -80,11 +84,11 @@
     for (const [k, h] of HELD) if (h.until <= Date.now()) HELD.delete(k);
     try { localStorage.setItem(HELD_KEY, JSON.stringify(Object.fromEntries(HELD))); } catch (e) { /* this visit only */ }
   }
-  /** Retry-After [ms]: whole seconds, or an HTTP date (against the server's own clock where it gives it); 0 where there is none. */
+  /** Retry-After [ms]: whole seconds, or an HTTP date (in any of its three forms, of which one names no zone and is UTC too; against the server's own clock where it gives it); 0 where there is none. */
   function retryAfter(headers) {
     const v = (headers.get("retry-after") || "").trim();
     if (/^\d+$/.test(v)) return Number(v) * 1000;
-    const t = /^[A-Z][a-z]{2,8},? .*\d\d:\d\d:\d\d/.test(v) ? Date.parse(v) : NaN, now = Date.parse(headers.get("date") || "");
+    const t = /^[A-Z][a-z]{2,8},? .*\d\d:\d\d:\d\d/.test(v) ? Date.parse(/\d{4}$/.test(v) ? `${v} GMT` : v) : NaN, now = Date.parse(headers.get("date") || "");
     return isFinite(t) ? Math.max(0, t - (isFinite(now) ? now : Date.now())) : 0;
   }
   async function once(url, stop, begun, cache) {
