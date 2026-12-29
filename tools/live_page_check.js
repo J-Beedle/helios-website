@@ -83,6 +83,18 @@ CHECKS["an address without a time"] = async (open) => {
   const W = of("worlds.html"), mars = W.filter(u => /rung=mars/.test(u)), jup = W.filter(u => /rung=jupiter/.test(u)), at = (u) => Date.parse((/[?&]t=([^&#]+)/.exec(u) || [])[1]);
   ok(mars.length && mars.every(u => at(u) > Date.UTC(2021, 4, 14) && at(u) < Date.UTC(2025, 11, 6)), `Mars with MAVEN, Tianwen-1 and Perseverance: ${mars}`); ok(jup.length && jup.every(u => at(u) > Date.UTC(2016, 6, 5)), `Jupiter with Juno: ${jup}`); }
 
+// The globe of the wait stands where the view draws the Earth, as large: until 2026-12-28 it stood large in the middle and shrank to its place, as if the page had opened on the LEO view.
+CHECKS["the globe of the wait"] = async (open) => {
+  const hook = `{ let w; Object.defineProperty(window, "StageWait", { configurable: true, get: () => w, set(f) { w = f; let was = f.leave; Object.defineProperty(f, "leave", { set(g) { was = g; }, get: () => (place) => {
+    const c = document.getElementById("stage-wait"), b = c.parentElement.getBoundingClientRect(), r = c.getBoundingClientRect(), e = place(); window.__wait = [c.classList.contains("on") ? [r.x + r.width / 2 - b.x, r.y + r.height / 2 - b.y, r.width / 2.4] : null, e && [e.x, e.y, e.r]]; was(place); } }); } }); }`;
+  for (const [at, w, h] of [["", 1440, 900], ["#view=side", 1000, 1240], ["#rung=leo", 1440, 900], ["#rung=moon", 1440, 900], ["#view=3d&rung=l1", 1440, 900], ["#rung=sun", 1440, 900]]) {
+    const P = await open(`app.html${at}`, { answer: (u) => (/fonts\./.test(u) ? null : silent()), w, h, hook }); await P.until("return !!window.__wait", 10e3); const [globe, earth] = await P.js("return window.__wait");
+    if (/sun/.test(at)) eq([globe, earth], [null, null], "the Sun view waits without the Earth");
+    else ok(globe && earth && globe.every((v, i) => Math.abs(v - earth[i]) < 1), `app.html${at}, ${w} by ${h}: the globe of the wait [x, y, radius] ${globe} for the view's Earth ${earth}`);
+    await P.close();
+  }
+};
+
 CHECKS["out from the Sun view and in again"] = async (open) => {
   const P = await open(`app.html?t=${AT}#rung=sun`, { answer: none, ...D }); await P.until(HAS); await wait(1500);
   const wheel = async (dy, end) => { for (let n = 0; n < 10; n++) { for (let i = 0; i < 10; i++) { await P.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 650, y: 470, deltaX: 0, deltaY: dy }); await wait(20); } await wait(900); if (await P.js("return window.__scene.rung") === end) return true; } return false; };
