@@ -25,28 +25,33 @@
     return first > 0 ? { level, t: protons[first].t, src: "NOAA, GOES" } : { level, t: top.t, flux: top.v, src: "NOAA, GOES" };
   }
 
-  /** Minutes missing between two of the wind for which the model magnetopause is taken to have stayed on its side of the orbit. Past that nothing is known of it: at Earth
-   *  the minutes stand up to a few minutes apart where the wind slows down, and more than that is a gap in the measurement. */
+  /** Minutes missing between two of the wind for which the model magnetopause is taken to have stayed on its side of the orbit. Past that nothing is known of it. It is a
+   *  gap in the measurement that counts: wind that slows down by 150 km/s from one minute to the next reaches Earth with seven minutes between the two, and none is missing. */
   const GAP = 5 * MIN;
   /** When the model magnetopause lay inside geosynchronous orbit in the last 24 hours: the longest run with ten minutes or more inside, { from, to, more }, `to` null
    *  while it still lies there; more: a gap in the wind bounds the run, so it may have lasted longer. rows: the wind by its arrival. standoff(row) → R_E.
+   *  measured: all minutes by their time at L1, also those that faster wind caught on the way. Without them a gap is told from the arrivals alone.
    *  A minute counts where its pressure and its B_z are measured. A few minutes outside do not end a run, and do not add to its ten; nor does the time since its last minute. */
-  function insideGeo(rows, standoff, limit, t) {
-    const runs = [];
-    let run = null, was = null;                                // was: the last minute that is known, { t, r }
+  function insideGeo(rows, standoff, limit, t, measured = []) {
+    const runs = [], known = (q) => isFinite(q.dp) && isFinite(q.bz), part = new Map();   // part: the minutes at L1 → which unbroken part of the measurement they are of
+    measured.filter(known).forEach((q, i, l) => part.set(q.t, i && q.t - l[i - 1].t <= GAP ? part.get(l[i - 1].t) : i));
+    const unbroken = (a, b) => part.has(a) && part.get(a) === part.get(b);
+    let run = null, was = null, next = null;                   // was: the last minute that is known, { t, r, l1 }; next: the first still on its way
     const end = (more) => { if (run) runs.push({ ...run, more: run.more || more }); run = null; };
     for (const q of rows) {
-      const r = q.arr <= t + R.HERE && isFinite(q.dp) && isFinite(q.bz) ? standoff(q) : NaN;
+      if (!known(q)) continue;
+      if (q.arr > t + R.HERE) { next = q; break; }
+      const r = standoff(q);
       if (!isFinite(r)) continue;
-      const gap = !was || q.arr - was.t > GAP;
+      const gap = !was || (q.arr - was.t > GAP && !unbroken(was.l1, q.t));
       if (gap) end(!!was && was.r < limit);
       if (r < limit) {
         if (!run) run = { from: q.arr, to: q.arr, in: 0, more: gap };
         else { if (was.r < limit) run.in += q.arr - was.t; run.to = q.arr; }
       } else if (run && q.arr - run.to > 10 * MIN) end(false);
-      was = { t: q.arr, r };
+      was = { t: q.arr, r, l1: q.t };
     }
-    const now = !!was && t - was.t <= GAP, still = now && was.r < limit ? run : null;
+    const now = !!was && (t - was.t <= GAP || (!!next && unbroken(was.l1, next.t))), still = now && was.r < limit ? run : null;
     if (!still && was) end(!now && was.r < limit);
     const out = runs.map(({ from, to, in: n, more }) => ({ from, to, n, more })).concat(still ? { from: still.from, to: null, n: still.in, more: still.more } : []);
     const top = highest(out.filter(q => q.n >= 10 * MIN), q => (q.to ?? t) - q.from);
@@ -127,7 +132,7 @@
     m.kpRun = blocks.find(b => b.running) || null;
     m.kpMax = R.kpHighest(blocks, t);
     m.kpKnown = !!m.kpMax && m.kpMax.whole;
-    const inside = insideGeo(rows, (q) => N.shueR0(Math.max(q.dp, 0.01), q.bz), N.GEO_RE, t);
+    const inside = insideGeo(rows, (q) => N.shueR0(Math.max(q.dp, 0.01), q.bz), N.GEO_RE, t, N.minutes());
     const left = m.cmes.map(x => ({ start: x.cme.start, speed: x.cme.analysis.speed, arrival: x.arrival, glancing: x.glancing }));
     const all = R.happened({ now: t, fronts: fronts.filter(q => q.arr <= t), watches: m.watches, kp: blocks, reached: D.kpReached || [], flares, left,
       shocks: sun ? sun.shocks : [], inside: inside ? [inside] : [], sMax: radiation(D.prot) }).past;

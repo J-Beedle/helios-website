@@ -259,7 +259,13 @@ is(W.keyText(view(null), { kp: 5.33 }).oval, "typical oval for Kp 5+", "the key:
   is2([each(-90, -61, OUT), each(-60, -40, IN), each(-39, -32, OUT), each(-31, -20, IN), each(-19, 0, OUT)], -60, -20, `${ON} for 40 min`, "eight minutes outside do not end it");
   is2([each(-90, -61, OUT), each(-60, -56, IN), each(-55, -48, OUT), each(-47, -43, IN), each(-42, 0, OUT)], null, null, "", "but do not make ten minutes of two times four");
   is2([each(-90, -61, OUT), each(-60, -30, { dp: NaN, bz: -20 }), each(-29, 0, OUT)], null, null, "", "no density: not known"); is2([each(-90, -61, OUT), each(-60, -30, { dp: 30, bz: NaN }), each(-29, 0, OUT)], null, null, "", "no Bz: not known");
-  is2([each(-90, -61, OUT), each(-60, -40, IN), each(-39, -30, { dp: 30, bz: NaN }), each(-29, 0, OUT)], -60, -40, `${ON} for at least 20 min`, "Bz lost while it lies inside"); }
+  is2([each(-90, -61, OUT), each(-60, -40, IN), each(-39, -30, { dp: 30, bz: NaN }), each(-29, 0, OUT)], -60, -40, `${ON} for at least 20 min`, "Bz lost while it lies inside");
+  // wind that slows down arrives with minutes between, and none is missing: l1 is when it was measured
+  const at = (l1, arr, q) => ({ t: NOW + l1 * MIN, arr: NOW + arr * MIN, ...q }), run = (a, b, late, q) => Array.from({ length: b - a + 1 }, (_, i) => at(a + i - 40, a + i + late, q)), geo = (l, all = l) => { const g = S.insideGeo(l, r0, 6.6, NOW, all); return g && [(g.from - NOW) / MIN, g.to === null ? null : (g.to - NOW) / MIN, !!g.more].join(); };
+  const slows = [...run(-90, -71, 0, OUT), ...run(-70, -51, 0, IN), ...run(-50, -31, 8, IN), ...run(-30, -10, 8, OUT)]; is(geo(slows), "-70,-23,false", "nine minutes between two arrivals, measured one minute apart: one compression, and its full length");
+  is(geo(slows.filter(q => q.t < NOW - 95 * MIN || q.t > NOW - 88 * MIN)), "-39,-23,true", "the same with eight minutes missing at L1: a gap, and its longer side");
+  { const l = [...slows, at(-95, NaN, IN)].sort((a, b) => a.t - b.t), hole = (q) => q.t >= NOW - 98 * MIN && q.t <= NOW - 91 * MIN; is(geo(slows.filter(q => !hole(q)), l), "-70,-23,false", "caught on the way: measured, and so no gap"); }
+  const wait = [...run(-90, -61, 0, OUT), ...run(-60, -7, 0, IN), ...run(-6, 20, 8, IN)]; is(geo(wait), "-60,,false", "between two such arrivals now: still inside"); is(geo(wait.filter(q => q.t < NOW - 46 * MIN)), "-60,-7,true", "and none measured after: not known"); }
 for (const [w, ahead] of [[1330, 68 * MIN], [1330, 0], [390, 30 * MIN], [1100, 90 * MIN]]) {
   const Z = T.scale(NOW, ahead, w), [p, n, d] = Z.parts;
   ok(p.x0 < p.x1 && p.x1 < n.x0 && n.x1 < d.x0 && d.x1 <= w - 4, `the strip at ${w} px: three parts in order, on the canvas`);
