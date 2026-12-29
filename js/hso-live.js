@@ -27,9 +27,9 @@
   const HALF = 2 * 3600, SPAN = 2 * HALF, T0 = AT - HALF * 1000;   // the overview runs two hours either side
   const PRESENT_VIEW = !!window.NOW_GLOBE;                  // its strip of time runs a day back and three days on (js/now-globe.js)
   /** The present that opens on its globe. Nothing of the craft is needed to draw it, so it opens without them, and they are asked for once it is complete, or as
-   *  soon as another view, or the part on the spacecraft, is opened (scene, craftWanted). (Until 2026-12-29 the globe waited 1.5 s for the positions, and the bar
+   *  soon as another view, or the part on the spacecraft, is opened (scene, craftWanted). An address that opens a data window asks for them at once. (Until 2026-12-29 the globe waited 1.5 s for the positions, and the bar
    *  counted them: with NASA's archives silent it read "Loading 9…" for 20 s, then "9 failed", while all that this view shows was there.) */
-  const GLOBE_FIRST = PRESENT_VIEW && !/rung=(?!leo)/.test(location.hash);
+  const GLOBE_FIRST = PRESENT_VIEW && !/rung=(?!leo)/.test(location.hash) && !q.get("open") && !q.get("solo");
   const KEEP = PRESENT_VIEW ? [HALF - 43 * 3600, HALF + 62 * 3600] : [-3 * 3600, SPAN + 3 * 3600];   // ephemeris kept around it, as the demo's scene; there all that was asked for
   let HAPI = "https://cdaweb.gsfc.nasa.gov/hapi", SSC = "https://sscweb.gsfc.nasa.gov/WS/sscr/2";
   const RE_KM = 6371.2, MK_EV = 86.1733, DEG = Math.PI / 180;
