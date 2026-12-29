@@ -48,7 +48,14 @@
     const age = (k) => { const s = state(k); return s && isFinite(s.newest) ? t - s.newest : Infinity; };
     /** An answer whose newest sample is not older than that feed may be. */
     const fresh = (k) => !!state(k) && !!state(k).fetched && age(k) <= N.feeds[k].stale;
-    const m = { t, asked, fresh };
+    /** What a line says of a file that is not in: null while it has only just been asked for; { late } once that takes long; { next } where it did not
+     *  come: when it is asked for again [ms], NaN while it is. */
+    const lack = (k) => {
+      const s = k === "field" ? N.days && { ...N.days.mag, loading: N.days.mag.asked } : state(k);   // (field: the wind's own file of its magnetic field)
+      if (!s || (!s.fails && !(s.loading && t - s.since > N.SLOW))) return null;
+      return s.fails ? { next: s.loading ? NaN : s.next } : { late: true };
+    };
+    const m = { t, asked, fresh, lack };
 
     // ── whether NOAA answers at all ──
     const main = ["rtsw", "kp", "kpEst", "scales", "aurora"];

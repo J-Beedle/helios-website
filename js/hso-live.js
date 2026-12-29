@@ -26,6 +26,10 @@
 
   const HALF = 2 * 3600, SPAN = 2 * HALF, T0 = AT - HALF * 1000;   // the overview runs two hours either side
   const PRESENT_VIEW = !!window.NOW_GLOBE;                  // its strip of time runs a day back and three days on (js/now-globe.js)
+  /** The present that opens on its globe. Nothing of the craft is needed to draw it, so it opens without them, and they are asked for once it is complete, or as
+   *  soon as another view, or the part on the spacecraft, is opened (scene, craftWanted). (Until 2026-12-29 the globe waited 1.5 s for the positions, and the bar
+   *  counted them: with NASA's archives silent it read "Loading 9…" for 20 s, then "9 failed", while all that this view shows was there.) */
+  const GLOBE_FIRST = PRESENT_VIEW && !/rung=(?!leo)/.test(location.hash);
   const KEEP = PRESENT_VIEW ? [HALF - 43 * 3600, HALF + 62 * 3600] : [-3 * 3600, SPAN + 3 * 3600];   // ephemeris kept around it, as the demo's scene; there all that was asked for
   let HAPI = "https://cdaweb.gsfc.nasa.gov/hapi", SSC = "https://sscweb.gsfc.nasa.gov/WS/sscr/2";
   const RE_KM = 6371.2, MK_EV = 86.1733, DEG = Math.PI / 180;
@@ -116,8 +120,10 @@
   const ofView = new Set(), trackView = (label, p) => { ofView.add(label); return track(label, p); };
   /** Whether what a line of the data list stands for is still missing, or a part of it. */
   const failed = (label) => tasks.get(label) === "error" || tasks.get(label) === "short";
-  /** [label, status, the order it (last) began in, what is missing in place of "no data", whether it is the view's]. */
-  const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k), taskNote.get(k) || "", ofView.has(k)]);
+  /** The positions of the spacecraft: of the views other than the present's globe. */
+  const ofCraft = (k) => /^(?:Fleet: |MMS)|position \((?:SSCWeb|CDAWeb HELIO1HR)\)$/.test(k);
+  /** [label, status, the order it (last) began in, what is missing in place of "no data", whether it is the view's, whether it is a craft's position]. */
+  const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k), taskNote.get(k) || "", ofView.has(k), ofView.has(k) && ofCraft(k)]);
   let emitQueued = false;
   function emit() {                                         // at most once a frame: a download reports every chunk
     if (emitQueued) return;
@@ -3282,7 +3288,7 @@
       timer = setTimeout(() => { timerAt = Infinity; changed(); }, Math.max(0, at - Date.now()) + 20);
     }
     /** Asks for the listings of `e` that are due. `again` false (the day before's): a listing that came is not asked for again, and the
-     *  requests let the sky's go first. */
+     *  requests let the sky's go first. The present's globe shows the pictures and not the keograms: there all of them do. */
     function ask(e, again = true) {
       const D = window.LeoSkyData, now = Date.now();
       if (!D) return;
@@ -3291,7 +3297,7 @@
         const due = Math.max(a.due, now + D.resting().ucalgary);
         if (due > now) { wake(due); continue; }
         a.pending = true; e.out = null;
-        a.answer = D.keogramList(net, e.day, again ? 1 : 2).catch(() => null).then((bySite) => {
+        a.answer = D.keogramList(net, e.day, GLOBE_FIRST ? 3 : again ? 1 : 2).catch(() => null).then((bySite) => {
           const now = Date.now();
           a.pending = false;
           for (const x of days.values()) x.out = null;       // (the day after may stand on this one too)
@@ -3785,6 +3791,9 @@
   const PRESENT = OPEN_BY, NOW_WIND = "Real-time solar wind (NOAA SWPC RTSW)";
   const within = (p, none) => Promise.race([p, sleep(PRESENT).then(() => none)]).catch(() => none);
   /** How many answers the view still waits for, by what they bring to it. */
+  /** Resolved when the craft are to be asked for (GLOBE_FIRST). */
+  let wantCraft = () => {};
+  const craftWanted = new Promise((r) => { wantCraft = r; });
   const WAITS = { mms: 0, craft: 0, wind: 0, kp: 0, mec: 0, sun: 0, better: 0 };   // (mec: MEC's Kp. better: MEC's positions of MMS, while SSCWeb's are drawn)
   /** MMS1's orbit for its marker, a point a minute, and the wind for the boundaries: the view holds these two, and they are filled in place. */
   const ORBIT = { t: f32([]), r: f32([]), cols: { t: 1, r: 3 } };
@@ -3846,7 +3855,7 @@
   }
 
   async function context() {
-    askWind(); const [first] = await Promise.all([byThen(mec()), byThen(windFirst)]);
+    askWind(); const [first] = GLOBE_FIRST ? [LATE] : await Promise.all([byThen(mec()), byThen(windFirst)]);
     const [m1] = first === LATE ? framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3) : first;
     if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC nor SSCWeb has any. MMS launched in March 2015.");
     if (!m1.noMMS) Object.assign(ORBIT, orbitOf(m1));
@@ -3862,7 +3871,7 @@
       units: { b: "nT", n: "cm⁻³", v: "km/s", t: "eV", e: "eV", j: "µA/m²", p: "nPa", r: "R_E (6371.2 km), GSE" },
       sources: NOW ? ["NOAA SWPC RTSW (real time)", "SSCWeb (live)"] : ["CDAWeb HAPI (live)", "SSCWeb (live)"],
     };
-    if (first === LATE) mec().then(([x]) => { Object.assign(m.event, of(x)); });
+    if (first === LATE) (GLOBE_FIRST ? craftWanted : Promise.resolve()).then(mec).then(([x]) => { Object.assign(m.event, of(x)); });
     return { m, ctx: { orbit: ORBIT, omni: fillWind() } };
   }
   /** MMS1's orbit from MEC's columns (or SSCWeb's in their shape), a point a minute across the overview, at the present across its strip of time. */
@@ -3985,8 +3994,8 @@
     const siteList = ownFile("assets/data/live/asi-sites.json", (r) => r.json().then(x => (Array.isArray(x) && x.length && x.every(s => s && typeof s.code === "string" && isFinite(s.lat) && isFinite(s.lon) && Array.isArray(s.cams)) ? x : null)));
     const stationsP = siteList.then((table) => {
       if (!table) throw new Error("the list of sky cameras did not load");
-      // an address that opens the LEO view: the lists of its sky pictures come first (they came last, and the first picture 8 s after the view)
-      if (/rung=leo/.test(location.hash) && window.LeoSkyData) {
+      // an address that opens the LEO view, and the present: the lists of its sky pictures come first (they came last, and the first picture 8 s after the view)
+      if ((GLOBE_FIRST || /rung=leo/.test(location.hash)) && window.LeoSkyData) {
         const ym = new Date(AT).toISOString().slice(0, 7).replace("-", "");
         for (const net of ["themis", "trexRGB", "smile"]) if (table.some(s => s.cams.some(c => c[0] === net && ym >= c[1] && ym <= c[2]))) window.LeoSkyData.montageList(net, AT);
       }
@@ -4029,7 +4038,7 @@
     };
     mecSoon = () => { if (!mecNow) return; have.soon = mecNow; hand(mecNow[0].computed ? "better" : "mms"); if (put) put(); };
     mecSoon();
-    const kpP = askKp(), mmsP = askMMS();
+    const kpP = askKp(), mmsP = GLOBE_FIRST ? null : askMMS();
     // the last days, which no archive's Kp has reached: NOAA's own list
     const NOAA_KP = "Kp (NOAA SWPC)", noaa = { rows: null, waits: false, lost: () => !noaa.waits && !noaa.rows && failed(NOAA_KP) };
     const askNOAA = () => {
@@ -4064,7 +4073,9 @@
       })).catch(() => {});
       return each;
     };
-    const fleetsP = askFleets(), craft = (p) => joins("craft", p, (d) => { Object.assign(have.craft, d); }), craftP = [...fleetsP, ...askGoes(Promise.any(fleetsP))].map(craft);
+    const craft = (p) => joins("craft", p, (d) => { Object.assign(have.craft, d); }), askCraft = () => { const fleetsP = askFleets(); return [...fleetsP, ...askGoes(Promise.any(fleetsP))].map(craft); };
+    let craftDue = !GLOBE_FIRST;                            // whether the craft have been asked for
+    const craftP = craftDue ? askCraft() : [];
     // STEREO-A on the Sun rung: CDAWeb's hourly heliocentric position (COHOWeb's HELIO1HR: distance and Solar Ecliptic
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
@@ -4122,8 +4133,20 @@
       if (hidden(back)) return;
       opening((P) => ssc(["moon"], AT, AT + 3600e3, P), "ssc").then(() => { round = 0; ask(ofSSC()); }, () => { round = 0; look(); });
     }
-    const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), byThen(Promise.all([windFirst, kpP, mmsP, ...craftP, ...sunCraft()]))]);
-    if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, heard.cda ? FRAME_BY : 500);
+    const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), GLOBE_FIRST ? null : byThen(Promise.all([windFirst, kpP, mmsP, ...craftP, ...sunCraft()]))]);
+    if (GLOBE_FIRST) {
+      craftWanted.then(() => { craftDue = true; askMMS(); askCraft(); sunCraft(); if (put) put(); });
+      const other = (e) => { if (e.detail !== "leo") wantCraft(); };
+      window.addEventListener("hso-rung", other); window.addEventListener("hso-pass", other); window.addEventListener("hso-craft", () => wantCraft());
+      window.addEventListener("hso-ready", () => {
+        const since = Date.now(), watch = () => {              // complete: NOAA's files have come or failed, and no camera's picture is on its way
+          const sc = window.HSO_STAGE && window.HSO_STAGE.scene, st = window.HSO_NOW.state, sky = sc && sc.auroraInfo && sc.auroraInfo();
+          const whole = Object.values(st).every(x => x.fetched || x.fails) && !(sky && sky.coming && (sky.coming.n || sky.coming.lists === "wait")) && Date.now() - since > 4e3;
+          if (whole || Date.now() - since > 15e3) wantCraft(); else setTimeout(watch, 500);
+        };
+        watch();
+      }, { once: true });
+    } else if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, heard.cda ? FRAME_BY : 500);
     // The craft of the scene from the positions in hand.
     const craftOf = (m1, others, fleetData) => {
     // MMS1's track every 4 minutes over ±43 h, one period of it drawn; MMS2–4 beside it in km
@@ -4276,7 +4299,7 @@
       // the day loaded's, for the keogram window (js/hso.js): its listings as they are when it opens
       asiDay: dayStart(AT), get asi() { return stations.held(AT).list; }, get keoLists() { return stations.held(AT).keoLists; },
       /** What sizes the oval at a minute (ovalInput). kp, al and kpSrc are the moment loaded's, at the present those of now; T89 is traced with that Kp. */
-      ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: now ? now.src : null, nowMissing: WAITS.craft ? [] : first.missing, windLacks: window.HSO_NOW.assumed } : {}),
+      ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: now ? now.src : null, nowMissing: WAITS.craft || !craftDue ? [] : first.missing, windLacks: window.HSO_NOW.assumed } : {}),
       /** What the view still waits for (how many answers, by what they bring), and what was asked for and did not come, for its own words (hsoview.js). mms: no
        *  positions of MMS at all; part: MMS2–4's; craft: some of the others'; kp: whose Kp or AL; sun: a craft near the Sun; cameras: "loading" or "failed" while there is no list of their sites. */
       waits: WAITS,
@@ -4292,7 +4315,7 @@
     put = redraw = () => {
       const [x, ...rest] = mmsHeld() || [m1], c = craftOf(x, rest, have.craft);
       if (framed !== x) { framed = x; if (!x.noMMS) Object.assign(ORBIT, orbitOf(x)); if (!x.computed) S.frames = framesOf(x).frames; }
-      Object.assign(S, { mms: c.mms, themis: c.themis, fleet: c.fleet }, NOW ? { nowMissing: WAITS.craft ? [] : c.missing } : {});
+      Object.assign(S, { mms: c.mms, themis: c.themis, fleet: c.fleet }, NOW ? { nowMissing: WAITS.craft || !craftDue ? [] : c.missing } : {});
       solar.fleet = heliocentric();
       if (!NOW) {                                           // (the present's Kp is hso-now.js's, handOn)
         oval = ovalInput(DRIVER, mecKp, noaa.rows);

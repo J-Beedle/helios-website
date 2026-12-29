@@ -155,7 +155,7 @@
     col.classList.toggle("then", moved); col.classList.toggle("shut", shut);
     const had = list.contains(document.activeElement) ? document.activeElement.dataset.row : null;
     const row = (key, inside, cls = "") => `<li${key === "all" ? ' class="ng-all"' : ""}><button type="button" data-row="${key}" class="${cls}" aria-expanded="${opened === key}">${inside}</button></li>`;
-    put(list, rows.map(r => row(r.key, `<span>${r.name}</span><b>${value(r.value)}</b>${r.small ? `<small>${markup(r.small)}</small>` : ""}`, r.warn ? "warn" : "")).join("") + row("all", `<span>All readings</span><small>${esc(W.updated(m))}</small>`));
+    put(list, rows.map(r => row(r.key, `<span>${r.name}</span><b>${value(r.value)}</b>${r.small || r.wait ? `<small>${markup(r.small)}</small>` : ""}`, r.warn ? "warn" : r.wait ? "wait" : "")).join("") + row("all", `<span>All readings</span><small>${esc(W.updated(m))}</small>`));
     if (had && !list.contains(document.activeElement)) $(`[data-row="${had}"]`, list).focus({ preventScroll: true });
     if (opened === "aurora") auroraPart(m, v);
     else inPanel(m);
@@ -201,6 +201,7 @@
     opened = opened === k ? null : k;
     col.classList.toggle("open", !!opened);
     const [keys, title] = PARTS[opened] || [null, ""];
+    if (opened === "craft" || opened === "all") window.dispatchEvent(new Event("hso-craft"));   // (js/hso-live.js asks for the spacecraft's positions, if it has not)
     N.show(keys, typeof title === "function" ? title() : title);
     part.hidden = opened !== "aurora";
     render(); refit();
@@ -360,7 +361,8 @@
     const W0 = body.clientWidth, H0 = body.clientHeight - strip.height, inView = (scene.stationMarks || []).filter(q => q.x > 0 && q.x < W0 && q.y > 0 && q.y < H0), seen = new Set(inView.map(q => q.ink));
     const shot = info && info.sky && !noSky() ? /(\d\d:\d\d)/.exec(info.sky.sky || "") : null, nets = ((info && info.nets) || []).filter(n => seen.has(n.color));
     if (nets.length) bits.push(`<span class="ng-cams">${nets.map(n => `<span><i class="cam" style="--c:${esc(n.color)}"></i>${esc(n.name)}</span>`).join("")}${inView.some(q => q.imaging) && inView.some(q => !q.imaging) ? `<span><i class="cam hollow"></i>${W.HOLLOW}</span>` : ""}</span>`);
-    if (shot) bits.push(`<span>camera pictures, ${shot[1]} UTC</span>`);
+    const more = noSky() ? "" : W.camerasText(info && info.coming, !!shot);
+    if (shot || more) bits.push(`<span>${[shot && `camera pictures, ${shot[1]} UTC`, more].filter(Boolean).join(", ")}</span>`);
     if (!strip.held) rings = info && info.air && info.air.on ? info.air.signs : [];   // (while the time is moved the rings stay as they were, and so does their row)
     const signs = rings;
     if (signs.length) bits.push(`<span class="ng-air"><span>${W.RINGS.what}</span>${signs.map(k => `<span>${AirSky.svg(k)}${W.RINGS[k]}</span>`).join("")}</span>`);

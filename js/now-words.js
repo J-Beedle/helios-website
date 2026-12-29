@@ -91,9 +91,20 @@
   // ───────────────────────── the quiet lines ─────────────────────────
   /** A dash while a feed is asked for (the sentence says so, once), and that it does not answer. */
   const WAIT = "–", waiting = (m, feed) => (m.asked(feed) ? WAIT : "no answer");
+  const FILE = { field: "NOAA's file of the field", aurora: "NOAA's aurora forecast", rtsw: "NOAA's wind from L1", kpFc: "NOAA's Kp forecast", kp: "NOAA's Kp", xray: "NOAA's X-rays from GOES" };
+  /** Under it: which file is not there, once that takes long, and when it is asked for again (js/now-state.js, lack). */
+  function lacking(m, feed) {
+    const q = m.lack ? m.lack(feed) : null;
+    return !q ? "" : q.late ? `waiting for ${FILE[feed]}` : `${FILE[feed]} did not come. ${q.next - m.t > MIN ? `Asked again at ${utc(q.next)}` : "Asking again"}`;
+  }
+  /** A line whose file is not there: it keeps the room of the words that come (wait: js/now-globe.js). */
+  const awaited = (m, feed, more = "") => ({ value: [waiting(m, feed)], small: [lacking(m, feed), more].filter(Boolean).join(". "), wait: true });
   function auroraLine(m, v, said) {
     const g = v.forecast, r = reachOf(v);
-    if (!g) return { value: [v.had ? "forecast is old" : waiting(m, "aurora")], small: v.away || (!v.had && m.asked("aurora")) ? "" : "the typical oval is drawn" };
+    if (!g) {
+      const oval = v.away || (!v.had && m.asked("aurora")) ? "" : lacking(m, "aurora") ? "The typical oval is drawn" : "the typical oval is drawn";
+      return v.had ? { value: ["forecast is old"], small: oval } : awaited(m, "aurora", oval);
+    }
     // the highest chance where it is dark; else the highest there is, which then stands in daylight
     const lit = r.top.p < SOME, top = lit ? r.any : r.top, no = top.p < SOME, town = !no ? A.townNear(top.lat, top.lon, 500) : null;
     const where = no ? "" : town ? `near ${town.name}` : `near ${Math.abs(top.lat)}° ${side(top.lat)}, ${Math.abs(Math.round(top.lon))}° ${top.lon < 0 ? "W" : "E"}`;
@@ -105,14 +116,14 @@
   function windLine(m) {
     if (m.wind && m.windOK) {
       const f = m.front, small = !f ? `now at Earth, measured at L1${isFinite(m.wind.t) ? ` at ${utc(m.wind.t)}` : ""}`
-        : `${f.kind === "turn" ? `${again(m) ? "south again" : "turning south"}, to ${signed(f.bz)} nT,` : `faster, ${whole(f.v)} km/s,`} about ${utc(f.arr)}, an estimate`;
-      return { value: [`${whole(m.wind.v)} km/s, B_z ${signed(m.wind.bz)} nT`], small };
+        : `${f.kind === "turn" ? `${again(m) ? "south again" : "turning south"}, to ${signed(f.bz)} nT,` : `faster, ${whole(f.v)} km/s,`} about ${utc(f.arr)}, an estimate`, field = isFinite(m.wind.bz) ? "" : lacking(m, "field");
+      return { value: [`${whole(m.wind.v)} km/s, B_z ${signed(m.wind.bz)} nT`], small: [small, field && field[0].toUpperCase() + field.slice(1)].filter(Boolean).join(". ") };
     }
     if (m.comes) return { value: [`${whole(m.l1.v)} km/s, B_z ${signed(m.l1.bz)} nT`], small: `at L1 at ${utc(m.l1.t)}. The first of it reaches Earth about ${utc(m.comes.arr)}` };
-    if (m.untimed === "asked") return { value: [WAIT], small: "" };
+    if (m.untimed === "asked") return { value: [WAIT], small: "", wait: true };
     if (m.untimed) return { value: [`${whole(m.l1.v)} km/s, B_z ${signed(m.l1.bz)} nT`], small: `at L1 at ${utc(m.l1.t)}. ${m.untimed === "speed" ? "Its speed is missing, so when" : "When"} it reaches Earth is not known` };
     if (m.l1) return { value: ["old data"], small: `the last minute from L1 is ${ago(m.t - m.l1.t)} old`, warn: true };
-    return { value: [waiting(m, "rtsw")], small: "" };
+    return awaited(m, "rtsw");
   }
   /** NOAA's forecast reaches three days; a CME of DONKI's list may be due up to five days ahead (js/cme.js, AHEAD). */
   const aheadName = (m) => (m.cmes.some(x => x.arrival > m.t + 3 * DAY) ? "Next five days" : "Next three days");
@@ -127,7 +138,7 @@
     const none = p ? `No geomagnetic storm in NOAA's forecast, Kp at most ${kpLabel(p.k)}` : "";
     if (w) return { value: [{ scale: "S", level: w.s }, `or more ${until(w.until)}`], small: small(`${upper(WORD[w.s])} radiation storm or stronger, NOAA's warning`, none, cmes) };
     if (cmes) return { value: [cmes], small: small(m.cmes.every(x => !x.runs) ? "NASA DONKI, by its speed and drag" : "NASA DONKI, a model's estimate", none) };
-    return p ? { value: ["no geomagnetic storm"], small: `in NOAA's forecast, Kp at most ${kpLabel(p.k)}` } : { value: [waiting(m, "kpFc")], small: "" };
+    return p ? { value: ["no geomagnetic storm"], small: `in NOAA's forecast, Kp at most ${kpLabel(p.k)}` } : awaited(m, "kpFc");
   }
   /** looked: when this page was last looked at [ms], NaN where that is not a visit of the last day. */
   function dayLine(m, looked) {
@@ -135,11 +146,12 @@
     if (k) said.push(kpG(k.k) ? `Kp reached ${kpLabel(k.k)}` : `Kp at most ${kpLabel(k.k)}${k.whole ? "" : k.from > m.t - DAY ? ` since ${when(k.from, m.t)}\u00a0UTC` : ` until ${when(k.to, m.t)}\u00a0UTC`}`);
     if (m.flaresKnown) said.push(m.flare ? `${m.flare.max} flare` : "no flare listed");
     const more = isFinite(looked) ? m.events.filter(e => e.t > looked).length : 0, now = m.kpHours ? kpHours(m.kpHours, m.kpRun) : "";
-    return { value: [said.length ? said.join(", ") : waiting(m, "kp")], small: [now, isFinite(looked) && said.length ? `${more || "nothing"} new since you looked, ${utc(looked)}` : ""].filter(Boolean).join(". ") };
+    if (!said.length) return awaited(m, "kp");
+    return { value: [said.join(", ")], small: [now || (k ? "" : lacking(m, "kp")), isFinite(looked) ? `${more || "nothing"} new since you looked, ${utc(looked)}` : ""].filter(Boolean).join(". ") };
   }
   function sunLine(m) {
     const x = m.xray, p = m.protons;
-    if (!x && !p) return { value: [waiting(m, "xray")], small: "" };
+    if (!x && !p) return awaited(m, "xray");
     const blackout = { scale: "R", level: m.R }, storm = { scale: "S", level: m.S };
     const value = m.R && m.S ? [blackout, "blackout", storm, "storm"] : m.R ? [blackout, `${WORD[m.R]} blackout`] : m.S ? [storm, `${WORD[m.S]} radiation storm`]
       : [x && p ? "both quiet" : x ? "no radio blackout" : "no radiation storm"];
@@ -150,13 +162,13 @@
   function craftLine(m) {
     if (!isFinite(m.standoff)) {
       const no = m.wind ? R.noPressure(m.wind) : m.untimed === "speed" ? "speed" : "";
-      return { value: [(m.asked("rtsw") && !m.l1) || m.untimed === "asked" ? WAIT : no ? `not known without the wind's ${no}` : m.comes ? "not known until the wind arrives" : "not known without the wind"], small: "" };
+      return { value: [(m.asked("rtsw") && !m.l1) || m.untimed === "asked" ? WAIT : no ? `not known without the wind's ${no}` : m.comes ? "not known until the wind arrives" : "not known without the wind"], small: "", wait: !m.l1 || m.untimed === "asked" };
     }
     const inside = m.standoff < m.geo, nose = `${m.standoff.toFixed(1)} R_E`, noBz = m.wind && !isFinite(m.wind.bz) ? ". B_z is missing: 0 is used" : "";
     if (!m.windOK) return { value: ["not known now"], small: `model magnetopause at ${nose} for the last wind measured${noBz}`, warn: true };
     return { value: [inside ? "some may be outside the magnetosphere" : "inside the magnetosphere"], warn: inside, small: `model magnetopause at ${nose}, these satellites at ${m.geo}${noBz}` };
   }
-  /** The six lines, in the order of the questions they answer: [{ key, name, value: [parts], small, warn }].
+  /** The six lines, in the order of the questions they answer: [{ key, name, value: [parts], small, warn, wait }].
    *  said: the sentence, so that the line of the aurora does not repeat it. */
   function lines(m, v, said, looked = NaN) {
     return [
@@ -300,10 +312,14 @@
   const keyText = (v, oval) => (v.forecast ? { chance: "chance of aurora overhead, ", time: `forecast for ${utc(v.forecast.at)}`, short: `green: chance of aurora, ${utc(v.forecast.at)}` }
     : { oval: `typical oval for ${oval.assumed ? "an assumed " : ""}Kp ${kpLabel(oval.kp)}` });
 
+  /** The cameras whose picture is still to come (q: js/leo-sky.js, comingOf), in the key; "" where all are there. any: some picture is on show. */
+  const camerasText = (q, any) => (!q ? "" : q.n > 0 && any ? `${q.n} more camera${q.n > 1 ? "s" : ""} to come` : q.n > 0 ? `${q.n} camera picture${q.n > 1 ? "s" : ""} to come`
+    : q.lists === "wait" ? "asking for camera pictures" : q.lists === "failed" ? "the cameras' server does not answer, asking again" : "");
+
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, bzAt, keyText, FORECAST_OLD };
+  const api = { RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

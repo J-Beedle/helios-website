@@ -996,7 +996,10 @@
     const mapOf = (src, opts) => window.StageWait.pixels(src, opts), noMap = (e) => console.warn("[map]", e.message);
     mapOf("assets/img/earth-equirect.jpg").then((T) => { tex = T; request(); }, noMap);
     let moonTex = null;
-    mapOf("assets/img/moon-equirect.jpg").then((T) => { moonTex = T; request(); }, noMap);
+    /** The Moon's map: at once, but on the present's globe only when a view with the Moon in it is drawn. */
+    let moonAsked = false;
+    const askMoon = () => { if (moonAsked) return; moonAsked = true; mapOf("assets/img/moon-equirect.jpg").then((T) => { moonTex = T; request(); }, noMap); };
+    if (!window.NOW_GLOBE) askMoon();
     // The Sun as Helios builds it (SunModel.swift): a map of the whole surface at 13:07 from seven SDO/AIA 193 Å images,
     // the near side from the image of the moment and the far side from those of the rotation before, carried forward by
     // differential rotation (prepare_hso_sun.py); here it is turned to the view and drawn as a sphere.
@@ -1442,6 +1445,7 @@
       for (const { f, p, q } of list) {
         const c = CAT[f.cat];
         if (f.cat === "moon") {
+          askMoon();
           if (moonTex) {                                    // lit from the Sun, its near side turned to the Earth
             const toE = p.map(x => -x / len3(p)), ax = [0, 0, 1], east = [ax[1] * toE[2] - ax[2] * toE[1], ax[2] * toE[0] - ax[0] * toE[2], ax[0] * toE[1] - ax[1] * toE[0]];
             ctx.drawImage(globeImage(moonCv, 20, P.basis, ax, toE, east, moonTex, 0.10), q[0] - 5, q[1] - 5, 10, 10);
@@ -4247,6 +4251,7 @@
       const ov = ovalNow();
       const info = {
         nets: NETS_ALL.filter(k => nets.includes(k)).map(k => ({ k, name: NET_NAME[k], color: rgba(NET[k]) })), marks: markWords(),
+        coming: skyLine !== "off" && skyNow && skyNow.coming || null,   // the cameras whose picture is still on its way (js/leo-sky.js)
         status: oneClock(status), hint: oneClock(hint), oval: oneClock(ovalCaption(ov)), diffuse: !leoLayer, sky, line: oneClock(skyDrawn),
         stations: !o.onStation ? [] : leoDay.list.map(s => { const m = stationMarks.find(m => m.s.code === s.code); return { code: s.code, name: s.name, on: !!m && m.imaging, color: rgba(m ? m.color : NET[s.nets[0]] ?? NET.themis), sky: air ? oneClock(air.spoken(s.code)) : "" }; })
           .sort((a, b) => (a.code < b.code ? -1 : 1)),

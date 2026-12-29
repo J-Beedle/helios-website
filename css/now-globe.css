@@ -48,6 +48,9 @@ body.ng:not(.ng-leo) .ng-col::before { background: linear-gradient(90deg, #05050
 .ng-rows b { color: #f2f2fa; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ng-rows small { grid-column: 2; color: #aeaeb6; font-size: 11.5px; line-height: 1.32; font-variant-numeric: tabular-nums; }
 .ng-rows button.warn b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%; background: #ffc44d; vertical-align: middle; }
+.ng-rows .wait b { color: #9a9aa2; }                          /* a line whose file is on its way keeps the room of its words, so that no other line moves when it comes */
+.ng-rows .wait small { min-height: 2.64em; }
+.ng-rows .wait[data-row="aurora"] small { min-height: 4.2em; }
 .ng-rows .np-lv { margin-right: 3px; }
 .ng-rows .np-lv:not(:first-child) { margin-left: 7px; }
 .ng-all button { padding-top: 7px; padding-bottom: 7px; } .ng-all button::after { top: 4px; }

@@ -128,6 +128,12 @@ is(told(line("sun", calm({ xray: { v: 6e-5 }, R: 2, protons: { v: 128.4 }, S: 2 
 is(told(line("sun", calm({ protons: null }))), "no radio blackout | X-rays B9.7, protons not known", "sun: one feed silent is not called quiet");
 is(told(line("sun", calm({ xray: null }))), "no radiation storm | X-rays not known, protons 0.3 pfu", "sun: the other feed silent");
 is(told(line("sun", calm({ xray: null, protons: null, asked: () => false }))), "no answer | ", "sun: no answer");
+// a file that is not there is named, with when it is asked for again; one that has only just been asked for is not
+{ const none = { wind: null, windOK: false, l1: null }, w = (lack, asked = false) => told(line("wind", calm({ ...none, asked: () => asked, lack: () => lack })));
+  is(w(null, true), "– | ", "a file just asked for"); is(w({ late: true }, true), "– | waiting for NOAA's wind from L1", "one that takes long");
+  is(w({ next: NOW + 20e3 }), "no answer | NOAA's wind from L1 did not come. Asking again", "asked again within the minute"); is(w({ next: NaN }), "no answer | NOAA's wind from L1 did not come. Asking again", "asked again now");
+  is(w({ next: NOW + 4 * MIN }), "no answer | NOAA's wind from L1 did not come. Asked again at 04:44\u00a0UTC".replace("\u00a0", " "), "asked again later");
+  is(told(line("day", calm({ kpMax: null, kpHours: null, flaresKnown: true, flare: null, lack: () => ({ next: NaN }) }))), "no flare listed | NOAA's Kp did not come. Asking again", "the day without Kp says so"); }
 is(told(line("craft", calm())), "inside the magnetosphere | model magnetopause at 11.0 R_E, these satellites at 6.6", "satellites: inside");
 is(told(line("craft", calm({ standoff: 5.93 }))), "some may be outside the magnetosphere | model magnetopause at 5.9 R_E, these satellites at 6.6 (!)", "satellites: the magnetopause inside geosynchronous orbit");
 is(told(line("craft", calm({ windOK: false }))), "not known now | model magnetopause at 11.0 R_E for the last wind measured (!)", "satellites: for old wind");
@@ -329,7 +335,8 @@ const TEXTS = {
     "[R2] blackout [S2] storm | X-rays M5.6, protons 128 pfu, 04:35 UTC", "inside the magnetosphere | model magnetopause at 11.0 R_E, these satellites at 6.6", "Moderate radiation storm (S2); CME at 1,480 km/s, may arrive Dec 24; X2.3 flare, strong radio blackout (R3)"],
   stale: ["Quiet. The aurora may be seen as far south as 53° N.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "old data | the last minute from L1 is 5 h 31 min old (!)", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+", "Kp at most 2, B3.2 flare | Kp 2 so far since 03 UTC",
     "both quiet | X-rays B9.7, protons 0.3 pfu, 04:35 UTC", "not known now | model magnetopause at 11.5 R_E for the last wind measured (!)", "B3.2 flare, the largest of these 24 hours"],
-  refused: ["NOAA does not answer. The globe shows the night side and a typical oval.", "no answer | the typical oval is drawn", "no answer | ", "no answer | ", "no answer | ", "no answer | ", "not known without the wind | ", ""],
+  refused: ["NOAA does not answer. The globe shows the night side and a typical oval.", "no answer | NOAA's aurora forecast did not come. Asking again. The typical oval is drawn", "no answer | NOAA's wind from L1 did not come. Asking again", "no answer | NOAA's Kp forecast did not come. Asking again",
+    "no answer | NOAA's Kp did not come. Asking again", "no answer | NOAA's X-rays from GOES did not come. Asking again", "not known without the wind | ", ""],
   silent: ["NOAA has not answered yet. The globe shows the night side and a typical oval.", "– | ", "– | ", "– | ", "– | ", "– | ", "– | ", ""],
   // what went wrong on 2026-12-24 (found by the check of the truth): each of these sets once gave another sentence
   kpreset: ["Moderate geomagnetic storm (G2). The aurora may be seen as far south as 53° N.", "", "", "[G1] forecast Dec 23 | Kp 5, NOAA", "Kp reached 6, B3.2 flare | Kp 6 from 00 to 03 UTC (estimated), 1+ so far since", "", "",
@@ -343,7 +350,7 @@ const TEXTS = {
   cmelate: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "A CME may arrive Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", null],
   cmegraze: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "A CME may graze Earth Dec 26 | NASA DONKI, a model's estimate. No geomagnetic storm in NOAA's forecast, Kp at most 2+", "", "", "", "B3.2 flare, the largest of these 24 hours; CME at 460 km/s, may graze Earth Dec 26"],
   flarenow: ["Quiet. The aurora may be seen as far south as 53° N.", "", "", "", "Kp at most 1+, M5.1 flare | Kp 1+ so far since 03 UTC", "", "", "M5.1 flare so far, moderate radio blackout (R2)"],
-  untimed: ["Quiet. The aurora may be seen as far south as 53° N.", "", "346 km/s, B_z +1 nT | at L1 at 04:39 UTC. When it reaches Earth is not known", "", "", "", "not known without the wind | ", null],
+  untimed: ["Quiet. The aurora may be seen as far south as 53° N.", "", "346 km/s, B_z +1 nT | at L1 at 04:39 UTC. The first of it reaches Earth about 04:47 UTC", "", "", "", "not known until the wind arrives | ", null],   // (by NOAA's own arrival times, of its last hour)
   untimedlate: ["Quiet. The aurora may be seen as far south as 53° N.", "", "– | ", "", "", "", "– | ", null],
 };
 (async () => {
