@@ -730,6 +730,29 @@ const num = (v) => v.filter(Number.isFinite);
   same([(await made([-330, 0, 5, 3e4], () => [40, 900, -165, 0]))[1], (await made([-330, 0, 5, 3e4], () => [40, 850, -165, 0]))[1]], [[DEFINITIVE], [HOT]], "…where the hot-plasma analyzer's share of the speed and its mean energy over 2.5 keV have a sum above 0.85");
   same([(await made([-328, 0, 5, 3e4], () => [5, 50, -315, 0]))[2], (await made([-322, 0, 5, 3e4], () => [5, 50, -315, 0]))[2], (await made([-322, 0, 5, 3e5], () => [5, 50, -315, 0]))[2]], [null, LOW, null], "the density is said to be low in wind below 325 km/s, and in no other plasma");
   same([(await made([-330, 0, 5, 3e5], () => [5, 690, -315, 0]))[0], (await made([-330, 0, 5, 3e5], () => [5, 710, -315, 0]))[0], (await made([-330, 0, 5, 3e4], () => [5, 710, -315, 0]))[0]], [null, HEATED, null], "the temperature is said to be false above 700 eV, outside the wind");
+  // What the two rules cannot tell is said in the note and in a saved file (issues 24 and 25), and is so: the wind, and records of it without a velocity or without a density
+  {
+    const THIN = "A density of CPI's solar-wind analyzer without a velocity is drawn only where none of the loaded hours has a velocity of that analyzer or a density of the hot-plasma one. So the same low density can be drawn in one window and missing in another.";
+    const LACK = "A record without a velocity or a density counts as no solar wind. The page does not know whether the plasma was too thin there or the measurement is missing. In the solar wind, where more than half of the records are like that, the temperature is the hot-plasma analyzer's, which can read far too high there. Where fewer are, there is no temperature at those records.";
+    const at = (i, s) => new Date(Date.UTC(2005, 6, 1, 11) + 48e3 * i + s * 1e3).toISOString(), I = Array.from({ length: 60 }, (_, i) => i), F = "-1.0E31";
+    const masked = async (gone, what) => {                  // which records lack it; the hot-plasma analyzer has 600 eV throughout
+      ROWS.GE_H0_CPI = I.map(i => `${at(i, -24)},${gone(i) && what === "v" ? `${F},${F},${F}` : "-400,0,0"},100000,${gone(i) && what === "n" ? F : 5}`).join("\n"); ROWS.GE_K0_CPI = I.map(i => `${at(i, 0)},0,0,0,0,0,5,600,-390,0`).join("\n");
+      const r = await open("geotail", "2005-07-01T12:00:00Z"); ROWS.GE_K0_CPI = wasK; ROWS.GE_H0_CPI = wasH;
+      const T = new Map(Array.from(r.sv.cpiT.t, (t, k) => [Math.round((t - r.sv.cpiT.t[0]) / 48), r.from("cpiT")[k]])); return { r, of: (i) => T.get(i) || null };
+    };
+    for (const what of ["v", "n"]) {
+      const name = what === "v" ? "velocity" : "density", few = await masked(i => i >= 28 && i < 33, what), many = await masked(i => i >= 27 && i < 33, what);
+      same([few.of(30), few.of(27), few.of(33)], [null, DEFINITIVE, DEFINITIVE], `five records of the wind without a ${name}: no temperature there, and the definitive file's beside them`);
+      same([many.of(30), many.of(20)], [HOT, DEFINITIVE], `six of eleven without a ${name}: the hot-plasma analyzer's`);
+      same([many.r.notes.includes(LACK), (many.r.sv.cpiT.limits || "").includes(LACK), many.r.notes.includes(THIN), many.r.sv.dis.limits], [true, true, true, THIN], "the window's note and a saved file say so");
+    }
+    const thin = async (more) => {                           // 0.3 cm⁻³ and nothing else; and with one velocity an hour and a half later
+      ROWS.GE_H0_CPI = ""; ROWS.GE_K0_CPI = [...I.map(i => `${at(i, 0)},0.3,0,0,0,0,0,0,0,0`), ...more].join("\n"); const r = await open("geotail", "2005-07-01T12:00:00Z"); ROWS.GE_K0_CPI = wasK; ROWS.GE_H0_CPI = wasH; return r;
+    };
+    const lone = await thin([]), beside = await thin([`${at(120, 0)},5,900,-400,0,0,0,0,0,0`]);
+    same([lone.times("dis").length, beside.times("dis").length, lone.sv.dis.limits, lone.notes.includes(THIN), lone.notes.includes("eleven")], [60, 1, THIN, true, false], "a low density without a velocity is drawn where nothing else is, and goes where a velocity is in the window: said, and nothing of the temperature where there is none");
+    ok(about.includes("The same can happen where more than half of the definitive file's records within about ten minutes have no velocity or no density, because such a record counts as no solar wind."), "\"About the data\" says it too");
+  }
   // The definitive file alone in a window: a record's length is not known from its neighbors, and is that of its year.
   const kept = ROWS.GE_H0_CPI; ROWS.GE_H0_CPI = "2005-06-01T12:00:00.000Z,-400,0,0,100000,5.000\n2006-06-01T12:00:00.000Z,-400,0,0,100000,5.000";
   for (const [y, t] of [[2005, "12:00:24.000"], [2006, "12:00:49.500"]]) { w = await open("geotail", `${y}-06-01T12:00:00Z`); same(w.times("dis"), [t], `${y}: one record of the definitive file`); }

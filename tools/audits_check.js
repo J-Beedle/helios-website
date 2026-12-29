@@ -469,6 +469,13 @@ function files(T, panel = {}, mission = "mms", craft = {}, gone = "") {
     { T0, C: { mission, spintone: true }, CRAFT: { 1: { name: "MMS1" } }, D: { craft: { 1: craft } }, notCome: () => gone, W: { n: 1, drawNow() {}, awaited: () => [], panel: Object.assign({ momentless: () => ({}), warnings: () => [], table: () => ({ moved: [], says: [], ...T, rows: T.rows.map(r => (r.lines ? { ...r, lines: r.lines.map(l => ({ src: [], ...l })) } : r)) }) }, panel) }, clock: () => "09:00:00" });
   return dataFiles().files;
 }
+group("what is said of a source and of its rules goes into the README, where the range has records of it (issues 24 and 25)", () => {
+  const { set } = cut(store(), ["set"], { T0 }), S = Object.assign(set({ t: [Float64Array.from([0, 48, 96]), 1], n: [Float32Array.from([0.3, 5, 5]), 1] }), { source: ["B", "A", "A"], says: { A: "Of A." }, limits: "THE LIMITS." });
+  const said = (a, b) => cut([...draw(), fn(hso, "table")], ["table"], { T0, LMN: ["L", "M", "N"], cfg: { mission: "geotail" }, D0: { n: 1, craft: {} }, plainText: String, legendOf: (l) => l.label,
+    L: { a, b, R: null, D: {}, rows: [{ row: { key: "n", label: "n", unit: "cm⁻³", lines: [{ ds: "dis", label: "Nᵢ" }] }, accs: [(s) => (i) => s.n[i]], rrs: [[[S, 0, 3]]] }] } }).table().says;
+  same([said(-1, 100), said(-1, 10), said(200, 300)], [["THE LIMITS.", "Of A."], ["THE LIMITS."], []], "once, and not of a range without its records");
+  same(files({ a: 0, b: 60, tier: "native", says: ["THE LIMITS.", "Of A."], rows: [] }, {}, "geotail")[0].text.match(/^(THE LIMITS|Of A)\.$/gm), ["THE LIMITS.", "Of A."], "a line each");
+});
 group("the README says what the files hold", () => {
   const T = { a: 0, b: 60, tier: "native", rows: [{ title: "J", unit: "µA/m²", fpiJ: true, lines: [{ name: "Jx", t: [1], v: [NaN] }] }, { title: "e⁻", unit: "f", axisUnit: "eV", about: "ABOUT.", spec: [{ energies: [1, 2], t: [1], rows: [[0, NaN]] }] }] };
   const f = files(T, { warnings: () => [{ from: 0, to: 60, text: WORDS, file: CAV }, { file: CAV, unread: true }], momentless: () => ({ des: [116, 800], dis: [2, 800] }) }), r = f[0].text;

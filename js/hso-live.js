@@ -2496,10 +2496,13 @@
     // speed. The window says so where more than a tenth of its density is from there (a record or two at a seam say nothing). Without the definitive file
     // the temperature is the hot-plasma analyzer's in the wind too: 1.5 to 18 times OMNI's on six days of 2020 to 2022.
     const keyed = lostDef ? V.length > 0 : tenth(N.filter(r => r[2] === GE_KEY)), warm = keyed ? "In the solar wind, the temperature from CPI's hot-plasma analyzer can read far too high." : "";
+    // What the rules of geotailIons cannot tell, in the note and in a saved file that has records of it (issues 24 and 25: the rules themselves are as they were)
+    const nLimit = "A density of CPI's solar-wind analyzer without a velocity is drawn only where none of the loaded hours has a velocity of that analyzer or a density of the hot-plasma one. So the same low density can be drawn in one window and missing in another.";
+    const tLimit = !h0.n ? "" : "The temperature is taken from the definitive file or from the hot-plasma analyzer by up to eleven of the definitive file's records, none more than ten minutes away. A record without a velocity or a density counts as no solar wind. The page does not know whether the plasma was too thin there or the measurement is missing. In the solar wind, where more than half of the records are like that, the temperature is the hot-plasma analyzer's, which can read far too high there. Where fewer are, there is no temperature at those records.";
     let hpVn = 0;
-    if (N.length) sv.dis = Object.assign(sourced(N, set({ t: at(N), n: [f32(N.map(r => r[1])), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low], [GE_HOT]: [denial, wild] }) });
+    if (N.length) sv.dis = Object.assign(sourced(N, set({ t: at(N), n: [f32(N.map(r => r[1])), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low], [GE_HOT]: [denial, wild] }), limits: nLimit });
     if (V.length) sv.cpiV = Object.assign(sourced(V, set({ t: at(V), v: [f32(V.flatMap(r => r.slice(1, 4))), 3], speed: [f32(V.map(r => Math.hypot(r[1], r[2], r[3]))), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low] }) });
-    if (T.length) sv.cpiT = Object.assign(sourced(T, set({ t: at(T), v: [f32(T.map(r => r[1])), 1] })), { says: says({ [GE_HOT]: [heated, warm] }) });
+    if (T.length) sv.cpiT = Object.assign(sourced(T, set({ t: at(T), v: [f32(T.map(r => r[1])), 1] })), { says: says({ [GE_HOT]: [heated, warm] }), limits: tLimit });
     // inside the magnetosphere the solar-wind analyzer has no velocity, or a few records of one: the hot-plasma one's two components (≈GSE X–Y), where the
     // first has one for no more than a tenth of the densities
     if (V.length <= N.length / 10) {
@@ -2580,10 +2583,12 @@
         : !some ? `Velocity is CPI's solar-wind analyzer. Density is the same analyzer's where it has a velocity, as in the solar wind and the magnetosheath, and the hot-plasma analyzer's elsewhere. In the solar wind the first catches part of the beam in some records, and its density and speed read low there. CPI's definitive file ${lostDef || h0.short ? "did not come" : b > GE_DEFINITIVE_END ? "ends on 2020-08-29" : `has ${none} in this window`}.`
         : nFrom.length + vFrom.length < 3 ? "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI)."
         : "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI), where that has a velocity. Elsewhere they are the key parameters', with the hot-plasma analyzer's density where there is no velocity.",
+      N.length ? nLimit : "",
       lowSlow, denial, slow, wild, heated, warm, blind,
       glitches ? `${glitches} key-parameter record${glitches > 1 ? "s" : ""} of the solar-wind analyzer ${glitches > 1 ? "are" : "is"} left out: the density is more than 100 times the hot-plasma analyzer's.` : "",
       hpVn ? `Inside the magnetosphere, where the solar-wind analyzer has ${V.length ? "few velocities" : "no velocity"}, the hot-plasma analyzer's two components (≈GSE X–Y) have a row of their own.` : "",
       tFrom.length ? `Temperature is a scalar: ${tFrom.length > 1 ? "the definitive file's in the solar wind and 2/3 of the hot-plasma analyzer's average energy elsewhere" : tFrom[0] === GE_DEF ? "the definitive file's" : "2/3 of the hot-plasma analyzer's average energy"}. CPI publishes no T∥ or T⊥.` : "",
+      T.length ? tLimit : "",
       sv.lep ? "LEP's key-parameter density (0.01 cm⁻³ counts, scaled here) and flow speed, in solar-wind mode only. Its velocity is a speed and two angles, so only the speed is drawn." : "",
       dqf ? `${dqf} LEP records are left out where the file's quality flag (DQF, 0 = good) is set.` : "",
       sv.lepE || sv.lepI ? "Plot selection adds LEP's electron and ion count spectra, summed over four look directions, each record on its own energy table." : "",

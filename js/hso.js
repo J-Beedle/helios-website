@@ -2035,6 +2035,7 @@
               const s = Array.isArray(S.source) ? S.source[i] : S.source;
               if (s) src.add(s);
               if (S.says && S.says[s]) says.add(S.says[s]);
+              if (S.limits) says.add(S.limits);
               if (S.moved && (!Array.isArray(S.source) || s.endsWith(S.moved[0]))) moved.set(...S.moved);
             }
           }
