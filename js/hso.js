@@ -4764,7 +4764,7 @@
 
   /** The app's View options (Helios's HSOViewOptions): a button at the figure's top right that names what is drawn and
    *  opens a panel — the field the lines are traced through (off, IGRF-14 alone, or with T89), which lines, and the
-   *  boundaries. A click elsewhere closes it, a drag that turns the view does not; the choices are kept in this browser. */
+   *  boundaries. A click elsewhere closes it, a drag that turns the view does not; the choices are kept in this browser, but for the field model. */
   function viewOptions(host, scene) {
     const KEY = "helios-live-view", MODELS = ["off", "igrf", "t89"];
     // The Missions list (Helios's MissionsCard and HSOMission, 2026-11-23): each mission's orbits and icons on or off, in
@@ -4782,11 +4782,11 @@
     const OFFERED = MISSIONS.flatMap(([, ms]) => ms.map(([k]) => k));
     const hiddenOf = (raw) => (typeof raw === "string" ? raw.split(",").map(x => x.trim()).filter(x => OFFERED.includes(x)) : []);
     const hiddenSummary = (n) => (n === 0 ? "" : n === 1 ? "1 mission hidden" : `${n} missions hidden`);
-    // Field lines start off (user request, 2026-11-12). The field model is kept only once a visitor has picked one
-    // (`picked`): the copies saved before held T89 because every visit saved the defaults, so their `model` is ignored.
+    // Field lines are off at every opening of the page (user request, 2026-12-29). A model picked in this panel is for the open page: what an earlier visit
+    // saved (`model`, `picked`) is not read. Until then a pick came back at the next visit.
     const st = { model: "off", lines: true, ref: false, mp: true, bs: true, lightDay: true, hpModel: true, bodies: true,
                  jBounds: true, jSheet: true, jTorus: true, jTubes: true, jOvals: true, jLines: true, belts: "off",
-                 mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, cityLights: true, picked: null, hidden: "", mOpen: false,
+                 mBS: true, mMPB: true, mMaven: true, mMoons: true, hgMP: true, hgBS: true, hgEq: true, hgOrb: true, cityLights: true, hidden: "", mOpen: false,
                  aurora: "both", sky: "all", skyBlend: true, skyLight: true, skyCorrect: false, skySkipCloudy: false,
                  cme: true, cmeMode: "drag", cmeEarthOnly: false, cmeBands: true, cmeArrivals: true, cmePick: "",
                  corona: false, coronaLasco: true, coronaStereo: true, coronaKcor: true, coronaCcor: true, coronaPunch: true, coronaDiff: false, coronaFollow: true,
@@ -4826,7 +4826,6 @@
       if (SKIES.includes(saved.sky) && !(saved.sky === "white" && saved.skyLight === undefined)) st.sky = saved.sky;
       if (CME_MODES.includes(saved.cmeMode)) st.cmeMode = saved.cmeMode;
       if (typeof saved.cmePick === "string" && saved.cmePick.length < 80) st.cmePick = saved.cmePick;
-      if (MODELS.includes(saved.picked)) st.model = st.picked = saved.picked;
       // a name this page does not know is dropped, not kept: it must not hide something there is no switch for
       st.hidden = hiddenOf(saved.hidden).join(",");
       if (typeof saved.mOpen === "boolean") st.mOpen = saved.mOpen;
@@ -5295,7 +5294,7 @@
       const cr = e.target.closest(".cme-row"); if (cr) pickCME(cr.dataset.cme, false);
       const sn = e.target.closest("[data-station]"); if (sn && scene.openStation) scene.openStation(sn.dataset.station);
       if (e.target.closest("[data-corona-window]")) window.dispatchEvent(new CustomEvent("hso-open", { detail: "corona" }));
-      const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = st.picked = b.dataset.model; sync(); }
+      const b = e.target.closest("[data-model]"); if (b && MODELS.includes(b.dataset.model)) { st.model = b.dataset.model; sync(); }
       const bl = e.target.closest("[data-belts]"); if (bl && BELTS.includes(bl.dataset.belts)) { st.belts = bl.dataset.belts; sync(); }
       const sk = e.target.closest("[data-sky]"); if (sk && SKIES.includes(sk.dataset.sky)) { st.sky = sk.dataset.sky; st.aurora = st.aurora === "oval" || st.aurora === "both" ? "both" : "observed"; sync(); }   // (picked in View with the images off: they come on)
       const cm = e.target.closest("[data-cmemode]"); if (cm && CME_MODES.includes(cm.dataset.cmemode)) { st.cmeMode = cm.dataset.cmemode; sync(); }
