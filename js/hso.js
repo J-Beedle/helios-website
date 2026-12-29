@@ -1994,7 +1994,7 @@
           const Dsp = Rw.specD;
           if (!Dsp) { out.push({ title, missing: true }); continue; }
           const groups = new Map(), undrawn = [0, 0, 0, 0];   // THEMIS: its samples that are not drawn, by the reason (S.why)
-          let coded = false, held = false, bins = null;       // bins: PEACE's values, and those of them whose mean lacks some pitch-angle bins (S.part). held: drawn here from a record whose tag lies outside the span
+          let coded = false, held = false, bins = null;       // bins: PEACE's values, and those of them whose mean lacks some pitch-angle bins (S.share). held: drawn here from a record whose tag lies outside the span
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
@@ -2003,14 +2003,14 @@
               if (!inside) { held = held || (!!S.begin && S.begin[i] < b && S.until[i] > a); continue; }
               const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = en.join();
               let g = groups.get(key);
-              if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0 });
+              if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0, share: S.share ? [] : null, pitches: S.pitches });
               const row = new Array(nr);
               for (let j = 0; j < nr; j++) {
                 if (S.specLog) { const l = S.specLog[i * nc + j]; row[j] = 10 ** l; }   // −∞ is a flux of 0, NaN a missing one
                 else { const v = S.spec[i * nc + j]; row[j] = v ? 10 ** (store[0] + (v - 1) / 254 * (store[1] - store[0])) : NaN; coded = true; }
-                if (S.part && !isNaN(row[j])) { bins = bins || [0, 0]; bins[0]++; bins[1] += S.part[i * nc + j]; }
+                if (S.share && !isNaN(row[j])) { bins = bins || [0, 0]; bins[0]++; bins[1] += +(S.share[i * nc + j] < 1); }
               }
-              g.t.push(S.t[i]); g.rows.push(row); if (S.unsure) g.unsure += S.unsure[i];
+              g.t.push(S.t[i]); g.rows.push(row); if (S.share) g.share.push(Array.from(S.share.subarray(i * nc, i * nc + nr))); if (S.unsure) g.unsure += S.unsure[i];
             }
           }
           if (held && !groups.size) { out.push({ title, held }); continue; }
@@ -3825,9 +3825,9 @@
           const axis = /Hz$/.test(row.axisUnit || "") ? `frequency bin centers (${row.axisUnit})` : `energy bin centers${row.axisUnit ? ` (${row.axisUnit})` : ""}`;
           const tags = row.spec.flatMap(g => g.t), again = tags.length - new Set(tags).size;   // (each is saved, and drawn beside the other)
           row.spec.forEach((g, j) => {
-            const fname = base + (row.spec.length > 1 ? ` (${j + 1})` : "") + ".csv", out = ["time_utc," + g.energies.map(g7).join(",")];
-            for (let i = 0; i < g.t.length; i++) out.push(isoMs(g.t[i]) + "," + g.rows[i].map(g7).join(","));
-            files.push({ name: fname, text: out.join("\n") + "\n" });
+            const stem = base + (row.spec.length > 1 ? ` (${j + 1})` : ""), fname = `${stem}.csv`;
+            const sheet = (name, cells) => files.push({ name, text: ["time_utc," + g.energies.map(g7).join(","), ...g.t.map((t, i) => isoMs(t) + "," + cells[i].map(g7).join(","))].join("\n") + "\n" });
+            sheet(fname, g.rows);
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
                 : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
@@ -3835,6 +3835,11 @@
               + (row.filled && !j ? " A channel that is empty in a single sample is drawn with the value of the sample before it. The file has nan there." : "")
               + unseen(row) + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
               + (again && !j ? ` ${again === 1 ? "1 record has" : `${again} records have`} the time of another one, as the archive sent them.` : "") + "\n";
+            if (!g.share) return;
+            // PEACE: how much of the pitch angles each value has, in a table of the same shape beside it, so that every value can be told apart
+            const beside = `${stem} pitch-angle coverage.csv`;
+            sheet(beside, g.share);
+            readme += `${beside} — for each value of ${fname}, the share of the ${g.pitches ? `${g.pitches} ` : ""}pitch-angle bins that have data. The rows and columns are the same. 1 means all of the bins. 0 means none, and the value is nan.\n`;
           });
           return;
         }

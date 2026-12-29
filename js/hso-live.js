@@ -3447,28 +3447,31 @@
   }
   /** PEACE's pitch-angle DEFlux, averaged over pitch angle (sin-weighted) into an omni spectrogram on its own clock, as
    *  the demo's prepare_hso_missions.py builds Cluster 4's; energy tables per record, ascending. `heard` is given ESA's
-   *  warnings for the data, which stay as they are. S.part: 1 for a value whose mean lacks some of the bins, for the README. */
+   *  warnings for the data, which stay as they are. S.share: for each value the
+   *  share of the pitch-angle bins that have data, for a saved file: 1 all of them, 0 none (the value is NaN). S.pitches: how many bins there are. */
   async function peaceSpectra(C, a, b, heard = null) {
     const files = await csaFiles(`${C}_CP_PEA_PITCH_SPIN_DEFlux`, a, b);
     if (heard) heard(peaceWarnings(files.caveats));
     if (!files.length) return null;
-    const T = [], rows = [], parts = [], tabs = [], keys = new Map(), eidx = [], half = [[], []];
+    const T = [], rows = [], shares = [], tabs = [], keys = new Map(), eidx = [], half = [[], []], nps = new Set();
     for (const f of files) {
       const { consts, layout, records } = parseCEF(f), pitch = consts.Sweep_PitchAngle;
       const toEnds = ["time_tags_DeltaLower", "time_tags_DeltaUpper"].map(name => (layout[name] || [])[0]);
       const [oE, nE] = layout.Sweep_Energy || [], [oD, nD] = layout.Data || [];
       if (!pitch || oE === undefined || oD === undefined) continue;
       const np = pitch.length, ne = nE, w = pitch.map(p => Math.sin(p * DEG));
+      nps.add(np);
       for (const tok of records) {
         const ms = hapiTime(tok[0]);
         if (!(ms >= a && ms <= b)) continue;
         const E = [];
         for (let k = 0; k < ne; k++) { const e = +tok[oE + k]; E.push(e > 0 ? e : NaN); }
-        const omni = new Float64Array(ne).fill(NaN), part = new Uint8Array(ne);
+        const omni = new Float64Array(ne).fill(NaN), share = new Float64Array(ne);
         for (let k = 0; k < ne; k++) {
           let s = 0, ws = 0, bins = 0;
           for (let p = 0; p < np; p++) { const v = +tok[oD + p * ne + k]; if (v >= 0 && v < 1e30) { s += v * w[p]; ws += w[p]; bins++; } }
-          if (ws > 0) { omni[k] = s / ws; part[k] = +(bins < np); }
+          if (ws > 0) omni[k] = s / ws;
+          share[k] = bins / np;
         }
         const order = E.map((e, k) => [e, k]).filter(([e]) => isFinite(e)).sort((p, q) => p[0] - q[0]).map(x => x[1]);
         if (order.length < 2) continue;
@@ -3477,13 +3480,13 @@
         // The energies are as sent (until 2026-12-24 to 0.1 eV, 0.5 % of the lowest).
         const tab = order.map(k => E[k]), key = tab.join();
         if (!keys.has(key)) { keys.set(key, tabs.length); tabs.push(tab); }
-        T.push(sec(ms)); rows.push(order.map(k => omni[k])); parts.push(order.map(k => part[k])); eidx.push(keys.get(key));
+        T.push(sec(ms)); rows.push(order.map(k => omni[k])); shares.push(order.map(k => share[k])); eidx.push(keys.get(key));
         toEnds.forEach((o, k) => half[k].push(+tok[o]));
       }
     }
     if (!T.length) return null;
-    const n = T.length, nc = tabs.reduce((m, tb) => Math.max(m, tb.length), 0), flux = new Float32Array(n * nc).fill(NaN), part = new Uint8Array(n * nc);
-    rows.forEach((r, i) => { for (let k = 0; k < r.length; k++) { flux[i * nc + k] = r[k]; part[i * nc + k] = parts[i][k]; } });
+    const n = T.length, nc = tabs.reduce((m, tb) => Math.max(m, tb.length), 0), flux = new Float32Array(n * nc).fill(NaN), share = new Float64Array(n * nc).fill(NaN);
+    rows.forEach((r, i) => { for (let k = 0; k < r.length; k++) { flux[i * nc + k] = r[k]; share[i * nc + k] = shares[i][k]; } });
     const etab = new Float32Array(tabs.length * nc);              // a shorter sweep is padded past its top level, as THEMIS's
     tabs.forEach((tb, j) => { for (let c = 0; c < nc; c++) etab[j * nc + c] = c < tb.length ? tb[c] : tb[tb.length - 1] * (1 + 1e-3 * (c - tb.length + 1)); });
     const S = set({ t: [Float64Array.from(T), 1], spec: [spec8(flux, n, nc, "des"), nc], etab: [etab, nc], eidx: [Uint16Array.from(eidx), 1] });
@@ -3491,7 +3494,7 @@
     // ESA's tag is the middle of the spin, and the file gives the seconds from it to either end, about 2 (the header:
     // "Actual Lower Epoch Edge = time_tags - time_tags_DeltaLower"); hso.js's cadence() places each spin by them, and
     // where there are none by the length of a spin, about 4.1 s
-    S.mid = 4.1; S.half = half; S.part = part;
+    S.mid = 4.1; S.half = half; S.share = share; S.pitches = nps.size === 1 ? [...nps][0] : 0;   // (0: not the same number in all of the files)
     return S;
   }
 
