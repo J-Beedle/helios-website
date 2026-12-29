@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Chrome does not look ahead for scripts on a page whose Content-Security-Policy stands in it (above): it asked for them one after
        another. Named here they come at once, those of the present first. The same addresses as at the page's end (tools/conditions_check.js). -->
-  <link rel="preload" as="script" href="js/app-page.js?v=27">
+  <link rel="preload" as="script" href="js/app-page.js?v=28">
   <link rel="preload" as="script" href="js/stage-wait.js?v=6">
   <link rel="preload" as="script" href="js/now-rules.js?v=10">
   <link rel="preload" as="script" href="js/aurora-now.js?v=12">
@@ -66,12 +66,12 @@
   <link rel="preload" as="script" fetchpriority="low" href="js/zoomview.js?v=7">
   <link rel="preload" as="script" fetchpriority="low" href="js/omni.js?v=4">
   <link rel="preload" as="script" fetchpriority="low" href="js/hsoview.js?v=174">
-  <link rel="preload" as="script" fetchpriority="low" href="js/hso-live.js?v=208">
+  <link rel="preload" as="script" fetchpriority="low" href="js/hso-live.js?v=209">
   <link rel="preload" as="script" fetchpriority="low" href="js/lmn.js?v=2">
   <link rel="preload" as="script" fetchpriority="low" href="js/lmn-panel.js?v=5">
   <link rel="preload" as="script" fetchpriority="low" href="js/recon.js?v=9">
   <link rel="preload" as="script" fetchpriority="low" href="js/formation.js?v=13">
-  <link rel="preload" as="script" fetchpriority="low" href="js/hso.js?v=205">
+  <link rel="preload" as="script" fetchpriority="low" href="js/hso.js?v=206">
   <link rel="stylesheet" href="css/site.css?v=102">
   <link rel="stylesheet" href="css/app.css?v=57">
   <link rel="stylesheet" href="css/now-globe.css?v=15">
@@ -156,7 +156,7 @@
     <h3>Using it</h3>
     <p>Pick an event or a date and time (UTC) in the bar and press Load, or press Now for the present. The year, month and day change on their own, so the same day in another year is one change; the arrow keys step the year, the month, the day and the time, and a pasted date such as 2017-07-11 22:34 fills them all. Click any spacecraft for its data window, and Earth for the geomagnetic indices. Click the Sun for SDO's images and a window of the coronagraphs' pictures. On the Sun view, that click also turns the view to the corona. Drag a window's bar to the top or a side of the screen to tile it; the green button opens it in a tab of its own. On the SDO and Coronagraphs windows it fills the screen instead. The down arrow in a window's bar saves its figure as a PNG, as it is drawn. The table button beside it saves the window's data as CSV files in a zip, one file per subplot, with a README. They hold the numbers the figure is drawn from, over its time range. In them 0 is a measured zero and nan is a missing value. A particle flux that is 0 all through the window is not drawn. The files have it. The page builds the zip itself; nothing is sent anywhere. The time bar under the view moves the whole fleet. The page's address always describes what is on screen, so a copied link opens the same view.</p>
     <h3>Now: real time</h3>
-    <p>Helios Live opens at the present when its address names no time. Now (or <b>?t=now</b> in the address) shows the present and follows the clock, for watching space weather and for operations. All readings says when each feed was last fetched and how old its newest sample is, and marks a feed stale when that sample is older than the feed's own limit. The limit is 15 minutes for the 1-minute feeds, 30 for GOES's particles, 45 for the auroral power and OVATION's map, three hours for Dst and four for the 3-hour Kp. Feeds refresh while the tab is open, no more than once a minute, and pause while it is hidden; the page reopens on the new present every two hours or so.</p>
+    <p>Now (or <b>?t=now</b> in the address) shows the present and follows the clock, for watching space weather and for operations. All readings says when each feed was last fetched and how old its newest sample is, and marks a feed stale when that sample is older than the feed's own limit. The limit is 15 minutes for the 1-minute feeds, 30 for GOES's particles, 45 for the auroral power and OVATION's map, three hours for Dst and four for the 3-hour Kp. Feeds refresh while the tab is open, no more than once a minute, and pause while it is hidden; the page reopens on the new present every two hours or so.</p>
     <p><b>The globe at the present.</b> It opens on the night side, over the auroral oval. The green light is NOAA SWPC's OVATION model: the chance of aurora overhead, 30 to 90 minutes ahead. It is a forecast. The light is smoothed between the cells of NOAA's 1° grid. The percentages, the towns in sight and the dashed line are not: they use NOAA's own number for each cell. The cameras' newest pictures lie over it. UCalgary's cloud verdicts come later. Until then the page knows of cloud only what airports report: the ring round a camera, and a line on the card of a place you choose. The airports near the cameras and near many of the towns are asked together, and none is asked for the place you choose. The dashed line lies 8° (about 900 km) from where that chance is 18 %, the rule of <a href="https://doi.org/10.1002/2015SW001320" target="_blank" rel="noopener">Case, MacDonald and Viereck (2016)</a>. It agreed with 91 % of the reports by aurora watchers from March and April 2015 that they compared it with. NOAA says bright aurora can be seen from as much as 1,000 km away (<a href="https://www.spaceweather.gov/content/tips-viewing-aurora" target="_blank" rel="noopener">tips on viewing the aurora</a>). The line is drawn only where the Sun is 6° or more below the horizon, now and at the forecast's time. Cloud is not in it. Click the globe, or type a town or a latitude and longitude under Aurora, for one place. Its sky is drawn from the forecast, the stars, the Sun and the Moon. It is not a picture. The place is sent nowhere. The page keeps the time you last looked in this browser, to say what is new since. The strip under the globe runs from the last 24 hours to the next three days. Away from the present the globe shows the typical oval (Starkov 1994) for the Kp of that time, observed or NOAA's forecast. From Kp 5− on it has a dashed line of its own, 8° from its edge. That line goes by Kp alone, and so does what a place's card says about the next night. Both are a rough guide. The CMEs are those in NASA CCMC's DONKI catalog with a WSA–Enlil run that reaches Earth in the next five days. Where DONKI linked a shock at Earth to such a CME, two in three came within 12 hours of that time. Many of these CMEs never arrive.</p>
     <p><b>The solar wind</b> is measured at L1: NOAA SWPC's real-time solar wind (RTSW, 1-minute, from whichever monitor SWPC has active; rows SWPC flags are left out). Each minute is carried to the bow-shock nose as a flat front moving along GSE X at the median speed of the five minutes around it, from the spacecraft's position (SWPC's ephemeris) to the Jelínek et al. (2012) nose for that minute's pressure. A minute that faster wind overtakes on the way is left out. The panel gives the delay, and SWPC's own propagation to 32 R<sub>E</sub> beside it. The wind arriving at the nose sizes the drawn magnetopause and bow shock. Dynamic pressure is OMNI's 2×10⁻⁶ n V² nPa; the standoff is Shue et al. (1998), flagged when it is inside geosynchronous orbit (6.6 R<sub>E</sub>). CCMC's real-time SWMF run gives a second, model standoff.</p>
     <p><b>Kp and the scales</b> are NOAA SWPC's: the last 3-hour planetary Kp, the 1-minute estimated Kp and the latest NOAA R, S and G scales. Kp stands for three hours, and the estimate starts again from 0 with each of them. So Kp now is the one of the last full three hours, or the estimate for the running ones once it is as high. It sets the field lines, the oval and the storm level the page speaks of. Positions are SSCWeb's ephemeris, for the present the missions' predicted orbits; a spacecraft with no position for the present is listed, not drawn. Each spacecraft's region is the model's answer from the drawn boundaries, not a measurement.</p>
@@ -200,7 +200,7 @@
     </div>
   </div>
 
-  <script src="js/app-page.js?v=27"></script>
+  <script src="js/app-page.js?v=28"></script>
   <script src="js/stage-wait.js?v=6"></script>
   <script src="js/now-rules.js?v=10"></script>
   <script src="js/aurora-now.js?v=12"></script>
@@ -237,11 +237,11 @@
   <script src="js/zoomview.js?v=7"></script>
   <script src="js/omni.js?v=4"></script>
   <script src="js/hsoview.js?v=174"></script>
-  <script src="js/hso-live.js?v=208"></script>
+  <script src="js/hso-live.js?v=209"></script>
   <script src="js/lmn.js?v=2"></script>
   <script src="js/lmn-panel.js?v=5"></script>
   <script src="js/recon.js?v=9"></script>
   <script src="js/formation.js?v=13"></script>
-  <script src="js/hso.js?v=205"></script>
+  <script src="js/hso.js?v=206"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@
   const Omni = window.Omni;                                // OMNI's rules (js/omni.js)
   const q = new URLSearchParams(location.search);
   if (window.HSO_GATED) return;                            // app.html held back (a small screen, or a browser missing a piece)
-  // app.html names a moment on <body>, for an address without a time (js/app-page.js makes most of those the present), so the app never opens empty
+  // app.html names a moment on <body>, for an address without a time, so the app never opens empty
   const raw = (q.get("t") || (document.body && document.body.dataset.defaultT) || "").trim();
   // ?t=now: the present, following the clock (hso-now.js has the real-time feeds and names the minute it opened on)
   const NOW = raw.toLowerCase() === "now" && !!window.HSO_NOW;

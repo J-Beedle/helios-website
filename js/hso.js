@@ -5525,7 +5525,7 @@
     setTime(home(), false);
     // what of the address could not be followed, said once and together: the time here, the ground stations' codes below
     const unread = [], tellUnread = (s) => { unread.push(s); scene.say(unread.join(" "), 9000); };
-    if (window.HSO_BADT) tellUnread(`The time in the address could not be read. This is the ${NOWM ? "present" : "default moment"}.`);
+    if (window.HSO_BADT) tellUnread("The time in the address could not be read. This is the default moment.");
     try { if (sessionStorage.getItem("helios-live-no-now")) { sessionStorage.removeItem("helios-live-no-now"); tellUnread("The present could not be opened, because a part of the page did not load. This is the default moment."); } } catch (e) { /* nothing kept */ }
     if (NOWM) {
       const evBtn = $(".ht-event", tb);
