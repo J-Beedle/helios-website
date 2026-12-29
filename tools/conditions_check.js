@@ -278,20 +278,31 @@ for (const [w, ahead] of [[1330, 68 * MIN], [1330, 0], [390, 30 * MIN], [1100, 9
   ok(m.length === 60 && m[5] === 2 && m[30] === null && m[50] === -4, "B_z by pixel: the mean of its minutes, nothing where nothing was measured");
   is(T.runs(m, 10).length, 2, "a long gap is not drawn over"); is(T.runs(m, 30).length, 1, "a short one is"); }
 { const s = (x) => W.strip(calm(x));
-  is(s({}).next[0], "On its way, 68 min from L1", "the strip: the wind's way"); is(s({ windOK: false }).next[0], "Next hour", "the strip: without wind");
+  is(s({}).next.join("|"), "Measured at L1, reaching Earth in the next 68 min|Measured at L1, at Earth within 68 min|On its way from L1, 68 min|On its way", "the strip: the wind's way"); is(s({ ahead: 6 * MIN }).next[0], "Next hour", "the strip: hardly any of it ahead, as in its scale"); is(s({ windOK: false }).next[0], "Next hour", "the strip: without wind");
   is(s({ rows: [1], windOK: false, l1: { t: at("2026-12-22T23:09Z") } }).wind[0], "no wind since 23:09 UTC", "the strip: the wind stopped");
-  { const m = { rows: [1], windOK: false, comes: { arr: NOW + 30 * MIN }, l1: { t: at("2026-12-22T23:09Z") } }, a = s(m), b = s({ ...m, fresh: () => false }); is(`${a.next[0]}|${a.next[1]}|${a.wind}`, "On its way, 68 min from L1|On its way|null", "the strip: none at Earth yet, and what is measured is on its way"); is(`${b.next[0]}|${b.wind[0]}`, "On its way, 68 min from L1|no wind since 23:09 UTC", "the strip: and has stopped at L1 since"); }
+  { const m = { rows: [1], windOK: false, comes: { arr: NOW + 30 * MIN }, l1: { t: at("2026-12-22T23:09Z") } }, a = s(m), b = s({ ...m, fresh: () => false }); is(`${a.next[0]}|${a.next[1]}|${a.wind}`, "Measured at L1, reaching Earth in the next 68 min|Measured at L1, at Earth within 68 min|null", "the strip: none at Earth yet, and what is measured is on its way"); is(`${b.next[0]}|${b.wind[0]}`, "Measured at L1, reaching Earth in the next 68 min|no wind since 23:09 UTC", "the strip: and has stopped at L1 since"); }
   is([["speed"], ["none"], ["asked"]].map(([untimed]) => s({ rows: [], windOK: false, untimed, lag: NaN }).wind[0]).join("|"), "no wind speed from L1|wind from L1 not timed|", "the strip: and where no minute at all has its time; nothing while the position is asked for");
   is(s({ rows: [1], windOK: false, untimed: "speed", lag: NaN }).wind[0], "no wind speed from L1", "the strip: the field without a speed"); is(s({ rows: [1], windOK: false, untimed: "none", lag: NaN }).wind[0], "wind from L1 not timed", "the strip: without the monitor's position");
   is(s({ rows: [], asked: () => false }).wind[0], "NOAA's L1 wind does not answer", "the strip: no wind at all"); is(s({ rows: [] }).wind[0], "", "the strip: asked for (the sentence says so)");
   is(plain(s({ cmes: [cme("2026-12-25T10:00Z")] }).cmes[1]), "CME, Dec 25", "the strip: a CME, short"); is(s({ cmes: [cme("2026-12-25T10:00Z"), cme("2026-12-26T10:00Z")] }).cmes[2], "2 CMEs", "the strip: two, shortest");
-  is([[], [cme("2026-12-25T10:00Z")], [cme("2026-12-27T10:00Z")]].map(l => W.lines(calm({ cmes: l }), view(faint), "")[2].name).join(", "), "Next three days, Next three days, Next five days", "a CME due later than NOAA's forecast reaches: the line says so"); is(s({}).cmes[0], "no CME due at Earth, DONKI", "the strip: none"); is(s({ donki: "unreachable" }).cmes[0], "DONKI does not answer", "the strip: DONKI silent"); }
+  is([[], [cme("2026-12-25T10:00Z")], [cme("2026-12-27T10:00Z")]].map(l => W.lines(calm({ cmes: l }), view(faint), "")[2].name).join(", "), "Next three days, Next three days, Next five days", "a CME due later than NOAA's forecast reaches: the line says so"); is(`${s({}).cmeHead[0]}: ${s({}).cmes[0]}`, "CMEs due at Earth, NASA DONKI: none", "the strip: none"); is(s({ donki: "unreachable" }).cmes[0], "DONKI does not answer", "the strip: DONKI silent"); }
 { const m = calm({ rows: [{ arr: NOW - 2 * H, bz: -11.6 }] }), f = W.stripAt(m, NOW - 2 * H + 4 * MIN, { kp: 5.67, what: "observed" });
-  is(f.flag, "Dec 23 02:44 UTC · Kp 6− · Bz −12 nT", "a time of the strip, on its flag"); is(f.short, "Dec 23 02:44 · Kp 6− · Bz −12 nT", "and on a phone's, beside the row that says UTC");
-  is(W.stripAt(m, NOW - 2 * H, null, () => "17:40").flag, "Dec 23 02:40 UTC (17:40 your time) · Bz −12 nT", "with the reader's own clock");
-  is(f.spoken, "Dec 23, 02:44 UTC. Kp 6 minus, moderate storm. Bz minus 12 nanotesla.", "and in words for a screen reader");
-  is(W.stripAt(m, NOW, { kp: 2, what: "estimated" }).spoken, "Now, Dec 23, 04:40 UTC. Kp 2, quiet.", "the present, without B_z near it");
-  is(W.stripAt(m, NOW + DAY, { kp: 4.67, what: "forecast" }).spoken, "Dec 24, 04:40 UTC. Kp 5 minus in NOAA's forecast, minor storm.", "a coming time"); }
+  is(f.flag, "Dec 23 02:44 UTC · Kp 6− (G2) · Bz −12 nT", "a time of the strip, on its flag"); is(f.short, "Dec 23 02:44 · Kp 6− (G2) · Bz −12 nT", "and on a phone's, beside the row that says UTC");
+  is(W.stripAt(m, NOW - 2 * H, null, () => "17:40").flag, "Dec 23 02:40 UTC (17:40 your time) · no Kp · Bz −12 nT", "with the reader's own clock");
+  is(f.spoken, "Dec 23, 02:44 UTC. Kp 6 minus, moderate storm, G2. Bz minus 12 nanotesla.", "and in words for a screen reader");
+  is(W.stripAt(m, NOW, { kp: 2, what: "estimated" }).spoken, "Now, Dec 23, 04:40 UTC. Kp 2, quiet. Bz is not known.", "the present, without B_z near it");
+  is(W.stripAt(m, NOW + DAY, { kp: 4.67, what: "forecast" }).spoken, "Dec 24, 04:40 UTC. Kp 5 minus in NOAA's forecast, minor storm, G1.", "a coming time"); }
+
+{ const day = (kind, text, level) => W.eventShort({ kind, text, level });
+  is([day("storm", "Severe geomagnetic storm (G4), Kp 8", 4), day("storm", "Minor radiation storm (S1), protons up to 55 pfu", 1), day("flare", "X3.9 flare, strong radio blackout (R3)", 3), day("flare", "3 more flares, up to M2.1", 1), day("cme", "3 CMEs left the Sun, the fastest at 1,500 km/s, and may arrive Dec 25"), day("cme", "CME at 900 km/s, may arrive Dec 25"),
+    day("watch", "Watch: strong storm (G3) possible Dec 25"), day("shock", "Shock measured at L1"), day("wind", "Bz turned south, to −12 nT"), day("wind", "Faster wind reached Earth, 600 km/s"), day("mp", "Magnetopause inside geosynchronous orbit")].join("|"),
+    "G4 storm|S1 radiation storm|X3.9 flare|3 more flares|3 CMEs left the Sun|CME left the Sun|G3 watch|shock at L1|Bz turned south|faster wind|magnetopause inside 6.6 Rₑ", "every kind of event in two or three words"); }
+// the axes of the strip
+for (const [most, h, top, ticks] of [[0, 56, 12, "-10 0 10"], [9.9, 56, 12, "-10 0 10"], [13, 56, 14.56, "-10 0 10"], [25, 56, 28, "-20 0 20"], [40, 56, 44.8, "-40 -20 0 20 40"], [40, 40, 44.8, "-40 0 40"], [50, 56, 56, "-50 0 50"], [120, 56, 134.4, "-100 0 100"]]) {
+  const x = T.bzAxis([{ arr: NOW, bz: -most }, { arr: NOW, bz: NaN }, { arr: NOW - 2 * DAY, bz: 300 }], NOW - DAY, h); near(x.top, top, 0.01, `B_z's axis for ${most} nT`); is(x.ticks.join(" "), ticks, `its ticks for ${most} nT in ${h} px`); }
+is(`${T.kpTicks(54)} | ${T.kpTicks(38)}`, "0,3,5,7,9 | 0,5,9", "Kp's ticks, and in a low row");
+for (const [w, h] of [[1388, 176], [1048, 148], [390, 146], [492, 138], [2098, 172]]) { const y = T.rows(h, false), z = T.rows(h, true); ok(y.head < T.MARK_Y && T.MARK_Y + 8 < y.kp0 && y.kp1 - y.kp0 >= 30 && y.foot - y.bz0 >= 34 && y.clock - y.foot >= 11 && y.clock + 6 <= h && z.foot < y.foot && z.clock === y.clock, `the rows in ${h} px`);
+  for (const t of ["00:05", "04:40", "12:00", "23:55"].map(x => at(`2026-12-23T${x}Z`))) for (const ahead of [15, 68, 90]) { const Z = T.scale(t, ahead * MIN, w), k = T.ticks(Z); ok(k.length > 20 && k.every(q => Z.parts.some(p => q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)) && Z.parts.every(p => k.some(q => q.forms && q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)), `ticks of time in every part, ${w} px, ${R.hm(t)}, ${ahead} minutes ahead`); } }
 
 // ───────────────────────── 3  end to end ─────────────────────────
 const SOURCES = ["now-rules", "aurora-now", "cme", "hso-now", "now-state", "now-words", "now-strip"].map(f => [f, fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")]);
@@ -367,7 +378,7 @@ const TEXTS = {
   for (const t of ["2026-06-21T12:10:05Z", "2026-03-20T00:00:30Z", "2026-09-22T23:59:40Z", "2027-01-01T00:20:00Z", "2026-02-28T18:02:00Z"].map(at)) for (const set of ["quiet", "storm", "southturn", "stale"]) {
     const { m, view: v, W: w, kpAt, hp } = await page(set, t), texts = [], add = (x) => { if (typeof x === "string") texts.push(x); else if (x && typeof x === "object") Object.values(x).forEach(add); }, name = `${set} at ${new Date(t).toISOString().slice(0, 16)}`;
     for (const south of [false, true]) { const u = { ...v, south }, s = w.sentence(m, u); add(s); add(w.lines(m, u, s, t - 5 * H)); add(w.auroraPart(m, u, [], hp)); add(w.keyText(u, null)); }
-    add(m.events.map(e => e.text)); add(w.cmePart(m)); add(w.quietDay(m)); add(w.strip(m));
+    add(m.events.map(e => e.text)); add(w.cmePart(m)); add(w.quietDay(m)); add(w.strip(m)); add(w.stripAbout(m)); add(m.events.map(w.eventShort)); add(m.events.map(w.eventLine));
     for (let h = -24; h <= 72; h += 1.5) { add(w.stripAt(m, t + h * H, kpAt(t + h * H))); add(w.sentenceAt(t + h * H, kpAt(t + h * H))); }
     const bad = texts.filter(s => /NaN|undefined|null|Infinity|Invalid|\[object| {2}|\.\.| ,/.test(s));
     ok(!bad.length, `${name}: ${bad.slice(0, 3).join(" | ")}`);

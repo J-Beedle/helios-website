@@ -116,7 +116,7 @@
     if (lowQ.matches) { const free = w - 300, r = Math.min(h * 0.47, free * 0.48); return { x: 300 + free / 2, y: (h - foot) * 0.5 + r * 0.16, r }; }
     if (narrow()) { const free = h - foot - $(".ng-rows", col).clientHeight; return { x: w / 2, y: free * 0.62, r: Math.min(w * 0.68, free * 0.58) }; }
     const r = Math.min(h * 0.56, w * 0.40), words = Math.min(330, w * 0.32);
-    return { x: Math.max(words + r * 0.86, w * 0.585), y: Math.min(h * 0.565, h - foot - r * 0.62 + 40), r };
+    return { x: Math.max(words + r * 0.86, w * 0.585), y: Math.min(h * 0.565, h - foot * 0.72 - r * 0.62 + 38), r };
   }
   /** Where the camera stands: over the midnight meridian, or over the cameras of North America. (Nearer the pole in the south, where
    *  the oval lies in the lower half of the globe and the strip of time would hide it.) */

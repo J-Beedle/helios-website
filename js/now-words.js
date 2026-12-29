@@ -276,16 +276,24 @@
   const lookedText = (looked, t) => `You looked at ${when(looked, t)}\u00a0UTC`;
 
   // ───────────────────────── the strip of time ─────────────────────────
+  /** Whether the wind that L1 has measured is still on its way, far enough ahead for a part of the strip (js/now-strip.js, scale). */
+  const onItsWay = (m) => isFinite(m.lag) && (m.windOK || !!m.comes) && m.ahead > 10 * MIN;
+  /** The hours that the bands of these CMEs give or take: "12", "12 to 15". */
+  const give = (list) => [...new Set(list.map(x => x.band_h))].sort((a, b) => a - b).filter((h, i, a) => !i || i === a.length - 1).join(" to ");
   /** The heads of its three parts and the texts of its empty rows; each in full and, where there is no room for that, short. */
   function strip(m) {
     const by = m.cmes, since = m.l1 ? hm(m.l1.t) : "", still = !!m.comes && m.fresh("rtsw");   // still: none is at Earth, and what L1 measures now is on its way
     return {
-      past: ["Last 24 hours"],
-      next: isFinite(m.lag) && (m.windOK || m.comes) ? [`On its way, ${Math.round(m.lag)} min from L1`, "On its way"] : ["Next hour"],
-      days: ["Next three days, NOAA's forecast", "Next three days"],
+      past: ["Measured, the last 24 hours", "Last 24 hours"],
+      next: onItsWay(m) ? [`Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} min`, `Measured at L1, at Earth within ${Math.round(m.ahead / MIN)} min`, `On its way from L1, ${Math.round(m.ahead / MIN)} min`, "On its way"] : ["Next hour"],
+      days: ["NOAA's forecast, the next three days", "Forecast, next three days", "Next three days"],
+      kp: m.asked("kp") || m.asked("kpEst") ? [""] : ["NOAA's Kp does not answer", "no Kp"], fc: m.asked("kpFc") ? [""] : ["NOAA's Kp forecast does not answer", "no forecast"], ahead: "forecast",
+      bz: ["Bz is missing from the L1 data", "Bz is missing"],
       wind: m.rows.length && (m.windOK || !m.l1 || still) ? null : m.untimed === "speed" ? ["no wind speed from L1", "no speed"] : m.untimed === "none" ? ["wind from L1 not timed", "not timed"] : m.rows.length ? [`no wind since ${since} UTC`, "no wind"] : m.asked("rtsw") ? [""] : ["NOAA's L1 wind does not answer", "no wind"],
       cmes: by.length ? [R.cmesText(by, m.t), `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ${R.days(by.map(x => x.arrival))}`, by.length > 1 ? `${by.length} CMEs` : "CME"]
-        : m.donki === "ready" ? ["no CME due at Earth, DONKI", "no CME due"] : m.donki === "unreachable" ? ["DONKI does not answer"] : [""],
+        : m.donki === "ready" ? ["none"] : m.donki === "unreachable" ? ["DONKI does not answer", "no answer"] : [""],
+      cmeHead: by.length ? [`Estimated arrival of CMEs, NASA DONKI, ± ${give(by)} hours`, `Estimated CME arrival, ± ${give(by)} hours`, `CMEs, ± ${give(by)} h`, "CMEs"] : ["CMEs due at Earth, NASA DONKI", "CMEs due at Earth", "CMEs"],
+      cmeAll: by.length ? [`${R.cmesText(by, m.t)}, ± ${give(by)} hours`, `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ± ${give(by)} hours`, `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ± ${give(by)} h`, by.length > 1 ? `${by.length} CMEs` : "CME"] : null,
       end: ["forecast ends"],
     };
   }
@@ -295,15 +303,41 @@
     for (const r of m.rows) if (isFinite(r.bz) && r.arr <= ms + R.HERE && ms - r.arr < 10 * MIN && (!best || r.arr > best.arr)) best = r;
     return best ? best.bz : NaN;
   }
+  /** A line of the last day's list in two or three words, beside its number on the strip. */
+  function eventShort(e) {
+    const s = e.text, of = (re) => (re.exec(s) || [])[0];
+    if (e.kind === "storm") return /radiation/.test(s) ? `S${e.level} radiation storm` : `G${e.level} storm`;
+    if (e.kind === "flare") return of(/^\d+ more flares|^\S+ flare/) || "flare";
+    if (e.kind === "cme") return `${of(/^\d+ CMEs/) || "CME"} left the Sun`;
+    if (e.kind === "watch") return `${of(/G\d/)} watch`;
+    if (e.kind === "shock") return "shock at L1";
+    if (e.kind === "wind") return /^Bz/.test(s) ? "Bz turned south" : "faster wind";
+    if (e.kind === "mp") return "magnetopause inside 6.6 Rₑ";
+    return s;
+  }
+  /** The same line with its time. */
+  const eventTime = (e) => `${e.time}${/UTC$/.test(e.time) ? "" : " UTC"}`, eventLine = (e) => `${e.text} · ${eventTime(e)}`;
+  const spokenKp = (k) => `Kp ${kpLabel(k).replace("−", " minus").replace("+", " plus")}`, spokenBz = (bz) => `${minus(bz, 0).replace("−", "minus ")} nanotesla`;
   /** One time of the strip: on the flag under the pointer, and in full words for a screen reader. kp as sentenceAt's. */
   function stripAt(m, ms, kp, clock = () => "") {
-    const bz = bzAt(m, ms), forecast = kp && kp.what === "forecast", now = Math.abs(ms - m.t) < MIN;
-    const rest = [kp && `Kp ${kpLabel(kp.kp)}${forecast ? " forecast" : ""}`, isFinite(bz) && `Bz ${signed(bz)} nT`], join = (a) => a.filter(Boolean).join(" · ");
-    const flag = join([`${day(ms)} ${hm(ms)} UTC${clock(ms) ? ` (${clock(ms, true)} your time)` : ""}`, ...rest]), short = join([`${day(ms)} ${hm(ms)}`, ...rest]);
-    const words = kp ? kpWord(kp.kp).replace(/ \(G\d\)/, "") : "";
-    const spoken = [`${now ? "Now, " : ""}${day(ms)}, ${hm(ms)} UTC.`, kp ? `Kp ${kpLabel(kp.kp).replace("−", " minus").replace("+", " plus")}${forecast ? " in NOAA's forecast" : ""}, ${words}.` : "Kp is not known.",
-      isFinite(bz) ? `Bz ${minus(bz, 0).replace("−", "minus ")} nanotesla.` : ""].filter(Boolean).join(" ");
+    const bz = bzAt(m, ms), forecast = kp && kp.what === "forecast", now = Math.abs(ms - m.t) < MIN, coming = ms > m.t + MIN, g = kp ? kpG(kp.kp) : 0;
+    const lacks = !isFinite(bz) && m.rows.length > 0 && ms <= m.t + m.ahead;   // (later than that, no B_z is known to anyone)
+    const said = (long) => [kp ? `Kp ${kpLabel(kp.kp)}${g ? ` (G${g})` : ""}${forecast ? " forecast" : ""}` : "no Kp", isFinite(bz) ? `Bz ${signed(bz)} nT${coming && long ? ", on its way" : ""}` : lacks && "no Bz"], join = (a) => a.filter(Boolean).join(" · ");
+    const flag = join([`${day(ms)} ${hm(ms)} UTC${clock(ms) ? ` (${clock(ms, true)} your time)` : ""}`, ...said(true)]), short = join([`${day(ms)} ${hm(ms)}`, ...said(false)]);
+    const words = kp ? kpWord(kp.kp).replace(/ \((G\d)\)/, ", $1") : "", k = m.events.findIndex(e => Math.abs((e.look ?? e.t) - ms) <= 7.5 * MIN);
+    const spoken = [`${now ? "Now, " : ""}${day(ms)}, ${hm(ms)} UTC.`, kp ? `${spokenKp(kp.kp)}${forecast ? " in NOAA's forecast" : ""}, ${words}.` : "Kp is not known.",
+      isFinite(bz) ? `Bz ${spokenBz(bz)}${coming ? ", measured at L1 and on its way" : ""}.` : lacks ? "Bz is not known." : "", k >= 0 ? `Event ${k + 1}: ${m.events[k].text}.` : ""].filter(Boolean).join(" ");
     return { flag, short, spoken };
+  }
+  /** The whole strip in words, for a screen reader: what each part is and what stands in it. */
+  function stripAbout(m) {
+    const range = (a, b) => { const v = m.rows.filter(r => r.arr > a && r.arr <= b && isFinite(r.bz)).map(r => r.bz); return v.length ? `between ${spokenBz(v.reduce((x, y) => Math.min(x, y))).replace(" nanotesla", "")} and ${spokenBz(v.reduce((x, y) => Math.max(x, y)))}` : ""; };
+    const past = range(m.t - DAY, m.t), next = onItsWay(m) ? range(m.t, m.t + m.ahead) : "", k = m.kpMax, p = m.kpNext, by = m.cmes, level = (q) => (kpG(q.k) ? `, ${kpWord(q.k).replace(/ \((G\d)\)/, ", $1")}` : "");
+    return ["Kp from 0 to 9, and Bz in nanotesla, southward below 0.", `Measured, the last 24 hours: ${k ? `Kp at most ${kpLabel(k.k).replace("−", " minus").replace("+", " plus")}${level(k)}` : "Kp is not known"}; ${past ? `Bz ${past}` : "Bz is not known"}.`,
+      next && `Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} minutes: Bz ${next}.`,
+      `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`,
+      by.length ? `${R.cmesText(by, m.t)}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",
+      m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to them.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
   }
 
   // ───────────────────────── the key of the globe ─────────────────────────
@@ -319,7 +353,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);
