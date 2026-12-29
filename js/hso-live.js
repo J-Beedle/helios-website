@@ -3790,10 +3790,10 @@
    *  draws the boundaries, the oval and the lines again when the wind or Kp is in. (2026-12-22: with every request to NOAA refused, the present did not open at all.) */
   const PRESENT = OPEN_BY, NOW_WIND = "Real-time solar wind (NOAA SWPC RTSW)";
   const within = (p, none) => Promise.race([p, sleep(PRESENT).then(() => none)]).catch(() => none);
-  /** How many answers the view still waits for, by what they bring to it. */
   /** Resolved when the craft are to be asked for (GLOBE_FIRST). */
   let wantCraft = () => {};
   const craftWanted = new Promise((r) => { wantCraft = r; });
+  /** How many answers the view still waits for, by what they bring to it. */
   const WAITS = { mms: 0, craft: 0, wind: 0, kp: 0, mec: 0, sun: 0, better: 0 };   // (mec: MEC's Kp. better: MEC's positions of MMS, while SSCWeb's are drawn)
   /** MMS1's orbit for its marker, a point a minute, and the wind for the boundaries: the view holds these two, and they are filled in place. */
   const ORBIT = { t: f32([]), r: f32([]), cols: { t: 1, r: 3 } };

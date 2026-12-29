@@ -67,6 +67,7 @@ body.helios-app canvas { touch-action: none; }
 .la-tasks { position: absolute; right: 0; top: 36px; z-index: 40; width: min(400px, calc(100vw - 24px)); max-height: min(70vh, 560px); overflow: auto; padding: 12px 14px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 10px;
   background: #121216; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); white-space: normal; }
 .la-tasks .ls-h { margin: 0 0 8px; color: #919199; font: 500 10.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+.la-tasks ul + .ls-h { margin-top: 12px; }
 .la-tasks ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .la-tasks li { display: flex; justify-content: space-between; gap: 12px; color: #cdcdd5; font-size: 12.5px; }
 .la-tasks li b { flex: none; color: #919199; font: 500 11.5px ui-monospace, "SF Mono", Menlo, monospace; }

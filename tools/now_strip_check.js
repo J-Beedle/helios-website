@@ -4,6 +4,7 @@
  *   - Every text on it, in every window from 360 to 2560 px: at least 10 px high, at least 4.5 to 1 against its ground, whole, and on no other.
  *   - The axes: Kp 0 to 9 with NOAA's levels, B_z even about 0 in nT with round numbers that hold the data, the days and hours, the heads of the three parts.
  *   - A quiet day, a storm of Kp 9 and Bz −50 nT, no Kp, no Bz, no forecast, no answer at all, CMEs that may arrive, 15 and 90 minutes from L1, 00:05 and 23:55 UTC.
+ *   - The values drawn, read from the pixels against the numbers fed: B_z (GSM, not GSE) at five hours, the bars of Kp and of its forecast by the hours and days printed under them, a CME's line.
  *   - The value at a time by the pointer, by the keys and by a finger's tap on a numbered mark; what a screen reader is told.
  *
  *   node tools/now_strip_check.js [a scene's name]       (without Chrome it says so and passes; $CHROME names another one; SHOTS=<folder> writes pictures)
@@ -76,7 +77,7 @@ const SCENES = {
     v = await P.at(0.58, 110); ok(said(v, / · Kp 1\+ forecast · Bz [+−]?\d nT, on its way$/), "in the next hour Kp is a forecast and Bz is on its way"); v = await P.at(0.8, 110); ok(said(v, /^Dec (29|30) .* · Kp \d[+−]? forecast$/), "in the three days there is Kp alone");
     await P.js("document.querySelector('.ng-track').focus();"); await P.at(0.8, -200); v = await P.key("ArrowLeft", 37); ok(/^Dec 28, 14:10 UTC\. Kp 1 plus, quiet\. Bz (minus )?\d nanotesla\.$/.test(v.value), `a key: ${v.value}`); ok(said(v, /^Dec 28 14:10 UTC/), "and the flag");
     v = await P.key("1", 49, "1"); ok(/Event 1: B3\.2 flare, the largest of these 24 hours\.$/.test(v.value) && said(v, /^B3\.2 flare, the largest of these 24 hours$/), `the number of a mark goes to it: ${v.value}`); figure(v, "a mark chosen"); v = await P.key("Home", 36); ok(/^Now, /.test(v.value), "Home: the present");
-    ok(/^Kp from 0 to 9, and Bz in nanotesla, southward below 0\. Measured, the last 24 hours: Kp at most 1 plus; Bz between (minus )?\d and \d nanotesla\. Measured at L1, reaching Earth in the next 6\d minutes: Bz .*NOAA's forecast for the next three days: Kp at most 2 plus, .*No CME is due at Earth, NASA DONKI\. Events: 1, B3\.2 flare/.test(v.about), `the strip in words: ${v.about}`);
+    ok(/^Kp from 0 to 9, and Bz in nanotesla in GSM coordinates, southward below 0\. Measured, the last 24 hours: Kp at most 1 plus; Bz between (minus )?\d and \d nanotesla\. Measured at L1, reaching Earth in the next 6\d minutes: Bz .*NOAA's forecast for the next three days: Kp at most 2 plus, .*No CME is due at Earth, NASA DONKI\. Events: 1, B3\.2 flare/.test(v.about), `the strip in words: ${v.about}`);
     // with the nights of a place under it
     await P.js("const f = document.querySelector('#ng-place'); f.value = 'Edmonton'; f.form.requestSubmit();"); for (const [w, h] of [[1440, 813], [1100, 700], [844, 390], [390, 844], [2560, 1300]]) { await P.size(w, h); v = await P.see(); figure(v, `with a place at ${w}×${h}`); ok(said(v, /^dark$/), `its nights at ${w}×${h}`); }
   }),
@@ -96,6 +97,26 @@ const SCENES = {
   "after midnight": scene("quiet", "00:05", null, (v, what, w) => ok(said(v, /^Dec 27 \d\d:00$/) && (!wide(w) || said(v, /Dec 29$/)), `${what}: the day of the first hour, and of those to come: ${texts(v).filter(s => /Dec|:/.test(s))}`)),
   "before midnight": scene("quiet", "23:55", null, (v, what, w) => ok(said(v, /^Dec 28 \d\d:00$/) && (!wide(w) || said(v, /Dec 30$/)), `${what}: the day of the first hour, and of those to come: ${texts(v).filter(s => /Dec|:/.test(s))}`)),
   "a gap": scene("quiet", "14:25", mag(r => (/T0[4-6]/.test(r.time_tag || "") ? { ...r, bz_gsm: null } : r)), () => {}, async (P) => { const v = await P.at(0.33, 110); ok(said(v, / · no Bz$/), `a gap in B_z is called one: ${texts(v).slice(-1)}`); }),
+};
+/** What is drawn against what was fed, by the numbers printed on the axes: a B_z that swings by 8 nT every 7 hours at L1 (its GSE value is the opposite), and bars of known Kp. */
+SCENES.values = async (open, name) => {
+  const now = Date.parse("2026-12-28T14:25:20Z"), at = (t) => Date.parse(`${t}Z`), bzL1 = (t) => 8 * Math.sin(2 * Math.PI * (t - now) / (7 * H)), run = at("2026-12-28T12:00"), kp = [1, 2, 3, 4, 4.67, 6, 7, 9], fc = [2, 3, 4.67, 5, 5.67, 6.67, 7.67, 9, 8.67, 1], due = at("2026-12-30T06:00"), lag = (1.5e6 - 14 * 6371.2) / 400 * 1000;
+  const P = await page(open, "quiet", "14:25", (p, v) => (/rtsw_mag/.test(p) ? v.map(r => { const b = bzL1(at(r.time_tag)); return { ...r, bz_gsm: b, bz_gse: -b }; }) : /rtsw_wind/.test(p) ? v.map(r => ({ ...r, proton_speed: 400, proton_vx_gse: -400 }))
+    : /k-index\.json/.test(p) ? v.map((r, i) => ({ ...r, Kp: i < 8 ? 1 : kp[i - 8] })) : /k_index_1m/.test(p) ? v.map(r => ({ ...r, estimated_kp: at(r.time_tag) < run ? 9 : 0.33 })) : /forecast/.test(p) ? v.map((r, i) => (i < 16 ? r : { ...r, kp: fc[(i - 16) % 10] })) : /WS\/get\/CME$/.test(p) ? [cme(now, (due - now) / H, 800)] : v));
+  const v = await P.see(), px = await P.js("const c = document.querySelector('.ng-track canvas'), g = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; return { w: c.width, d: Array.from(g) };");
+  const of = (s, f = () => true) => v.texts.find(t => t.s.replace(/\u00a0/g, " ") === s && f(t)), X = (t) => (t.l + t.r) / 2, Y = (t) => (t.t + t.b) / 2, left = (t) => t.l < 88 && t.t > 34 && t.t < v.h - 20;
+  const h18 = X(of("18:00")), h09 = X(of("09:00")), x = (t) => h18 + (t - at("2026-12-27T18:00")) / H * (h09 - h18) / 15, d29 = X(of("Tue Dec 29")), d30 = X(of("Wed Dec 30")), xd = (t) => d29 + (t - at("2026-12-29T00:00")) / (24 * H) * (d30 - d29);
+  const y10 = Y(of("10", left)), low = Y(of("−10", left)), zero = (y10 + low) / 2, nT = (low - y10) / 20, y3 = Y(of("3", left)), y7 = Y(of("7", left)), unit = (y3 - y7) / 4, yk = (k) => y3 - (k - 3) * unit, dot = (a, b) => { const i = (b * px.w + a) * 4; return [0, 1, 2].map(k => px.d[i + k] * px.d[i + 3] / 255); };
+  for (const s of ["2026-12-27T17:00", "2026-12-27T21:30", "2026-12-28T02:00", "2026-12-28T06:40", "2026-12-28T12:40"]) {
+    const b = bzL1(at(s) - lag), col = Math.floor(x(at(s))); let y = 0, most = 0; for (let j = Math.round(zero - 11 * nT); j < zero + 11 * nT; j++) { if (Math.abs(j - zero) < 2.5) continue; const [r, g] = dot(col, j), k = b < 0 ? r : g; if (k > most) { most = k; y = j + 0.5; } }
+    ok(most > 90 && Math.abs((zero - y) / nT - b) < 0.9, `${s}: B_z is drawn at ${((zero - y) / nT).toFixed(1)} nT, fed ${b.toFixed(1)}`);
+  }
+  // a bar's top: the bright line over it, in the middle of its hours
+  const top = (col, k) => { const y = yk(k), lit = [-2, -1, 0, 1].map(d => Math.max(...dot(Math.round(col), Math.round(y + d)))), out = Math.max(...dot(Math.round(col), Math.round(y - 5))); return Math.max(...lit) > 100 && (k > 8.5 || out < 100); };
+  for (let i = 1; i < 8; i++) { const t = run - (8 - i) * 3 * H; ok(top(x(t + 0.6 * H), kp[i]), `Kp ${kp[i]} of ${new Date(t).toISOString().slice(5, 13)} has its top there`); }
+  for (const i of [2, 3, 4, 6, 8, 11, 12, 15, 17]) { const t = run + i * 3 * H; ok(top(xd(t + 0.9 * H), fc[i % 10]), `the forecast ${fc[i % 10]} of ${new Date(t).toISOString().slice(5, 13)}, by the days printed`); }
+  { const y = Math.round(zero + 4 * nT), hit = [-1, 0, 1].some(d => { const [r, g, b] = dot(Math.round(xd(due)) + d, y); return r > 180 && g > 130 && b < 130; }); ok(hit, "the CME's line stands at Dec 30, 06:00 UTC"); }
+  eq(P.errors, [], `${name}: no error`); await P.shot("values-1440x813"); await P.close();
 };
 const pick = process.argv[2], names = pick ? [pick] : Object.keys(SCENES);
 let busy = 0; const line = [], jobs = {};

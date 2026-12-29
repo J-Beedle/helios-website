@@ -375,8 +375,8 @@
     if (g) g.replaceChildren(NowLight.key(NowStrip.bigness(body.clientWidth)));
   }
   let rings = [];
-  /** The cards at the right stand on the key, however many rows it has. */
-  const keyHeight = () => { const h = keyEl.offsetHeight; if (h) body.style.setProperty("--ng-key", `${h}px`); };
+  /** The cards at the right stand on the key, however many rows it has, and the towns' names on the globe keep off it. */
+  const keyHeight = () => { const h = keyEl.offsetHeight; if (h) body.style.setProperty("--ng-key", `${h}px`); if (h && scene && onGlobe()) scene.redraw(); };
 
   /** The arrow of the magnetometers' key, as long as it is on the globe, and its nanoteslas. */
   const arrow = ({ len, nT }) => { const w = Math.round(Math.max(len, 8)); return `<span><svg width="${w + 2}" height="9" viewBox="0 0 ${w + 2} 9" aria-hidden="true"><path d="M1 4.5H${w - 4}" stroke="#f0f0fa" stroke-width="1.7" stroke-linecap="round"/><path d="M${w - 6} 1.4 ${w + 1} 4.5 ${w - 6} 7.6Z" fill="#f0f0fa"/></svg>${nT.toLocaleString("en-US")} nT</span>`; };

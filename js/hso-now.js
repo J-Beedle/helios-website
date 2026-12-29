@@ -60,13 +60,14 @@
   const kpThirds = (k) => { if (!isFinite(k)) return "—"; const r = Math.round(k * 3) / 3, n = Math.round(r); const d = Math.round((r - n) * 3); return `${n}${d > 0 ? "+" : d < 0 ? "−" : "o"}`; };
 
   /** One GET as text: no credentials, revalidated with the server (the files say max-age=60), 25 MB at most. Its answer has 30 s to begin, and 30 s more to
-   *  come in. Where none has begun after SECOND, it is asked for once more beside it, and the first whole answer is taken. (Until 2026-12-29 a request that
+   *  come in. Where none has begun after SECOND, it is asked for once more beside it, and the first whole answer is taken. The second goes past
+   *  the browser's store: Chrome lets one request at a time write an address there, and held the second back for 20 s, until the first was given up. (Until 2026-12-29 a request that
    *  hung as the page opened left its line empty for 30 s, and then for the 2 to 60 minutes to the next try.) */
   const SECOND = 10e3;
-  async function once(url, stop, begun) {
+  async function once(url, stop, begun, cache) {
     let timer = setTimeout(() => stop.abort(new Error("no answer")), 30e3);
     try {
-      const r = await fetch(url, { cache: "no-cache", credentials: "omit", signal: stop.signal });
+      const r = await fetch(url, { cache, credentials: "omit", signal: stop.signal });
       begun(); clearTimeout(timer); timer = setTimeout(() => stop.abort(new Error("the answer broke off")), 30e3);
       if (r.status === 404) return { status: 404, text: await r.text().catch(() => "") };
       if (!r.ok) {
@@ -79,7 +80,7 @@
     } finally { clearTimeout(timer); }
   }
   async function getText(url) {
-    const stops = [], go = () => { const stop = new AbortController(); stops.push(stop); return once(url, stop, () => clearTimeout(late)); };
+    const stops = [], go = () => { const stop = new AbortController(); stops.push(stop); return once(url, stop, () => clearTimeout(late), stops.length > 1 ? "no-store" : "no-cache"); };
     let late = 0;
     const second = new Promise((r) => { late = setTimeout(() => r(go()), SECOND); });   // (never where the first has begun to answer: the race is then the first's)
     second.catch(() => {});

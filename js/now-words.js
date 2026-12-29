@@ -276,8 +276,9 @@
   const lookedText = (looked, t) => `You looked at ${when(looked, t)}\u00a0UTC`;
 
   // ───────────────────────── the strip of time ─────────────────────────
-  /** Whether the wind that L1 has measured is still on its way, far enough ahead for a part of the strip (js/now-strip.js, scale). */
-  const onItsWay = (m) => isFinite(m.lag) && (m.windOK || !!m.comes) && m.ahead > 10 * MIN;
+  /** Whether wind that L1 has measured is still on its way, far enough ahead for a part of the strip: as js/now-strip.js's scale has it, also where L1 sends nothing new
+   *  (until 2026-12-29 the head then said "Next hour" over the half hour that was left). */
+  const onItsWay = (m) => m.ahead > 10 * MIN;
   /** The hours that the bands of these CMEs give or take: "12", "12 to 15". */
   const give = (list) => [...new Set(list.map(x => x.band_h))].sort((a, b) => a - b).filter((h, i, a) => !i || i === a.length - 1).join(" to ");
   /** The heads of its three parts and the texts of its empty rows; each in full and, where there is no room for that, short. */
@@ -285,11 +286,11 @@
     const by = m.cmes, since = m.l1 ? hm(m.l1.t) : "", still = !!m.comes && m.fresh("rtsw");   // still: none is at Earth, and what L1 measures now is on its way
     return {
       past: ["Measured, the last 24 hours", "Last 24 hours"],
-      next: onItsWay(m) ? [`Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} min`, `Measured at L1, at Earth within ${Math.round(m.ahead / MIN)} min`, `On its way from L1, ${Math.round(m.ahead / MIN)} min`, "On its way"] : ["Next hour"],
+      next: onItsWay(m) ? [`Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} min`, `Measured at L1, at Earth within ${Math.round(m.ahead / MIN)} min`, `On its way from L1, ${Math.round(m.ahead / MIN)} min`, `From L1, ${Math.round(m.ahead / MIN)} min`, "On its way"] : ["Next hour"],
       days: ["NOAA's forecast, the next three days", "Forecast, next three days", "Next three days"],
       kp: m.asked("kp") || m.asked("kpEst") ? [""] : ["NOAA's Kp does not answer", "no Kp"], fc: m.asked("kpFc") ? [""] : ["NOAA's Kp forecast does not answer", "no forecast"], ahead: "forecast",
       bz: ["Bz is missing from the L1 data", "Bz is missing"],
-      wind: m.rows.length && (m.windOK || !m.l1 || still) ? null : m.untimed === "speed" ? ["no wind speed from L1", "no speed"] : m.untimed === "none" ? ["wind from L1 not timed", "not timed"] : m.rows.length ? [`no wind since ${since} UTC`, "no wind"] : m.asked("rtsw") ? [""] : ["NOAA's L1 wind does not answer", "no wind"],
+      wind: m.rows.length && (m.windOK || !m.l1 || still) ? null : m.untimed === "speed" ? ["no wind speed from L1", "no speed"] : m.untimed === "none" ? ["wind from L1 not timed", "not timed"] : m.rows.length ? (onItsWay(m) ? [`L1 data end at ${since} UTC`, "L1 data end"] : [`no wind since ${since} UTC`, "no wind"]) : m.asked("rtsw") ? [""] : ["NOAA's L1 wind does not answer", "no wind"],
       cmes: by.length ? [R.cmesText(by, m.t), `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ${R.days(by.map(x => x.arrival))}`, by.length > 1 ? `${by.length} CMEs` : "CME"]
         : m.donki === "ready" ? ["none"] : m.donki === "unreachable" ? ["DONKI does not answer", "no answer"] : [""],
       cmeHead: by.length ? [`Estimated arrival of CMEs, NASA DONKI, ± ${give(by)} hours`, `Estimated CME arrival, ± ${give(by)} hours`, `CMEs, ± ${give(by)} h`, "CMEs"] : ["CMEs due at Earth, NASA DONKI", "CMEs due at Earth", "CMEs"],
@@ -333,7 +334,7 @@
   function stripAbout(m) {
     const range = (a, b) => { const v = m.rows.filter(r => r.arr > a && r.arr <= b && isFinite(r.bz)).map(r => r.bz); return v.length ? `between ${spokenBz(v.reduce((x, y) => Math.min(x, y))).replace(" nanotesla", "")} and ${spokenBz(v.reduce((x, y) => Math.max(x, y)))}` : ""; };
     const past = range(m.t - DAY, m.t), next = onItsWay(m) ? range(m.t, m.t + m.ahead) : "", k = m.kpMax, p = m.kpNext, by = m.cmes, level = (q) => (kpG(q.k) ? `, ${kpWord(q.k).replace(/ \((G\d)\)/, ", $1")}` : "");
-    return ["Kp from 0 to 9, and Bz in nanotesla, southward below 0.", `Measured, the last 24 hours: ${k ? `Kp at most ${kpLabel(k.k).replace("−", " minus").replace("+", " plus")}${level(k)}` : "Kp is not known"}; ${past ? `Bz ${past}` : "Bz is not known"}.`,
+    return ["Kp from 0 to 9, and Bz in nanotesla in GSM coordinates, southward below 0.", `Measured, the last 24 hours: ${k ? `Kp at most ${kpLabel(k.k).replace("−", " minus").replace("+", " plus")}${level(k)}` : "Kp is not known"}; ${past ? `Bz ${past}` : "Bz is not known"}.`,
       next && `Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} minutes: Bz ${next}.`,
       `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`,
       by.length ? `${R.cmesText(by, m.t)}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",

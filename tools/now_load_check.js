@@ -15,7 +15,7 @@ const ok = (c, what) => { if (c) passes++; else { fails++; console.log(`  FAIL $
 const has = (s, re, what) => ok(re.test(s || ""), `${what}: ${JSON.stringify(s)} lacks ${re}`);
 const eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
 const MIN = 60e3, HOUR = 60 * MIN, START = Date.UTC(2026, 11, 29, 0, 30), OFF = START - Date.now(), now = () => Date.now() + OFF, iso = (t) => new Date(t).toISOString().slice(0, 19);
-const NEVER = new Promise(() => {}), HOOK = `{ const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + ${OFF}); } static now() { return R.now() + ${OFF}; } }; }`;
+const NEVER = new Promise(() => {}), HOOK = `{ const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + ${OFF}); } static now() { return R.now() + ${OFF}; } }; const F = window.fetch; window.__fetches = []; window.fetch = (u, o) => { window.__fetches.push([String(u), o && o.cache, performance.now()]); return F(u, o); }; }`;
 
 /** A picture made here: one gray, w × h. */
 function png(w, h, v) {
@@ -93,7 +93,10 @@ const PARTS = {
     const T = await present(open, { noaa: (f) => (mended ? "" : bad[f]) }), early = await T.when(s => HAS(s, "sun") && HAS(s, "day"), 15e3);
     let s = await T.when(s => /field/.test((s.row.wind || [])[1]) && /did not come/.test((s.row.aurora || [])[1]), 14e3);
     has(s.row.aurora[1], /NOAA's aurora forecast did not come/, "the aurora's row names its file"); has(s.row.ahead[1], /NOAA's Kp forecast did not come/, "so does the forecast's"); has(s.row.wind.join(" "), /400 km\/s.*Waiting for NOAA's file of the field/, "the wind is there without its field, and says so");
-    eq([HAS(s, "day"), HAS(s, "sun")], [true, true], "the rows of the files that came are there"); has(s.pill, /2 failed/, "the bar counts the two that failed"); ok(Math.abs(s.top.aurora - early.top.aurora) < 2, "the rows begin where they began");
+    eq([HAS(s, "day"), HAS(s, "sun")], [true, true], "the rows of the files that came are there"); has(s.pill, /2 failed/, "the bar counts the two that failed");
+    // the file that hangs is asked for once more beside it, past the browser's store: Chrome lets one request at a time write an address there, and would hold the second back for 20 s
+    { let f; for (const end = Date.now() + 12e3; Date.now() < end; await wait(200)) if ((f = (await T.js("return window.__fetches;")).filter(q => /rtsw_mag/.test(q[0]))).length > 1) break; eq(f.slice(0, 2).map(q => q[1]), ["no-cache", "no-store"], "the second request does not wait for the first"); ok(f[1] && f[1][2] - f[0][2] < 11e3, "and goes out after 10 s"); }
+    ok(Math.abs(s.top.aurora - early.top.aurora) < 2, "the rows begin where they began");
     mended = true; s = await T.when(full, 26e3); eq([HAS(s, "aurora"), HAS(s, "ahead"), s.light], [true, true, true], "they come once NOAA has them, within 26 s"); eq(T.errors, [], "no error in the page");
   },
   async silent(open) {                                       // NASA's archives never answer, and the cameras' pictures are late
