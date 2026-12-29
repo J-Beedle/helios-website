@@ -335,7 +335,8 @@
     line(now, kp0 - 4, now, foot + 4, GREEN, 1.5);
     // ── the time on the globe, or the one under the pointer, and a dot at the value on each row ──
     for (const { x, w, s, on, ms, bx } of flags) {
-      line(x, head + 9, x, foot + 3, on ? "#fff" : "rgba(255,255,255,0.6)", on ? 1.6 : 1);
+      const over = words.some(k => x > k.a - 3 && x < k.a + width(k.s) + 3) || list.some(k => Math.abs(k.x - x) < MARK_R + 3);   // (an event's number or its words: the line begins under them)
+      line(x, over ? kp0 - 1 : head + 9, x, foot + 3, on ? "#fff" : "rgba(255,255,255,0.6)", on ? 1.6 : 1);
       c.beginPath(); c.roundRect(bx, head - 9, w, 18, 5); c.fillStyle = on ? "#f0f0fa" : "rgba(38,38,45,0.98)"; c.fill();
       text(s, bx + w / 2, head + 0.5, { color: on ? "#0b0b0e" : INK, align: "center", weight: 600 });
       const k = isFinite(ms) && q.kpAt(ms), d = isFinite(ms) && drawn.find(({ p }) => ms >= p.a && ms <= p.b), bz = d ? d.v[clamp(Math.floor((x - d.p.x0)), 0, d.v.length - 1)] : null;
