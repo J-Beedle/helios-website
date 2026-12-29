@@ -148,13 +148,13 @@
      *  back as it was, and the hours posted since were not seen (2026-12-22). */
     let nearNow = false;
     const listLater = (net, ms) => { const due = nearNow && D.listingDue ? D.listingDue(net, ms) : Infinity; if (due < Infinity) later(Math.max(5e3, due) + 50); };
-    function listing(net, ms) {
+    function listing(net, ms, lane = 1) {
       const key = `${net}|${Math.floor(ms / DAY) * DAY}`, now = Date.now(), had = lists.get(key);
       const ask = listAsked.get(key);
       if (ask && !ask.pending && had && had.failed && ask.at + ask.wait > now) later(ask.at + ask.wait - now + 50);
       if (!(ask && (ask.pending || now - ask.at < (had && had.failed ? ask.wait : 5e3)))) {
         listAsked.set(key, { pending: true, at: now });
-        D.montageList(net, ms, listTold.get(net)).then((bySite) => {
+        D.montageList(net, ms, listTold.get(net), lane).then((bySite) => {
           // a failure is asked again after a minute, then two, at most five, and not before UCalgary's own cooldown ends; the
           // view is woken for it (paused, nothing drew, and a dropped listing stayed dropped)
           const fails = bySite ? 0 : ((ask && ask.fails) || 0) + 1, wait = bySite ? 0 : Math.max(Math.min(300e3, 60e3 * 2 ** (fails - 1)), D.resting ? D.resting().ucalgary : 0);
@@ -181,6 +181,7 @@
     const clouds = new Map(), cloudFailed = new Map();
     let cloudInflight = null, cloudRest = null, cloudLastFailure = 0;
     // the pump's clocks
+    let opening = true;                                     // the first look: nobody is stepping through the hours yet, so nothing is waited out
     let restHour = null, rawRest = null, prefetchFor = null, lastPump = null, rate = 0, listRest = null;
     // the mosaic and what the next one keeps
     let mosaicKey = "", mosaic = null, rawImages = new Map(), rawImagesStamp = "";
@@ -609,12 +610,12 @@
     /** Asks for `net`'s list of the hour's full frames, once; after a failure, again in a minute (a redraw at rest asked for
      *  a failing list every time, three a second, and the frames, montages and cloud verdicts waited behind it). */
     const hourAsk = new Map();                            // "<net>|<hour ms>" → { at } | { failed: ms }
-    function askHour(net, t, hourStart) {
+    function askHour(net, t, hourStart, lane = 1) {   // (lane: with only the light drawn the frames come after the montages, and so does their list)
       const key = `${net}|${hourStart}`, had = hourAsk.get(key), now = Date.now();
       if (had && !(had.failed && now - had.failed >= RAW_RETRY)) return;
       hourAsk.set(key, { at: now });
       while (hourAsk.size > 48) hourAsk.delete(hourAsk.keys().next().value);
-      Promise.resolve(D.rawListing(net, t)).then((l) => { if (!l) { hourAsk.set(key, { failed: Date.now() }); later(RAW_RETRY + 50); } }, () => { hourAsk.set(key, { failed: Date.now() }); later(RAW_RETRY + 50); });
+      Promise.resolve(D.rawListing(net, t, lane)).then((l) => { if (!l) { hourAsk.set(key, { failed: Date.now() }); later(RAW_RETRY + 50); } }, () => { hourAsk.set(key, { failed: Date.now() }); later(RAW_RETRY + 50); });
     }
 
     /** `net`'s cameras of the day: as listed, none (not asked for) where no station of the day has one, or null. */
@@ -737,7 +738,7 @@
       let fetchMontages = true;
       if (playing) restHour = null;
       else {
-        if (!restHour || restHour.key !== hourStart) restHour = { key: hourStart, since: now };
+        if (!restHour || restHour.key !== hourStart) restHour = { key: hourStart, since: opening ? 0 : now };
         const held = now - restHour.since;
         if (held < REST_BEFORE_FETCH) {
           cancelMontages(new Set(cams.map(c => `${camKey(c)}|${hourStart}`)));
@@ -1595,7 +1596,11 @@
         // near the present: a minute posted, and the sky it was dark under
         // (`now`: a clock played past the present shows the newest picture there is, with its age, for LIVE_BACK; the sky went blank, until 2026-12-24)
         const wall = Date.now(), now = u.ms > wall && u.ms - wall < LIVE_BACK ? wall : u.ms, today = Math.floor(now / DAY) * DAY, stamp = Math.floor(u.ms / MIN) * MIN;
-        for (const n of LINES[u.line]) for (const day of now - LIVE_BACK - HOUR < today ? [today, today - DAY] : [today]) { listing(n, day); listLater(n, day); }
+        for (const n of LINES[u.line]) {
+          listing(n, today); listLater(n, today);
+          // (the day before's once this day's is in or has failed, and after the pictures of this day: three lists held those back by a second)
+          if (now - LIVE_BACK - HOUR < today && lists.has(`${n}|${today}`)) { listing(n, today - DAY, 3); listLater(n, today - DAY); }
+        }
         const x = newestPosted(now, u.line, u.sites || [], u);
         const go = (ms, waiting) => { late = { stamp, waiting }; u = Object.assign({}, u, { ms, dark: u.dark && ((la, lo) => SM().sunElevationDeg(la, lo, ms) <= -10) }); };
         if (x && u.playing) {
@@ -1665,9 +1670,9 @@
       // at rest, the hour's list of full frames is asked for beside the day's list of cameras, not after it
       if (!u.playing) {
         const now = Date.now(), hourStart = dayMs + hour * HOUR;
-        if (!listRest || listRest.key !== hourStart) listRest = { key: hourStart, since: now };
+        if (!listRest || listRest.key !== hourStart) listRest = { key: hourStart, since: opening ? 0 : now };
         if (now - listRest.since < REST_BEFORE_FETCH) later(REST_BEFORE_FETCH - (now - listRest.since) + 20);
-        else for (const n of LINES[line]) if (hasFrames(n) && !((l) => l && l.bySite && !Object.keys(l.bySite).length)(listOf(n, dayMs))) askHour(n, t, hourStart);
+        else for (const n of LINES[line]) if (hasFrames(n) && !((l) => l && l.bySite && !Object.keys(l.bySite).length)(listOf(n, dayMs))) askHour(n, t, hourStart, u.light ? 3 : 1);
       } else listRest = null;
       // The speed: the one chosen, else measured over a quarter of a second. (Until 2026-12-21 the next hour was asked for by a
       // speed measured from frame to frame, and only over 20 ms apart: at 60 frames a second never, so no hour was fetched ahead.)
@@ -1706,6 +1711,7 @@
         if (more.length) soon = coverageOrder(more, t, u, hour, dayMs, "soon").slice(0, Math.max(0, limit - cams.length));
       }
       pump(t, u.playing, cams, hour, dayMs, next, soon, line, !!u.light, passed, playRate, probe);
+      opening = false;
       // a minute whose light is still being worked out is finished first; then the one on the clock
       const begun = work.open && clock() - work.at < 2 * SLICE_LATE && Math.floor(work.stamp / DAY) * DAY === dayMs ? work.stamp : null;
       build(begun ?? t, line, late && late.waiting ? [] : cams, u.playing, !!u.light);
@@ -1742,7 +1748,14 @@
       onShow = shown || mosaic;
       const cap = captions(t, line, cams, dayMs, play, instead, onShow, yesterday ? "day" : carry ? "tiles" : null, late, seen);
       if (instead && !/recording this day|none posted yet for this UT day|began in December 2005/.test(cap.sky)) cap.sky = `No ${instead === "red" ? "REGO" : "TREx or SMILE"} ${dayOpen(dayMs) ? "picture is posted yet for" : "camera recorded"} this day. White light is drawn. · ${cap.sky}`;
-      return { mosaic: shown, cams, line, captions: cap, tables: viewingTables(), version };
+      return { mosaic: shown, cams, line, captions: cap, tables: viewingTables(), version, coming: comingOf(shown, cams, line, dayMs, hourKey) };
+    }
+    /** What is still on its way for the picture on show: { n: how many of its cameras are neither drawn, in hand nor given up, lists: while there is no picture,
+     *  "wait" where a first listing of the day is awaited, "failed" where none of them came }. */
+    function comingOf(shown, cams, line, dayMs, hour) {
+      const on = new Set((shown ? shown.cams : []).map(c => `${c.network}:${c.site}`)), now = Date.now(), nets = LINES[line].filter(n => !stationNets || stationNets.has(n)), of = nets.map(n => lists.get(`${n}|${dayMs}`));
+      const n = cams.filter(c => { const k = `${camKey(c)}|${hour}`; return !on.has(camKey(c)) && !montages.has(k) && !(montageMiss.get(k) > now) && !lookupNone.has(`${camKey(c)}|${dayMs}`); }).length;
+      return { n, lists: on.size || of.some(l => l && l.bySite) ? "" : of.some(l => !l) ? "wait" : of.length ? "failed" : "" };
     }
     /** The minute the picture on show is of [ms], or null: near the present it is not the clock's. */
     const shownAt = () => (onShow && onShow.summary && onShow.cams.length ? onShow.summary.time : null);

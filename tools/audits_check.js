@@ -48,10 +48,11 @@ const reader = () => [line(live, "const NUMERAL ="), line(live, "const num = (x)
 
 const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
 /** The CSV rows the window would write for one spectrogram: table() on its own over the set. */
-function csv(S, spec = "s", craft = {}) {
+function csv(S, spec = "s", craft = {}, range = null) {
   const T = Array.from(S.t), ctx = { T0, LMN: ["L", "M", "N"], cfg: { mission: "c4" }, D0: { n: 1, craft: { 1: craft } }, plainText: (x) => String(x), legendOf: (l) => l.label };
   const Dsp = { sv: { [spec]: S }, segs: {} };
   ctx.L = { a: T[0] - 1, b: T[T.length - 1] + 1, R: null, D: {}, rows: [{ row: { key: "x", label: "x", unit: "(eV)", spec, range: "dis" }, specD: Dsp }] };
+  if (range) [ctx.L.a, ctx.L.b] = range;
   const { table, cadence, g7 } = cut([...draw(), fn(hso, "table")], ["table", "cadence", "g7"], ctx);
   cadence(S);
   const row = table().rows[0];
@@ -130,11 +131,17 @@ group("MAVEN's key parameters: a species or a flux of 0 is 0, a temperature of 0
 });
 group("GOES and Geotail: a particle flux of 0 is 0", async () => {
   const latis = async (id) => (/part/.test(id) ? [[0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0], [300, NaN, 6, 0, 0, 0, 0, 2, 0, 0, 0, 0], [600, 3, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0]] : []);
-  const code = [...store(), line(live, "const pos ="), line(live, "const seen = (x)"), fn(live, "swpcBands"), fn(live, "goesWindow")];
+  const code = [...store(), ...zeroes(), fn(live, "swpcBands"), fn(live, "goesWindow")];
   const { goesWindow } = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, tasks: new Map(), latis, swpcGoes: async () => [] });
-  const { sv, relabel } = await goesWindow("g16");
-  same([relabel.gP.leftOut, relabel.gE.leftOut], [[">10 MeV", ">30 MeV", ">50 MeV", ">60 MeV", ">100 MeV", ">500 MeV"], [">2 MeV", ">4 MeV"]], "…and is named, for the README");
-  same([words(sv.gpro.f), words(sv.gele.f)], [[0, 5, "nan", 6, 3, 7], [0, 2, 0]], "the integral fluxes (a channel of zeros alone has no line, as before)");
+  const { sv, zeros, relabel, empty } = await goesWindow("g16"), rest = (Z) => Object.values(Z).map(z => [z.row.label, z.row.lines.map(l => l.label), Object.values(z.sets).map(q => words(q.f))]);
+  same([words(sv.gpro.f), words(sv.gele.f), empty], [[0, 5, "nan", 6, 3, 7], [0, 2, 0], false], "the integral fluxes (a channel of zeros alone has no line, as before)");
+  same([relabel.gP.lines.map(l => l.label), relabel.gE.lines.map(l => l.label)], [[">1 MeV", ">5 MeV"], [">0.8 MeV"]], "…the lines that are drawn");
+  same(rest(zeros), [["Protons >E, primary feed (0 throughout)", [">10 MeV", ">30 MeV", ">50 MeV", ">60 MeV", ">100 MeV", ">500 MeV"], [Array(18).fill(0)]], ["Electrons >E, primary feed (0 throughout)", [">2 MeV", ">4 MeV"], [Array(6).fill(0)]]], "…and the channels of zeros alone are kept for the CSV");
+  // LASP's fill, -100000, is what a channel without data has (electrons >0.8 and >4 MeV): it is no zero
+  const csvOf = (rows) => `time,a\n${rows.map((q, i) => [new Date(T0 + 3e5 * i).toISOString(), ...q].join()).join("\n")}\n`, F = -100000, text = csvOf([[1, 1, 1, 1, 1, 1, F, 0, F, 1, 0], [1, 1, 1, 1, 1, 1, F, F, F, 1, 0]]);
+  const { latis: asSent } = cut([...reader(), line(live, "const sec ="), line(live, "const LATIS ="), fn(live, "latis")], ["latis"], { T0, CSV: null, iso: (t) => new Date(t).toISOString(), withShort: (x) => x, records: async () => ({ u8: text }), textOf: (x) => x });
+  const sent = cut(code, ["goesWindow"], { T0, window_: [T0, T0 + 1e6], track: (_, p) => p, tasks: new Map(), latis: async (id) => (/part/.test(id) ? asSent(id, T0, T0 + 1e6) : []), swpcGoes: async () => [] }), G = await sent.goesWindow("g16");
+  same([rest(G.zeros), G.sv.gele, G.relabel.gE.lines], [[["Protons >E, primary feed (0 throughout)", [">500 MeV"], [[0, 0]]], ["Electrons >E, primary feed (0 throughout)", [">2 MeV"], [[0, "nan"]]]], undefined, []], "a channel of fill alone is absent, and a missing record of one with zeros is nan");
   const feed = [["2026-12-20T00:00:00Z", 0, "80 keV"], ["2026-12-20T00:05:00Z", null, "80 keV"], ["2026-12-20T00:10:00Z", 4, "80 keV"], ["2026-12-20T00:00:00Z", 0, "0.1-0.8nm"]].map(([time_tag, flux, energy]) => ({ time_tag, flux, energy, satellite: 19 }));
   const a = Date.parse("2026-12-20T00:00:00Z"), { swpcGoes } = cut([...reader(), line(live, "const sec ="), line(live, "const SWPC_J ="), line(live, "const swpcLast ="), fn(live, "swpcFile"), fn(live, "swpcGoes")], ["swpcGoes"], { T0: a, bytes: 0, cuts: new Map(), emit() {}, slot: (f) => f(), get: async () => ({ ok: true }), bodyOf: async () => "", textOf: () => JSON.stringify(feed) });
   same((await swpcGoes("primary", "differential-electrons", a, a + 36e5)).map(r => [r.t, r.e, r.f]), [[0, "80 keV", 0], [600, "80 keV", 4]], "SWPC's differential fluxes: 0 stays, null is missing, and X-rays of 0 are none");
@@ -378,6 +385,16 @@ group("PEACE: energies as sent, zeros as 0, an edge of its own for a short sweep
   near(10 ** S.edges[1][2], 30 * Math.sqrt(3), 1e-3, "the short sweep's top edge, eV");
   ok(S.edges[1].every((e, i) => !i || e >= S.edges[1][i - 1]), "and the edges only rise");
 });
+group("PEACE: a mean that lacks some of the pitch-angle bins keeps its value, and is counted for the README (issue 29)", async () => {
+  // [30° × three energies, 90° × three]: at 0 s two values lack a bin and one lacks both; at 4 s none lacks any, and one is a measured 0; at 8 s one lacks a bin
+  const E = [30, 10, 5], S = await CSA(delivery([["C3_CP_PEA_PITCH_SPIN_DEFlux__1.cef", pitch([[0, E, [10, -1, -1, -1, 20, -1]], [4, E, [10, 0, 6, 20, 0, 6]], [8, E, [-1, 3, 4, 8, 3, 4]]])]])).peaceSpectra("C3", T0, T0 + 6e5, () => {});
+  const c = csv(S, "esp"), of = (a, b) => csv(S, "esp", {}, [a, b]).row.bins;
+  same(c.groups[0].rows.map(r => r.map(x => (x === "nan" ? null : +(+x).toFixed(3)))), [[null, 20, 10], [6, 0, 16.667], [4, 3, 8]], "the means are those of the bins with data");
+  same([c.row.bins, of(-1, 1), of(3, 5), of(3, 9)], [[8, 3], [2, 2], [3, 0], [6, 1]], "[values, those of them that lack a bin], over the range that is saved; one with no bin at all is no value");
+  const said = (bins) => { const t = files({ a: 0, b: 60, tier: "native", rows: [{ title: "PEACE e⁻", unit: "f", axisUnit: "eV", about: "ABOUT.", bins, spec: [{ energies: [1], t: [1], rows: [[1]] }, { energies: [2], t: [2], rows: [[1]] }] }] }, {}, "c4")[0].text; return t.match(/ ABOUT\.| In [^.]* pitch-angle bins have no data\./g); };
+  same([said([6060, 1204]), said([6060, 0]), said(null)], [[" ABOUT.", " In 1,204 of 6,060 values some pitch-angle bins have no data."], [" ABOUT.", " In 0 of 6,060 values some pitch-angle bins have no data."], [" ABOUT."]], "said once, and not of a spectrogram without pitch angles");
+  ok(fs.readFileSync(path.join(__dirname, "../app.html"), "utf8").includes("A value of PEACE's spectrogram is the mean over the pitch-angle bins that have data, also where some have none."), "About the data says what a value is");
+});
 group("PEACE: any number of energy tables, each record with its own", async () => {
   const recs = Array.from({ length: 300 }, (_, i) => [i * 4, [900 + i, 90, 9], [1, 1, 1, 1, 1, 1]]);
   const S = await CSA(delivery([["C3_CP_PEA_PITCH_SPIN_DEFlux__1.cef", pitch(recs)]])).peaceSpectra("C3", T0, T0 + 36e5, () => {});
@@ -452,6 +469,13 @@ function files(T, panel = {}, mission = "mms", craft = {}, gone = "") {
     { T0, C: { mission, spintone: true }, CRAFT: { 1: { name: "MMS1" } }, D: { craft: { 1: craft } }, notCome: () => gone, W: { n: 1, drawNow() {}, awaited: () => [], panel: Object.assign({ momentless: () => ({}), warnings: () => [], table: () => ({ moved: [], says: [], ...T, rows: T.rows.map(r => (r.lines ? { ...r, lines: r.lines.map(l => ({ src: [], ...l })) } : r)) }) }, panel) }, clock: () => "09:00:00" });
   return dataFiles().files;
 }
+group("what is said of a source and of its rules goes into the README, where the range has records of it (issues 24 and 25)", () => {
+  const { set } = cut(store(), ["set"], { T0 }), S = Object.assign(set({ t: [Float64Array.from([0, 48, 96]), 1], n: [Float32Array.from([0.3, 5, 5]), 1] }), { source: ["B", "A", "A"], says: { A: "Of A." }, limits: "THE LIMITS." });
+  const said = (a, b) => cut([...draw(), fn(hso, "table")], ["table"], { T0, LMN: ["L", "M", "N"], cfg: { mission: "geotail" }, D0: { n: 1, craft: {} }, plainText: String, legendOf: (l) => l.label,
+    L: { a, b, R: null, D: {}, rows: [{ row: { key: "n", label: "n", unit: "cm⁻³", lines: [{ ds: "dis", label: "Nᵢ" }] }, accs: [(s) => (i) => s.n[i]], rrs: [[[S, 0, 3]]] }] } }).table().says;
+  same([said(-1, 100), said(-1, 10), said(200, 300)], [["THE LIMITS.", "Of A."], ["THE LIMITS."], []], "once, and not of a range without its records");
+  same(files({ a: 0, b: 60, tier: "native", says: ["THE LIMITS.", "Of A."], rows: [] }, {}, "geotail")[0].text.match(/^(THE LIMITS|Of A)\.$/gm), ["THE LIMITS.", "Of A."], "a line each");
+});
 group("the README says what the files hold", () => {
   const T = { a: 0, b: 60, tier: "native", rows: [{ title: "J", unit: "µA/m²", fpiJ: true, lines: [{ name: "Jx", t: [1], v: [NaN] }] }, { title: "e⁻", unit: "f", axisUnit: "eV", about: "ABOUT.", spec: [{ energies: [1, 2], t: [1], rows: [[0, NaN]] }] }] };
   const f = files(T, { warnings: () => [{ from: 0, to: 60, text: WORDS, file: CAV }, { file: CAV, unread: true }], momentless: () => ({ des: [116, 800], dis: [2, 800] }) }), r = f[0].text;

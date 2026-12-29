@@ -41,7 +41,7 @@
   // ── a text of js/now-words.js as markup: escaped, its subscripts (B_z, R_E) set, a level of NOAA's scales as a pill ──
   const { esc, scaleColor } = N.text;
   const markup = (s) => esc(s).replace(/\b([BR])_([zE])/g, "$1<sub>$2</sub>");
-  const pill = (p) => `<i class="np-lv${p.level ? " up" : ""}"${p.level ? ` style="--c:${scaleColor(p.level)}${p.level >= 5 ? ";--ink:#fff" : ""}"` : ""}>${p.scale}${p.level}</i>`;
+  const pill = (p) => `<i class="np-lv${p.level ? " up" : ""}"${p.level ? ` style="--c:${scaleColor(p.level)}${p.level >= 5 ? ";--lv-ink:#fff" : ""}"` : ""}>${p.scale}${p.level}</i>`;
   const value = (parts) => parts.map(p => (typeof p === "string" ? markup(p) : pill(p))).join(" ");
   /** Sets an element's markup where it has changed. */
   const put = (el, html) => { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
@@ -116,7 +116,7 @@
     if (lowQ.matches) { const free = w - 300, r = Math.min(h * 0.47, free * 0.48); return { x: 300 + free / 2, y: (h - foot) * 0.5 + r * 0.16, r }; }
     if (narrow()) { const free = h - foot - $(".ng-rows", col).clientHeight; return { x: w / 2, y: free * 0.62, r: Math.min(w * 0.68, free * 0.58) }; }
     const r = Math.min(h * 0.56, w * 0.40), words = Math.min(330, w * 0.32);
-    return { x: Math.max(words + r * 0.86, w * 0.585), y: Math.min(h * 0.565, h - foot - r * 0.62 + 40), r };
+    return { x: Math.max(words + r * 0.86, w * 0.585), y: Math.min(h * 0.565, h - foot * 0.72 - r * 0.62 + 38), r };
   }
   /** Where the camera stands: over the midnight meridian, or over the cameras of North America. (Nearer the pole in the south, where
    *  the oval lies in the lower half of the globe and the strip of time would hide it.) */
@@ -155,7 +155,7 @@
     col.classList.toggle("then", moved); col.classList.toggle("shut", shut);
     const had = list.contains(document.activeElement) ? document.activeElement.dataset.row : null;
     const row = (key, inside, cls = "") => `<li${key === "all" ? ' class="ng-all"' : ""}><button type="button" data-row="${key}" class="${cls}" aria-expanded="${opened === key}">${inside}</button></li>`;
-    put(list, rows.map(r => row(r.key, `<span>${r.name}</span><b>${value(r.value)}</b>${r.small ? `<small>${markup(r.small)}</small>` : ""}`, r.warn ? "warn" : "")).join("") + row("all", `<span>All readings</span><small>${esc(W.updated(m))}</small>`));
+    put(list, rows.map(r => row(r.key, `<span>${r.name}</span><b>${value(r.value)}</b>${r.small || r.wait ? `<small>${markup(r.small)}</small>` : ""}`, r.warn ? "warn" : r.wait ? "wait" : "")).join("") + row("all", `<span>All readings</span><small>${esc(W.updated(m))}</small>`));
     if (had && !list.contains(document.activeElement)) $(`[data-row="${had}"]`, list).focus({ preventScroll: true });
     if (opened === "aurora") auroraPart(m, v);
     else inPanel(m);
@@ -201,6 +201,7 @@
     opened = opened === k ? null : k;
     col.classList.toggle("open", !!opened);
     const [keys, title] = PARTS[opened] || [null, ""];
+    if (opened === "craft" || opened === "all") window.dispatchEvent(new Event("hso-craft"));   // (js/hso-live.js asks for the spacecraft's positions, if it has not)
     N.show(keys, typeof title === "function" ? title() : title);
     part.hidden = opened !== "aurora";
     render(); refit();
@@ -360,7 +361,8 @@
     const W0 = body.clientWidth, H0 = body.clientHeight - strip.height, inView = (scene.stationMarks || []).filter(q => q.x > 0 && q.x < W0 && q.y > 0 && q.y < H0), seen = new Set(inView.map(q => q.ink));
     const shot = info && info.sky && !noSky() ? /(\d\d:\d\d)/.exec(info.sky.sky || "") : null, nets = ((info && info.nets) || []).filter(n => seen.has(n.color));
     if (nets.length) bits.push(`<span class="ng-cams">${nets.map(n => `<span><i class="cam" style="--c:${esc(n.color)}"></i>${esc(n.name)}</span>`).join("")}${inView.some(q => q.imaging) && inView.some(q => !q.imaging) ? `<span><i class="cam hollow"></i>${W.HOLLOW}</span>` : ""}</span>`);
-    if (shot) bits.push(`<span>camera pictures, ${shot[1]} UTC</span>`);
+    const more = noSky() ? "" : W.camerasText(info && info.coming, !!shot);
+    if (shot || more) bits.push(`<span>${[shot && `camera pictures, ${shot[1]} UTC`, more].filter(Boolean).join(", ")}</span>`);
     if (!strip.held) rings = info && info.air && info.air.on ? info.air.signs : [];   // (while the time is moved the rings stay as they were, and so does their row)
     const signs = rings;
     if (signs.length) bits.push(`<span class="ng-air"><span>${W.RINGS.what}</span>${signs.map(k => `<span>${AirSky.svg(k)}${W.RINGS[k]}</span>`).join("")}</span>`);
@@ -373,8 +375,8 @@
     if (g) g.replaceChildren(NowLight.key(NowStrip.bigness(body.clientWidth)));
   }
   let rings = [];
-  /** The cards at the right stand on the key, however many rows it has. */
-  const keyHeight = () => { const h = keyEl.offsetHeight; if (h) body.style.setProperty("--ng-key", `${h}px`); };
+  /** The cards at the right stand on the key, however many rows it has, and the towns' names on the globe keep off it. */
+  const keyHeight = () => { const h = keyEl.offsetHeight; if (h) body.style.setProperty("--ng-key", `${h}px`); if (h && scene && onGlobe()) scene.redraw(); };
 
   /** The arrow of the magnetometers' key, as long as it is on the globe, and its nanoteslas. */
   const arrow = ({ len, nT }) => { const w = Math.round(Math.max(len, 8)); return `<span><svg width="${w + 2}" height="9" viewBox="0 0 ${w + 2} 9" aria-hidden="true"><path d="M1 4.5H${w - 4}" stroke="#f0f0fa" stroke-width="1.7" stroke-linecap="round"/><path d="M${w - 6} 1.4 ${w + 1} 4.5 ${w - 6} 7.6Z" fill="#f0f0fa"/></svg>${nT.toLocaleString("en-US")} nT</span>`; };

@@ -11,7 +11,7 @@
   const Omni = window.Omni;                                // OMNI's rules (js/omni.js)
   const q = new URLSearchParams(location.search);
   if (window.HSO_GATED) return;                            // app.html held back (a small screen, or a browser missing a piece)
-  // app.html names a moment on <body>, for an address without a time (js/app-page.js makes most of those the present), so the app never opens empty
+  // app.html names a moment on <body>, for an address without a time, so the app never opens empty
   const raw = (q.get("t") || (document.body && document.body.dataset.defaultT) || "").trim();
   // ?t=now: the present, following the clock (hso-now.js has the real-time feeds and names the minute it opened on)
   const NOW = raw.toLowerCase() === "now" && !!window.HSO_NOW;
@@ -26,6 +26,10 @@
 
   const HALF = 2 * 3600, SPAN = 2 * HALF, T0 = AT - HALF * 1000;   // the overview runs two hours either side
   const PRESENT_VIEW = !!window.NOW_GLOBE;                  // its strip of time runs a day back and three days on (js/now-globe.js)
+  /** The present that opens on its globe. Nothing of the craft is needed to draw it, so it opens without them, and they are asked for once it is complete, or as
+   *  soon as another view, or the part on the spacecraft, is opened (scene, craftWanted). An address that opens a data window asks for them at once. (Until 2026-12-29 the globe waited 1.5 s for the positions, and the bar
+   *  counted them: with NASA's archives silent it read "Loading 9…" for 20 s, then "9 failed", while all that this view shows was there.) */
+  const GLOBE_FIRST = PRESENT_VIEW && !/rung=(?!leo)/.test(location.hash) && !q.get("open") && !q.get("solo");
   const KEEP = PRESENT_VIEW ? [HALF - 43 * 3600, HALF + 62 * 3600] : [-3 * 3600, SPAN + 3 * 3600];   // ephemeris kept around it, as the demo's scene; there all that was asked for
   let HAPI = "https://cdaweb.gsfc.nasa.gov/hapi", SSC = "https://sscweb.gsfc.nasa.gov/WS/sscr/2";
   const RE_KM = 6371.2, MK_EV = 86.1733, DEG = Math.PI / 180;
@@ -116,8 +120,10 @@
   const ofView = new Set(), trackView = (label, p) => { ofView.add(label); return track(label, p); };
   /** Whether what a line of the data list stands for is still missing, or a part of it. */
   const failed = (label) => tasks.get(label) === "error" || tasks.get(label) === "short";
-  /** [label, status, the order it (last) began in, what is missing in place of "no data", whether it is the view's]. */
-  const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k), taskNote.get(k) || "", ofView.has(k)]);
+  /** The positions of the spacecraft: of the views other than the present's globe. */
+  const ofCraft = (k) => /^(?:Fleet: |MMS)|position \((?:SSCWeb|CDAWeb HELIO1HR)\)$/.test(k);
+  /** [label, status, the order it (last) began in, what is missing in place of "no data", whether it is the view's, whether it is a craft's position]. */
+  const taskList = () => [...tasks].map(([k, v]) => [k, v, taskSeq.get(k), taskNote.get(k) || "", ofView.has(k), ofView.has(k) && ofCraft(k)]);
   let emitQueued = false;
   function emit() {                                         // at most once a frame: a download reports every chunk
     if (emitQueued) return;
@@ -677,7 +683,7 @@
   //   Measured: WI_H1_SWE (35 to 46 s), DSCOVR_H1_FC (21 to 31 s; f1m_dscovr is NOAA's copy, with the same tags), AC_K0_MFI and AC_K0_SWE (134 to
   //   138 s), GE_K0_MGF (22 to 23 s), m1m_dscovr (30 and 31 s, against the 1-s field on 2017-09-07 and 2023-04-23).
   //   From the archive's description alone: STA_L1_HET.
-  // GE_H0_CPI's records have two lengths: geotailIons() moves them by half of it. Its velocity follows the field best 26 to 40 s after the tag where the
+  // GE_H0_CPI's records have two lengths: geotailIons() moves each by half of its own. Its velocity follows the field best 26 to 40 s after the tag where the
   // records are 48 s apart (2004-03-11, 2005-02-08, 3-s field) and 39 to 63 s where they are 99 s (2007-03-05, 2008-02-14, 2018-05-06).
   // AC_H0_SWE stays at its tag. Its file says "Time, beginning of interval" of the 64-s records, but the tag is about their middle: five shocks (1998 to 2023)
   // allow a middle from 1 s before to 20 s after it, and at 69 turns of the field on four days the velocity changes 3 s before it (half of them 8 s before
@@ -1411,7 +1417,7 @@
       const timesOf = (is) => Array.from(r.t, (t, i) => { const k = lastOf(i) + 1; return k && is(k) ? t + (o.shift || 0) : NaN; }), needsFlag = (k) => !tables.magnetosphere[k] || !!tables["solar-wind"][k];
       const flagOf = (is) => ofSamples({ n: flag.n, t: flag.t, cols: [flags] }, timesOf(is), x => (x === 0 || x === 1 ? x : NaN), o.far), all = o.sweeps && flagOf(() => true);
       const solar = o.sweeps && flagOf(needsFlag).map((x, i) => (isFinite(x) ? x : all[i]));
-      const low = o.sweeps && ofSamples(ion ? mi : me, timesOf(() => true), q => (Number.isInteger(q) && q >= 0 && q < 1e6 ? +((q & (ion ? 8 : 4)) > 0) : NaN), o.far);   // (fill or a fraction is no word of the quality's)
+      const low = o.sweeps && ofSamples(ion ? mi : me, timesOf(() => true), q => (Number.isInteger(q) && q >= 0 && q < 128 ? +((q & (ion ? 8 : 4)) > 0) : NaN), o.far);   // (the team defines seven bits, 1 to 64: fill, a fraction or 128 and more is no word of the quality's)
       const sweepOf = (i, k) => (o.full && k === 15 ? "magnetosphere" : needsFlag(k) && solar[i] === 1 ? "solar-wind" : low[i] === 1 ? "low-energy" : solar[i] === 0 || !needsFlag(k) ? "magnetosphere" : null);   // null: the archive does not say
       for (let i = 0; i < n; i++) {
         const row = []; for (let c = 0; c < nc; c++) row.push(r.cols[off + c] ? r.cols[off + c][i] : NaN);
@@ -1488,8 +1494,9 @@
       const own = degenerate(live.length) ? null : { t: live.map(i => m.t[i]) };
       let out, onMOM = false;
       if (await orElse(m, own, `The ${who} moments are from ESA's reduced mode, in place of MOM's.`, async () => r, `${key} ${sp} moments`) === own && own) {
-        const keep = live.filter(i => { const q = m.cols[0][i]; return !(isFinite(q) && q >= 0 && q < 1e6) || (Math.round(q) & drop) === 0; });
-        const flagged = live.length - keep.length, cold = live.filter(i => Math.round(m.cols[0][i]) & 32).length, photo = live.filter(i => Math.round(m.cols[0][i]) & 16).length;
+        const word = (i) => { const q = m.cols[0][i]; return q >= 0 && q < 128 ? Math.round(q) : 0; };   // (0: also where the quality says nothing)
+        const keep = live.filter(i => (word(i) & drop) === 0);
+        const flagged = live.length - keep.length, cold = live.filter(i => word(i) & 32).length, photo = live.filter(i => word(i) & 16).length;
         const pct = (k) => { const p = 100 * k / Math.max(1, live.length); return p < 1 ? "<1 %" : `${p.toFixed(0)} %`; };
         if (flagged) notes.push(`MOM quality flags: dropped ${who} moments ${ion ? "in ESA low-energy mode or a maneuver" : "with no spacecraft potential, in low-energy mode or a maneuver"} (${pct(flagged)} of ${who} records).`);
         if (ion && cold) notes.push(`Kept but flagged: Nᵢ > 2 Nₑ, possible cold ions (${pct(cold)}).`);
@@ -2437,6 +2444,7 @@
   // last record is of 2020-08-29T23:57:13Z. CDAWeb also has a 3-s field and 12-s LEP moments for 2001 to 2006
   // (GE_EDB3SEC_MGF, GE_EDA12SEC_LEP). Helios reads them; this page does not yet.
   const GEOTAIL_SCIENCE_END = Date.UTC(2022, 5, 28), GE_DEFINITIVE_END = Date.UTC(2020, 7, 30);
+  const GE_BESIDE = 900e3;                                  // CPI's records are read this far beyond both ends of a window (ms): what lies beside a record decides on it (geotailIons)
   const GE_I2 = -32768, GE_I4 = -2147483648;                // the fills HAPI declares for Geotail's integer variables
   const geOK = (v, fill) => isFinite(v) && v !== fill && Math.abs(v) < 1e20;
   const GE_EPIC_KEV = [67.32, 81.13, 99.20, 123.05, 154.22, 195.15, 248.86, 319.62, 413.61, 538.83, 749.96, 1111.27];   // Helios's nominal EPIC/ICS table. (The dataset has the energies of each record too, IDiffI_I_Energy, and more than one set of them: to be read when CDAWeb answers. The window says so)
@@ -2456,7 +2464,7 @@
    *     its own mean energy, at least 2.5 keV. So its share of the speed and its mean energy over 2.5 keV have a sum of about 1 in the wind, with a
    *     background or without. Below 0.85 it is no wind.
    *     Both are medians of eleven of the definitive file's records, 9 to 18 minutes, and a record without a velocity counts as no wind. So one source
-   *     holds over a stretch. A drop-out in the wind stays empty.
+   *     holds over a stretch. A drop-out in the wind stays empty. No record more than ten minutes away is among the eleven.
    *     Found on 74 windows of 4 hours, measured once on 107 others: over 10 times off OMNI's are 0.3 % of the records in ordinary wind and 1.1 % in
    *     proton events. The hot wind behind a shock is not told from the sheath (2001-09-26, 2003-10-29), nor is the thin wind of 1999-05-11.
    *  Two kinds of the solar-wind analyzer's records are left out, as if it had no velocity there:
@@ -2470,9 +2478,12 @@
    *     A record of the definitive file goes too where the hot-plasma records within 96 s all have less than half of its speed along it, and no
    *     key-parameter record there has a velocity of the solar-wind analyzer. The file has a velocity from 0.5 cm⁻³ on, and just above that it can be the
    *     background's: 274 km/s for three hours of 2006-04-03, inside the magnetopause, where LEP has 11 km/s.
+   *  A record gives the same source, value and time in every window that holds it: what decides on it lies within 15 minutes, and that much more is read at
+   *  both ends (GE_BESIDE). The exception is a density of the solar-wind analyzer without a velocity: it is drawn only where all the hours read have no
+   *  velocity and no density of the hot-plasma analyzer.
    *  def: [t, Vx, Vy, Vz, T in K, n], stamped at the start; swN, hpN, hpE: [t, value] above 0; swV: [t, Vx, Vy, Vz]; hpV: [t, Vx, Vy]; t in s, ascending.
-   *  → n, T: [t, value, source]; v: [t, Vx, Vy, Vz, source]; source: GE_DEF, GE_KEY or GE_HOT; half: what the definitive records were moved by; and as
-   *    [t]: covered, the definitive file's records; glitches, those left out; slow, the definitive records in slow magnetosheath, where the hot-plasma
+   *  → n, T: [t, value, source]; v: [t, Vx, Vy, Vz, source]; source: GE_DEF, GE_KEY or GE_HOT; covered: [t, what it was moved by], the definitive file's
+   *    records; and as [t]: glitches, those left out; slow, the definitive records in slow magnetosheath, where the hot-plasma
    *    analyzer has above 5 times the density, below 700 eV and below 3/4 of the speed (0.85 to 1.03 of it in the wind); apart50, those
    *    outside the wind where the two analyzers' densities are more than 50 times apart; slowWind, those in wind below 325 km/s; heated, those outside
    *    the wind where the hot-plasma analyzer's mean energy is above 700 eV; denied: [t, whether the record would have been drawn] for every denied
@@ -2480,9 +2491,12 @@
   const GE_DEF = "CPI solar wind, GE_H0_CPI", GE_KEY = "CPI solar wind, GE_K0_CPI", GE_HOT = "CPI hot plasma, GE_K0_CPI";
   const GE_LEP = "LEP, GE_K0_LEP";
   function geotailIons(def, swN, swV, hpN, hpE, hpV) {
-    // the records are 48 s apart to March 2006 and about 100 s later: each goes to half of that after its tag
-    const steps = def.slice(1).map((r, i) => r[0] - def[i][0]).sort((p, q) => p - q), usual = def.length && T0 + def[0][0] * 1000 > Date.UTC(2006, 2, 15) ? 99 : 48;
-    const half = Math.min(steps.length ? steps[steps.length >> 1] : usual, 110) / 2;
+    // The records are 48 s apart to March 2006 and about 100 s later. Each goes to half of the way to the next one, at most 55 s, or to half of 48 or 99 s
+    // where a gap follows: a step of more than one and a half records.
+    const half = def.map(([tag], i) => {
+      const usual = T0 + tag * 1000 > Date.UTC(2006, 2, 15) ? 99 : 48, step = i + 1 < def.length ? def[i + 1][0] - tag : 0;
+      return (step > 0 && step <= 1.5 * usual ? Math.min(step, 110) : usual) / 2;
+    });
     const swAt = new Map(swN), hotN = new Map(hpN), hotE = new Map(hpE), glitch = (t) => swAt.get(t) > 100 * hotN.get(t);
     const hot3 = hpV.filter(([t]) => hotN.has(t) && hotE.has(t)).map(([t, x, y]) => ({ t, n: hotN.get(t), E: hotE.get(t), x, y })), denied = [];
     /** False where the hot-plasma analyzer denies a flow of n cm⁻³ at (x, y, z) km/s. Its own velocity has no z: the two are compared in the X–Y plane. */
@@ -2495,17 +2509,17 @@
     };
     const real = (x) => Math.abs(x) < 1e20, covered = [], beam = [];
     for (const [i, [tag, vx, vy, vz, T, n]] of def.entries()) {
-      const t = tag + half, hasN = real(n) && n > 0, hasV = [vx, vy, vz].every(real) && (vx !== 0 || vy !== 0 || vz !== 0);
-      if (hasN || hasV) covered.push(t);
+      const t = tag + half[i], hasN = real(n) && n > 0, hasV = [vx, vy, vz].every(real) && (vx !== 0 || vy !== 0 || vz !== 0);
+      if (hasN || hasV) covered.push([t, half[i]]);
       if (hasN && hasV && holds(t, true, n, vx, vy, vz)) beam.push({ i, t, n, v: [t, vx, vy, vz, GE_DEF], T: real(T) && T > 0 ? T * KELVIN_EV : null });
     }
     /** The records with none of `times` within s seconds. */
     const apart = (p, times, s = 60) => { let k = 0; return p.filter(([t]) => { while (k < times.length && times[k] < t - s) k++; return k === times.length || times[k] > t + s; }); };
     /** For each beam record the hot-plasma analyzer's nearest value, at most 96 s away. */
     const beside = (p) => { let k = 0; return beam.map(({ t }) => { while (k + 1 < p.length && Math.abs(p[k + 1][0] - t) <= Math.abs(p[k][0] - t)) k++; return k < p.length && Math.abs(p[k][0] - t) <= 96 ? p[k][1] : null; }); };
-    /** The median over the h records before and after each one too; null where they have no value. */
-    const median = (r, h) => r.map((_, i) => { const w = r.slice(Math.max(0, i - h), i + h + 1).filter(x => x !== null).sort((p, q) => p - q); return w.length ? w[w.length >> 1] : null; });
-    const inOrder = (p) => p.sort((x, y) => x[0] - y[0]), beamAt = beam.map(r => r.t), rest = new Set(apart(swV, covered, 180).map(r => r[0])), glitches = [...rest].filter(glitch);
+    /** The median over the h records before and after each one too, of those that `among` lets in; null where they have no value. */
+    const median = (r, h, among = () => true) => r.map((_, i) => { const w = r.filter((x, j) => Math.abs(j - i) <= h && x !== null && among(i, j)).sort((p, q) => p - q); return w.length ? w[w.length >> 1] : null; });
+    const inOrder = (p) => p.sort((x, y) => x[0] - y[0]), beamAt = beam.map(r => r.t), rest = new Set(apart(swV, covered.map(r => r[0]), 180).map(r => r[0])), glitches = [...rest].filter(glitch);
     const restV = swV.filter(([t, ...v]) => !glitch(t) && holds(t, rest.has(t), swAt.get(t), ...v) && rest.has(t)).map(r => [...r, GE_KEY]), v = inOrder([...restV, ...beam.map(r => r.v)]);
     const sw = swN.map(r => [...r, GE_KEY]), hp = hpN.map(r => [...r, GE_HOT]);
     let n = hp.length ? hp : sw;                             // (without a velocity)
@@ -2522,14 +2536,14 @@
     const share = beam.map(({ v: [, x, y] }, k) => (!hots[k] || (x === 0 && y === 0) ? null : (hots[k].x * x + hots[k].y * y) / (x * x + y * y)));
     const flow = median(beside(hpE).map((e, k) => (e === null ? null : ram[k] / e)), 2), over = median(beside(hpN).map((x, k) => (x === null ? null : x / beam[k].n)), 2);
     const energy = median(beside(hpE), 2), part = median(share, 2), wide = (k, x) => flow[k] !== null && flow[k] <= 8 && over[k] !== null && over[k] > x;
-    // the wind, by most of eleven of the definitive file's records
+    // the wind, by most of eleven of the definitive file's records, none of them more than ten minutes away
     const own = def.map(() => 0), sees = def.map(() => null);
     beam.forEach((r, k) => { own[r.i] = r.T === null ? null : ram[k] / (1.5 * r.T); if (share[k] !== null) sees[r.i] = share[k] + hots[k].E / 2500; });
-    const mach = median(own, 5), seen = median(sees, 5), inWind = def.map((_, i) => mach[i] > 18 && (seen[i] === null || seen[i] > 0.85));
-    const when = (f) => beam.filter((r, k) => f(k, inWind[r.i])).map(r => [r.t]), windAt = def.filter((_, i) => inWind[i]).map(r => r[0] + half);
+    const close = (i, j) => Math.abs(def[j][0] - def[i][0]) <= 600, mach = median(own, 5, close), seen = median(sees, 5, close), inWind = def.map((_, i) => mach[i] > 18 && (seen[i] === null || seen[i] > 0.85));
+    const when = (f) => beam.filter((r, k) => f(k, inWind[r.i])).map(r => [r.t]), windAt = def.map((r, i) => r[0] + half[i]).filter((_, i) => inWind[i]);
     // the hot-plasma analyzer's average energy is 3/2 kT; the solar-wind one's is in the spacecraft frame, where the beam's ½mV² dominates it
     const hot = apart(hpE.map(([t, e]) => [t, e * 2 / 3, GE_HOT]), windAt, 96), wind = beam.filter(r => inWind[r.i] && r.T !== null).map(r => [r.t, r.T, GE_DEF]);
-    return { n, v, T: inOrder([...hot, ...wind]), half, covered: covered.map(t => [t]), glitches: glitches.map(t => [t]), denied,
+    return { n, v, T: inOrder([...hot, ...wind]), covered, glitches: glitches.map(t => [t]), denied,
       slow: when(k => wide(k, 5) && energy[k] < 700 && part[k] !== null && part[k] < 0.75), apart50: when(k => wide(k, 50)),
       slowWind: when((k, w) => w && ram[k] < 551), heated: when((k, w) => !w && energy[k] > 700) };   // (551 eV: 325 km/s)
   }
@@ -2543,16 +2557,17 @@
       track(label, Promise.resolve({ empty: true }));
       return { sv: {}, bu: null, kind: "geotail", label, empty: true, ended, banner: "Geotail's science ends on 2022-06-27.", notes: ended };
     }
+    const early = a - GE_BESIDE, late = b + GE_BESIDE;          // CPI's two files are read this far, and cut to the window below
     let lostDef = false, lostKey = false; const own = [];    // own: what did not come of these two, which the banner says itself
     const [mg, cpi, lep, epi, h0] = await Promise.all([
       track("Geotail MGF field (key parameters)", hapi("GE_K0_MGF", ["IB_vector"], a, b, true)).catch(() => nil),
       // dataset order: SW_P_Den, SW_P_AVGE, SW_V[3], HP_P_Den, HP_P_AVGE, HP_V[2]
-      track("Geotail CPI plasma", hapi("GE_K0_CPI", ["SW_P_Den", "SW_P_AVGE", "SW_V", "HP_P_Den", "HP_P_AVGE", "HP_V"], a, b, true)).catch((e) => { lostKey = true; own.push(...(e.cuts || [])); return nil; }),
+      track("Geotail CPI plasma", hapi("GE_K0_CPI", ["SW_P_Den", "SW_P_AVGE", "SW_V", "HP_P_Den", "HP_P_AVGE", "HP_V"], early, late, true)).catch((e) => { lostKey = true; own.push(...(e.cuts || [])); return nil; }),
       // N0, V0[3], EA_E[32×4], EA_I[32×4], DQF, energy_e[32], energy_p[32]: columns 0, 1–3, 4–131, 132–259, 260, 261–292, 293–324
       track("Geotail LEP", hapi("GE_K0_LEP", ["N0", "V0", "EA_E", "EA_I", "DQF", "energy_e", "energy_p"], a, b, true)).catch(() => nil),
       track("Geotail EPIC", hapi("GE_K0_EPI", ["IDiffI_I", "EIntI_I"], a, b, true)).catch(() => nil),
-      // SW_Vc[3], SW_T, SW_P_Den; a record is up to 110 s long and stamped at its start, so the one under way as the window opens too
-      a < GE_DEFINITIVE_END ? track("Geotail CPI plasma (definitive)", hapi("GE_H0_CPI", ["SW_Vc", "SW_T", "SW_P_Den"], a - 55e3, b, true)).catch((e) => { lostDef = true; own.push(...(e.cuts || [])); return nil; }) : nil,
+      // SW_Vc[3], SW_T, SW_P_Den
+      early < GE_DEFINITIVE_END ? track("Geotail CPI plasma (definitive)", hapi("GE_H0_CPI", ["SW_Vc", "SW_T", "SW_P_Den"], early, late, true)).catch((e) => { lostDef = true; own.push(...(e.cuts || [])); return nil; }) : nil,
     ]);
     const sv = {}, zeros = {}, relabel = {}, pos = (x) => isFinite(x) && x > 0;
     if (mg.n) {                                               // 0.1-nT counts: the INT2 fill screened before the scaling
@@ -2568,11 +2583,12 @@
     const c = (k, i) => (cpi.cols[k] ? cpi.cols[k][i] : NaN), rows = (r, f) => { const out = []; for (let i = 0; i < r.n; i++) { const x = f(i); if (x) out.push([r.t[i], ...x]); } return out; };
     const above0 = (k) => rows(cpi, i => pos(c(k, i)) && [c(k, i)]), swN = above0(0), hpN = above0(5), hpE = above0(6);
     const swV = rows(cpi, i => { const v = [c(2, i), c(3, i), c(4, i)]; return v.every(isFinite) && v.some(x => x !== 0) && v; });
-    const hpV = rows(cpi, i => { const v = [c(7, i), c(8, i)]; return v.every(isFinite) && v.some(x => x !== 0) && v; });
-    const ions = geotailIons(rows(h0, i => h0.cols.map(q => q[i])), swN, swV, hpN, hpE, hpV), inView = (p) => p.filter(([t]) => t >= sec(a) && t <= sec(b));
-    const N = inView(ions.n), V = inView(ions.v), T = inView(ions.T), at = (p) => [f64(p.map(r => r[0])), 1];
-    // (with each record's source, for a saved file)
-    const sourced = (p, s) => Object.assign(s, { source: p.map(r => r[r.length - 1]), moved: ["GE_H0_CPI", Math.round(ions.half)] }), low = "In the solar wind, the density and velocity of GE_K0_CPI's solar-wind analyzer can read low.";
+    const hpVs = rows(cpi, i => { const v = [c(7, i), c(8, i)]; return v.every(isFinite) && v.some(x => x !== 0) && v; });
+    const ions = geotailIons(rows(h0, i => h0.cols.map(q => q[i])), swN, swV, hpN, hpE, hpVs), inView = (p) => p.filter(([t]) => t >= sec(a) && t <= sec(b));
+    const N = inView(ions.n), V = inView(ions.v), T = inView(ions.T), hpV = inView(hpVs), hasHot = inView(hpN).length > 0, hasBeam = inView(swN).length > 0, at = (p) => [f64(p.map(r => r[0])), 1];
+    // (with each record's source, for a saved file, and what the definitive ones were moved by: "48", or "48 to 49" where they differ)
+    const by = [...new Set(inView(ions.covered).map(r => Math.round(r[1])))].sort((p, q) => p - q), movedBy = by.length > 1 ? `${by[0]} to ${by[by.length - 1]}` : by[0];
+    const sourced = (p, s) => Object.assign(s, { source: p.map(r => r[r.length - 1]), ...(by.length ? { moved: ["GE_H0_CPI", movedBy] } : {}) }), low = "In the solar wind, the density and velocity of GE_K0_CPI's solar-wind analyzer can read low.";
     // What is said of the records left out, where there are any. In their place is the hot-plasma analyzer's density, which rises and falls with the
     // solar-wind one's on such days (from 10 to 37 cm⁻³ and from 3 to 13 on 2001-11-05).
     const tenth = (p) => p.length > N.length / 10, denied = inView(ions.denied), glitches = inView(ions.glitches).length, many = tenth(denied), denial = !many && !denied.some(r => r[1]) ? ""
@@ -2591,10 +2607,13 @@
     // speed. The window says so where more than a tenth of its density is from there (a record or two at a seam say nothing). Without the definitive file
     // the temperature is the hot-plasma analyzer's in the wind too: 1.5 to 18 times OMNI's on six days of 2020 to 2022.
     const keyed = lostDef ? V.length > 0 : tenth(N.filter(r => r[2] === GE_KEY)), warm = keyed ? "In the solar wind, the temperature from CPI's hot-plasma analyzer can read far too high." : "";
+    // What the rules of geotailIons cannot tell, in the note and in a saved file that has records of it (issues 24 and 25: the rules themselves are as they were)
+    const nLimit = "A density of CPI's solar-wind analyzer without a velocity is drawn only where none of the loaded hours has a velocity of that analyzer or a density of the hot-plasma one. So the same low density can be drawn in one window and missing in another.";
+    const tLimit = !h0.n ? "" : "The temperature is taken from the definitive file or from the hot-plasma analyzer by up to eleven of the definitive file's records, none more than ten minutes away. A record without a velocity or a density counts as no solar wind. The page does not know whether the plasma was too thin there or the measurement is missing. In the solar wind, where more than half of the records are like that, the temperature is the hot-plasma analyzer's, which can read far too high there. Where fewer are, there is no temperature at those records.";
     let hpVn = 0;
-    if (N.length) sv.dis = Object.assign(sourced(N, set({ t: at(N), n: [f32(N.map(r => r[1])), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low], [GE_HOT]: [denial, wild] }) });
+    if (N.length) sv.dis = Object.assign(sourced(N, set({ t: at(N), n: [f32(N.map(r => r[1])), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low], [GE_HOT]: [denial, wild] }), limits: nLimit });
     if (V.length) sv.cpiV = Object.assign(sourced(V, set({ t: at(V), v: [f32(V.flatMap(r => r.slice(1, 4))), 3], speed: [f32(V.map(r => Math.hypot(r[1], r[2], r[3]))), 1] })), { says: says({ [GE_DEF]: doubts, [GE_KEY]: [low] }) });
-    if (T.length) sv.cpiT = Object.assign(sourced(T, set({ t: at(T), v: [f32(T.map(r => r[1])), 1] })), { says: says({ [GE_HOT]: [heated, warm] }) });
+    if (T.length) sv.cpiT = Object.assign(sourced(T, set({ t: at(T), v: [f32(T.map(r => r[1])), 1] })), { says: says({ [GE_HOT]: [heated, warm] }), limits: tLimit });
     // inside the magnetosphere the solar-wind analyzer has no velocity, or a few records of one: the hot-plasma one's two components (≈GSE X–Y), where the
     // first has one for no more than a tenth of the densities
     if (V.length <= N.length / 10) {
@@ -2656,7 +2675,7 @@
     if (sv.cpiT) relabel.geT = named("Tᵢ, scalar  (", tFrom);
     if (speeds.length) relabel.geSpeed = named("Flow speed  |V|  (", speeds);
     const empty = !Object.keys(sv).length && !Object.keys(zeros).length;
-    const cpiDead = cpi.n && !cpi.short && !hpN.length && !swN.length && !V.length && !hpVn && !N.length;
+    const cpiDead = inView(rows(cpi, () => [0])).length && !cpi.short && !hasHot && !hasBeam && !V.length && !hpVn && !N.length;
     const some = nFrom.includes(GE_DEF) || vFrom.includes(GE_DEF);
     const none = inView(ions.covered).length ? "no velocity" : "nothing";
     const noDef = "CDAWeb did not send CPI's definitive file (GE_H0_CPI).", reads = !keyed ? null : [lostDef ? noDef : b > GE_DEFINITIVE_END ? "CPI's definitive file (GE_H0_CPI) ends on 2020-08-29."
@@ -2671,14 +2690,16 @@
     const notes = ["Geotail, via CDAWeb HAPI.",
       sv.fgm ? "Magnetic field in GSE, 64 s (MGF key parameters). The file holds 0.1-nT counts; they are scaled here, after its integer fill is dropped. The 3-s field ends in 2006." : "",
       // (Helios's words)
-      !V.length ? (hpN.length ? "Density is CPI's hot-plasma analyzer. The velocity panel is always the solar-wind analyzer, because the hot-plasma one publishes only two components." : swN.length ? "Density is CPI's solar-wind analyzer." : "")
+      !V.length ? (hasHot ? "Density is CPI's hot-plasma analyzer. The velocity panel is always the solar-wind analyzer, because the hot-plasma one publishes only two components." : hasBeam ? "Density is CPI's solar-wind analyzer." : "")
         : !some ? `Velocity is CPI's solar-wind analyzer. Density is the same analyzer's where it has a velocity, as in the solar wind and the magnetosheath, and the hot-plasma analyzer's elsewhere. In the solar wind the first catches part of the beam in some records, and its density and speed read low there. CPI's definitive file ${lostDef || h0.short ? "did not come" : b > GE_DEFINITIVE_END ? "ends on 2020-08-29" : `has ${none} in this window`}.`
         : nFrom.length + vFrom.length < 3 ? "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI)."
         : "Density and velocity are CPI's solar-wind analyzer, from its definitive file (GE_H0_CPI), where that has a velocity. Elsewhere they are the key parameters', with the hot-plasma analyzer's density where there is no velocity.",
+      N.length ? nLimit : "",
       lowSlow, denial, slow, wild, heated, warm, blind,
       glitches ? `${glitches} key-parameter record${glitches > 1 ? "s" : ""} of the solar-wind analyzer ${glitches > 1 ? "are" : "is"} left out: the density is more than 100 times the hot-plasma analyzer's.` : "",
       hpVn ? `Inside the magnetosphere, where the solar-wind analyzer has ${V.length ? "few velocities" : "no velocity"}, the hot-plasma analyzer's two components (≈GSE X–Y) have a row of their own.` : "",
       tFrom.length ? `Temperature is a scalar: ${tFrom.length > 1 ? "the definitive file's in the solar wind and 2/3 of the hot-plasma analyzer's average energy elsewhere" : tFrom[0] === GE_DEF ? "the definitive file's" : "2/3 of the hot-plasma analyzer's average energy"}. CPI publishes no T∥ or T⊥.` : "",
+      T.length ? tLimit : "",
       sv.lep ? "LEP's key-parameter density (0.01 cm⁻³ counts, scaled here) and flow speed, in solar-wind mode only. Its velocity is a speed and two angles, so only the speed is drawn." : "",
       dqf ? `${dqf} LEP records are left out where the file's quality flag (DQF, 0 = good) is set.` : "",
       sv.lepE || sv.lepI ? "Plot selection adds LEP's electron and ion count spectra, summed over four look directions, each record on its own energy table." : "",
@@ -3256,20 +3277,22 @@
       sv.fgm = set({ t: [Float32Array.from(rows, r => r[0]), 1], b: [b4, 4] });
     }
     // integral fluxes, ascending by threshold: P1 P5 P10 P30 P50 (P60) P100 (P500); E 0.8, 2, 4 MeV
-    const many = (cols) => {
-      const keep = cols.filter(c => part.some(r => r[c] > 0));
-      if (!keep.length) return null;
+    const fluxOf = (keep) => {
       const n = part.length, f = new Float32Array(n * keep.length);
       part.forEach((r, i) => keep.forEach((c, k) => { f[i * keep.length + k] = seen(r[c]) ? r[c] : NaN; }));
-      return { set: set({ t: [Float32Array.from(part, r => r[0]), 1], f: [f, keep.length] }), keep };
+      return set({ t: [Float32Array.from(part, r => r[0]), 1], f: [f, keep.length] });
     };
-    // A channel that is 0 all through the window is not in the figure, and not in the CSV either, where the other missions' are (orZeros): it is not
-    // known whether LASP sends 0 or fill for a channel that a satellite lacks. The CSV's README names the channels left out.
-    const allZero = (cols, names) => cols.filter(c => part.some(r => r[c] === 0) && !part.some(r => r[c] > 0)).map(c => `${names[c]} MeV`);
-    const PC = [1, 2, 3, 4, 5, 10, 6, 11], EC = [7, 8, 9], P = many(PC), E = many(EC);
+    const many = (cols) => { const keep = cols.filter(c => part.some(r => r[c] > 0)); return keep.length ? { set: fluxOf(keep), keep } : null; };
+    const PC = [1, 2, 3, 4, 5, 10, 6, 11], EC = [7, 8, 9], P = many(PC), E = many(EC), zeros = {};
     const PL = { 1: ">1", 2: ">5", 3: ">10", 4: ">30", 5: ">50", 10: ">60", 6: ">100", 11: ">500" }, EL = { 7: ">0.8", 8: ">2", 9: ">4" };
     if (P) sv.gpro = P.set;
     if (E) sv.gele = E.set;
+    // A channel that is 0 all through the window is not in the figure, and the CSV has it (orZeros), in a file beside that of the drawn ones. LASP sends -100000
+    // for a channel that a satellite has no data of, as the electrons >0.8 and >4 MeV of GOES-16, 18 and 19 (asked on 2026-12-28): so 0 is a measurement.
+    for (const [key, ds, cols, names, what] of [[P ? "gP0" : "gP", "gpro", PC, PL, "Protons"], [E ? "gE0" : "gE", "gele", EC, EL, "Electrons"]]) {   // (a name of its own beside a subplot that is drawn)
+      const none = cols.filter(c => part.some(r => r[c] === 0) && !part.some(r => r[c] > 0));
+      if (none.length) orZeros(sv, zeros, key, ds, [0], () => fluxOf(none), { label: `${what} >E, ${pf} feed (0 throughout)`, unit: "(cm⁻²s⁻¹sr⁻¹)", log: true, lines: none.map((c, k) => ({ ds, name: "f", c: k, color: "#000", label: `${names[c]} MeV` })) });
+    }
     let ownX = null;
     if (xrs.length) {
       const n = xrs.length, f = new Float32Array(n * 2);
@@ -3299,8 +3322,8 @@
     const band = (e) => e.replace(/^(\d+)-(\d+) keV$/, (_, p, q) => (+p >= 1000 ? `${+(p / 1000).toPrecision(3)}–${+(q / 1000).toPrecision(3)} MeV` : `${p}–${q} keV`));
     const PCOL = ["#001af2", "#d90d0d", "#008000", "#ff9900", "#7f33b3", "#008c8c"], ECOL = PCOL;   // Helios's fluxPalette, in order of appearance
     const relabel = {
-      gP: { lines: (P ? P.keep : []).map((c, k) => ({ ds: "gpro", name: "f", c: k, color: PCOL[k % 6], label: `${PL[c]} MeV` })), title: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, leftOut: allZero(PC, PL) },
-      gE: { lines: (E ? E.keep : []).map((c, k) => ({ ds: "gele", name: "f", c: k, color: ECOL[k % 6], label: `${EL[c]} MeV` })), title: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, leftOut: allZero(EC, EL) },
+      gP: { lines: (P ? P.keep : []).map((c, k) => ({ ds: "gpro", name: "f", c: k, color: PCOL[k % 6], label: `${PL[c]} MeV` })), title: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Protons >E, ${feed === "goess" ? "secondary" : "primary"} feed` },
+      gE: { lines: (E ? E.keep : []).map((c, k) => ({ ds: "gele", name: "f", c: k, color: ECOL[k % 6], label: `${EL[c]} MeV` })), title: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed`, label: `Electrons >E, ${feed === "goess" ? "secondary" : "primary"} feed` },
     };
     if (DP) relabel.gDP = { lines: DP.bands.map((e, k) => ({ ds: "gdpro", name: "f", c: k, color: PCOL[k % 6], label: band(e) })), title: `Protons (diff.), ${DP.sat || `${pf} feed`}`, label: `Protons (diff.), ${DP.sat || `${pf} feed`}` };
     if (DE) relabel.gDE = { lines: DE.bands.map((e, k) => ({ ds: "gdele", name: "f", c: k, color: ECOL[k % 6], label: band(e) })), title: `Electrons (diff.), ${DE.sat || `${pf} feed`}`, label: `Electrons (diff.), ${DE.sat || `${pf} feed`}` };
@@ -3308,8 +3331,9 @@
     if (fromFeed) relabel.b = { title: "B — payload frame (Hp, He, Hn)", lines: [{ ds: "fgm", name: "b", c: 3, color: "#151515", label: "|B|" },
       { ds: "fgm", name: "b", c: 0, color: "#2a46d6", label: "H_{p}", vec: true }, { ds: "fgm", name: "b", c: 1, color: "#1e8a36", label: "H_{e}", vec: true },
       { ds: "fgm", name: "b", c: 2, color: "#d8282a", label: "H_{n}", vec: true }] };
-    const empty = !Object.keys(sv).length;
-    return { sv, bu: null, kind: "goes", label: `GOES-${sat}`, relabel, empty, banner: empty ? `No GOES-${sat} data for this window at LASP's portal${recent ? " or NOAA SWPC" : ""}.` : null,
+    const empty = !Object.keys(sv).length && !Object.keys(zeros).length;
+    return { sv, zeros, bu: null, kind: "goes", label: `GOES-${sat}`, relabel, empty, banner: empty ? `No GOES-${sat} data for this window at LASP's portal${recent ? " or NOAA SWPC" : ""}.`
+               : !Object.keys(sv).length ? "Only integral particle fluxes came for this window. They are 0 throughout and are not drawn. A saved file has them." : null,
              notes: `GOES-${sat} via LASP's Space Weather Portal (LaTiS), as Helios reads it. ${fromFeed ? `The field is the ${feedName}'s, in the payload Hp/He/Hn frame: GOES-${sat}'s own L2 magnetometer file did not come from LASP's portal for this interval. The feed's field is from the satellite SWPC had on that feed, which may not be GOES-${sat}.` : `The field is GOES-${sat}'s own NOAA L2 1-minute product, in GSE.`} Integral particle fluxes exist only as the ${feedName}, which may be another satellite.` +
                     (xFeed ? ` The X-rays are SWPC's real-time ${xFeed}-feed record from GOES-${sat} (electron-corrected): NOAA's per-satellite L2 file has not reached this interval yet.` : "") +
                     (DP || DE ? ` The differential fluxes are SWPC's real-time ${pf}-feed products (SEISS SGPS protons, MPS-HI electrons), kept for 7 days only, so they appear for recent moments alone; each is named by the satellite that served it.` : "") };
@@ -3380,7 +3404,7 @@
       timer = setTimeout(() => { timerAt = Infinity; changed(); }, Math.max(0, at - Date.now()) + 20);
     }
     /** Asks for the listings of `e` that are due. `again` false (the day before's): a listing that came is not asked for again, and the
-     *  requests let the sky's go first. */
+     *  requests let the sky's go first. The present's globe shows the pictures and not the keograms: there all of them do. */
     function ask(e, again = true) {
       const D = window.LeoSkyData, now = Date.now();
       if (!D) return;
@@ -3389,7 +3413,7 @@
         const due = Math.max(a.due, now + D.resting().ucalgary);
         if (due > now) { wake(due); continue; }
         a.pending = true; e.out = null;
-        a.answer = D.keogramList(net, e.day, again ? 1 : 2).catch(() => null).then((bySite) => {
+        a.answer = D.keogramList(net, e.day, GLOBE_FIRST ? 3 : again ? 1 : 2).catch(() => null).then((bySite) => {
           const now = Date.now();
           a.pending = false;
           for (const x of days.values()) x.out = null;       // (the day after may stand on this one too)
@@ -3539,28 +3563,31 @@
   }
   /** PEACE's pitch-angle DEFlux, averaged over pitch angle (sin-weighted) into an omni spectrogram on its own clock, as
    *  the demo's prepare_hso_missions.py builds Cluster 4's; energy tables per record, ascending. `heard` is given ESA's
-   *  warnings for the data, which stay as they are. */
+   *  warnings for the data, which stay as they are. S.share: for each value the
+   *  share of the pitch-angle bins that have data, for a saved file: 1 all of them, 0 none (the value is NaN). S.pitches: how many bins there are. */
   async function peaceSpectra(C, a, b, heard = null) {
     const files = await csaFiles(`${C}_CP_PEA_PITCH_SPIN_DEFlux`, a, b);
     if (heard) heard(peaceWarnings(files.caveats));
     if (!files.length) return null;
-    const T = [], rows = [], tabs = [], keys = new Map(), eidx = [], half = [[], []];
+    const T = [], rows = [], shares = [], tabs = [], keys = new Map(), eidx = [], half = [[], []], nps = new Set();
     for (const f of files) {
       const { consts, layout, records } = parseCEF(f), pitch = consts.Sweep_PitchAngle;
       const toEnds = ["time_tags_DeltaLower", "time_tags_DeltaUpper"].map(name => (layout[name] || [])[0]);
       const [oE, nE] = layout.Sweep_Energy || [], [oD, nD] = layout.Data || [];
       if (!pitch || oE === undefined || oD === undefined) continue;
       const np = pitch.length, ne = nE, w = pitch.map(p => Math.sin(p * DEG));
+      nps.add(np);
       for (const tok of records) {
         const ms = hapiTime(tok[0]);
         if (!(ms >= a && ms <= b)) continue;
         const E = [];
         for (let k = 0; k < ne; k++) { const e = +tok[oE + k]; E.push(e > 0 ? e : NaN); }
-        const omni = new Float64Array(ne).fill(NaN);
+        const omni = new Float64Array(ne).fill(NaN), share = new Float64Array(ne);
         for (let k = 0; k < ne; k++) {
-          let s = 0, ws = 0;
-          for (let p = 0; p < np; p++) { const v = +tok[oD + p * ne + k]; if (v >= 0 && v < 1e30) { s += v * w[p]; ws += w[p]; } }
+          let s = 0, ws = 0, bins = 0;
+          for (let p = 0; p < np; p++) { const v = +tok[oD + p * ne + k]; if (v >= 0 && v < 1e30) { s += v * w[p]; ws += w[p]; bins++; } }
           if (ws > 0) omni[k] = s / ws;
+          share[k] = bins / np;
         }
         const order = E.map((e, k) => [e, k]).filter(([e]) => isFinite(e)).sort((p, q) => p[0] - q[0]).map(x => x[1]);
         if (order.length < 2) continue;
@@ -3569,13 +3596,13 @@
         // The energies are as sent (until 2026-12-24 to 0.1 eV, 0.5 % of the lowest).
         const tab = order.map(k => E[k]), key = tab.join();
         if (!keys.has(key)) { keys.set(key, tabs.length); tabs.push(tab); }
-        T.push(sec(ms)); rows.push(order.map(k => omni[k])); eidx.push(keys.get(key));
+        T.push(sec(ms)); rows.push(order.map(k => omni[k])); shares.push(order.map(k => share[k])); eidx.push(keys.get(key));
         toEnds.forEach((o, k) => half[k].push(+tok[o]));
       }
     }
     if (!T.length) return null;
-    const n = T.length, nc = tabs.reduce((m, tb) => Math.max(m, tb.length), 0), flux = new Float32Array(n * nc).fill(NaN);
-    rows.forEach((r, i) => { for (let k = 0; k < r.length; k++) flux[i * nc + k] = r[k]; });
+    const n = T.length, nc = tabs.reduce((m, tb) => Math.max(m, tb.length), 0), flux = new Float32Array(n * nc).fill(NaN), share = new Float64Array(n * nc).fill(NaN);
+    rows.forEach((r, i) => { for (let k = 0; k < r.length; k++) { flux[i * nc + k] = r[k]; share[i * nc + k] = shares[i][k]; } });
     const etab = new Float32Array(tabs.length * nc);              // a shorter sweep is padded past its top level, as THEMIS's
     tabs.forEach((tb, j) => { for (let c = 0; c < nc; c++) etab[j * nc + c] = c < tb.length ? tb[c] : tb[tb.length - 1] * (1 + 1e-3 * (c - tb.length + 1)); });
     const S = set({ t: [Float64Array.from(T), 1], spec: [spec8(flux, n, nc, "des"), nc], etab: [etab, nc], eidx: [Uint16Array.from(eidx), 1] });
@@ -3583,7 +3610,7 @@
     // ESA's tag is the middle of the spin, and the file gives the seconds from it to either end, about 2 (the header:
     // "Actual Lower Epoch Edge = time_tags - time_tags_DeltaLower"); hso.js's cadence() places each spin by them, and
     // where there are none by the length of a spin, about 4.1 s
-    S.mid = 4.1; S.half = half;
+    S.mid = 4.1; S.half = half; S.share = share; S.pitches = nps.size === 1 ? [...nps][0] : 0;   // (0: not the same number in all of the files)
     return S;
   }
 
@@ -3666,15 +3693,19 @@
   }
   // SSCWeb's definitive THEMIS and ARTEMIS files end days to weeks before today (2026-11-15: ARTEMIS P1 on Nov 7, P2 and
   // THEMIS A/D/E on Nov 10), so a recent moment drew none of them (user report: ARTEMIS missing on 2026-11-12). As
-  // Helios's FleetClient: the definitive file where it spans the window, SSCWeb's predicted one where it does not, or where
-  // the definitive one has a hole over the moment loaded. One file for the whole time bar: the two are never joined.
+  // Helios's FleetClient: the definitive file where it holds the whole time bar, SSCWeb's predicted one where it does not, or where
+  // the definitive one has a hole over the moment loaded. (With a hole elsewhere in the bar it stays, and the craft is not drawn there.) One file for
+  // the whole time bar: the two are never joined. The bar holds two hours either side of
+  // the moment (hso.js, barTo). More is asked for, for the dashed orbits: one drawn from a definitive file ends where that ends. The present's strip of
+  // time, and the bar of its other views, can go wherever KEEP does.
   const SSC_PRED = { themisa: "themisapred", themisd: "themisdpred", themise: "themisepred", artemisp1: "artemisp1pred", artemisp2: "artemisp2pred" };
   async function sscBest(ids, a, b, P = null) {
     const got = await ssc(ids.concat(ids.filter(id => SSC_PRED[id]).map(id => SSC_PRED[id])), a, b, P), out = {};
-    const spans = (o) => o && o.t.length && o.t[0] <= sec(a) + 900 && o.t[o.t.length - 1] >= sec(b) - 900;
+    const [bar0, bar1] = PRESENT_VIEW ? [Math.max(KEEP[0], sec(a) + 900), Math.min(KEEP[1], sec(b) - 900)] : [0, SPAN];
+    const holdsAll = (o) => o && o.t.length && o.t[0] <= bar0 && o.t[o.t.length - 1] >= bar1;
     for (const id of ids) {
       const d = got[id], pr = SSC_PRED[id] && got[SSC_PRED[id]];
-      const use = (spans(d) && stands(d)) || !stands(pr) ? d : pr;        // (a prediction without the moment serves nothing)
+      const use = (holdsAll(d) && stands(d)) || !stands(pr) ? d : pr;        // (a prediction without the moment serves nothing)
       if (use) out[id] = Object.assign(use, { predicted: use === pr });
     }
     return out;
@@ -3723,7 +3754,8 @@
 
   // ───────────────────────── the scene ─────────────────────────
   let mecP = null, mec1P = null, mecS = null;              // (mec1P: MMS1's own MEC, the first of mec()'s four; mecS: SSCWeb's, where they were asked for)
-  let mecHas = null, mecSoon = null;                        // what MEC has of the moment while SSCWeb is asked for the whole time bar, and who is to be told of it
+  let mecHas = null, mecNow = null, mecSoon = null;         // mecHas: what MEC has of the moment, where SSCWeb is asked for the whole time bar. mecNow: what is drawn while the rest is awaited; mecSoon: who is to be told of it
+  const PART_AFTER = 5e3, SSC_AFTER = 20e3;                 // how long MMS1 waits for all of MMS2–4, and how long MMS1's MEC is waited for before SSCWeb is asked
   const mecRest = {}, MEC1 = "MMS ephemeris (MEC)", MEC234 = "MMS2–4 positions (MEC)", MMS_SSC = "MMS positions (SSCWeb) and computed frames";   // (mecRest: MMS2–4's by number)
   /** MMS1's MEC for ±43 h (the track, the frames, Kp and the dipole tilt) and MMS2–4's positions for the formation. Asked again (mecP = null), what came whole is kept. */
   function mec() {
@@ -3745,11 +3777,29 @@
       return p;
     });
     if (tasks.get(MEC234) !== "ok") trackView(MEC234, Promise.all(rest).then(rs => ({ empty: rs.some(r => rowAt(r.t, HALF, 90) < 0), short: lacks(rs) }))).catch(() => {});
+    // One of the four can be silent for over three minutes. Until all have ended: MMS1 with those of the others that have come (null: awaited), and SSCWeb's
+    // positions where MMS1 has not come, or stops within the time bar. SSCWeb is asked once: the answer (early) serves the end of this round too.
+    const come = [null, null, null, null], show = (x) => { mecNow = x; if (mecSoon) mecSoon(); };
+    let left = 4, late = false, early = null, timer = 0; mecNow = null;
+    const standIn = () => !!mecNow && !!mecNow[0].computed;   // (SSCWeb's four stand in: they stay until all of MEC's have ended, or the formation would go again)
+    const part = () => { if (late && left && !standIn() && come[0] && rowAt(come[0].t, HALF, 90) >= 0) show(come.slice()); };
+    [mec1P, ...rest].forEach((p, i) => p.then((r) => { come[i] = r; }, () => {}).then(() => { left--; part(); }));
+    timer = setTimeout(() => {
+      late = true; part();
+      timer = setTimeout(() => {
+        if (!left || (come[0] && holdsBar(come[0].t))) return;
+        early = fromSSC(); early.then((x) => { if (left && !x[0].noMMS && !(come[0] && holdsBar(come[0].t))) show(x); });
+      }, SSC_AFTER - PART_AFTER);
+    }, PART_AFTER);
     return (mecP = Promise.all([mec1P, ...rest.map(p => p.catch(() => lost))]).then(async (got) => {
+      clearTimeout(timer);
       const short = got.flatMap(r => (r && r.short) || []);
-      if (holdsBar(got[0].t) && !short.length) { cuts.delete("mec"); if (failed(MMS_SSC)) tasks.delete(MMS_SSC); emit(); return got; }
-      if (rowAt(got[0].t, HALF, 90) >= 0) { mecHas = got; if (mecSoon) mecSoon(); }
-      const own = await fromSSC();
+      if (holdsBar(got[0].t) && !short.length) {
+        const unsay = () => { if (failed(MMS_SSC)) { tasks.delete(MMS_SSC); emit(); } };   // (nothing of SSCWeb's is needed)
+        cuts.delete("mec"); unsay(); if (early) early.then(unsay); emit(); return got;
+      }
+      if (rowAt(got[0].t, HALF, 90) >= 0) { mecHas = got; if (!standIn()) show(got); }
+      const own = await (early || fromSSC());
       // SSCWeb has none either: what there is of MEC. Where MEC did not come, that is no word on whether there was an MMS: its positions are missing.
       if (own[0].noMMS) return mecHas || (failed(MEC1) ? [{ ...own[0], lost: true }, ...own.slice(1)] : own);
       if (!short.length) return own;
@@ -3859,6 +3909,9 @@
    *  draws the boundaries, the oval and the lines again when the wind or Kp is in. (2026-12-22: with every request to NOAA refused, the present did not open at all.) */
   const PRESENT = OPEN_BY, NOW_WIND = "Real-time solar wind (NOAA SWPC RTSW)";
   const within = (p, none) => Promise.race([p, sleep(PRESENT).then(() => none)]).catch(() => none);
+  /** Resolved when the craft are to be asked for (GLOBE_FIRST). */
+  let wantCraft = () => {};
+  const craftWanted = new Promise((r) => { wantCraft = r; });
   /** How many answers the view still waits for, by what they bring to it. */
   const WAITS = { mms: 0, craft: 0, wind: 0, kp: 0, mec: 0, sun: 0, better: 0 };   // (mec: MEC's Kp. better: MEC's positions of MMS, while SSCWeb's are drawn)
   /** MMS1's orbit for its marker, a point a minute, and the wind for the boundaries: the view holds these two, and they are filled in place. */
@@ -3921,7 +3974,7 @@
   }
 
   async function context() {
-    askWind(); const [first] = await Promise.all([byThen(mec()), byThen(windFirst)]);
+    askWind(); const [first] = GLOBE_FIRST ? [LATE] : await Promise.all([byThen(mec()), byThen(windFirst)]);
     const [m1] = first === LATE ? framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3) : first;
     if (!m1.n) throw new Error("No MMS positions for this moment: neither CDAWeb's MEC nor SSCWeb has any. MMS launched in March 2015.");
     if (!m1.noMMS) Object.assign(ORBIT, orbitOf(m1));
@@ -3937,7 +3990,7 @@
       units: { b: "nT", n: "cm⁻³", v: "km/s", t: "eV", e: "eV", j: "µA/m²", p: "nPa", r: "R_E (6371.2 km), GSE" },
       sources: NOW ? ["NOAA SWPC RTSW (real time)", "SSCWeb (live)"] : ["CDAWeb HAPI (live)", "SSCWeb (live)"],
     };
-    if (first === LATE) mec().then(([x]) => { Object.assign(m.event, of(x)); });
+    if (first === LATE) (GLOBE_FIRST ? craftWanted : Promise.resolve()).then(mec).then(([x]) => { Object.assign(m.event, of(x)); });
     return { m, ctx: { orbit: ORBIT, omni: fillWind() } };
   }
   /** MMS1's orbit from MEC's columns (or SSCWeb's in their shape), a point a minute across the overview, at the present across its strip of time. */
@@ -4060,8 +4113,8 @@
     const siteList = ownFile("assets/data/live/asi-sites.json", (r) => r.json().then(x => (Array.isArray(x) && x.length && x.every(s => s && typeof s.code === "string" && isFinite(s.lat) && isFinite(s.lon) && Array.isArray(s.cams)) ? x : null)));
     const stationsP = siteList.then((table) => {
       if (!table) throw new Error("the list of sky cameras did not load");
-      // an address that opens the LEO view: the lists of its sky pictures come first (they came last, and the first picture 8 s after the view)
-      if (/rung=leo/.test(location.hash) && window.LeoSkyData) {
+      // an address that opens the LEO view, and the present: the lists of its sky pictures come first (they came last, and the first picture 8 s after the view)
+      if ((GLOBE_FIRST || /rung=leo/.test(location.hash)) && window.LeoSkyData) {
         const ym = new Date(AT).toISOString().slice(0, 7).replace("-", "");
         for (const net of ["themis", "trexRGB", "smile"]) if (table.some(s => s.cams.some(c => c[0] === net && ym >= c[1] && ym <= c[2]))) window.LeoSkyData.montageList(net, AT);
       }
@@ -4087,20 +4140,24 @@
     const starsP = ownFile("assets/data/hso/stars.bin", (r) => r.arrayBuffer()).then(starsAt);
     // Asked in the order the view needs them: the wind, Kp and AL, MMS, the other craft, those near the Sun. What is in hand of the craft, and what each
     // answer adds to it: until the view is up they are only gathered.
-    const have = { mms: null, craft: {}, sun: {} };
+    const have = { mms: null, soon: null, craft: {}, sun: {} };   // (soon: MMS while the rest of it is awaited, see mecNow)
+    const mmsHeld = () => (have.soon && (!have.mms || have.mms[0].lost) ? have.soon : have.mms);
     let put = null;                                         // set once the view is up: the scene again from what is in hand
     const joins = (part, p, take) => { WAITS[part]++; return p.then(take, () => {}).then(() => { WAITS[part]--; if (put) put(); look(); }); };
     askWind().then(() => look());
     let kpRows = null;                                      // MEC's own rows, whose Kp stands in where OMNI2 has none (also where the positions are SSCWeb's)
     const askKp = () => joins("kp", askDriver(), (d) => { Object.assign(DRIVER, d); });
+    let hand = () => {};                                    // SSCWeb's positions drawn: MEC's are awaited ("better"). A part of MEC's drawn: positions are ("mms")
     const askMMS = (part = "mms") => {
-      const p = joins(part, mec(), (got) => { have.mms = got; });
+      WAITS[part]++;
+      if (part === "mms") hand = (to) => { WAITS[part]--; part = to; WAITS[part]++; };
+      const p = mec().then((got) => { have.mms = got; }, () => {}).then(() => { WAITS[part]--; hand = () => {}; have.soon = null; if (put) put(); look(); });
       if (mec1P) { WAITS.mec++; mec1P.then((r) => { WAITS.mec--; if (r.n) kpRows = r; if (put) put(); }); }
       return p;
     };
-    mecSoon = () => { if (have.mms || !mecHas) return; have.mms = mecHas; if (put) put(); };   // (a silent SSCWeb: MMS is drawn from MEC as far as that goes)
+    mecSoon = () => { if (!mecNow) return; have.soon = mecNow; hand(mecNow[0].computed ? "better" : "mms"); if (put) put(); };
     mecSoon();
-    const kpP = askKp(), mmsP = askMMS();
+    const kpP = askKp(), mmsP = GLOBE_FIRST ? null : askMMS();
     // the last days, which no archive's Kp has reached: NOAA's own list
     const NOAA_KP = "Kp (NOAA SWPC)", noaa = { rows: null, waits: false, lost: () => !noaa.waits && !noaa.rows && failed(NOAA_KP) };
     const askNOAA = () => {
@@ -4135,7 +4192,9 @@
       })).catch(() => {});
       return each;
     };
-    const fleetsP = askFleets(), craft = (p) => joins("craft", p, (d) => { Object.assign(have.craft, d); }), craftP = [...fleetsP, ...askGoes(Promise.any(fleetsP))].map(craft);
+    const craft = (p) => joins("craft", p, (d) => { Object.assign(have.craft, d); }), askCraft = () => { const fleetsP = askFleets(); return [...fleetsP, ...askGoes(Promise.any(fleetsP))].map(craft); };
+    let craftDue = !GLOBE_FIRST;                            // whether the craft have been asked for
+    const craftP = craftDue ? askCraft() : [];
     // STEREO-A on the Sun rung: CDAWeb's hourly heliocentric position (COHOWeb's HELIO1HR: distance and Solar Ecliptic
     // latitude and longitude, of date; predicted ahead of the archive, to 2027-01 as of 2026-11-17). JPL Horizons, which
     // Helios asks, sends no CORS header, so a page cannot read it.
@@ -4193,8 +4252,20 @@
       if (hidden(back)) return;
       opening((P) => ssc(["moon"], AT, AT + 3600e3, P), "ssc").then(() => { round = 0; ask(ofSSC()); }, () => { round = 0; look(); });
     }
-    const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), byThen(Promise.all([windFirst, kpP, mmsP, ...craftP, ...sunCraft()]))]);
-    if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, heard.cda ? FRAME_BY : 500);
+    const [stars] = await Promise.all([Promise.race([starsP, openBy.then(() => null)]), Promise.race([siteList, openBy]), GLOBE_FIRST ? null : byThen(Promise.all([windFirst, kpP, mmsP, ...craftP, ...sunCraft()]))]);
+    if (GLOBE_FIRST) {
+      craftWanted.then(() => { craftDue = true; askMMS(); askCraft(); sunCraft(); if (put) put(); });
+      const other = (e) => { if (e.detail !== "leo") wantCraft(); };
+      window.addEventListener("hso-rung", other); window.addEventListener("hso-pass", other); window.addEventListener("hso-craft", () => wantCraft());
+      window.addEventListener("hso-ready", () => {
+        const since = Date.now(), watch = () => {              // complete: NOAA's files have come or failed, and no camera's picture is on its way
+          const sc = window.HSO_STAGE && window.HSO_STAGE.scene, st = window.HSO_NOW.state, sky = sc && sc.auroraInfo && sc.auroraInfo();
+          const whole = Object.values(st).every(x => x.fetched || x.fails) && !(sky && sky.coming && (sky.coming.n || sky.coming.lists === "wait")) && Date.now() - since > 4e3;
+          if (whole || Date.now() - since > 15e3) wantCraft(); else setTimeout(watch, 500);
+        };
+        watch();
+      }, { once: true });
+    } else if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, heard.cda ? FRAME_BY : 500);
     // The craft of the scene from the positions in hand.
     const craftOf = (m1, others, fleetData) => {
     // MMS1's track every 4 minutes over ±43 h, one period of it drawn; MMS2–4 beside it in km
@@ -4250,12 +4321,13 @@
       const mo = fleetData.moon;
       if (cat === "artemis" && mo && mo.t.length) {
         // FleetClient.deDrift: 30 h from the moment (slid back where the ephemeris ends), each sample taken about the
-        // Moon at its own time and set on the Moon at the loop's start, so ~30 h at 60 R_E reads as a lunar orbit
+        // Moon at its own time and set on the Moon at the moment loaded, so ~30 h at 60 R_E reads as a lunar orbit. (Not at the loop's start: slid back,
+        // that can lie before the Moon's own timeline, and the view moves the loop on with the Moon from there)
         const end = Math.min(HALF + 30 * 3600, o.t[o.t.length - 1]), st = Math.max(o.t[0], end - 30 * 3600);
         const idx = []; for (let i = 0; i < o.t.length; i++) if (o.t[i] >= st && o.t[i] <= end) idx.push(i);
         const k = Math.max(1, Math.ceil(idx.length / m)), use = idx.filter((_, j) => j % k === 0);
         if (use.length > 1) {
-          anchor = o.t[use[0]];
+          anchor = HALF;
           const m0 = posAt(mo, anchor);
           orbit = use.map(i => { const mi = posAt(mo, o.t[i]); return r3([0, 1, 2].map(c => o.p[i][c] - mi[c] + m0[c])); });
         }
@@ -4281,7 +4353,7 @@
     }
     return { J2G, frames };
     };
-    const [m1, ...others] = have.mms || framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3);
+    const [m1, ...others] = mmsHeld() || framesOnly(AT - 43 * 3600e3, AT + 43 * 3600e3);
     let framed = m1;                                        // whose frames the scene has, and whose orbit the marker
     if (!m1.noMMS) Object.assign(ORBIT, orbitOf(m1));       // (context() has done it only where it was in by then)
     const { J2G, frames } = framesOf(m1);                   // (the planets' directions and the stars stay in this J2G when MEC's comes later: they differ by hundredths of a degree)
@@ -4346,11 +4418,11 @@
       // the day loaded's, for the keogram window (js/hso.js): its listings as they are when it opens
       asiDay: dayStart(AT), get asi() { return stations.held(AT).list; }, get keoLists() { return stations.held(AT).keoLists; },
       /** What sizes the oval at a minute (ovalInput). kp, al and kpSrc are the moment loaded's, at the present those of now; T89 is traced with that Kp. */
-      ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: now ? now.src : null, nowMissing: WAITS.craft ? [] : first.missing, windLacks: window.HSO_NOW.assumed } : {}),
+      ovalAt, kp: loaded.kp, al: loaded.al, kpSrc: loaded.kpFrom, ...(NOW ? { kpSrcNow: now ? now.src : null, nowMissing: WAITS.craft || !craftDue ? [] : first.missing, windLacks: window.HSO_NOW.assumed } : {}),
       /** What the view still waits for (how many answers, by what they bring), and what was asked for and did not come, for its own words (hsoview.js). mms: no
        *  positions of MMS at all; part: MMS2–4's; craft: some of the others'; kp: whose Kp or AL; sun: a craft near the Sun; cameras: "loading" or "failed" while there is no list of their sites. */
       waits: WAITS,
-      lacks: () => ({ mms: !WAITS.mms && !!have.mms && !!have.mms[0].lost, part: !WAITS.mms && !!have.mms && have.mms.some(x => x && x.lost && !x.noMMS), craft: !WAITS.craft && [...tasks].some(([k, v]) => /^Fleet:/.test(k) && (v === "error" || v === "short")),
+      lacks: () => ({ mms: !WAITS.mms && !!mmsHeld() && !!mmsHeld()[0].lost, part: !WAITS.mms && !!mmsHeld() && mmsHeld().some(x => x && x.lost && !x.noMMS), craft: !WAITS.craft && [...tasks].some(([k, v]) => /^Fleet:/.test(k) && (v === "error" || v === "short")),
         kp: !WAITS.kp && (failed(KP_TASK) ? "OMNI" : noaa.lost() && "NOAA SWPC"), sun: !WAITS.sun && Object.keys(SUN).some(sunGone), cameras: sites, ...(NOW ? {} : { wind: windVerdict() }) }),
       /** Why there is no Kp: "wait" while OMNI2 or MEC is still asked, "error" where OMNI2 did not come or broke off, "noaa" where it has none and NOAA's
        *  own of the last days did not come, "none" where there is none. */
@@ -4360,9 +4432,9 @@
     };
     if (!stars) S.starsLate = starsP;                      // they join the open view (hsoview.js, setStars)
     put = redraw = () => {
-      const [x, ...rest] = have.mms || [m1], c = craftOf(x, rest, have.craft);
+      const [x, ...rest] = mmsHeld() || [m1], c = craftOf(x, rest, have.craft);
       if (framed !== x) { framed = x; if (!x.noMMS) Object.assign(ORBIT, orbitOf(x)); if (!x.computed) S.frames = framesOf(x).frames; }
-      Object.assign(S, { mms: c.mms, themis: c.themis, fleet: c.fleet }, NOW ? { nowMissing: WAITS.craft ? [] : c.missing } : {});
+      Object.assign(S, { mms: c.mms, themis: c.themis, fleet: c.fleet }, NOW ? { nowMissing: WAITS.craft || !craftDue ? [] : c.missing } : {});
       solar.fleet = heliocentric();
       if (!NOW) {                                           // (the present's Kp is hso-now.js's, handOn)
         oval = ovalInput(DRIVER, mecKp, noaa.rows);

@@ -22,7 +22,7 @@ async function chrome() {
   return { on, home, send: (method, params = {}, sessionId) => new Promise((ok, no) => { const i = ++id; wants.set(i, { ok, no }); ws.send(JSON.stringify({ id: i, method, params, sessionId })); }), 
     close: (signal) => new Promise((r) => { p.removeAllListeners("exit"); p.on("exit", () => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch (e) { /* its helpers still write: left to the system */ } r(); }); p.kill(signal); }) };
 }
-/** A tab on `address` (from the site's top folder on). o: { answer(url, type: Chrome's Document, Image, Script …) → { status, body, type, headers, after: ms } or null, which refuses, or a promise of
+/** A tab on `address` (from the site's top folder on). o: { answer(url, type: Chrome's Document, Image, Script …, request: Chrome's, with its method and priority) → { status, body, type, headers, after: ms } or null, which refuses, or a promise of
  *  one; hook: a script that runs before the page's own; w, h; frames: the sandboxed frames' requests come to `answer` too; saves: a folder for what the page
  *  downloads (nothing is saved without it) }. → { errors: the page's; js(code): run in it; until(code, ms): until it gives something true; mouse(x, y, button);
  *  click(selector); home: the browser's home folder; close() } */
@@ -38,7 +38,7 @@ async function tab(C, port, address, o) {
       C.send("Runtime.runIfWaitingForDebugger", {}, f).catch(() => {});
     }
     if (method !== "Fetch.requestPaused") return;
-    const a = await o.answer(p.request.url, p.resourceType), requestId = p.requestId;
+    const a = await o.answer(p.request.url, p.resourceType, p.request), requestId = p.requestId;
     if (a && a.after) await wait(a.after);
     (a ? C.send("Fetch.fulfillRequest", { requestId, responseCode: a.status || 200, body: Buffer.from(a.body).toString("base64"), responseHeaders: [{ name: "access-control-allow-origin", value: "*" }, { name: "content-type", value: a.type || "text/csv" }, ...Object.entries(a.headers || {}).map(([name, value]) => ({ name, value }))] }, id) : C.send("Fetch.failRequest", { requestId, errorReason: "ConnectionRefused" }, id)).catch(() => {});
   };

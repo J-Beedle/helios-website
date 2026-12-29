@@ -18,6 +18,16 @@ const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSO
 const near = (a, b, tol, m) => ok(Math.abs(a - b) <= tol, `${m}: ${a} is not ${b} ± ${tol}`);
 const DEG = Math.PI / 180, DAY = 864e5, HOUR = 3600e3, MIN = 60e3, U = (s) => Date.parse(s);
 
+// ── the main field's coefficients: every digit of IAGA's table ──
+{
+  // sums over the 104 coefficients of each epoch, and over each one times its place, in hundredths of nT, from igrf14coeffs.txt as read on 2026-12-28
+  const I = globalThis.IGRF14, sums = (rows) => rows.map(a => [a.length, a.reduce((s, x) => s + Math.round(x * 100), 0), a.reduce((s, x, i) => s + Math.round(x * 100) * (i + 1), 0)]);
+  eq(I.epochs, [2000, 2005, 2010, 2015, 2020, 2025], "the epochs of IGRF-14");
+  eq(I.g.map(a => a[0]), [-29619.4, -29554.63, -29496.57, -29441.46, -29403.41, -29350], "its axial dipole, as published");
+  eq(sums([...I.g, I.gSV]), [[104, -2609670, 767620], [104, -2618379, 644885], [104, -2621213, 540179], [104, -2623269, 440714], [104, -2631548, 341432], [104, -2644970, 224480], [104, -2610, -19380]], "g and its change a year");
+  eq(sums([...I.h, I.hSV]), [[104, 181450, -714140], [104, 157977, -726780], [104, 134380, -728309], [104, 107347, -740488], [104, 76828, -772066], [104, 48760, -815100], [104, -5420, -11790]], "h and its change a year");
+}
+
 // ── samples that jump ──
 {
   // Sanikiluaq, 2024-03-24, as CDAWeb sent its one-minute means: two minutes with seconds in which the whole field is gone

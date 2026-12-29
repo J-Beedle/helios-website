@@ -220,13 +220,13 @@
   /** Every site's files for the hour holding `ms`: one request per network-hour, the last 8 kept. When UCalgary
    *  answers that hour with HTTP 500 the listing is `perSite` (no urls): one site's files can break the whole hour's
    *  listing while each site's own listing still works (THEMIS 2021-03-01 07 UT, checked 2026-12-15). */
-  function rawListing(net, ms) {
+  function rawListing(net, ms, lane = 1) {
     const ds = RAW_DATASET[net];
     if (!ds) return Promise.resolve(null);
     const h = hourStart(ms), key = `${ds}|${h}`, now = Date.now(), old = listings.get(key);
     if (old && !(old instanceof Promise) && (old.final || onHold(old) || now - old.fetched < RECENT_TTL)) return Promise.resolve(old);
     if (old instanceof Promise) return old;
-    const p = urlList(ds, h, h + HOUR - 1000).then((urls) => {
+    const p = urlList(ds, h, h + HOUR - 1000, undefined, lane).then((urls) => {
       const fetched = Date.now(), l = { fetched, urls, final: fetched - (h + HOUR) >= FINAL_AFTER };
       listings.set(key, l);
       while (listings.size > KEPT_LISTINGS) listings.delete(listings.keys().next().value);
@@ -430,13 +430,13 @@
   const dueIn = (o, ttl, now = Date.now()) => (!o || o instanceof Promise || !o.recent ? Infinity : Math.max(0, (onHold(o) ? o.hold : o.fetched + ttl) - now));
   /** Every site's hourly montages of the UT day holding `ms`, from one listing: { site: { hour: url } }, or null. A listing in hand from before
    *  `told` [ms], when another network's file told of a new hour, is asked for again. */
-  function montageList(net, ms, told = 0) {
+  function montageList(net, ms, told = 0, lane = 1) {
     const ds = MONTAGE_DATASET[net];
     if (!ds) return Promise.resolve(null);
     const d = dayStart(ms), key = `${ds}|${d}`, old = montageDays.get(key), now = Date.now();
     if (old && !(old instanceof Promise) && (!old.recent || onHold(old) || (now - old.fetched < listTTL(net, d, now) && old.fetched >= told))) return Promise.resolve(old.bySite);
     if (old instanceof Promise) return old.then(o => o && o.bySite);
-    const p = urlList(ds, d, d + 864e5 - 1000).then((urls) => {
+    const p = urlList(ds, d, d + 864e5 - 1000, undefined, lane).then((urls) => {
       const bySite = {};
       for (const u of urls) {
         const name = u.slice(u.lastIndexOf("/") + 1), p2 = name.split("_");

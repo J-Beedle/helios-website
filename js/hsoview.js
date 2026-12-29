@@ -352,6 +352,8 @@
      *  lines, tracks, oval and their legends have one Kp. A past moment's lines have that of the moment loaded. */
     const kpShown = () => (S.kpSrcNow === undefined || !S.ovalAt || !o.epochMs ? { kp: S.kp ?? 2, kpFrom: S.kpSrc } : S.ovalAt(o.epochMs(time)));
     const kpField = () => (fieldModel === "igrf" ? -1 : kpShown().kp);
+    /** The Earth's internal field alone has no open flux: a line that passes the trace's limit of 60 Rₑ closes farther out, or its end is not known. So it is not called open. */
+    const pastLimit = () => fieldModel === "igrf";
     /** Whether a Kp is the default, for want of one: that of the lines, or the minute's own (S.ovalAt). */
     const kpGuessed = (x = kpShown()) => x.kpFrom === "assumed";
     const kpKind = (x) => (kpGuessed(x) ? "assumed " : x.kpWhat === "forecast" ? "forecast " : "");
@@ -401,17 +403,19 @@
     earthRE = clamp(perigee - 0.30, 0.55, 1.0);
     }
     fit();
-    /** Whether one of the times (in order) is within s seconds of t. */
-    const holds = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t - s) i = m + 1; else hi = m; } return i < ts.length && ts[i] <= t + s; };
-    const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position)
-      if (!holds(O.t, t, 150)) return null;
+    /** Whether t lies in the span of the times (in order), from the first to the last. */
+    const spans = (ts, t) => ts.length > 0 && t >= ts[0] && t <= ts[ts.length - 1];
+    /** Whether t lies between two times that are more than s seconds apart: in a hole. */
+    const inHole = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t) i = m + 1; else hi = m; } return i > 0 && i < ts.length && ts[i] > t && ts[i] - ts[i - 1] > s; };
+    const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position: in a hole, before its first row and after its last. Until 2026-12-28 it was held at those two for 150 s more)
+      if (!spans(O.t, t) || inHole(O.t, t, 300)) return null;
       let i = 1, hi = O.t.length - 1;                      // the first sample at or after t, from the second on
       while (i < hi) { const m = (i + hi) >> 1; if (O.t[m] < t) i = m + 1; else hi = m; }
       const f = clamp((t - O.t[i - 1]) / (O.t[i] - O.t[i - 1]), 0, 1);
       return [0, 1, 2].map(k => O.r[(i - 1) * 3 + k] + (O.r[i * 3 + k] - O.r[(i - 1) * 3 + k]) * f);
     };
     // Whether the time shown is in the hours that positions of a craft are at hand for: the present's strip of time runs on past them. (In a gap of theirs orbitAt has none.)
-    const mmsHere = (t = time) => hasMMS && t > O.t[0] - 150 && t < O.t[O.t.length - 1] + 150;
+    const mmsHere = (t = time) => hasMMS && spans(O.t, t);
     // (Until 2026-12-27 a craft stood at its last position for 15 minutes more, and went straight across the hours its positions are missing for.)
     const flying = (x, t = time) => { const L = x.timeline, q = L && L.t; return !q || !q.length || (t >= q[0] && t <= q[q.length - 1] && !(L.holes || []).some(([a, b]) => t > a && t < b)); };
     const inFlight = (list, t = time) => list.filter(x => flying(x, t));
@@ -992,7 +996,10 @@
     const mapOf = (src, opts) => window.StageWait.pixels(src, opts), noMap = (e) => console.warn("[map]", e.message);
     mapOf("assets/img/earth-equirect.jpg").then((T) => { tex = T; request(); }, noMap);
     let moonTex = null;
-    mapOf("assets/img/moon-equirect.jpg").then((T) => { moonTex = T; request(); }, noMap);
+    /** The Moon's map: at once, but on the present's globe only when a view with the Moon in it is drawn. */
+    let moonAsked = false;
+    const askMoon = () => { if (moonAsked) return; moonAsked = true; mapOf("assets/img/moon-equirect.jpg").then((T) => { moonTex = T; request(); }, noMap); };
+    if (!window.NOW_GLOBE) askMoon();
     // The Sun as Helios builds it (SunModel.swift): a map of the whole surface at 13:07 from seven SDO/AIA 193 Å images,
     // the near side from the image of the moment and the far side from those of the rotation before, carried forward by
     // differential rotation (prepare_hso_sun.py); here it is turned to the view and drawn as a sphere.
@@ -1438,6 +1445,7 @@
       for (const { f, p, q } of list) {
         const c = CAT[f.cat];
         if (f.cat === "moon") {
+          askMoon();
           if (moonTex) {                                    // lit from the Sun, its near side turned to the Earth
             const toE = p.map(x => -x / len3(p)), ax = [0, 0, 1], east = [ax[1] * toE[2] - ax[2] * toE[1], ax[2] * toE[0] - ax[0] * toE[2], ax[0] * toE[1] - ax[1] * toE[0]];
             ctx.drawImage(globeImage(moonCv, 20, P.basis, ax, toE, east, moonTex, 0.10), q[0] - 5, q[1] - 5, 10, 10);
@@ -4243,6 +4251,7 @@
       const ov = ovalNow();
       const info = {
         nets: NETS_ALL.filter(k => nets.includes(k)).map(k => ({ k, name: NET_NAME[k], color: rgba(NET[k]) })), marks: markWords(),
+        coming: skyLine !== "off" && skyNow && skyNow.coming || null,   // the cameras whose picture is still on its way (js/leo-sky.js)
         status: oneClock(status), hint: oneClock(hint), oval: oneClock(ovalCaption(ov)), diffuse: !leoLayer, sky, line: oneClock(skyDrawn),
         stations: !o.onStation ? [] : leoDay.list.map(s => { const m = stationMarks.find(m => m.s.code === s.code); return { code: s.code, name: s.name, on: !!m && m.imaging, color: rgba(m ? m.color : NET[s.nets[0]] ?? NET.themis), sky: air ? oneClock(air.spoken(s.code)) : "" }; })
           .sort((a, b) => (a.code < b.code ? -1 : 1)),
@@ -4340,7 +4349,7 @@
       const t = fieldModel === "igrf" ? "IGRF-14 alone" : `IGRF-14 + T89, ${kpTraced()}`;
       if (el.dataset.kp !== t) {
         el.dataset.kp = t;
-        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's (1998) magnetopause · ${t}`;
+        el.innerHTML = `<i class="k ln"></i>closed<i class="k ln dash"></i>${pastLimit() ? "past 60 Rₑ" : "open"}<i class="k ln dot"></i>past Shue's (1998) magnetopause · ${t}`;
       }
     }
 
@@ -4495,9 +4504,9 @@
       ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
       ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
     }
-    function formationAt(t) {                               // (null where one of the four has no position)
+    function formationAt(t) {                               // (null where one of the four has no position. Until 2026-12-28 the last one was held for up to 300 s)
       const F = S.mms.formation, rel = { 1: [0, 0, 0] };
-      if (!holds(F.t, t, 300)) return null;
+      if (!spans(F.t, t) || inHole(F.t, t, 600) || !orbitAt(t)) return null;
       for (const n of [2, 3, 4]) rel[n] = lerpTrack(F.t, F.rel[n], t);
       const cen = [0, 1, 2].map(i => (rel[1][i] + rel[2][i] + rel[3][i] + rel[4][i]) / 4);
       const v = [1, 2, 3, 4].map(n => [n, [0, 1, 2].map(i => rel[n][i] - cen[i])]);
@@ -4976,7 +4985,7 @@
       const h = hit(x, y);
       cv.style.cursor = h ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
-      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : "open line"} · ${feetNow ? modelText(feetNow.model) : ""}`
+      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : !pastLimit() ? "open line" : fh.c.line.topology === "incomplete" ? "trace stopped at its length limit" : "line past 60 Rₑ"} · ${feetNow ? modelText(feetNow.model) : ""}`
         : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "cme" ? h.ring.name
@@ -5049,7 +5058,7 @@
       if (hit) {
         const l = hit.line, apex = l.topology === "closed" && l.line ? Math.max(...l.line.map(len3)) : null;
         const foot = (f, hemi) => { if (!f) return `${hemi}  —`; const mg = magOf(geoToGSE(f.geo)); return `${hemi}  ${Math.abs(f.lat).toFixed(1)}°${f.lat >= 0 ? "N" : "S"} ${Math.abs(f.lon).toFixed(1)}°${f.lon >= 0 ? "E" : "W"} · MLAT ${mg.mlat >= 0 ? "+" : ""}${mg.mlat.toFixed(1)}° · MLT ${mg.mlt.toFixed(1)} h`; };
-        const topo = { closed: "closed", openNorth: "open — north foot only", openSouth: "open — south foot only", unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
+        const past = pastLimit() ? "past 60 Rₑ" : "open", topo = { closed: "closed", openNorth: `${past} — north foot only`, openSouth: `${past} — south foot only`, unknownOuter: "past 60 Rₑ both ways", incomplete: "trace stopped at its length limit" }[l.topology] || l.topology;
         traced = `<p class="cc-t">FIELD LINE · ${esc(modelText(feetNow.model))}</p><p>${topo}${apex ? ` · apex L ${apex.toFixed(1)}` : ""}${l.winds ? " · winds; one loop shown" : ""}</p><p class="cc-m">${foot(l.north, "N")}</p><p class="cc-m">${foot(l.south, "S")}</p>`;
       } else traced = `<p class="cc-n">${fieldModel === "off" ? "Field lines are off: choose IGRF or T89 under View to trace this spacecraft's line." : followed || reg === "Solar wind" || reg === "Magnetosheath" || reg === "Bow shock" ? "Outside Shue's (1998) magnetopause: no line traced." : "Field lines follow MMS, THEMIS, Cluster, GOES, the Van Allen Probes and Geotail."}</p>`;
       craftCard.innerHTML = `<div class="cc-h"><b>${esc(c.label)}</b><span>${o.clock(time)} UTC</span><button class="cc-copy" title="Copy as text">Copy</button><button class="cc-x" aria-label="Close">×</button></div>

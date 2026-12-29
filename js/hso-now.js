@@ -10,9 +10,10 @@
  *     and when each feed was last fetched and how old its newest sample is.
  *
  * A polite client: one request per feed per refresh (the solar wind's full-day pair excepted, two files every 30 min, and
- * the last hour's file beside them where one of the two failed), no feed more often than once a minute, each feed backing
- * off (doubling, to 30 min) after a failure (Kp and the L1 position from 2 min on, as the wind), and nothing fetched while
- * the tab is hidden. Everything downloaded is treated as untrusted: numbers are range-checked, names pattern-checked, and
+ * the last hour's file beside them where one of the two failed or is late), and no feed that answers more often than once a
+ * minute. One that failed is asked again after 5 s, then after pauses that double, to 30 min (RETRY); after a refusal that
+ * asks for less (HTTP 403, 429) not before a minute, nor before the time it names. A request that has no answer after 10 s has
+ * a second one beside it (getText). Nothing is fetched while the tab is hidden. Everything downloaded is treated as untrusted: numbers are range-checked, names pattern-checked, and
  * nothing from a feed is put into the page as markup.
  *
  * Runs after app-page.js and before hso-live.js; hso.js hands it the drawn view (window.HSO_STAGE) once it is up.
@@ -58,15 +59,39 @@
   /** Kp in NOAA's thirds: 0.67 → "1−", 1.33 → "1+". */
   const kpThirds = (k) => { if (!isFinite(k)) return "—"; const r = Math.round(k * 3) / 3, n = Math.round(r); const d = Math.round((r - n) * 3); return `${n}${d > 0 ? "+" : d < 0 ? "−" : "o"}`; };
 
-  /** One GET as text: no credentials, revalidated with the server (the files say max-age=60), 30 s at most, 25 MB at most. */
-  async function getText(url) {
-    const r = await fetch(url, { cache: "no-cache", credentials: "omit", signal: AbortSignal.timeout(30000) });
-    if (r.status === 404) return { status: 404, text: await r.text().catch(() => "") };
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const text = await r.text();
-    if (text.length > 25e6) throw new Error("answer too large");
-    return { status: r.status, text };
+  /** One GET as text: no credentials, revalidated with the server (the files say max-age=60), 25 MB at most. Its answer has 30 s to begin, and 30 s more to
+   *  come in. Where none has begun after SECOND, it is asked for once more beside it, and the first whole answer is taken. The second goes past
+   *  the browser's store: Chrome lets one request at a time write an address there, and held the second back for 20 s, until the first was given up. (Until 2026-12-29 a request that
+   *  hung as the page opened left its line empty for 30 s, and then for the 2 to 60 minutes to the next try.) */
+  const SECOND = 10e3;
+  async function once(url, stop, begun, cache) {
+    let timer = setTimeout(() => stop.abort(new Error("no answer")), 30e3);
+    try {
+      const r = await fetch(url, { cache, credentials: "omit", signal: stop.signal });
+      begun(); clearTimeout(timer); timer = setTimeout(() => stop.abort(new Error("the answer broke off")), 30e3);
+      if (r.status === 404) return { status: 404, text: await r.text().catch(() => "") };
+      if (!r.ok) {
+        const said = Number(r.headers.get("retry-after")) || 0, less = r.status === 429 || r.status === 403;
+        throw Object.assign(new Error(`HTTP ${r.status}`), { rest: Math.min(Math.max(less ? 60 : 0, said), 1800) * 1000 });
+      }
+      const text = await r.text();
+      if (text.length > 25e6) throw new Error("answer too large");
+      return { status: r.status, text };
+    } finally { clearTimeout(timer); }
   }
+  async function getText(url) {
+    const stops = [], go = () => { const stop = new AbortController(); stops.push(stop); return once(url, stop, () => clearTimeout(late), stops.length > 1 ? "no-store" : "no-cache"); };
+    let late = 0;
+    const second = new Promise((r) => { late = setTimeout(() => r(go()), SECOND); });   // (never where the first has begun to answer: the race is then the first's)
+    second.catch(() => {});
+    const first = go();
+    try {
+      return await Promise.race([first.catch((e) => { if (stops.length < 2) throw e; return second; }), second.catch(() => first)]);
+    } finally { clearTimeout(late); for (const s of stops) s.abort(); }
+  }
+  /** The pause after the nth failure in a row [ms]: 5, 10, 20, 40 s and so on, to 30 minutes; and no shorter than the refusal asks for. */
+  const RETRY = 5e3, pause = (n, e, from = RETRY) => Math.max(Math.min(from * 2 ** (n - 1), 30 * MIN), (e && e.rest) || 0);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const getJSON = async (url) => { const { status, text } = await getText(url); if (status === 404) throw new Error("HTTP 404"); return JSON.parse(text); };
 
   // ───────────────────────── the boundary formulas the view draws (hsoview.js, MagnetosphereModel.swift) ─────────────────────────
@@ -240,12 +265,14 @@
   // ───────────────────────── the feeds ─────────────────────────
   const state = {};
   /** The full day's two files, plasma and field, each asked for by itself: 30 minutes after it came, and after a failure as a
-   *  feed is (2, 4, 8 … 30 minutes later). (Until 2026-12-25 they counted only as a pair: with the field's refused, the
+   *  feed is (pause). (Until 2026-12-25 they counted only as a pair: with the field's refused, the
    *  measured speed and density were thrown away and the boundaries drawn for the default.) */
   const DAY = { wind: { file: "rtsw_wind_1m.json", what: "the day's plasma file", next: 0, fails: 0 }, mag: { file: "rtsw_mag_1m.json", what: "the day's field file", next: 0, fails: 0 } };
   /** One of the two, used as soon as it is in, without waiting for the other. → whether it had rows. */
   async function dayFile(k) {
     const d = DAY[k];
+    d.asked = true; d.since = Date.now();
+    const slow = setTimeout(render, SLOW + 50);
     try {
       const list = await getJSON(`${SWPC}/json/rtsw/${d.file}`), n = k === "wind" ? takeDay(list, null) : takeDay(null, list);
       d.fails = 0; d.next = Date.now() + 30 * MIN;
@@ -256,20 +283,27 @@
       }
       return n > 0;
     } catch (e) {
-      d.fails++; d.next = Date.now() + Math.min(2 ** d.fails, 30) * MIN; d.error = String(e && e.message || e).slice(0, 120);
+      d.fails++; d.next = Date.now() + pause(d.fails, e); d.error = String(e && e.message || e).slice(0, 120);
       console.warn(`Now · Solar wind at L1, ${d.what}:`, e);
+      setTimeout(render);                                    // (the wind's row names it)
+      setTimeout(() => { if (!d.asked && Date.now() >= d.next && document.visibilityState !== "hidden") dayFile(k); }, d.next - Date.now() + 50);   // (by itself: the feed stands without it)
       return false;
-    }
+    } finally { d.asked = false; clearTimeout(slow); }
   }
-  /** key: { label, every (ms), stale (ms, how old the newest sample may be), again (ms, doubled at each failure in a row; `every`
-   *  where it is not given), run () → newest sample time (ms), part () → what of it failed while the rest came } */
+  /** How long the last hour's file waits for the two of the day, and for the position that times the wind's way [ms]. */
+  const HOUR_AFTER = 3e3;
+  /** key: { label, every (ms), stale (ms, how old the newest sample may be), again (ms, the first pause after a failure
+   *  where that is not RETRY: of what the view itself does not show), run () → newest sample time (ms), part () → what of it failed while the rest came } */
   const FEEDS = {
     rtsw: { label: "Solar wind at L1", src: "NOAA SWPC RTSW, 1-min", every: MIN, stale: STALE,
       part: () => Object.values(DAY).filter(d => d.fails).map(d => `${d.what} failed (${esc(d.error)}), retry ${age(Date.now() - d.next)}`).join(" · "),
       async run() {
         // the full day: on opening, then every 30 min; the last hour, which has plasma and field, in between, and where one of the day's files gave nothing
-        const got = await Promise.all(Object.keys(DAY).filter(k => Date.now() >= DAY[k].next || !rows.size).map(dayFile));
-        if (got.filter(Boolean).length < 2) {
+        // One that is late is not waited for: it is used when it comes. SWPC's own arrival times are in the hour's file: they stand in for a position that is not in
+        const day = Object.keys(DAY).filter(k => !DAY[k].asked && (Date.now() >= DAY[k].next || !rows.size)), got = day.map(() => null), late = sleep(HOUR_AFTER);
+        await Promise.race([late, Promise.all(day.map((k, i) => dayFile(k).then((ok) => { got[i] = ok; })))]);
+        if (got.includes(true) && !eph.length && first.eph) await Promise.race([late, first.eph]);
+        if (got.filter(Boolean).length < 2 || !eph.length) {
           try { takeHour(await getJSON(`${SWPC}/products/geospace/propagated-solar-wind-1-hour.json`)); }
           catch (e) { if (!got.includes(true)) throw e; console.warn("Now · Solar wind at L1, the last hour's file:", e); }
         }
@@ -278,9 +312,9 @@
         pushWind();
         return n.t;
       } },
-    eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, stale: 3 * 3600e3, again: MIN,
+    eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, stale: 3 * 3600e3,
       async run() { takeEph(await getJSON(`${SWPC}/json/rtsw/rtsw_ephemerides_1h.json`)); pushWind(); return eph[eph.length - 1].t; } },
-    kp: { label: "Kp, 3-hour", src: "NOAA SWPC planetary K index", every: 15 * MIN, stale: 4 * 3600e3, again: MIN,
+    kp: { label: "Kp, 3-hour", src: "NOAA SWPC planetary K index", every: 15 * MIN, stale: 4 * 3600e3,
       async run() {
         const list = await getJSON(`${SWPC}/products/noaa-planetary-k-index.json`), now = Date.now();
         const all = [];
@@ -293,7 +327,7 @@
         if (!older(all, data.kpHist)) { data.kpHist = all.slice(-16); data.kp = last(data.kpHist); }      // the last two days' 3-hour blocks, for the figure
         return data.kp.t + 3 * 3600e3;                                 // a block's value describes its three hours
       } },
-    kpEst: { label: "Kp, estimated", src: "NOAA SWPC 1-min estimated Kp", every: 5 * MIN, stale: STALE, again: MIN,
+    kpEst: { label: "Kp, estimated", src: "NOAA SWPC 1-min estimated Kp", every: 5 * MIN, stale: STALE,
       async run() {
         const list = await getJSON(`${SWPC}/json/planetary_k_index_1m.json`);
         const all = [], soon = Date.now() + window.NowRules.KP_AHEAD;   // the last six hours, a value a minute
@@ -326,7 +360,7 @@
         data.scales = { now, max, fc };
         return now.t;
       } },
-    swmf: { label: "SWMF standoff", src: "CCMC ISWA, real-time SWMF run (a model)", every: 2 * MIN, stale: STALE,
+    swmf: { label: "SWMF standoff", src: "CCMC ISWA, real-time SWMF run (a model)", every: 2 * MIN, stale: STALE, again: MIN,
       async run() {
         const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
         const now = Date.now(), url = `${ISWA}?id=SWMF2023_RT_STANDOFF_P1M&time.min=${iso(now - 90 * MIN)}&time.max=${iso(now + 90 * MIN)}&format=csv`;
@@ -372,7 +406,7 @@
         data.prot = pts;
         return pts[pts.length - 1].t;
       } },
-    elec: { label: "GOES electrons", src: "NOAA SWPC, GOES primary, ≥2 MeV, 5-min", every: 10 * MIN, stale: 30 * MIN,
+    elec: { label: "GOES electrons", src: "NOAA SWPC, GOES primary, ≥2 MeV, 5-min", every: 10 * MIN, stale: 30 * MIN, again: MIN,
       async run() {
         const pts = series(await getJSON(`${SWPC}/json/goes/primary/integral-electrons-6-hour.json`), (r) => r.energy === ">=2 MeV", 1e-2, 1e9);
         if (!pts.length) throw new Error("no ≥2 MeV rows");
@@ -404,7 +438,7 @@
         data.dst = out.sort((a, b) => a.t - b.t).slice(-96);
         return data.dst[data.dst.length - 1].t;
       } },
-    hp: { label: "Aurora hemispheric power", src: "NOAA SWPC, OVATION, a 30–90 min forecast", every: 5 * MIN, stale: 45 * MIN,
+    hp: { label: "Aurora hemispheric power", src: "NOAA SWPC, OVATION, a 30–90 min forecast", every: 5 * MIN, stale: 45 * MIN, again: MIN,
       async run() {
         const { status, text } = await getText(`${SWPC}/text/aurora-nowcast-hemi-power.txt`);
         if (status === 404) throw new Error("HTTP 404");
@@ -441,7 +475,7 @@
         data.flares = out.sort((a, b) => a.maxT - b.maxT);
         return Date.now();
       } },
-    f107: { label: "F10.7", src: "NOAA SWPC, 10.7 cm radio flux", every: 60 * MIN, stale: 36 * 3600e3,
+    f107: { label: "F10.7", src: "NOAA SWPC, 10.7 cm radio flux", every: 60 * MIN, stale: 36 * 3600e3, again: MIN,
       async run() {
         const list = await getJSON(`${SWPC}/products/summary/10cm-flux.json`), r = Array.isArray(list) ? list[0] : list;
         const t = tagMs(r && r.time_tag), v = num(r && r.flux, 40, 1000);
@@ -477,20 +511,24 @@
     if (w) { const no = window.NowRules.noPressure(w); return no ? ["short", `${no} missing`] : ["ok"]; }
     return [...rows.values()].some(usable) ? ["none", "on its way"] : why ? ["none", `${why === "speed" ? "speed" : "position"} missing`] : ["ok"];
   }
+  /** After this long without an answer a line of the present names the file it waits for [ms] (js/now-words.js). */
+  const SLOW = 6000;
   const timers = {};
   let busy = 0;
   async function runFeed(key) {
     const F = FEEDS[key], s = state[key] = state[key] || { fails: 0 };
     clearTimeout(timers[key]);
-    s.loading = true; busy++; render();
+    s.loading = true; s.since = Date.now(); busy++; render();
+    let fault = null;
+    const slow = setTimeout(render, SLOW + 50);              // (its line then says whose answer it is still waiting for)
     try {
       s.newest = await F.run();
       s.fetched = Date.now(); s.fails = 0; s.error = null;
     } catch (e) {
-      s.fails++; s.error = String(e && e.message || e).slice(0, 120); s.tried = Date.now();
+      fault = e; s.fails++; s.error = String(e && e.message || e).slice(0, 120); s.tried = Date.now();
       console.warn(`Now · ${F.label}:`, e);
-    } finally { s.loading = false; busy--; }
-    s.next = Date.now() + (s.fails ? Math.min((F.again || F.every) * 2 ** s.fails, 30 * MIN) : F.every);
+    } finally { s.loading = false; busy--; clearTimeout(slow); }
+    s.next = Date.now() + (s.fails ? pause(s.fails, fault, F.again) : F.every);
     schedule(key);
     render();
   }
@@ -521,7 +559,9 @@
     at: AT,
     /** The wind for the view, once the solar wind and the L1 position are in (or failed); `empty`, with what is missing, where no minute of it has a time at Earth yet. */
     wind: async () => {
-      await Promise.all([first.rtsw, first.eph]);
+      // (the position is waited for no longer than the hour's file is: a wind that it times later comes with pushWind)
+      await first.rtsw;
+      if (!eph.length) await Promise.race([first.eph, sleep(HOUR_AFTER)]);
       if (!rows.size) throw new Error("NOAA SWPC's real-time solar wind did not load");
       const w = windSet(), [mark, note] = windTask();
       setTimeout(listed);                                   // (what the minute at Earth lacks is on the list too)
@@ -553,7 +593,7 @@
     /** What the boundaries at ms are drawn for where something of the wind is missing: { line, of } or null (js/now-rules.js, assumed). w: the view's sample. */
     assumed, untimed,
     // what js/now-globe.js draws from: the feeds' answers and states, the wind by its arrival, and this page's own words
-    data, state, feeds: FEEDS, feedClass: (k) => feedClass(k), atNose, newestRow,
+    data, state, feeds: FEEDS, SLOW, days: DAY, feedClass: (k) => feedClass(k), atNose, newestRow,
     rows: () => [...rows.values()].filter(usable).sort((a, b) => a.arr - b.arr),
     /** Every measured minute by its time at L1, also those faster wind caught on the way (no arrival of their own). */
     minutes: () => [...rows.values()].filter(r => isFinite(r.v) || isFinite(r.bz)).sort((a, b) => a.t - b.t),
@@ -709,7 +749,7 @@
   /** A small level dot, in the ToolsKit's way of marking a level beside text. */
   const dot = (c, title) => `<i class="np-dot" style="--c:${c}"${title ? ` title="${esc(title)}"` : ""}></i>`;
   /** A NOAA scale level as a pill: plain at level 0, NOAA's color from level 1. */
-  const lvPill = (k, v, title) => `<i class="np-lv${v ? " up" : ""}"${v ? ` style="--c:${scaleColor(v)}${v >= 5 ? ";--ink:#fff" : ""}"` : ""}${title ? ` title="${esc(title)}"` : ""}>${k}${v ?? "–"}</i>`;
+  const lvPill = (k, v, title) => `<i class="np-lv${v ? " up" : ""}"${v ? ` style="--c:${scaleColor(v)}${v >= 5 ? ";--lv-ink:#fff" : ""}"` : ""}${title ? ` title="${esc(title)}"` : ""}>${k}${v ?? "–"}</i>`;
   const kpWord = (k) => (!isFinite(k) ? "no Kp" : kpG(k) ? `G${kpG(k)} geomagnetic storm` : k >= 3.66 ? "active" : k >= 2.66 ? "unsettled" : "quiet");
   // ── the figures (2026-11-15): drawn by the data windows' own renderer (hso.js's HSO_FIGURE), white with black axes,
   //    tick marks inside the frame and the legend to the right, as every figure in Helios is. Each is a node built once

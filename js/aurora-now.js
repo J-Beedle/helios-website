@@ -32,8 +32,11 @@
 
   // ───────────────────────── OVATION ─────────────────────────
   const tag = (s) => (typeof s === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?$/.test(s) ? Date.parse(s.replace(/Z?$/, "Z")) : NaN);
+  /** A cell's number: a number, or a text that is one from end to end. NaN for a blank, false, true, null or a list, of which + makes 0 or 1. */
+  const cell = (x) => (typeof x === "number" ? x : typeof x === "string" && /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(x) ? +x : NaN);
   /** (Every place from 30° to the pole, the part that is used, must have its number: one that is absent, empty or not 0 to 100 is not
-   *  a chance of 0 %, and an answer with such a hole is refused like any other that is not a grid.)
+   *  a chance of 0 %, and an answer with such a hole is refused like any other that is not a grid. So is one that gives a place two
+   *  different numbers.)
    *  NOAA's answer → { obs, at (the time it is for), p: Uint8Array [lon 0…359][lat −90…90], north, south (their highest) }. */
   function ovation(j) {
     const obs = tag(j && j["Observation Time"]), at = tag(j && j["Forecast Time"]), rows = j && j.coordinates, form = j && j["Data Format"];
@@ -41,19 +44,20 @@
     // the columns as NOAA names them, and by what they hold: a latitude never passes 90, the longitudes go round the globe
     if (form !== undefined && !/^\W*longitude\W+latitude\W+aurora\W*$/i.test(String(form))) throw new Error("OVATION's columns changed");
     let east = -Infinity, far = 0;
-    for (const r of rows) { if (+r[0] > east) east = +r[0]; if (Math.abs(+r[1]) > far) far = Math.abs(+r[1]); }
+    for (const r of rows) { const lon = cell(r[0]), lat = Math.abs(cell(r[1])); if (lon > east) east = lon; if (lat > far) far = lat; }
     if (!(east > 350 && far <= 90)) throw new Error("OVATION's columns changed");
-    const p = new Uint8Array(360 * 181), has = new Uint8Array(360 * 181);
+    const p = new Uint8Array(360 * 181), has = new Float64Array(360 * 181).fill(NaN);   // (has: as sent)
     const top = { 1: { p: 0, lat: NaN, lon: NaN }, "-1": { p: 0, lat: NaN, lon: NaN } };
     for (const r of rows) {
-      const lon = +r[0], lat = +r[1], v = r[2] === null || r[2] === "" ? NaN : +r[2];
+      const lon = cell(r[0]), lat = cell(r[1]), v = cell(r[2]);
       if (!(lon >= 0 && lon < 360 && lat >= -90 && lat <= 90 && v >= 0 && v <= 100)) continue;
       const c = Math.round(v), sg = lat < 0 ? -1 : 1;
       const k = Math.round(lon) * 181 + Math.round(lat) + 90;
-      p[k] = c; has[k] = 1;
+      if (has[k] >= 0 && has[k] !== v) throw new Error("OVATION's grid has two numbers for one place");
+      p[k] = c; has[k] = v;
       if (Math.abs(lat) > 35 && c > top[sg].p) top[sg] = { p: c, lat, lon: wrap(lon) };
     }
-    for (let i = 0; i < 360; i++) for (let a = LAT0; a <= 90; a++) if (!has[i * 181 + 90 + a] || !has[i * 181 + 90 - a]) throw new Error("OVATION's grid has holes");
+    for (let i = 0; i < 360; i++) for (let a = LAT0; a <= 90; a++) if (isNaN(has[i * 181 + 90 + a]) || isNaN(has[i * 181 + 90 - a])) throw new Error("OVATION's grid has holes");
     return { obs, at, p, north: top[1], south: top[-1] };
   }
   const chance = (g, lat, lon) => g.p[(((Math.round(lon) % 360) + 360) % 360) * 181 + clamp(Math.round(lat), -90, 90) + 90];

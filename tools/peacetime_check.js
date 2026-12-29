@@ -5,7 +5,7 @@
  * within a pixel, at every zoom; spins meet without a seam; one after a hole is not painted before its start, the last
  * one not after its end; a spin reaches as far before and after its tag as the file says, each side by its own width; a
  * window between two tags keeps its PEACE row, as does one in a hole where the spin before it is still held; the CSV keeps ESA's tags; and a set tagged at the start of its records is
- * painted as before. The page's own code, cut from js/hso-live.js and js/hso.js; no requests.
+ * painted as before. A saved file of PEACE has a table beside it with how much of the pitch angles each of its values has (issue 29). The page's own code, cut from js/hso-live.js and js/hso.js; no requests.
  * With ESA's deliveries in a folder (PEACE_FIXTURES, or `peace` beside the folder SKYMAP_FIXTURES names) as
  * C2_20070411.tgz, C4_midnight.tgz …, every spin of them is checked too.
  * Run: node tools/peacetime_check.js [a site folder]
@@ -48,8 +48,8 @@ function page(T0, gz) {
 /** The window's view of one spectrogram, as loadMission settles it. */
 function view(P, S) { P.api.cadence(S); return { sv: { esp: S }, segs: { esp: [] }, erange: { esp: P.api.edges([S]) }, m: { spectra: {} } }; }
 /** The pixel columns of a figure over [a, b], W wide: each one's code at mid-height (0–255 on the color scale), −1 for white. */
-function paint(P, D, a, b, W, win) {
-  P.api.spectrogram({ drawImage() {} }, { x: 0, y: 0, w: W, h: 9 }, a, b, D, "esp", false, 1, win || P.api.specRange(D, "esp", "des", a, b, false));
+function paint(P, D, a, b, W, win, row = {}) {
+  P.api.spectrogram({ drawImage() {} }, Object.assign(row, { x: 0, y: 0, w: W, h: 9 }), a, b, D, "esp", false, 1, win || P.api.specRange(D, "esp", "des", a, b, false));
   const px = new Uint32Array(P.img.data.buffer);
   return Array.from({ length: W }, (_, x) => (px[4 * W + x] === 0xffffffff ? -1 : px[4 * W + x] & 255));
 }
@@ -59,20 +59,22 @@ function painted(c, a, b) {
   for (let x = 0; x < c.length;) { let y = x; while (y < c.length && c[y] === c[x]) y++; if (c[x] >= 0) out.push({ from: a + x * px, to: a + y * px, code: c[x] }); x = y; }
   return out;
 }
-const files = (P, D, a, b) => {
+const files = (P, D, a, b, row = {}) => {       // row: the figure's own, as paint() left it
   Object.assign(P.W.view, { sv: D.sv });
-  P.L = { a, b, R: null, D: {}, rows: [{ row: { key: "elecSpec", label: "PEACE e^{−}", unit: "(eV)", spec: "esp", range: "des" }, specD: D }] };
-  return P.api.dataFiles().files;
+  P.L = { a, b, R: null, D: {}, rows: [{ row: { key: "elecSpec", label: "PEACE e^{−}", unit: "(eV)", spec: "esp", range: "des" }, specD: D, ...row }] };
+  return P.api.dataFiles().files.filter(f => !COVERAGE.test(f.name));   // (section 10 looks at those)
 };
+const COVERAGE = / pitch-angle coverage\.csv$/;
 
 // ───────────────────────── ESA's file, made up ─────────────────────────
 const NE = 40, ENERGY = Array.from({ length: NE }, (_, k) => +(24000 / 1.2 ** k).toFixed(2));
-/** A delivery (a gzipped tar) of spins { t (ms), half: [before, after], f: the flux in every cell }; `bare`: no half widths in it. */
-function delivery(spins, bare = false) {
+/** A delivery (a gzipped tar) of spins { t (ms), half: [before, after], f: the flux in every cell, or cell by cell (an energy's after another's, for each pitch angle);
+ *  E: its energies, where not ENERGY }; `bare`: no half widths in it; `pitch`: the pitch angles. */
+function delivery(spins, bare = false, pitch = [45, 135]) {
   const v = (name, rest = "") => `START_VARIABLE = ${name}__X\n${rest}END_VARIABLE = ${name}__X\n`;
-  const text = v("time_tags") + (bare ? "" : v("time_tags_DeltaLower", " FILLVAL = -1\n") + v("time_tags_DeltaUpper", " FILLVAL = -1\n")) + v("Sweep_PitchAngle", " SIZES = 2\n DATA = 45.0, 135.0\n")
-    + v("Sweep_Energy", ` SIZES = ${NE}\n`) + v("Data", ` SIZES = 2, ${NE}\n`) + "DATA_UNTIL = END_DATA\n"
-    + spins.map(s => [new Date(s.t).toISOString(), ...(bare ? [] : s.half), ...ENERGY, ...new Array(2 * NE).fill(s.f)].join(", ") + " $\n").join("") + "END_DATA\n";
+  const text = v("time_tags") + (bare ? "" : v("time_tags_DeltaLower", " FILLVAL = -1\n") + v("time_tags_DeltaUpper", " FILLVAL = -1\n")) + v("Sweep_PitchAngle", ` SIZES = ${pitch.length}\n DATA = ${pitch.map(p => p.toFixed(1)).join(", ")}\n`)
+    + v("Sweep_Energy", ` SIZES = ${NE}\n`) + v("Data", ` SIZES = ${pitch.length}, ${NE}\n`) + "DATA_UNTIL = END_DATA\n"
+    + spins.map(s => [new Date(s.t).toISOString(), ...(bare ? [] : s.half), ...(s.E || ENERGY), ...(Array.isArray(s.f) ? s.f : new Array(pitch.length * NE).fill(s.f))].join(", ") + " $\n").join("") + "END_DATA\n";
   const h = Buffer.alloc(512), body = Buffer.from(text);
   h.write("a/C2_CP_PEA_PITCH_SPIN_DEFlux__1.cef", 0); h.write(body.length.toString(8).padStart(11, "0") + "\0", 124); h.write("0", 156); h.write("ustar\0", 257);
   return new Uint8Array(zlib.gzipSync(Buffer.concat([h, body, Buffer.alloc((512 - body.length % 512) % 512 + 1024)])));
@@ -194,6 +196,10 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     const P = page(T0, null), n = tag.length, flux = new Float32Array(n * NE).map((_, i) => FLUX[Math.floor(i / NE) % 3]), S = P.api.set({ t: [Float64Array.from(tag), 1], spec: [P.api.spec8(flux.fill(NaN, k * NE, (k + 1) * NE), n, NE, "des"), NE], etab: [Float32Array.from(ENERGY.slice().reverse()), NE], eidx: [new Uint8Array(n), 1] });
     const D = view(P, Object.assign(S, { fillGaps: true }, mid ? { mid } : {})), a = tag[k] - 2, c = paint(P, D, a, a + 10, 1000, WIN), at = (t) => c[Math.round((t - a) * 100)];
     ok(Math.abs(at(tag[k] + 1) - code) <= EPS && at(tag[k] + 3.6) !== -1, `an empty cell ${what} (${at(tag[k] + 1)})`);
+    // the README says it where it was done, and the file has nan (issue 18)
+    const SAYS = "A channel that is empty in a single sample is drawn with the value of the sample before it. The file has nan there.", told = (from, to) => { const R = {}; paint(P, D, from, to, 1000, WIN, R); const f = files(P, D, from, to, R); return [f[0].text.split(SAYS).length - 1, f.slice(1).some(x => /,nan/.test(x.text))]; };
+    same([told(tag[k] - 2, tag[k] + 8), told(tag[k + 1] + 1, tag[k + 1] + 5)], [[code < 0 ? 0 : 1, true], [0, false]], `an empty cell ${what}: the README, and that of a range without one`);
+    if (code > 0) { S.spec.fill(0, (k + 1) * NE, (k + 2) * NE); S.specLog.fill(NaN, (k + 1) * NE, (k + 2) * NE); same([told(tag[k] - 2, tag[k] + 8), paint(P, D, a, a + 10, 1000, WIN)[300]], [[0, true], -1], "two empty ones in a row: white, and nothing is said"); }
   }
 
   // ── 8. a range from one tag to another holds both, to the millisecond (as single floats, half of the tags stood up to 0.5 ms late) ──
@@ -245,6 +251,35 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     }
     ok(seen > 0.75 * W && wrong === 0, `${f}: ${wrong} of ${seen} pixel columns show another spin than the one measured then`);
     console.log(`  ${f}: ${rec.length} spins, ${holes} holes, largest difference from the file's ends ${(off * 1000).toFixed(0)} ms`);
+  }
+  // ── 10. the table beside a saved file: how much of the pitch angles each value has (issue 29) ──
+  {
+    // twelve bins, as PEACE's. In the first spin the lowest energy has all of them and is a measured 0, the next one lacks one, the third has one alone, the fourth has none.
+    const pitch = Array.from({ length: 12 }, (_, i) => 7.5 + 15 * i), low = [0, 1, 2, 3], cells = (f) => pitch.flatMap((_, p) => ENERGY.map((_, k) => f(p, NE - 1 - k)));   // (k: from the lowest energy up; the file has the highest first)
+    const odd = cells((p, k) => (k === 0 ? 0 : k === 1 ? (p === 11 ? -1 : 100 * (p + 1)) : k === 2 ? (p === 4 ? 7 : 1e31) : k === 3 ? -1 : 50)), E2 = ENERGY.map((e, i) => (i < 2 ? -1 : e));
+    const w = pitch.map(p => Math.sin(p * Math.PI / 180)), mean = (use) => use.reduce((s, p) => s + 100 * (p + 1) * w[p], 0) / use.reduce((s, p) => s + w[p], 0);
+    const spins = [{ t: T0 + 10e3, half: [2, 2], f: odd }, { t: T0 + 14e3, half: [2, 2], f: 50 }, { t: T0 + 18e3, half: [2, 2], f: cells((p) => (p % 2 ? 50 : -1)), E: E2 }];
+    const P = page(T0, delivery(spins, false, pitch)), D = view(P, await P.api.peaceSpectra("C2", T0, T0 + HOUR)), flux = files(P, D, 0, 60), all = P.api.dataFiles().files, side = all.filter(f => COVERAGE.test(f.name));
+    const rows = (f) => f.text.trim().split("\n").map(l => l.split(","));
+    same(all.slice(1).map(f => f.name), ["01 PEACE e⁻ (1).csv", "01 PEACE e⁻ (1) pitch-angle coverage.csv", "01 PEACE e⁻ (2).csv", "01 PEACE e⁻ (2) pitch-angle coverage.csv"], "each file has its table, by its name");
+    ok(side.length === 2 && side.every((f, i) => { const a = rows(f), b = rows(flux[i + 1]); return a.length === b.length && a[0].join() === b[0].join() && a.every((r, k) => r.length === b[k].length && r[0] === b[k][0]); }), "the same times and energies as the file beside it");
+    if (side.length === 2) {
+      const [a, b] = side.map(rows), [x, y] = flux.slice(1).map(rows);
+      same(low.map(k => a[1][k + 1]), ["1", "0.9166667", "0.08333333", "0"], "all bins, one missing, one alone, none");
+      same([x[1][1], x[1][3], x[1][4]], ["0", "7", "nan"], "a measured 0 stays 0 and has all of its bins; a value of one bin is that bin's; none is nan");
+      ok(Math.abs(+x[1][2] / mean([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) - 1) < 1e-6, `and the mean is that of the bins with data, as before (${x[1][2]})`);
+      ok(a[2].slice(1).every(v => v === "1") && b[1].slice(1).every(v => v === "0.5") && b[1].length === NE - 1 && y[1].length === NE - 1, "a whole spin is 1 throughout; one of another sweep has its own columns");
+      ok(a.slice(1).every((r, i) => r.every((v, k) => !k || (v === "0") === (x[i + 1][k] === "nan"))), "0 stands where the value is nan, and nowhere else");
+    }
+    const said = all[0].text;
+    ok(said.includes("01 PEACE e⁻ (1) pitch-angle coverage.csv — for each value of 01 PEACE e⁻ (1).csv, the share of the 12 pitch-angle bins that have data. The rows and columns are the same. 1 means all of the bins. 0 means none, and the value is nan.\n"), "the README says what it holds");
+    ok(said.includes(` In ${2 + NE - 2} of ${2 * NE - 1 + NE - 2} values some pitch-angle bins have no data.`), `and still counts them (${(said.match(/In \S+ of \S+ values/) || [])[0]})`);
+    same(P.api.dataFiles().files.length, 5, "asked again, the same files");
+    const part = (() => { P.L.a = 13; P.L.b = 15; return P.api.dataFiles().files; })();
+    same(part.slice(1).map(f => [f.name, rows(f).length]), [["01 PEACE e⁻.csv", 2], ["01 PEACE e⁻ pitch-angle coverage.csv", 2]], "of a shorter range, only its spins; a table of ones is there too");
+    // a set that does not know (another instrument's, the old demo's): no such file and no word
+    delete D.sv.esp.share; delete D.sv.esp.pitches; P.L.a = 0; P.L.b = 60; const none = P.api.dataFiles().files;
+    ok(none.length === 3 && !/coverage|pitch/.test(none[0].text), "a set without it has none");
   }
   if (!tgz.length) console.log("  (ESA's whole deliveries are not at hand: PEACE_FIXTURES)");
   console.log(`${passes} checks passed, ${fails} failed`);

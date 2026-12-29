@@ -7,7 +7,7 @@
  *     loader; here is what the reader sees. The energies of THEMIS's electrons are in tools/centertags_check.js.)
  *   - Geotail's rows say whose their values are, under the pointer, in the tools and in a saved file. (tools/records_check.js has which values those are.)
  *   - A subplot on a log axis whose values are all 0 is not drawn beside others, and a saved file has its zeros and says so.
- *   - One that is 0 in all of the loaded data has no row at all, as before, and its zeros are in the saved file. GOES's channels are named there only.
+ *   - One that is 0 in all of the loaded data has no row at all, as before, and its zeros are in the saved file. So are GOES's channels that are 0, beside those that are drawn.
  *   - Alone in its tab (?solo=…) a window's subplot editor stands beside it, in sight. (The rule that puts the page's own parts away hid it too.)
  *
  *   node tools/windows_page_check.js        (without Chrome it says so and passes; $CHROME names another one)
@@ -140,26 +140,39 @@ CHECKS["a flux of 0 all through the window: not drawn on a log axis, and in the 
   }
 };
 CHECKS["a product that is 0 in all of the loaded data: no row in the figure, and in the saved file"] = async (open) => {
-  // the field of STEREO-A with HET (js/hso-live.js orZeros gives it as `zeros`), with and without the field; HET with a record in the range or not; MESSENGER's spectrogram; and GOES, whose channels are named only.
+  // the field of STEREO-A with HET (js/hso-live.js orZeros gives it as `zeros`), with and without the field; HET with a record in the range or not; MESSENGER's spectrogram; and GOES, some of whose channels are drawn.
   // The reader cannot choose such a product: it is saved where the figure's rows are given without it (a window opened in its own tab), and so are EPIC's electrons, which are no usual row
   const F = `fgm: { t: t(), b, cols: { t: 1, b: 4 } }`, HET = (at) => `zeros: { stHet: { sets: { het: { t: t().map(x => x + ${at}), f: Float32Array.of(0, NaN, 0, 0, 0, 0), cols: { t: 1, f: 2 } } }, row: { lines: [0, 1].map(c => ({ ds: "het", name: "f", c, color: "#000", label: "p" + c })) } } }`;
   const FIPS = `zeros: { hgFips: { sets: { fips: { t: t(), spec: new Uint8Array(6), specLog: new Float32Array(6).fill(-Infinity), etab: Float32Array.of(100, 200), eidx: new Uint8Array(3), store: [0, 8], cols: { t: 1, spec: 2, etab: 2, eidx: 1 } } } } }`;
-  const EPIC = `zeros: { geEpiE: { sets: { epiE: { t: t(), v: new Float32Array(3), cols: { t: 1, v: 1 } } } } }`, G16 = `{ sv: { ${F} }, relabel: { gE: { label: "Electrons >E, primary feed", lines: [], leftOut: [">2 MeV"] } } }`, NAMED = "Electrons >E, primary feed: not saved. Channels without a value above 0 in the loaded data are left out: >2 MeV. It is not known whether the satellite has them.";
+  const EPIC = `zeros: { geEpiE: { sets: { epiE: { t: t(), v: new Float32Array(3), cols: { t: 1, v: 1 } } } } }`;
   const source = (craft) => `(() => { let V; Object.defineProperty(window, "HSO_SOURCE", { configurable: true, get: () => V, set(v) { V = v; v.mission = async () => {
     const t = () => Float64Array.from({ length: 3 }, (_, i) => (${Date.parse(AT)} - V.t0) / 1000 + 60 * i), b = new Float32Array(12).fill(5); return Object.assign({ bu: null, label: "" }, ${craft}); }; } }); })();`;
   const NOT = "Not drawn: none of its own values is above 0, and the ", runs = {}, FRAMES = "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));";
   for (const [name, key, craft, file, said, cells] of [
     ["none", "sta", `{ sv: { ${F} } }`, null], ["HET", "sta", `{ sv: { ${F} }, ${HET(0)} }`, "HET flux", `${NOT}axis is logarithmic.`, "0,nan 0,0 0,0"], ["HET, not in the range", "sta", `{ sv: { ${F} }, ${HET(1e6)} }`, null],
     ["HET alone", "sta", `{ sv: {}, ${HET(0)} }`, "HET flux", `${NOT}axis is logarithmic.`, "0,nan 0,0 0,0"], ["FIPS", "messenger", `{ sv: { ${F} }, ${FIPS} }`, "FIPS H⁺", `${NOT}color scale is logarithmic.`, "0,0 0,0 0,0"],
-    ["HET, in its own tab", "sta&stack=b", `{ sv: { ${F} }, ${HET(0)} }`, "HET flux", `${NOT}axis is logarithmic.`, "0,nan 0,0 0,0"], ["EPIC's electrons", "geotail", `{ sv: { ${F} }, ${EPIC} }`, "EPIC e⁻", `${NOT}axis is logarithmic.`, "0 0 0"],
-    ["GOES", "g16", G16, null, NAMED], ["GOES, in its own tab", "g16&stack=b", G16, null, NAMED]]) {
+    ["HET, in its own tab", "sta&stack=b", `{ sv: { ${F} }, ${HET(0)} }`, "HET flux", `${NOT}axis is logarithmic.`, "0,nan 0,0 0,0"], ["EPIC's electrons", "geotail", `{ sv: { ${F} }, ${EPIC} }`, "EPIC e⁻", `${NOT}axis is logarithmic.`, "0 0 0"]]) {
     const P = await open(`app.html?t=${AT}&solo=${key}`, { answer: none, hook: source(craft), w: 1440, h: 900 }); await P.until(`const b = document.querySelector(".fw .panel-loading"); return b && b.hidden`); await P.js(FRAMES);
     const picture = await P.js(`return document.querySelector(".fw-plot").toDataURL()`); await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "";
     runs[name] = picture; const csv = file && z.split("PK\u0003\u0004").find(x => x.includes(`${file}.csvtime_utc`)) || "", rows = csv.split("\n").filter(l => /^\d{4}-/.test(l)).map(l => l.split(",").slice(1).map(x => /^[\d.nan]+/.exec(x)[0]).join()).join(" ");
-    eq([/\.csv — (HET flux|FIPS H⁺|EPIC e⁻)/.test(z), said ? z.includes(said) : !/Not drawn|left out/.test(z), rows], [!!file, true, cells || ""], `${name}: ${(/README[\s\S]{0,1500}/.exec(z) || [z.slice(0, 300)])[0]}`);
+    eq([/\.csv — (HET flux|FIPS H⁺|EPIC e⁻)/.test(z), said ? z.includes(said) : !/Not drawn/.test(z), rows], [!!file, true, cells || ""], `${name}: ${(/README[\s\S]{0,1500}/.exec(z) || [z.slice(0, 300)])[0]}`);
     if (name === "HET alone") ok(!/Not saved, with no data[^\n]*HET/.test(z), "a product that is saved is not among those without data"); eq(P.errors, [], `${name}: no error in the page`); await P.close();
   }
   ok(runs.none.length > 5000 && runs.HET === runs.none, "the figure is the same with HET's zeros as without");
+  // GOES's own answers. LASP's rows: protons >1 MeV above 0, >500 MeV at 0 with a missing one, and the rest of them, as the electrons >0.8 and >4 MeV, its fill; the electrons >2 MeV
+  // above 0, or at 0, or everything at 0. A channel at 0 has a file of its own beside that of the drawn ones; one without data is nowhere
+  for (const [name, p1, e2, address] of [["with others above 0", 5, 7, ""], ["the electrons at 0", 5, 0, ""], ["the same in its own tab", 5, 0, "&stack=b,gP"], ["all of them at 0", 0, 0, ""]]) {
+    const L = -100000, rows = Array.from({ length: 24 }, (_, i) => [new Date(Date.parse("2024-05-11T00:00:00Z") + 3e5 * i).toISOString(), p1, L, L, L, L, L, L, e2, L, L, i === 6 ? L : 0].join()).join("\n");
+    const P = await open(`app.html?t=2024-05-11T01:00:00Z&solo=g16${address}`, { w: 1440, h: 900, answer: (url) => (/goesp_part_flux_P5M/.test(url) ? { body: `time,${Array.from({ length: 11 }, (_, i) => `c${i}`).join()}\n${rows}\n` } : /lasp\.colorado\.edu/.test(url) ? { body: "time,a\n\n" } : null) });
+    await P.until(`const b = document.querySelector(".fw .panel-loading"); return b && b.hidden`); await P.js(FRAMES);
+    await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "";
+    const says = (z.match(/^\d\d [^\n]*\.csv — [^\n]*/gm) || []).map(l => l.replace(/^\d\d (.*?)\.csv — .*?: (.*?) \(.*$/, "$1: $2") + (/ rows\. Not drawn: none of its own values is above 0, and the axis is logarithmic\.$/.test(l) ? ", not drawn" : "")), first = (z.split("PK\u0003\u0004").find(x => /Protons[^\n]*0 throughout\)\.csvtime_utc/.test(x)) || "").split("\n").slice(1, 3).map(l => l.split(",").slice(1).join());
+    const [HP, HE] = ["Protons", "Electrons"].map(x => `${x} >E, primary feed`), zero = " (0 throughout)", low = HP.replace(">", "-"), lowE = HE.replace(">", "-");
+    eq([says, first], [[...(p1 ? [`${low}: >1 MeV`] : []), ...(e2 ? [`${lowE}: >2 MeV`] : []), `${low}${zero}: ${p1 ? "" : ">1 MeV, "}>500 MeV, not drawn`, ...(e2 ? [] : [`${lowE}${zero}: >2 MeV, not drawn`])], [p1 ? "nan" : "0,nan", p1 ? "0" : "0,0"]], `GOES, ${name}: ${(/README[\s\S]{0,1700}/.exec(z) || [z.slice(0, 300)])[0]}`);
+    ok(!/Not saved, with no data[^\n]*feed|not known whether the satellite|0\.8 MeV|>4 MeV|>10 MeV/.test(z), "and a channel without data is not named");
+    if (!p1) eq(await P.js(`const b = document.querySelector(".fw-banner"); return b.hidden ? "" : b.querySelector(".fw-bt").textContent`), "Only integral particle fluxes came for this window. They are 0 throughout and are not drawn. A saved file has them.", "nothing but zeros: the window says so");
+    eq(P.errors, [], "no error in the page"); await P.close();
+  }
   // Geotail's own answers, with nothing but EPIC's electrons at 0: a figure without a line says why
   const zero = Array.from({ length: 100 }, (_, i) => `${new Date(Date.parse("2008-02-14T02:40:00Z") + 96e3 * i).toISOString()},${Array(12).fill("-1.0E31").join()},0`).join("\n") + "\n", NODATA = { body: JSON.stringify({ status: { code: 1201, message: "OK - no data for time range" } }) };
   const P = await open("app.html?t=2008-02-14T04:00:00Z&solo=geotail", { w: 1440, h: 900, answer: (url) => (/\/hapi\/data\?id=/.test(url) ? (/id=GE_K0_EPI/.test(url) ? { body: zero } : NODATA) : null) }); await P.until(`const b = document.querySelector(".fw .panel-loading"); return b && b.hidden`);
@@ -180,7 +193,7 @@ CHECKS["Geotail's rows and where they are from"] = async (open) => {
   await P.js(`document.querySelector(".fw .fw-sb").click(); [...document.querySelectorAll(".fw-side button, .fw-side summary")].find(b => b.textContent.trim() === "CPI").click();`); const T = (await P.js(`return document.querySelector(".fw-side").textContent`)).replace(/\s+/g, " ");
   for (const name of ["Ion density (CPI hot plasma, GE_K0_CPI; solar wind, GE_H0_CPI)", "Ion velocity V (≈GSE, CPI solar wind, GE_H0_CPI)", "Tᵢ, scalar (CPI hot plasma, GE_K0_CPI; solar wind, GE_H0_CPI)"]) ok(T.includes(name), `the tools name the row "${name}": ${T.slice(0, 700)}`);
   await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "";
-  ok(/moved from the archive's time tag, their start, to their middle: [^\n]*GE_K0_MGF by 23 s/.test(z) && /GE_H0_CPI by 48 s/.test(z), "a saved file says which records were moved"); ok(/Ion density[^\n]*rows\. From CPI hot plasma, GE_K0_CPI; CPI solar wind, GE_H0_CPI\./.test(z) || /N[^\n]*rows\. From CPI hot plasma, GE_K0_CPI; CPI solar wind, GE_H0_CPI\./.test(z), `and where a row's values are from: ${(/README[\s\S]{0,2600}/.exec(z) || [""])[0]}`);
+  ok(/moved from the archive's time tag, their start, to their middle: [^\n]*GE_K0_MGF by 23 s/.test(z) && /GE_H0_CPI by 48 to 50 s/.test(z), "a saved file says which records were moved, and by how much: each by half of its own 96 s, the last by half of 99 s"); ok(/Ion density[^\n]*rows\. From CPI hot plasma, GE_K0_CPI; CPI solar wind, GE_H0_CPI\./.test(z) || /N[^\n]*rows\. From CPI hot plasma, GE_K0_CPI; CPI solar wind, GE_H0_CPI\./.test(z), `and where a row's values are from: ${(/README[\s\S]{0,2600}/.exec(z) || [""])[0]}`);
   ok(z.includes("\nIn solar wind below about 325 km/s, the density of CPI's definitive file often reads low.\n"), "and what is doubtful of them, as the window itself says");
   // EPIC's ions, picked: the energies they are drawn at, under the row's name
   const EPIC = "The energies of EPIC's ion channels come from one table for all records. They are not checked for each record.", side = `return document.querySelector(".fw-side").textContent.replace(/\\s+/g, " ")`;

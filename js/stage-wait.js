@@ -1,6 +1,7 @@
 /* app.html — the Earth on the screen while a moment loads, and behind the words when it could not: the globe as the view draws it, lit
- * for the chosen moment and seen from where the view opens, so that nothing on the way is an empty black page. When the view stands,
- * the globe flies to the Earth's place in it (leave()). It is drawn once, still, from the map the view itself uses.
+ * for the chosen moment, at the place and size the Earth has in the view that opens, so that nothing zooms or jumps when the view comes. (It
+ * stood large in the middle and flew to its place: the page seemed to open on the LEO view and to zoom out.) A view without the Earth waits
+ * without it. It is drawn once, still, from the map the view itself uses.
  * Runs before hso-live.js; window.StageWait = { leave(place), frame(ms), night(frame, lat), pixels(src) }. The present opens on the ground's
  * globe instead (js/now-globe.js): `night` gives this one that view's place and camera, over the midnight meridian. */
 (function (root) {
@@ -67,18 +68,26 @@
   const [az, tl] = VIEWS[(/view=(top|side|front|3d)/.exec(location.hash) || [])[1] || "top"];
   let right = [-Math.cos(az), Math.sin(az), 0], down = [Math.sin(az) * Math.cos(tl), Math.cos(az) * Math.cos(tl), -Math.sin(tl)], toward = [Math.sin(az) * Math.sin(tl), Math.cos(az) * Math.sin(tl), Math.cos(tl)];
   let at = null, map = null, gone = false, seat = null;          // seat: the present's place for the globe, (W, H) → { x, y, r }
-  /** Where the globe stands: in the middle of the view; above the list on a narrow screen. */
+  // Half the width and height of each view that has the Earth, in RE, the share of the figure they fill, and the Earth's X from its middle: as js/hsoview.js
+  // frames them (baseFraming, seatOf, RUNGS). The Magnetosphere widens later for an orbit that reaches past it.
+  const RUNGS = { mag: [16, 15, 0.72, 0], moon: [68, 66, 0.92, 0], l1: [236, 95, 0.92, 90], leo: [1.3, 1.3, 0.92, 0] };
+  const rung = (/rung=(\w+)/.exec(location.hash) || [])[1] || "mag", box = Object.prototype.hasOwnProperty.call(RUNGS, rung) ? RUNGS[rung] : /^(sun|interstellar|jupiter|mars|mercury)$/.test(rung) ? null : RUNGS.mag;
+  /** Where the globe stands: the Earth's place in the view that opens. */
   function place() {
-    const W = cv.parentElement.clientWidth, H = cv.parentElement.clientHeight, low = W < 760;
-    const size = Math.round(clamp(Math.min(W, H) * 0.2, 60, 210));
-    at = seat ? seat(W, H) : { x: W / 2, y: low ? Math.max(size + 120, H * 0.3) : (H + 36) / 2, r: size };
+    const W = cv.parentElement.clientWidth, H = cv.parentElement.clientHeight;
+    if (seat) at = seat(W, H);
+    else {
+      const head = cv.parentElement.querySelector(".hso-head"), top = head ? Math.min(92, head.offsetHeight + 14) : 0, h = Math.max(100, H - top - (H < 420 ? 48 : 0));
+      const k = Math.min(W * box[2] / (2 * box[0]), h * box[2] / (2 * box[1]));
+      at = { x: W / 2 - box[3] * k * right[0], y: h / 2 + top - box[3] * k * down[0], r: k };
+    }
     const r = at.r;
     cv.style.width = cv.style.height = `${2.4 * r}px`; cv.style.left = `${at.x - 1.2 * r}px`; cv.style.top = `${at.y - 1.2 * r}px`;
   }
   // Drawn a few rows at a time, so the loading beside it is not held up, and only once the wait has lasted a moment.
   let turn = 0;
   function draw() {
-    if (gone || !map) return;
+    if (gone || !map || !cv.parentElement.clientWidth || !cv.parentElement.clientHeight) return;   // (a data window alone in its tab hides the view)
     const mine = ++turn;
     place();
     const dpr = Math.min(2, root.devicePixelRatio || 1), n = Math.min(1200, Math.round(2.4 * at.r * dpr)), R = n / 2.4, c = n / 2, F = frame(ms);
@@ -115,17 +124,22 @@
     };
     rows();
   }
-  setTimeout(() => { if (!gone) pixels("assets/img/earth-equirect.jpg").then(T => { if (!gone) { map = T; draw(); } }, () => {}); }, 180);
+  if (rung === "leo") overPlace(57, -102);                    // the LEO view's own camera (hsoview.js leoCam)
+  if (box) setTimeout(() => { if (!gone) pixels("assets/img/earth-equirect.jpg").then(T => { if (!gone) { map = T; draw(); } }, () => {}); }, 180);
   /** The present's view: the globe where `place` puts it, seen from over the midnight meridian at latitude `lat` [deg], north up.
    *  A view named in the address is another one, and keeps the camera it has. */
   root.StageWait.night = (place, lat) => {
     if (gone || /rung=(?!leo)/.test(location.hash)) return;
-    const F = frame(ms), lon = Math.atan2(-F.east[0], -F.prime[0]), a = lat * RAD;        // midnight: the Sun is along GSE +X
-    const gse = (x, y, z) => [0, 1, 2].map(k => x * F.prime[k] + y * F.east[k] + z * F.axis[k]), ca = Math.cos(a), sa = Math.sin(a), cl = Math.cos(lon), sl = Math.sin(lon);
-    right = gse(-sl, cl, 0); down = gse(sa * cl, sa * sl, -ca); toward = gse(ca * cl, ca * sl, sa);
+    const F = frame(ms);
+    overPlace(lat, Math.atan2(-F.east[0], -F.prime[0]) / RAD);   // midnight: the Sun is along GSE +X
     seat = place;
     draw();
   };
+  /** The camera over a place on the ground [deg], north up. */
+  function overPlace(lat, lon) {
+    const F = frame(ms), a = lat * RAD, o = lon * RAD, ca = Math.cos(a), sa = Math.sin(a), cl = Math.cos(o), sl = Math.sin(o), gse = (x, y, z) => [0, 1, 2].map(k => x * F.prime[k] + y * F.east[k] + z * F.axis[k]);
+    right = gse(-sl, cl, 0); down = gse(sa * cl, sa * sl, -ca); toward = gse(ca * cl, ca * sl, sa);
+  }
   const sized = root.ResizeObserver ? new ResizeObserver(() => { if (!gone) draw(); }) : null;
   if (sized) sized.observe(cv.parentElement);
 

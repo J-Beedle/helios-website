@@ -5,7 +5,7 @@
  *   - MMS's positions are MEC's where MMS1's rows hold the whole time bar, else SSCWeb's. SSCWeb without any: what there is of MEC;
  *   - the Earth turns on where MEC has no row: its frames are worked out for that minute;
  *     While SSCWeb is asked, what MEC has of the moment is drawn;
- *   - no formation where one of the four has no position, and no MMS where MMS has none;
+ *   - no formation where one of the four has no position, and no MMS where MMS has none, from the first second of a hole on, before the first row and after the last;
  *   - the data list: refused or short is "error", nothing for the moment is "none";
  *   - the other craft stand where SSCWeb's rows have them, at every row;
  *   - and nowhere before their first row, after their last one, and in a hole between two;
@@ -201,6 +201,23 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     eq([earth(p.S), sourceAt(p.S, 0), drawn(p.words(0))], [[121, "right"], "SSCWeb", ALL], "MMS is SSCWeb's");
     eq([earth(q.S), drawn(q.words(0)), drawn(q.words())], [[121, "right"], NONE, ALL], "SSCWeb refuses: no MMS in those hours, and the Earth turns");
   });
+  await part("a hole in MEC, and SSCWeb refuses", async () => {   // (issue 12: MMS went on into it for 150 s, and the formation for 300)
+    const gap = (from, to) => ({ mec: { all: { rows: (t) => t <= AT + from * MIN || t >= AT + to * MIN } }, ssc: 503 }), p = await open(gap(30, 150)), at = (q, min) => { const d = drawn(q.words(7200 + min * 60)); return [d.mms, d.formation].map(Number).join(""); };
+    eq([0, 28, 30, 30.2, 32, 34, 90, 146, 149.8, 150, 155].map(m => at(p, m)), ["11", "11", "10", "00", "00", "00", "00", "00", "00", "11", "11"], "a hole of two hours: MMS to the row before it and from the row after it on, the formation to the last of its rows, one in four minutes");
+    ok(p.view.regionsAt(7200 + 31 * 60).every(k => !/MMS/.test(k.name)) && p.view.regionsAt(7200 + 29.5 * 60).some(k => /MMS/.test(k.name)), "and no region is told for it there");
+    const q = await open(gap(30, 34)); eq([30, 31, 32, 33, 34].map(m => at(q, m)[0]), ["1", "1", "1", "1", "1"], "three rows missing: MMS goes on");
+    const r = await open(gap(30, 37)); eq([30, 31, 33, 36, 37].map(m => at(r, m)), ["11", "00", "00", "00", "11"], "six rows missing: no MMS, and no formation without it");
+  });
+  await part("before the first of MMS's positions and after the last", async () => {   // (issue 12: MMS was held there for 150 s, and the formation for 300)
+    const p = await open({ mec: { all: { rows: (t) => t >= AT - 40 * MIN && t <= AT + 62 * MIN } }, ssc: 503 }), at = (min) => { const d = drawn(p.words(7200 + min * 60)); return [d.mms, d.formation].map(Number).join(""); };
+    eq([-43, -42.4, -41, -40.02, -40, -39, 0, 56, 60, 61, 62, 62.02, 63, 64.4, 65].map(at), ["00", "00", "00", "00", "11", "11", "11", "11", "11", "10", "10", "00", "00", "00", "00"], "MMS from its first row to its last, the formation from the first to the last of its own, one in four minutes");
+    const told = (min) => p.view.regionsAt(7200 + min * 60).some(k => /MMS/.test(k.name));
+    eq([-42, -40.02, -40, 62, 62.02, 64].map(told), [false, false, true, true, false, false], "its region is told at the rows, and not beyond them");
+    // the card of a right click, with its places and its footpoints: over MMS it is there at the last row, and gone a minute on
+    const card = (min) => { p.words(7200 + min * 60); const c = p.cardOf("contextmenu", /MMS/); return c ? c.filter(l => /^GSE|^r/.test(l)).length > 0 : null; };
+    eq([card(62), card(63), card(-41), card(-40)], [true, null, null, true], "nor its place, in the card of a right click");
+    eq([at(62), at(63), at(62)], ["10", "00", "10"], "and going back it is there again");
+  });
   await part("one of MMS2–4 is missing", async () => {
     for (const [what, m3] of [["refused", 503], ["without a row", { rows: () => false }], ["all fills", { fill: () => true }]]) {
       const p = await open({ mec: { 3: m3 } });
@@ -211,7 +228,7 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     eq([drawn(p.words()), drawn(p.words(14000))], [ALL, ALONE], "MMS3 ends within the time bar: the formation ends there");
     const q = await open({ mec: { 3: { rows: (t) => t < AT + 31.5 * MIN } } }), F = q.S.mms.formation;
     ok(F.t.length > 50 && F.rel[3].every(r => Math.hypot(r[0], r[1] - 10, r[2]) < 0.1), `every formation is of one time, the last before MMS3's end too: ${JSON.stringify(F.rel[3][F.t.length - 1])} km`);
-    for (const [what, rows, w] of [["begins a minute after the moment", (t) => t >= AT + MIN, "12 km sep"], ["has no row from 37 minutes before the moment to 41 after it", (t) => t <= AT - 37 * MIN || t >= AT + 41 * MIN, null], ["has a row every other minute", (t) => t % (2 * MIN) === 0, "12 km sep"]]) {
+    for (const [what, rows, w] of [["begins a minute after the moment", (t) => t >= AT + MIN, null], ["has no row from 37 minutes before the moment to 41 after it", (t) => t <= AT - 37 * MIN || t >= AT + 41 * MIN, null], ["has a row every other minute", (t) => t % (2 * MIN) === 0, "12 km sep"]]) {
       const x = await open({ mec: { 3: { rows } } }), G = x.S.mms.formation, off = G.t.map((t, i) => [t, Math.hypot(G.rel[3][i][0], G.rel[3][i][1] - 10, G.rel[3][i][2])]).filter(y => y[1] > 0.1);
       eq([x.words().find(k => /km sep/.test(k)) || null, off.map(y => `${y[0]} s: ${y[1].toFixed(1)} km off`), G.t.length > 40], [w, [], true], `MMS3 ${what}: every formation is of one time`);
     }
@@ -285,17 +302,29 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
   });
   await part("THEMIS and ARTEMIS: the definitive file or the predicted one", async () => {
     // the predicted orbit is 11 R_E out, the definitive one 10
-    const at = Date.UTC(2019, 4, 11, 12), gone = { themisa: () => false, themisd: (h) => Math.abs(h) < 1, themise: (h) => h > 1 && h < 2, artemisp1: (h) => h > 5, artemisp2: (h) => Math.abs(h) < 1 };
+    const at = Date.UTC(2019, 4, 11, 12), gone = { themisa: () => false, themisd: (h) => Math.abs(h) < 1, themise: (h) => h > 1 && h < 2, artemisp1: (h) => h > 1.5, artemisp2: (h) => Math.abs(h) < 1 };
     const p = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => (/pred$/.test(id) ? (id === "artemisp2pred" ? null : [11 * RE, 0, 0]) : gone[id] && !gone[id]((t - at) / HOUR) ? [10 * RE, 0, 0] : null) });
     p.words();
     const from = (h) => p.view.regionsAt(7200 + h * 3600).filter(k => /THEMIS|ARTEMIS/.test(k.name)).map(k => `${k.name.slice(-2).replace("-", "")} ${k.r === 11 ? "predicted" : k.r === 10 ? "definitive" : k.r}`);
-    eq(from(0), ["A definitive", "D predicted", "E definitive", "P1 predicted"], "whole: definitive; a hole over the moment, or an end before the window's: predicted; a hole and no prediction: not drawn");
+    eq(from(0), ["A definitive", "D predicted", "E definitive", "P1 predicted"], "whole: definitive; a hole over the moment, or an end before the time bar's: predicted; a hole and no prediction: not drawn");
     eq([from(-1.9), from(1.9)], [["A definitive", "D predicted", "E definitive", "P1 predicted"], ["A definitive", "D predicted", "P1 predicted"]], "one file for the whole time bar, and in a hole away from the moment the craft is not drawn");
     // (all four at one place each: a card at a time, by its name)
     const says = async (id, name) => { const one = await open({ at, mec: { all: { rows: () => false } }, ssc: (k, t) => (k.replace("pred", "") === id && (/pred$/.test(k) || gone[id]((t - at) / HOUR) || id === "themisa") ? [(/pred$/.test(k) ? 11 : 10) * RE, 0, 0] : null) }); one.words(); return (one.cardOf("contextmenu", new RegExp(name)) || ["no card"]).filter(l => /redicted|no card/.test(l)); };
     eq([await says("themisa", "THEMIS-A"), await says("themisd", "THEMIS-D"), await says("artemisp1", "ARTEMIS-P1")], [[], ["Predicted orbit (SSCWeb)."], ["Predicted orbit (SSCWeb)."]], "a right click says it where the orbit is the predicted one, and only there");
-    const q = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR; return id === "themisa" && h < 5 ? [10 * RE, 0, 0] : id === "themisapred" && Math.abs(h) > 1 ? [11 * RE, 0, 0] : null; } });
-    eq(q.S.themis.map(x => [x.id, x.pos[0]]), [["A", 10]], "a definitive file that ends before the window does, and a hole in the prediction over the moment: definitive");
+    const q = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR; return id === "themisa" && h < 1.5 ? [10 * RE, 0, 0] : id === "themisapred" && Math.abs(h) > 1 ? [11 * RE, 0, 0] : null; } });
+    eq(q.S.themis.map(x => [x.id, x.pos[0]]), [["A", 10]], "a definitive file that ends before the time bar does, and a hole in the prediction over the moment: definitive");
+    // The time bar goes two hours either side of the moment. A definitive file that holds it is taken, though it ends within the hours asked for beyond it.
+    const held = { themisa: (h) => h < 2.05, themisd: (h) => h < 1.95, themise: (h) => h > -2.05, artemisp1: (h) => h < 3, artemisp2: (h) => h > -1.95 };
+    const e = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => (/^themis.pred|^artemis..pred/.test(id) ? [11 * RE, 0, 0] : held[id] && held[id]((t - at) / HOUR) ? [10 * RE, 0, 0] : null) });
+    const craft = [...e.S.themis, ...e.S.fleet.filter(f => f.cat === "artemis")], ends = (x) => [x.timeline.t[0], x.timeline.t.at(-1)].map(t => +((t - 7200) / 3600).toFixed(1));
+    eq(craft.map(x => [x.id, x.pos[0], x.predicted, ...ends(x)]), [["A", 10, false, -5.2, 2], ["D", 11, true, -5.2, 5.2], ["E", 10, false, -2, 5.2], ["ARTEMIS-P1", 10, false, -5.2, 3], ["ARTEMIS-P2", 11, true, -5.2, 5.2]], "to the end of the time bar or past it: definitive, and to its own end alone; short of the bar at either end: predicted");
+    eq([...e.S.themis.map(x => new Set(x.track.map(p => p[0])).size), e.S.themis[0].track.length < e.S.themis[1].track.length], [1, 1, 1, true], "the dashed orbit is of one file, and ends where that ends");
+    e.words(); eq([-2, 0, 2].map(h => e.view.regionsAt(7200 + h * 3600).filter(k => /THEMIS|ARTEMIS/.test(k.name)).length), [5, 5, 5], "none of them is gone anywhere on the bar");
+    // ARTEMIS's loop, 30 h about the Moon, slides back where the file ends: it stands about the Moon all the same
+    const moonAt = (h) => [60 * RE * Math.cos(h * 0.0096), 60 * RE * Math.sin(h * 0.0096), 0], round = (h) => [2 * RE * Math.cos(h * 0.22), 2 * RE * Math.sin(h * 0.22), 0];
+    const l = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR, m = moonAt(h); return id === "moon" ? m : id === "artemisp1" && h <= 12 ? m.map((x, k) => x + round(h)[k]) : null; } });
+    const P1 = l.S.fleet.find(f => f.id === "ARTEMIS-P1"), T = l.S.fleet.find(f => f.cat === "moon").timeline, i = T.t.findIndex(t => t >= P1.anchor), m0 = i > 0 && T.p[i];   // (a row is a minute at most from it: 0.01 R_E)
+    ok(P1.orbit.length > 100 && m0 && P1.orbit.every(p => Math.abs(Math.hypot(...p.map((x, k) => x - m0[k])) - 2) < 0.04), `ARTEMIS's loop is about the Moon where its file ends 12 h on: ${P1.orbit.length} points, anchor ${P1.anchor}`);
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

@@ -14,12 +14,9 @@
   // ── the moment the address asks for (before all else: what comes next, and hso-now.js, read ?t= from it) ──
   // One whose time cannot be read opens as one without a time, and the view says so (it stood at "Starting…" for good). "now" and dates written
   // 2024-05-11, 2024-05-11T06:10 or 2024-05-11T06:10:00.000Z are read: Date.parse alone makes a date in 2001 of any words with a number
-  { const t = (q.get("t") || "").trim(), put = (v) => { const u = new URL(location.href); if (v) { u.searchParams.set("t", v); q.set("t", v); } else { u.searchParams.delete("t"); q.delete("t"); } history.replaceState(history.state, "", u); };
-    let none = !t;
-    if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) { put(""); none = window.HSO_BADT = true; }
-    // Without a time it is the present, whatever view is named (2026-12-27; it was the moment named on <body>). With a data window it stays that moment:
-    // most windows have no data for the present. So does #crescent=mms2, which opens MMS's window on that moment (js/hso.js: fromHash).
-    if (none && !solo && !q.get("open") && !/crescent=mms[23]/.test(location.hash)) put("now");
+  { const t = (q.get("t") || "").trim(), drop = () => { const u = new URL(location.href); u.searchParams.delete("t"); q.delete("t"); history.replaceState(history.state, "", u); };
+    if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) { drop(); window.HSO_BADT = true; }
+    // Without a time it is the moment named on <body>, whatever view is named (2026-12-28; for a day it was the present). The present is ?t=now.
   }
 
   // ── held back before anything is fetched: a browser without what the app needs, or a screen too small for it ──
@@ -410,19 +407,28 @@
   }
   const narrow = window.matchMedia("(max-width: 940px)");       // a phone's bar and a tablet's have room for a few letters: more of them would lie over Now
   let told = null;
+  const lines = (tasks) => `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${esc(note || word[v] || "")}</b></li>`).join("")}</ul>`;
+  /** NOAA's other files that the present's globe shows (the wind's, the monitor's position and Kp are among the tasks already), as lines of the list. */
+  const NOAA = [["aurora", "Aurora forecast (NOAA SWPC, OVATION)"], ["kpFc", "Kp forecast (NOAA SWPC)"], ["xray", "X-rays (NOAA SWPC, GOES)"], ["prot", "Protons (NOAA SWPC, GOES)"]];
+  const ofNoaa = () => { const st = (window.HSO_NOW || {}).state || {}; return NOAA.filter(([k]) => st[k]).map(([k, name]) => [name, st[k].fails ? "error" : st[k].fetched ? "ok" : "loading"]); };
+  if (atNow) window.addEventListener("hso-now", () => { if (told && document.body.classList.contains("ng-leo")) tell(told); });
+  for (const ev of ["hso-rung", "hso-pass"]) window.addEventListener(ev, () => setTimeout(() => { if (told) tell(told); }));   // (another view shows other things: js/now-globe.js sets ng-leo)
   narrow.addEventListener("change", () => { if (told) tell(told); });
   window.addEventListener("hso-live", tell);
   function tell(e) {
     told = e;
-    const { tasks, bytes, kept, short = "" } = e.detail, busy = tasks.filter(([, v]) => v === "loading").length, bad = tasks.filter(([, v]) => v === "error").length;
-    const mb = ((bytes + (kept || 0)) / 1e6).toFixed(1);
+    // On the present's globe the bar speaks of what that view shows. The spacecraft's positions are the other views': they stand in the list, under their own head
+    const { tasks: all, bytes, kept, short = "" } = e.detail, globe = document.body.classList.contains("ng-leo"), tasks = globe ? [...all.filter(q => !q[5]), ...ofNoaa()] : all, others = globe ? all.filter(q => q[5]) : [];
+    const busy = tasks.filter(([, v]) => v === "loading").length, bad = tasks.filter(([, v]) => v === "error").length;
+    const mb = `${((bytes + (kept || 0)) / 1e6).toFixed(1)} MB`, all0 = globe && !(bytes + (kept || 0));   // (NOAA's files are not in the count: "0.0 MB" beside a full globe)
+    const size = all0 ? "Loaded" : mb, and = all0 ? "" : ` · ${mb}`;
     pill.classList.toggle("busy", busy > 0); pill.classList.toggle("bad", !busy && (bad > 0 || !!failed)); pill.classList.toggle("short", !busy && !bad && !failed && !!short);
-    pillText.textContent = narrow.matches ? (failed ? "Failed" : busy ? `${busy} left` : bad ? `${bad} failed` : short ? "Incomplete" : `${mb} MB`)
-      : failed ? "Could not load" : busy ? `Loading ${busy}…` : bad ? `${bad} failed · ${mb} MB` : short ? `Incomplete · ${mb} MB` : `${mb} MB`;
+    pillText.textContent = narrow.matches ? (failed ? "Failed" : busy ? `${busy} left` : bad ? `${bad} failed` : short ? "Incomplete" : size)
+      : failed ? "Could not load" : busy ? `Loading ${busy}…` : bad ? `${bad} failed${and}` : short ? `Incomplete${and}` : size;
     pill.title = busy ? "Fetching from the archives: click for the list" : short || "What was fetched for this moment";
-    tasksEl.innerHTML = `<p class="ls-h">${(bytes / 1e6).toFixed(1)} MB from the archives${kept > 0 ? ` · ${(kept / 1e6).toFixed(1)} MB from this browser's copy` : ""}</p>`
+    tasksEl.innerHTML = `<p class="ls-h">${all0 ? "For this view" : `${(bytes / 1e6).toFixed(1)} MB from the archives${kept > 0 ? ` · ${(kept / 1e6).toFixed(1)} MB from this browser's copy` : ""}`}</p>`
       + (short ? `<p class="ls-short">${esc(short)}</p>` : "")
-      + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${esc(note || word[v] || "")}</b></li>`).join("")}</ul>`;
+      + lines(tasks) + (others.length ? `<p class="ls-h">For the other views</p>${lines(others)}` : "");
     loadingCard(tasks);
   }
   window.addEventListener("hso-failed", (e) => { failed = e.detail || " "; pill.classList.remove("busy"); pill.classList.add("bad"); pillText.textContent = narrow.matches ? "Failed" : "Could not load"; });

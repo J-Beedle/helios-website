@@ -652,6 +652,7 @@
     };
     const segs = burst && D.bu ? D.segs[ds] || [] : [];
     let si = 0;
+    R.filled = false;                                      // whether an empty cell of a sample in the range was drawn with the value before it: the README says so (table())
     const colMax = new Uint8Array(H), chan = [], seen = [], used = [];
     for (let x = 0; x < W; x++) {
       const t = a + (x + 0.5) / W * (b - a);
@@ -690,7 +691,7 @@
       for (let y = 0, o = x; y < H; y++, o += W) {            // one 32-bit write a pixel, its color looked up once per code
         const j = ok ? rm[y] : -1;
         let q = many ? colMax[y] : j < 0 ? 0 : spc[base + j];
-        if (!q && fill && j >= 0 && spc[(i + 1) * nc + j]) q = spc[(i - 1) * nc + j];   // an isolated empty cell
+        if (!q && fill && j >= 0 && spc[(i + 1) * nc + j] && (q = spc[(i - 1) * nc + j]) && S.t[i] >= a && S.t[i] <= b) R.filled = true;   // an isolated empty cell
         px[o] = col32[q];
       }
     }
@@ -1998,7 +1999,7 @@
             out.push(undrawn[1] + undrawn[2] ? { title, spec: [], undrawn, waits: B.waits } : { title, missing: true }); continue;
           }
           const groups = new Map(), undrawn = [0, 0, 0, 0], table = {};   // THEMIS: its samples that are not drawn, by the reason (S.why), and ESA's that are not at their own energies, by what became of these (S.ownIs)
-          let coded = false, held = false, waits = false;     // held: drawn here from a record whose tag lies outside the span
+          let coded = false, held = false, waits = false, bins = null;   // bins: PEACE's values, and those of them whose mean lacks some pitch-angle bins (S.share). held: drawn here from a record whose tag lies outside the span
           for (const [S, i0, i1] of runs(Dsp, r.spec, a, b, true)) {
             const nc = S.cols.spec, n2 = S.cols.etab || nc, store = S.store || (D0.m && (D0.m.spectra[r.range] || D0.m.spectra.dis).log10) || [0, 1];
             for (let i = Math.max(0, i0); i < Math.min(S.t.length, i1); i++) {
@@ -2008,18 +2009,19 @@
               const e = S.eidx ? S.eidx[i] : 0, nr = Math.min(nc, S.etabN ? S.etabN[e] : n2), en = Array.from(S.etab.subarray(e * n2, e * n2 + nr)), key = `${S.sweeps && S.sweeps[e] === "own" ? "own" : ""}${en}`;
               if (S.ownIs && S.sweeps[e] !== "own") table[S.ownIs] = (table[S.ownIs] || 0) + 1;
               let g = groups.get(key);
-              if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0 });
+              if (!g) groups.set(key, g = { energies: en, t: [], rows: [], sweep: S.sweeps ? S.sweeps[e] : "", unsure: 0, share: S.share ? [] : null, pitches: S.pitches });
               const row = new Array(nr);
               for (let j = 0; j < nr; j++) {
                 if (S.specLog) { const l = S.specLog[i * nc + j]; row[j] = 10 ** l; }   // −∞ is a flux of 0, NaN a missing one
                 else { const v = S.spec[i * nc + j]; row[j] = v ? 10 ** (store[0] + (v - 1) / 254 * (store[1] - store[0])) : NaN; coded = true; }
+                if (S.share && !isNaN(row[j])) { bins = bins || [0, 0]; bins[0]++; bins[1] += +(S.share[i * nc + j] < 1); }
               }
-              g.t.push(S.t[i]); g.rows.push(row); if (S.unsure) g.unsure += S.unsure[i];
+              g.t.push(S.t[i]); g.rows.push(row); if (S.share) g.share.push(Array.from(S.share.subarray(i * nc, i * nc + nr))); if (S.unsure) g.unsure += S.unsure[i];
             }
           }
           if (held && !groups.size && !(undrawn[1] + undrawn[2])) { out.push({ title, held }); continue; }
           const flux = r.cbar || (r.spec === "esp" && cfg.mission === "c4" ? "keV/cm²-s-sr-keV" : "eV/cm²-sr-eV-s");
-          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, waits, table, coded, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
+          out.push({ title, unit: flux, axisUnit: unit, spec: [...groups.values()].filter(g => g.t.length), undrawn, waits, table, coded, filled: !!Rw.filled, bins, about: (((D0.craft && D0.craft[D0.n]) || {}).about || {})[r.spec], held, unseen: !!r.unseen });
           continue;
         }
         if (!Rw.accs) { out.push({ title, missing: true }); continue; }
@@ -2039,12 +2041,13 @@
               const s = Array.isArray(S.source) ? S.source[i] : S.source;
               if (s) src.add(s);
               if (S.says && S.says[s]) says.add(S.says[s]);
+              if (S.limits) says.add(S.limits);
               if (S.moved && (!Array.isArray(S.source) || s.endsWith(S.moved[0]))) moved.set(...S.moved);
             }
           }
           return { from: from.length ? from : null, src: [...src], name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
         });
-        out.push({ title, unit, lines, unseen: !!r.unseen, linear: !r.log, leftOut: r.leftOut, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
+        out.push({ title, unit, lines, unseen: !!r.unseen, linear: !r.log, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       const fpi = cfg.mission === "mms" && L.rows.some(({ row: r }) => /^(des|dis)$/.test(r.spec || "") || (r.lines || []).some(l => /^(des|dis)$/.test(l.ds || "")));
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says], fpi };
@@ -3823,8 +3826,6 @@
       readme += "\n";
       const files = [], left = [], held = [], bare = [], lacks = new Set();   // bare: spectrograms of which no sample in the range has energies; lacks: why
       const unseen = (row) => (row.unseen ? ` Not drawn: none of its own values is above 0${row.spec ? ", and the color scale is logarithmic" : row.linear ? "" : ", and the axis is logarithmic"}.` : "");
-      // GOES's channels that are 0 all through the window (hso-live.js allZero)
-      const without = (names) => (names && names.length ? ` Channels without a value above 0 in the loaded data are left out: ${names.join(", ")}. It is not known whether the satellite has them.` : "");
       const safe = (x) => x.replace(/[\/:\\?%*|"<>\n]/g, "-").split(/\s+/).filter(Boolean).join(" ");
       T.rows.forEach((row, k) => {
         const base = `${pad2(k + 1)} ${safe(row.title)}`;
@@ -3847,14 +3848,21 @@
           const axis = /Hz$/.test(row.axisUnit || "") ? `frequency bin centers (${row.axisUnit})` : `energy bin centers${row.axisUnit ? ` (${row.axisUnit})` : ""}`;
           const tags = row.spec.flatMap(g => g.t), again = tags.length - new Set(tags).size;   // (each is saved, and drawn beside the other)
           row.spec.forEach((g, j) => {
-            const fname = base + (row.spec.length > 1 ? ` (${j + 1})` : "") + ".csv", out = ["time_utc," + g.energies.map(g7).join(",")];
-            for (let i = 0; i < g.t.length; i++) out.push(isoMs(g.t[i]) + "," + g.rows[i].map(g7).join(","));
-            files.push({ name: fname, text: out.join("\n") + "\n" });
+            const stem = base + (row.spec.length > 1 ? ` (${j + 1})` : ""), fname = `${stem}.csv`;
+            const sheet = (name, cells) => files.push({ name, text: ["time_utc," + g.energies.map(g7).join(","), ...g.t.map((t, i) => isoMs(t) + "," + cells[i].map(g7).join(","))].join("\n") + "\n" });
+            sheet(fname, g.rows);
             readme += `${fname} — ${row.title} spectrogram, ${row.unit}; columns are ${axis}${row.spec.length > 1 ? `, energy table ${j + 1} of ${row.spec.length}` : ""}, ${g.t.length} rows.`
               + (!g.sweep ? "" : g.sweep === "own" ? " The energies are each sample's own, from the L2 file." : g.unsure ? ` It is not known whether ${g.unsure === g.t.length ? "these" : `${g.unsure} of these`} samples were measured with ESA's low-energy sweep. The energies are those of the magnetosphere's sweep, from a table in the page.`
                 : ` These samples were measured with ESA's ${g.sweep} sweep. Its energies are from a table in the page.`) + (row.coded ? " Values are read back from the page's 8-bit store (1/254 of the color range)." : "") + (row.about && !j ? ` ${row.about}` : "")
+              + (row.bins && !j ? ` In ${row.bins[1].toLocaleString("en-US")} of ${row.bins[0].toLocaleString("en-US")} values some pitch-angle bins have no data.` : "")
+              + (row.filled && !j ? " A channel that is empty in a single sample is drawn with the value of the sample before it. The file has nan there." : "")
               + unseen(row) + (row.held && !j ? " A sample whose time lies outside the range is drawn too, and is not saved." : "")
               + (again && !j ? ` ${again === 1 ? "1 record has" : `${again} records have`} the time of another one, as the archive sent them.` : "") + "\n";
+            if (!g.share) return;
+            // PEACE: how much of the pitch angles each value has, in a table of the same shape beside it, so that every value can be told apart
+            const beside = `${stem} pitch-angle coverage.csv`;
+            sheet(beside, g.share);
+            readme += `${beside} — for each value of ${fname}, the share of the ${g.pitches ? `${g.pitches} ` : ""}pitch-angle bins that have data. The rows and columns are the same. 1 means all of the bins. 0 means none, and the value is nan.\n`;
           });
           return;
         }
@@ -3873,10 +3881,9 @@
           for (let i = 0; i < t.length; i++) { let line = isoMs(t[i]); for (const l of g) line += "," + g7(l.v[i]) + (l.from ? "," + l.from[i] : ""); out.push(line); }
           files.push({ name: fname, text: out.join("\n") + "\n" });
           const src = [...new Set(g.flatMap(l => l.src))];
-          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${unseen(row)}${without(row.leftOut)}\n`;
+          readme += `${fname} — ${row.title}: ${g.map(l => l.name).join(", ")}${row.unit ? ` (${row.unit})` : ""}, ${t.length} rows.${src.length ? ` From ${src.join("; ")}.` : ""}${unseen(row)}\n`;
         });
       });
-      for (const r of Object.values(W.view?.relabel || {})) { if (r.leftOut && r.leftOut.length && !r.lines.length) readme += `${plainText(r.label)}: not saved.${without(r.leftOut)}\n`; }
       for (const q of W.awaited()) { const x = plainText(Object.assign({}, kindOf(C.mission, q), W.view.relabel && W.view.relabel[q]).label); if (!left.includes(x) && !bare.includes(x)) left.push(x); }
       if (left.length) readme += `\nNot saved, with no data in the range or still loading: ${left.join(", ")}.\n`;
       if (bare.length) readme += `\nNot saved, as the energies of the samples are not known: ${bare.join(", ")}.\n`;
@@ -4846,7 +4853,7 @@
         <p class="hv-cap"></p>
         <label class="hv-row"><input type="checkbox" data-view="lines"><span>Through each spacecraft<small>Craft inside the magnetopause, on the Magnetosphere view; their footpoints on the LEO globe</small></span></label>
         <div class="hv-noleo"><label class="hv-row"><input type="checkbox" data-view="ref"><span>Noon–midnight reference lines<small>62–82° magnetic latitude</small></span></label>
-        <p class="hv-key"><i class="k ln"></i>closed<i class="k ln dash"></i>open<i class="k ln dot"></i>past Shue's (1998) magnetopause</p>
+        <p class="hv-key"><i class="k ln"></i>closed<i class="k ln dash"></i><span class="hv-past">open</span><i class="k ln dot"></i>past Shue's (1998) magnetopause</p>
         <p class="hv-h">Boundaries</p>
         <label class="hv-row"><input type="checkbox" data-view="mp"><span>Magnetopause<small>Lin et al. 2010, Petrinec &amp; Russell 1996 tail</small></span></label>
         <label class="hv-row"><input type="checkbox" data-view="bs"><span>Bow shock<small>Jelínek et al. 2012</small></span></label>
@@ -5253,6 +5260,7 @@
       viewDots();
       modelCap();
       box.querySelector(".hv-key").hidden = st.model === "off";
+      box.querySelector(".hv-past").textContent = st.model === "igrf" ? "past 60 Rₑ" : "open";   // (the internal field alone has no open flux: js/hsoview.js, pastLimit)
       try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* this visit only */ }
     };
     /** What the lines are traced through, and at which Kp: a past moment's own, with its time; the present's changes, and is said with whose it is (js/hsoview.js). */
@@ -5260,7 +5268,7 @@
       const kp = scene.kp.toFixed(1), words = scene.kpWords, said = scene.kpSaid, el = box.querySelector(".hv-cap");
       const at = scene.kpTime !== null ? (scene.kpAssumed ? `at an assumed Kp of ${kp}. ${scene.kpWhy}` : `for Kp ${kp} at ${scene.kpTime}.`)
         : !said ? `at the moment's Kp, ${kp}.` : /^assumed/.test(words) ? `at an ${words}. ${said}` : `at ${words.replace(/^forecast /, "")}. That is ${said}.`;
-      const t = st.model === "off" ? "Nothing is traced." : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux, so every line closes." : `IGRF-14 with T89 (Tsyganenko 1989) ${at}`;
+      const t = st.model === "off" ? "Nothing is traced." : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux. The trace stops at 60 Rₑ. A line that goes past it is dashed." : `IGRF-14 with T89 (Tsyganenko 1989) ${at}`;
       if (el.textContent !== t) el.textContent = t;
     };
     for (const e of ["hso-kp", "hso-fleet"]) window.addEventListener(e, modelCap);   // ("hso-fleet": also when the Kp of a past moment did not come)
@@ -5550,7 +5558,7 @@
     setTime(home(), false);
     // what of the address could not be followed, said once and together: the time here, the ground stations' codes below
     const unread = [], tellUnread = (s) => { unread.push(s); scene.say(unread.join(" "), 9000); };
-    if (window.HSO_BADT) tellUnread(`The time in the address could not be read. This is the ${NOWM ? "present" : "default moment"}.`);
+    if (window.HSO_BADT) tellUnread("The time in the address could not be read. This is the default moment.");
     try { if (sessionStorage.getItem("helios-live-no-now")) { sessionStorage.removeItem("helios-live-no-now"); tellUnread("The present could not be opened, because a part of the page did not load. This is the default moment."); } } catch (e) { /* nothing kept */ }
     if (NOWM) {
       const evBtn = $(".ht-event", tb);
@@ -5927,7 +5935,7 @@
                    mars: "assets/data/mars.json?v=1", mavenTrack, mro: "assets/data/mro/", tianwen: "assets/data/tianwen1/", marsJson: SRC.json,   // the Mars rung (js/mars.js)
                    mercury: "assets/data/mercury.json?v=1", ...(SRC.amda ? { messengerTrack } : {}),       // the Mercury rung (js/mercury.js)
                    ...(APP ? { onPreset: (k) => hashSet("view", k), onPass: (k) => window.dispatchEvent(new CustomEvent("hso-pass", { detail: k })), onRung: (k) => { hashSet("rung", k); window.dispatchEvent(new CustomEvent("hso-rung", { detail: k })); } } : {}),
-                   feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=40" } } : {};
+                   feet: { epoch: (t) => T0 + t * 1000, worker: "js/fieldlines.js?v=41" } } : {};
   }
   /** Live: a station's keogram window over the HSO view (js/keogram.js, Helios's KeogramPanel), following the view's time.
    *  `time`: the time machine — its span [s after T0] and move(t); a click on the keogram beyond the span moves the page's
