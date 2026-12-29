@@ -29,7 +29,7 @@ const dayOf = (ms) => Math.floor(ms / DAY) * DAY;
 // ───────────────────────── the page, on a clock of its own ─────────────────────────
 const SITES = JSON.parse(fs.readFileSync(path.join(TOP, "assets/data/live/asi-sites.json"), "utf8"));
 // (Math as a local: looked up through the context it took nine tenths of the run)
-const SCRIPTS = ["stage-wait", "igrf14", "now-rules", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "hsoview", "hso-live"]
+const SCRIPTS = ["stage-wait", "igrf14", "now-rules", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "scene-paths", "hsoview", "hso-live"]
   .map(n => new vm.Script(`(function (Math) {${fs.readFileSync(path.join(TOP, `js/${n}.js`), "utf8")}\n})(Math);`, { filename: `js/${n}.js` }));
 /** Dates, timers and frames for a page. pass(ms) moves the clock from timer to timer and lets the promises settle; asleep(ms): the clock
  *  goes on and the timers stand still, as while the computer sleeps. */

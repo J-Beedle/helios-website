@@ -384,12 +384,14 @@
     if (o.stars) setStars(o.stars);
     else if (S.starsLate) S.starsLate.then((b) => { if (b) { setStars(b); skyCache = null; request(); } });   // (without them the sky is dark, and nothing else is missing)
 
-    // MMS: the full ±43 h track frames the view; one period of it is drawn
-    let trackT, trackP, loopPts, box, held = null, earthRE;  // held: the box the Magnetosphere view is still framed on, for a visitor who has zoomed or panned it
+    // MMS: the full ±43 h track frames the view; the revolution that the time shown is in is drawn (turnAt)
+    const MMS_HOLE = 300;                                  // s: rows further apart have a hole between them
+    let MT = {}, MMS_OFF = {}, turns = null;                // MMS1–4's curves; MMS2–4's orbits against MMS1's; the times of its perigees and apogees
+    let trackP, box, held = null, earthRE;  // held: the box the Magnetosphere view is still framed on, for a visitor who has zoomed or panned it
     /** From the craft in the scene, and again when more of them have come ("hso-fleet"). */
     function fit() {
     hasMMS = !S.mms.none && S.mms.t.length > 0 && !!o.orbit && o.orbit.t.length > 1;
-    trackT = S.mms.t; trackP = S.mms.p; loopPts = trackP.slice(S.mms.loop[0], S.mms.loop[1] + 1);
+    trackP = S.mms.p; mmsTracks();
     box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
     for (const p of trackP) { box.minX = Math.min(box.minX, p[0]); box.maxX = Math.max(box.maxX, p[0]); box.minY = Math.min(box.minY, p[1]); box.maxY = Math.max(box.maxY, p[1]); }
     // the Earth's drawn radius: just inside the lowest perigee on the figure (drawEarth)
@@ -407,13 +409,54 @@
     const spans = (ts, t) => ts.length > 0 && t >= ts[0] && t <= ts[ts.length - 1];
     /** Whether t lies between two times that are more than s seconds apart: in a hole. */
     const inHole = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t) i = m + 1; else hi = m; } return i > 0 && i < ts.length && ts[i] > t && ts[i] - ts[i - 1] > s; };
+    // The mark of MMS and its dashed orbit are one curve in time, through MEC's rows of each probe (js/scene-paths.js). Until 2026-12-29 the orbit was other rows,
+    // 4 minutes apart, and of the revolution up to 43 hours before: 40 times zoomed in, the mark stood beside its line.
     const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position: in a hole, before its first row and after its last. Until 2026-12-28 it was held at those two for 150 s more)
-      if (!spans(O.t, t) || inHole(O.t, t, 300)) return null;
-      let i = 1, hi = O.t.length - 1;                      // the first sample at or after t, from the second on
-      while (i < hi) { const m = (i + hi) >> 1; if (O.t[m] < t) i = m + 1; else hi = m; }
-      const f = clamp((t - O.t[i - 1]) / (O.t[i] - O.t[i - 1]), 0, 1);
-      return [0, 1, 2].map(k => O.r[(i - 1) * 3 + k] + (O.r[i * 3 + k] - O.r[(i - 1) * 3 + k]) * f);
+      return !spans(O.t, t) || inHole(O.t, t, MMS_HOLE) ? null : MT[1].at(t);
     };
+    /** Where probe n is at t; null where it has no position. */
+    const probeAt = (n, t) => (n === 1 ? orbitAt(t) : MT[n] && orbitAt(t) && MT[n].has(t) ? MT[n].at(t) : null);
+    /** The probes' curves from the scene's rows, and how far the orbits of MMS2–4 are from MMS1's. (A scene without the rows has MMS1's from its ±43 h track and its orbit.) */
+    function mmsTracks() {
+      MT = {}; MMS_OFF = {}; turns = null;
+      if (!hasMMS) return;
+      let R = S.mms.rows;
+      if (!R || !R[1]) {
+        const O = o.orbit, a = O.t[0], b = O.t[O.t.length - 1], t = [], p = [], far = (from, to) => S.mms.t.forEach((x, i) => { if (x > from && x < to) { t.push(x); p.push(S.mms.p[i]); } });
+        far(-Infinity, a - 59); for (let i = 0; i < O.t.length; i++) { t.push(O.t[i]); p.push([O.r[3 * i], O.r[3 * i + 1], O.r[3 * i + 2]]); } far(b + 59, Infinity);
+        R = { 1: { t, p } };
+      }
+      for (const n of [1, 2, 3, 4]) if (R[n]) MT[n] = ScenePaths.track(R[n].t, R[n].p, MMS_HOLE);
+      for (const n of [2, 3, 4]) if (MT[n]) MMS_OFF[n] = ScenePaths.MMS.offsets(MT[n], MT[1]);
+    }
+    /** MMS1's revolution at t: from one perigee to the next, else from one apogee to the next; [first, last time], the whole track where neither is in it. */
+    function turnAt(t) {
+      const T = MT[1];
+      if (!turns) {
+        const r = Array.from({ length: T.n }, (_, i) => Math.hypot(T.X[0][i], T.X[1][i], T.X[2][i]));
+        turns = [-1, 1].map((sign) => {                     // lowest, then highest: no row within 1.5 h is lower (higher)
+          const out = [];
+          for (let i = 1; i < T.n - 1; i++) {
+            if (sign * (r[i] - r[i - 1]) < 0 || sign * (r[i + 1] - r[i]) > 0) continue;
+            let best = true;
+            for (let j = i - 1; best && j >= 0 && T.t[i] - T.t[j] < 5400; j--) best = sign * (r[j] - r[i]) <= 0;
+            for (let j = i + 1; best && j < T.n && T.t[j] - T.t[i] < 5400; j++) best = sign * (r[j] - r[i]) <= 0;
+            if (best && !(out.length && T.t[i] - out[out.length - 1] < 5400)) out.push(T.t[i]);
+          }
+          return out;
+        });
+      }
+      for (const e of turns) { const k = e.findIndex(x => x > t); if (k > 0) return [e[k - 1], e[k]]; }
+      return [T.t[0], T.t[T.n - 1]];
+    }
+    /** What of MMS's orbit is drawn: the revolution of the moment loaded with all of the time bar on it, so that nothing changes while the bar plays; away from that
+     *  bar (the present's strip of time is longer) the revolution of the time shown. A probe behind MMS1 on the same orbit is where MMS1 was `lag` seconds before:
+     *  the line reaches there too. */
+    function turnDrawn() {
+      const m = S.epoch ?? 7200, lag = MM ? [2, 3, 4].filter(n => MM.p[n] && !MM.far.includes(n)).map(n => MMS_OFF[n].lag) : [], late = Math.max(0, ...lag), early = Math.min(0, ...lag);
+      const of = ([a, b], t0, t1) => [Math.min(a, t0 - late), Math.max(b, t1 - early)], whole = of(turnAt(m), m - 7200, m + 7200);
+      return time >= whole[0] + late && time <= whole[1] + early ? whole : of(turnAt(time), time, time);
+    }
     // Whether the time shown is in the hours that positions of a craft are at hand for: the present's strip of time runs on past them. (In a gap of theirs orbitAt has none.)
     const mmsHere = (t = time) => hasMMS && spans(O.t, t);
     // (Until 2026-12-27 a craft stood at its last position for 15 minutes more, and went straight across the hours its positions are missing for.)
@@ -539,12 +582,12 @@
       return G.wire;
     }
     /** A line through a mesh's points as a smooth curve (each point pulls it, the middles lie on it): the mesh is coarse, its lines are not. */
-    function curve(ctx, pts) {
-      const n = pts.length, q = pts.map(p => P.pt(p)), ring = n > 4 && Math.hypot(q[0][0] - q[n - 1][0], q[0][1] - q[n - 1][1]) < 0.5, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    function curve(ctx, pts, dash) {
+      const N = penOf(ctx, dash), n = pts.length, q = pts.map(p => P.pt(p)), ring = n > 4 && Math.hypot(q[0][0] - q[n - 1][0], q[0][1] - q[n - 1][1]) < 0.5, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       const a = ring ? mid(q[0], q[1]) : q[0];
-      ctx.moveTo(a[0], a[1]);
-      for (let i = 1; i < n - 1; i++) { const m = i < n - 2 || ring ? mid(q[i], q[i + 1]) : q[n - 1]; ctx.quadraticCurveTo(q[i][0], q[i][1], m[0], m[1]); }
-      if (ring) ctx.quadraticCurveTo(q[0][0], q[0][1], a[0], a[1]); else if (n === 2) ctx.lineTo(q[1][0], q[1][1]);
+      N.move(a[0], a[1]);
+      for (let i = 1; i < n - 1; i++) { const m = i < n - 2 || ring ? mid(q[i], q[i + 1]) : q[n - 1]; N.quad(q[i][0], q[i][1], m[0], m[1]); }
+      if (ring) N.quad(q[0][0], q[0][1], a[0], a[1]); else if (n === 2) N.line(q[1][0], q[1][1]);
     }
     /** The station of a shell nearest x [R_E] down the tail, for the rings about it. */
     const stationAt = (S3, x) => { let best = 0, d = Infinity; for (let s = 0; s < S3.nS; s++) { const e = Math.abs(S3.pts[3 * s * S3.nA] - x); if (e < d) { d = e; best = s; } } return best; };
@@ -558,18 +601,17 @@
       for (const x of [-20, -70, -130]) { const s = stationAt(S3, x); add(Array.from({ length: S3.nA + 1 }, (_, k) => [s, k])); }
       for (const [k, w] of [["far", 0.45], ["near", 1.15]]) {
         ctx.beginPath();
-        for (const run of runs[k]) curve(ctx, run);
+        for (const run of runs[k]) curve(ctx, run, dash);
         stroke(ctx, tailShade(ctx, color, a * w * vis), 0.7, dash);
       }
       // a short closed run is the fold at a cusp's dimple, not the outline: as quiet as the meridians
       const limb = SceneShell.limb(S3, f), fold = (run) => run !== limb[0] && run.length < limb[0].length / 3;
       ctx.beginPath();
-      for (const run of limb) if (fold(run)) curve(ctx, run);
+      for (const run of limb) if (fold(run)) curve(ctx, run, dash);
       stroke(ctx, tailShade(ctx, color, a * 1.15 * vis), 0.7, dash);
-      ctx.beginPath();
-      for (const run of limb) if (!fold(run)) curve(ctx, run);
-      if (bold < 1) stroke(ctx, tailShade(ctx, color, a * 1.15 * vis), 0.7, dash);
-      if (bold > 0) for (const [w, b, d] of edge) stroke(ctx, tailShade(ctx, color, b * vis * bold), w, d);
+      const outline = (d) => { ctx.beginPath(); for (const run of limb) if (!fold(run)) curve(ctx, run, d); };
+      if (bold < 1) { outline(dash); stroke(ctx, tailShade(ctx, color, a * 1.15 * vis), 0.7, dash); }
+      if (bold > 0) for (const [w, b, d] of edge) { outline(d); stroke(ctx, tailShade(ctx, color, b * vis * bold), w, d); }
       return limb[0] || null;
     }
 
@@ -755,33 +797,25 @@
     }
 
     // ── drawing helpers ──
-    function path(ctx, pts, flat) {
+    // Lines and shapes are cut a little outside the figure (js/scene-paths.js): zoomed in 60 times, the browser worked out every dash of a bow shock
+    // several hundred thousand pixels long, 170 ms a frame.
+    const boxNow = () => ScenePaths.boxOf(P.W, P.H), flatPt = (p) => P.pt([p[0], p[1], 0]);
+    /** A pen for a line that is to be stroked with `dash`. */
+    const penOf = (ctx, dash) => ScenePaths.pen(ctx, boxNow(), dash ? dash.reduce((a, b) => a + b, 0) : 0);
+    /** A line through the points, to be stroked with `dash`. flat: the points are [x, y]. A null in `pts` is a break. */
+    function path(ctx, pts, dash, flat) {
+      const N = penOf(ctx, dash);
       ctx.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        const q = P.pt(flat ? [pts[i][0], pts[i][1], 0] : pts[i]);
-        if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]);
-      }
+      let on = false;
+      for (const p of pts) { if (!p) { on = false; continue; } const q = flat ? flatPt(p) : P.pt(p); if (on) N.line(q[0], q[1]); else { N.move(q[0], q[1]); on = true; } }
     }
-    /** [zoom] path(), with only the parts on the figure or within 40 px of it: a dashed line 100,000 px long takes a tenth of a second to draw,
-     *  most of it off the figure. A null in `pts` is a break. */
-    function pathNear(ctx, pts) {
-      const x0 = -40, y0 = -40, x1 = P.W + 40, y1 = P.H + 40;
-      let a = null, pen = false;
+    /** Closed shapes, to be filled. */
+    function shape(ctx, list, flat) {
       ctx.beginPath();
-      for (const w of pts) {
-        const b = w && P.pt(w);
-        if (!a || !b) { a = b; pen = false; continue; }
-        const dx = b[0] - a[0], dy = b[1] - a[1];
-        let t0 = 0, t1 = 1, on = true;                      // Liang and Barsky's clipping
-        for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) {
-          if (p === 0) { if (q < 0) on = false; } else if (p < 0) t0 = Math.max(t0, q / p); else t1 = Math.min(t1, q / p);
-        }
-        if (on && t0 < t1) {
-          if (!pen || t0 > 0) ctx.moveTo(a[0] + t0 * dx, a[1] + t0 * dy);
-          ctx.lineTo(a[0] + t1 * dx, a[1] + t1 * dy);
-          pen = t1 === 1;
-        } else pen = false;
-        a = b;
+      for (const pts of list) {
+        const q = ScenePaths.area(pts.map(flat ? flatPt : (p) => P.pt(p)), boxNow());
+        q.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        if (q.length) ctx.closePath();
       }
     }
     /** A circle's outline, likewise only the part that can be on the figure. */
@@ -796,7 +830,12 @@
     /** The down-tail fade every boundary layer takes: opaque sunward of x = −70, gone by −200. */
     function tailShade(ctx, color, a) {
       const p0 = P.pt([-70, 0, 0]), p1 = P.pt([-200, 0, 0]);
-      if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 1) return rgba(color, a);
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], l2 = dx * dx + dy * dy;
+      if (l2 < 1) return rgba(color, a);
+      // where the whole figure is on one side of the fade it is one color, which fills it in a fraction of a gradient's time
+      const at = [[-40, -40], [P.W + 40, -40], [-40, P.H + 40], [P.W + 40, P.H + 40]].map(([x, y]) => ((x - p0[0]) * dx + (y - p0[1]) * dy) / l2);
+      if (Math.max(...at) <= 0) return rgba(color, a);
+      if (Math.min(...at) >= 1) return rgba(color, 0);
       const g = ctx.createLinearGradient(p0[0], p0[1], p1[0], p1[1]);
       g.addColorStop(0, rgba(color, a)); g.addColorStop(1, rgba(color, 0));
       return g;
@@ -1364,7 +1403,31 @@
     }
 
     // ── MMS, THEMIS and the fleet ──
-    const posAt = (o2, t) => (o2.timeline && o2.timeline.t.length ? lerpTrack(o2.timeline.t, o2.timeline.p, t) : o2.pos);
+    const posAt = (o2, t) => { const T = curveOf(o2); return T ? T.at(t) : o2.pos; };
+    /** A craft's rows as one curve in time: its mark and its orbit are both on it. null where it has none. */
+    const curves = new WeakMap();
+    function curveOf(x) {
+      const R = x.path && x.path.t.length ? x.path : x.timeline;
+      if (!R || !R.t.length) return null;
+      if (!curves.has(R)) curves.set(R, ScenePaths.track(R.t, R.p, ScenePaths.gap(R.t)));
+      return curves.get(R);
+    }
+    /** The view as js/scene-paths.js takes it. */
+    const eye = () => ({ right: P.basis.right, down: P.basis.down, scale: P.scale, x: P.earth[0], y: P.earth[1] });
+    /** A curve from one time to another, dashed. Its dashes stand still while its ends move. */
+    function trail(ctx, T, from, to, style, width, dash, cap) {
+      ctx.beginPath();
+      const off = ScenePaths.put(ctx, T, from, to, eye(), boxNow(), dash.reduce((a, b) => a + b, 0));
+      ctx.lineDashOffset = off; stroke(ctx, style, width, dash, cap); ctx.lineDashOffset = 0;
+    }
+    /** The circle through the Moon where it is now, in the plane of its way. (One circle for the whole time bar left the Moon beside it: 30 px, 60 times zoomed in.) */
+    function moonRing(moon) {
+      const u = posAt(moon, time), R = len3(u), a = moon.orbit[0], b = moon.orbit[24], cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+      if (!b) return moon.orbit;
+      const n = cross(a, b), k = dot(n, u) / (R * R), m = n.map((v, i) => v - k * u[i]), v = cross(m, u), l = len3(v) / R;
+      const at = (f) => { const c = Math.cos(TAU * f), s = Math.sin(TAU * f) / l; return [u[0] * c + v[0] * s, u[1] * c + v[1] * s, u[2] * c + v[2] * s]; };
+      return ScenePaths.fractions((f) => P.pt(at(f)), 96, boxNow()).map(at);
+    }
     function frameReach() {
       const R = RUNGS[rung];
       return (R ? len3(R.center) + Math.max(...R.extent) : Math.max(P.W, P.H) / 2 / Math.max(P.scale, 1e-6)) * 1.10;
@@ -1379,26 +1442,63 @@
       return inFlight(S.fleet).map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
         .map(x => Object.assign(x, { q: P.pt(x.p) })).filter(x => onCanvas(x.q));
     }
-    function occluded(ctx, pts) {
-      ctx.beginPath();
-      let pen = false;
-      for (const p of pts) {
-        if (P.hidden(p)) { pen = false; continue; }
-        const q = P.pt(p);
-        if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; }
-      }
-    }
+    const occluded = (ctx, pts, dash) => path(ctx, pts.map(p => (P.hidden(p) ? null : p)), dash);
 
     const RING = 7.5;                                       // the clickable ring about a craft; names stand off it
+    // MMS1–4, one mark while they are too close to tell apart on the figure, else four, by Helios's rules (js/scene-paths.js, MMS). In a string of pearls the four go
+    // along one orbit, hours apart: four marks and one line. Where the orbits themselves are apart each has its own line.
+    const MMSL = ScenePaths.MMS;
+    let mmsIs = { split: false, joined: new Set(), apart: {} }, MM = null;   // what the last frame had (the rules have a memory, so that nothing flickers), and this frame's
+    /** MMS on this frame: where each is, whether they are drawn apart, which of them touch, and which have a line of their own. null without MMS. */
+    function mmsNow() {
+      const p = {}, q = {};
+      if (!shows("mms") || !orbitAt(time)) { MM = null; return; }
+      for (const n of [1, 2, 3, 4]) { const x = probeAt(n, time); if (x) { p[n] = x; q[n] = P.pt(x); } }
+      const ns = Object.keys(p).map(Number), view = eye();
+      mmsIs.split = MMSL.turned(MMSL.spread(Object.values(q)), mmsIs.split, MMSL.split, MMSL.merge);
+      const groups = mmsIs.split ? MMSL.groups(ns.map(n => ({ n, q: q[n] })), mmsIs.joined) : [ns];
+      for (const n of [2, 3, 4]) mmsIs.apart[n] = !!MMS_OFF[n] && MMSL.turned(MMSL.apart(MMS_OFF[n].list, view), !!mmsIs.apart[n], MMSL.pathSplit, MMSL.pathMerge);
+      const far = [2, 3, 4].filter(n => mmsIs.apart[n]);
+      MM = { p, q, split: mmsIs.split, groups, far };
+      seedsApart(MM.split);
+    }
+    /** A group's name: "MMS1", "MMS1–3", "MMS1, 3". All of those there are, or MMS1 alone: "MMS". */
+    const groupOf = (g) => (g.length > 2 && g[g.length - 1] - g[0] === g.length - 1 ? `MMS${g[0]}–${g[g.length - 1]}` : `MMS${g.join(", ")}`);
+    function drawMMSOrbits(ctx) {
+      const [a, b] = turnDrawn(), dash = [7, 5];
+      for (const n of MM.far.slice().reverse()) trail(ctx, MT[n], a, b, rgba(PROBE[n], 0.8), 0.9, dash, "round");
+      trail(ctx, MT[1], a, b, MM.far.length ? rgba(PROBE[1], 0.8) : "rgba(255,255,255,0.85)", 0.9, dash, "round");
+      if (MM.far.length && S.askOrbits) {                   // the rest of their orbits, once it would be seen
+        const view = eye(), box = boxNow(), K = MT[1].seen(view), short = MM.far.filter(n => MT[n].t[0] > Math.max(a, MT[1].t[0]) + 600 || MT[n].t[MT[n].n - 1] < Math.min(b, MT[1].t[MT[1].n - 1]) - 600);
+        const seen = (n) => { for (let i = 0; i < MT[1].n; i += 4) { const t = MT[1].t[i]; if (t < a || t > b || (t >= MT[n].t[0] && t <= MT[n].t[MT[n].n - 1])) continue; const x = view.x + K.x[i] * view.scale, y = view.y + K.y[i] * view.scale; if (x > box[0] && x < box[2] && y > box[1] && y < box[3]) return true; } return false; };
+        if (short.some(seen)) S.askOrbits();
+      }
+      // the direction of travel, a quarter of the way round
+      if (!(P.scale > 2.5)) return;
+      const at = a + (b - a) / 4, u = P.pt(MT[1].at(at - 60)), v = P.pt(MT[1].at(at + 60)), l = Math.max(Math.hypot(v[0] - u[0], v[1] - u[1]), 0.001), ux = (v[0] - u[0]) / l, uy = (v[1] - u[1]) / l;
+      ctx.beginPath();
+      ctx.moveTo(...v); ctx.lineTo(v[0] - ux * 7 - uy * 4, v[1] - uy * 7 + ux * 4);
+      ctx.moveTo(...v); ctx.lineTo(v[0] - ux * 7 + uy * 4, v[1] - uy * 7 - ux * 4);
+      stroke(ctx, "rgba(255,255,255,0.6)", 1.4);
+    }
     function drawMMS(ctx) {
-      const p = shows("mms") ? orbitAt(time) : null;
-      if (!p) return;
-      const q = P.pt(p);
-      circle(ctx, q[0], q[1], 4.5, rgba(DS.screenAlt));
-      circle(ctx, q[0], q[1], 3, "#F0F3FA");
-      names.mark(q[0], q[1], RING);
-      if (onCanvas(q)) names.add({ key: "MMS", q, r: RING, gaps: [2, 14, 28], sides: "ERWLABST", prio: 100, must: true, leader: "rgba(232,236,243,0.5)", rows: oneLine("MMS", `700 10px ${MONO}`, "#E8ECF3") });
-      rings.push({ q, color: 0xF0F3FA, name: "MMS", kind: "mms" });
+      if (!MM) return;
+      const name = (key, q, s, color, r) => { names.mark(q[0], q[1], r); if (onCanvas(q)) names.add({ key, q, r, gaps: [2, 14, 28], sides: "ERWLABST", prio: 100, must: true, leader: "rgba(232,236,243,0.5)", rows: oneLine(s, `700 10px ${MONO}`, color) }); };
+      if (!MM.split) {
+        const q = MM.q[1];
+        circle(ctx, q[0], q[1], 4.5, rgba(DS.screenAlt));
+        circle(ctx, q[0], q[1], 3, "#F0F3FA");
+        name("MMS", q, "MMS", "#E8ECF3", RING);
+        rings.push({ q, color: 0xF0F3FA, name: "MMS", kind: "mms", n: 1 });
+        return;
+      }
+      for (const n of [4, 3, 2, 1]) if (MM.q[n]) { const q = MM.q[n]; circle(ctx, q[0], q[1], 3.5, rgba(DS.screenAlt)); circle(ctx, q[0], q[1], 2.3, rgba(PROBE[n])); }
+      const mid = MM.groups.map(g => [0, 1].map(k => g.reduce((s, n) => s + MM.q[n][k], 0) / g.length)), room = (i) => Math.min(...mid.filter((_, j) => j !== i).map(m => Math.hypot(m[0] - mid[i][0], m[1] - mid[i][1])));
+      MM.groups.forEach((g, i) => {
+        const one = g.length === 1, wide = Math.max(0, ...g.map(n => Math.hypot(MM.q[n][0] - mid[i][0], MM.q[n][1] - mid[i][1]))), r = Math.max(clamp(room(i) / 2, 4.5, RING), wide + 3.5);
+        name(`MMS${g[0]}`, mid[i], groupOf(g), one ? rgba(PROBE[g[0]]) : "#E8ECF3", r);
+        rings.push({ q: mid[i], r, color: one ? PROBE[g[0]] : 0xF0F3FA, name: groupOf(g), kind: "mms", n: g[0], with: g.slice(1) });
+      });
     }
     /** A constellation's own name, over it: above, below or beside its craft, farther out where that is taken. A close
      *  one (its craft within 12 px) has no letters, so its name stands at once beside the marks. */
@@ -1424,21 +1524,30 @@
       const reach = frameReach();
       const moon = inFlight(S.fleet).find(f => f.cat === "moon");
       if (moon && moon.orbit.length > 1 && kept(moon, posAt(moon, time), reach)) {
-        if (lunar(moon)) occluded(ctx, moon.orbit); else path(ctx, moon.orbit);
+        (lunar(moon) ? occluded : path)(ctx, moonRing(moon), [4, 4]);
         stroke(ctx, "rgba(255,255,255,0.16)", 0.8, [4, 4]);
       }
       for (const f of inFlight(S.fleet)) {
         if (f.orbit.length < 2 || f.cat === "moon" || !showsFleet(f) || !kept(f, posAt(f, time), reach)) continue;
+        const color = f.cat === "cluster" ? "rgba(158,158,158,0.38)" : rgba(CAT[f.cat], 0.45), T = curveOf(f);
+        if (T && f.path && f.path.b > f.path.a && f.cat !== "artemis") { trail(ctx, T, f.path.a, f.path.b, color, 0.9, [3, 3]); continue; }
         // a de-drifted lunar loop rides the Moon while the time machine moves (FleetObject.orbitAnchor)
         let orb = f.orbit;
-        if (f.anchor != null && moon) { const m1 = posAt(moon, time), m0 = posAt(moon, f.anchor), d = [0, 1, 2].map(k => m1[k] - m0[k]); orb = orb.map(p => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
-        if (lunar(f)) occluded(ctx, orb); else path(ctx, orb);
-        stroke(ctx, f.cat === "cluster" ? "rgba(158,158,158,0.38)" : rgba(CAT[f.cat], 0.45), 0.9, [3, 3]);
+        if (f.anchor != null && moon) {
+          const m1 = posAt(moon, time);
+          if (f.loop && f.loop.t.length > 1) {              // its curve about the Moon, a point every 3 minutes, and its own place now
+            if (!curves.has(f.loop)) { const L = ScenePaths.track(f.loop.t, f.loop.p, ScenePaths.gap(f.loop.t)), n = Math.ceil((f.loop.b - f.loop.a) / 180); curves.set(f.loop, Array.from({ length: n + 1 }, (_, i) => { const t = f.loop.a + (f.loop.b - f.loop.a) * i / n; return [t, L.at(t)]; })); }
+            const at = curves.get(f.loop), own = posAt(f, time), here = [time, [0, 1, 2].map(k => own[k] - m1[k])], k = at.findIndex(x => x[0] >= time);
+            orb = (k > 0 ? [...at.slice(0, k), here, ...at.slice(k)] : at).map(([, p]) => [p[0] + m1[0], p[1] + m1[1], p[2] + m1[2]]);
+          } else { const m0 = posAt(moon, f.anchor), d = [0, 1, 2].map(k => m1[k] - m0[k]); orb = orb.map(p => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
+        }
+        (lunar(f) ? occluded : path)(ctx, orb, [3, 3]);
+        stroke(ctx, color, 0.9, [3, 3]);
       }
       const l1s = inFlight(S.fleet).filter(f => f.cat === "l1" && showsFleet(f) && len3(posAt(f, time)) <= reach);
       if (l1s.length) {                                     // the L1 monitors' schematic halo
         const cx = l1s.reduce((acc, f) => acc + posAt(f, time)[0], 0) / l1s.length;
-        path(ctx, Array.from({ length: 97 }, (_, i) => [cx, 38 * Math.cos(TAU * i / 96), 24 * Math.sin(TAU * i / 96)]));
+        path(ctx, Array.from({ length: 97 }, (_, i) => [cx, 38 * Math.cos(TAU * i / 96), 24 * Math.sin(TAU * i / 96)]), [4, 4]);
         stroke(ctx, "rgba(255,255,255,0.15)", 0.8, [4, 4]);
       }
       const px = P.scale, cl = list.filter(x => x.f.cat === "cluster").map(x => x.q), clClose = cl.length > 1 && spread(cl) < 12;
@@ -1481,7 +1590,7 @@
         if (len3(p) > reach) continue;
         const q0 = P.pt(p);
         if (!onCanvas(q0)) continue;
-        ctx.beginPath(); ctx.moveTo(...q0); ctx.lineTo(...qn); stroke(ctx, rgba(DS.gold, 0.26), 0.8, [2, 4]);
+        path(ctx, [p, nose], [2, 4]); stroke(ctx, rgba(DS.gold, 0.26), 0.8, [2, 4]);
         const lag = (p[0] - nose[0]) * 6371.2 / v / 60;
         // its time stands on the line, where it is free nearest the middle
         const on = (u, dy) => [q0[0] + (qn[0] - q0[0]) * u, q0[1] + (qn[1] - q0[1]) * u + dy];
@@ -1505,8 +1614,7 @@
       const world = (r) => [AU + r[0], r[1], r[2]], sunQ = P.pt([AU, 0, 0]);
       // [zoom] zooming through, the view is drawn closer in than its own range goes, and of the orbits only the parts on the figure are drawn.
       // (Each has a corner where its planet is, so that it runs through the planet at every scale.)
-      const orbit = through.glide || (through.on && P.scale > 8 * P.base) ? pathNear : path;
-      orbit(ctx, Array.from({ length: 241 }, (_, i) => [AU + AU * Math.cos(TAU * i / 240), AU * Math.sin(TAU * i / 240), 0]));
+      path(ctx, Array.from({ length: 241 }, (_, i) => [AU + AU * Math.cos(TAU * i / 240), AU * Math.sin(TAU * i / 240), 0]));
       stroke(ctx, "rgba(255,255,255,0.16)", 0.8, [5, 5]);
       // the Sun's enlargement under zoom (Helios's CoronaFraming.sunFactor): ×15 out to 2× in, true size from 8× in, geometric between
       const zs = clamp(Math.log(Math.max(P.scale / P.base, 1e-6) / 2) / Math.log(4), 0, 1), sunX = Math.pow(15, 1 - zs);
@@ -1521,7 +1629,7 @@
       for (const pl of S.solar.planets) {
         if (!PLANET[pl.name]) continue;
         const [tint, glyph] = PLANET[pl.name];
-        orbit(ctx, pl.orbit.concat([pl.orbit[0]]).map(world)); stroke(ctx, rgba(tint, 0.30), 0.8, [3, 3]);
+        path(ctx, pl.orbit.concat([pl.orbit[0]]).map(world), [3, 3]); stroke(ctx, rgba(tint, 0.30), 0.8, [3, 3]);
         const q = P.pt(world(pl.pos));
         if (pl.name === "Jupiter") through.edgeSign(ctx, { key: "jupiter", name: `${glyph} ${pl.name}`, color: rgba(tint), q, from: sunQ, au: len3(pl.pos) / AU, text: (str, x, y, color, align) => text(ctx, str, x, y, `600 9px ${MONO}`, color, align) });   // [zoom]
         if (q[0] < -26 || q[0] > P.W + 26 || q[1] < -26 || q[1] > P.H + 26) continue;
@@ -1557,7 +1665,7 @@
         const c = HELIO[h.name] ?? 0xC9B8FF, q = P.pt(world(h.pos));
         if (onCanvas(q)) saw(HELIO_MISSION[h.name]);
         if (!shows(HELIO_MISSION[h.name])) continue;
-        if (h.loop && h.loop.length > 1) { path(ctx, h.loop.map(world)); stroke(ctx, rgba(c, 0.6), 0.8, [3, 2]); }
+        if (h.loop && h.loop.length > 1) { path(ctx, h.loop.map(world), [3, 2]); stroke(ctx, rgba(c, 0.6), 0.8, [3, 2]); }
         if (q[0] < -20 || q[0] > P.W + 20 || q[1] < -20 || q[1] > P.H + 20) continue;
         if (!helioRings.has(h.name)) helioRings.set(h.name, { kind: "helio", name: h.name });
         const ring = helioRings.get(h.name), lit = hover && hover.ring === ring;
@@ -2093,7 +2201,7 @@
       const open = 1 - Math.abs(P.basis.toward[2]);        // how far the view is from straight down on the ecliptic
       const facing = (w) => (w[0] - AU) * P.basis.toward[0] + w[1] * P.basis.toward[1] + w[2] * P.basis.toward[2] > 0;
       const zoomedIn = P.scale / P.base > 2, line = (pts, close) => {
-        if (zoomedIn) { pathNear(ctx, close ? pts.concat([pts[0]]) : pts); return; }
+        if (zoomedIn) { path(ctx, close ? pts.concat([pts[0]]) : pts, [60]); return; }   // (60 px: a whole number of each dash pattern below)
         ctx.beginPath();
         let pen = false;
         for (const w of pts) { if (!w) { pen = false; continue; } const q = P.pt(w); if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; } }
@@ -2197,7 +2305,7 @@
         const q = P.pt(k.w);
         if (open > 0.05) {                                  // a stalk to the ecliptic plane: how far above or below it the craft is
           const foot = P.pt([k.w[0], k.w[1], 0]);
-          if (zoomedIn) pathNear(ctx, [k.w, [k.w[0], k.w[1], 0]]); else { ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(foot[0], foot[1]); }
+          if (zoomedIn) path(ctx, [k.w, [k.w[0], k.w[1], 0]]); else { ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(foot[0], foot[1]); }
           stroke(ctx, rgba(k.color, 0.35), 0.7, [2, 2]);
           circle(ctx, foot[0], foot[1], 1.2, rgba(k.color, 0.5));
         }
@@ -3924,10 +4032,19 @@
       if (S.frames !== framesOf) { framesOf = S.frames; framesNo++; trackCache.clear(); refCache.clear(); }
       return `${fieldModel}${fieldModel === "t89" ? window.FieldLines.kpLevel(kpField()) : ""}#${framesNo}`;
     }
-    /** The craft the overlay maps at t: MMS (its four feet coincide at this scale: one trace, captioned 1234),
+    // Whether each of the four has a field line of its own: on the near-Earth views where their marks are apart, on the globe where two of them are more than
+    // 1000 km apart (their feet are then some 10 px from each other). Else the four feet coincide: one trace, captioned 1234.
+    let feetApart = false;
+    function seedsApart(is) { if (is !== feetApart) { feetApart = is; newSeeds(); } }
+    const FEET_KM = 1000;
+    /** The largest distance between two of the four at t [km]; 0 where fewer than two have a position. */
+    function mmsSpread(t) { const p = [1, 2, 3, 4].map(n => probeAt(n, t)).filter(Boolean); let m = 0; for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) m = Math.max(m, len3([0, 1, 2].map(k => p[i][k] - p[j][k]))); return m * 6371.2; }
+    const mmsSeeds = (t) => (feetApart ? [1, 2, 3, 4].map(n => [n, probeAt(n, t)]).filter(x => x[1]).map(([n, p]) => ({ id: `mms${n}`, m: "mms", label: `MMS${n}`, fam: "MMS", tag: String(n), color: PROBE[n], p }))
+      : [orbitAt(t)].filter(Boolean).map(p => ({ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p })));
+    /** The craft the overlay maps at t: MMS (mmsSeeds),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t, all) {
-      const mms = (all ? hasMMS : shows("mms")) ? orbitAt(t) : null, out = mms ? [{ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p: mms }] : [];
+      const out = (all ? hasMMS : shows("mms")) ? mmsSeeds(t) : [];
       if (all || shows("themis")) for (const x of inFlight(S.themis, t)) out.push({ id: `th${x.id}`, m: "themis", label: `THEMIS-${x.id}`, fam: "TH", tag: x.id, color: THEMIS[x.id] ?? 0x888888, p: posAt(x, t) });
       for (const f of inFlight(S.fleet, t)) {
         const fm = FAMILY[f.cat];
@@ -4113,7 +4230,7 @@
           seen.sort((a, b) => (a.c.tag < b.c.tag ? -1 : 1));
           if (parts.length) parts.push([" ", "rgba(255,255,255,0.82)"]);
           if (fam) parts.push([fam + (fam === "MMS" ? " " : ""), "rgba(255,255,255,0.82)"]);
-          if (fam === "MMS") { for (const d of seen[0].c.tag) parts.push([d, rgba(PROBE[d])]); continue; }
+          if (fam === "MMS") { for (const d of seen.map(m => m.c.tag).join("")) parts.push([d, rgba(PROBE[d])]); continue; }
           const multi = seen.length > 1 && seen.some(m => m.c.tag.length > 1);
           seen.forEach((m, i) => { if (multi && i) parts.push(["·", "rgba(255,255,255,0.6)"]); parts.push([m.c.tag, rgba(m.c.color)]); });
         }
@@ -4295,7 +4412,8 @@
     }
     /** The part of a polyline on one side of the magnetopause (want), one subpath per run so the dashes run on; a
      *  segment takes its later point's side; lifted behind the Earth. */
-    function linePath(ctx, pts, mask, want) {
+    function linePath(ctx, pts, mask, want, dash) {
+      const N = penOf(ctx, dash);
       ctx.beginPath();
       let last = null, pen = null;
       for (let i = 0; i < pts.length; i++) {
@@ -4303,7 +4421,7 @@
         if (P.hidden(p)) { last = null; pen = null; continue; }
         const q = P.pt(p);
         if (last) {
-          if (mask[i] === want) { if (pen !== want) ctx.moveTo(last[0], last[1]); ctx.lineTo(q[0], q[1]); }
+          if (mask[i] === want) { if (pen !== want) N.move(last[0], last[1]); N.line(q[0], q[1]); }
           pen = mask[i];
         }
         last = q;
@@ -4315,20 +4433,22 @@
         if (fam) for (const r of fam.ref) {
           if (!(r.line.length > 1)) continue;
           const m = insideOf(r), odd = r.winds || r.topology === "incomplete";
-          linePath(ctx, r.line, m, true);
-          stroke(ctx, `rgba(255,255,255,${r.topology === "closed" ? 0.30 : 0.24})`, 0.7, odd ? WIND_DASH : r.topology === "closed" ? [] : [5, 4], "round");
-          linePath(ctx, r.line, m, false);
+          const dash = odd ? WIND_DASH : r.topology === "closed" ? [] : [5, 4];
+          linePath(ctx, r.line, m, true, dash);
+          stroke(ctx, `rgba(255,255,255,${r.topology === "closed" ? 0.30 : 0.24})`, 0.7, dash, "round");
+          linePath(ctx, r.line, m, false, [1.5, 3]);
           stroke(ctx, "rgba(255,255,255,0.10)", 0.7, [1.5, 3], "round");
         }
       }
       if (!show.lines) return;
-      const list = feetAt(time).craft.filter(c => c.line.line && c.line.line.length > 1).sort((a, b) => (a.id === "mms") - (b.id === "mms"));
+      const list = feetAt(time).craft.filter(c => c.line.line && c.line.line.length > 1).sort((a, b) => (a.m === "mms") - (b.m === "mms"));
       for (const c of list) {
         const l = c.line, m = insideOf(l), odd = l.winds || l.topology === "incomplete";
-        linePath(ctx, l.line, m, true);
+        const dash = odd ? WIND_DASH : l.topology === "closed" ? [] : [6, 4];
+        linePath(ctx, l.line, m, true, dash);
         stroke(ctx, rgba(DS.well, 0.65), 3, [], "round");
-        stroke(ctx, rgba(c.color, odd ? 0.7 : 0.9), 1.3, odd ? WIND_DASH : l.topology === "closed" ? [] : [6, 4], "round");
-        linePath(ctx, l.line, m, false);
+        stroke(ctx, rgba(c.color, odd ? 0.7 : 0.9), 1.3, dash, "round");
+        linePath(ctx, l.line, m, false, [1.5, 3.5]);
         stroke(ctx, rgba(c.color, 0.32), 1, [1.5, 3.5], "round");
       }
     }
@@ -4539,11 +4659,13 @@
       roundRect(ctx, bx, by, bw, bh, 7); ctx.fillStyle = rgba(DS.screenAlt, 0.6); ctx.fill(); stroke(ctx, rgba(DS.hairline, 0.10), 1);
       const s = (56 / 2 - 7) / F.maxR, ca = Math.cos(P.az), sa = Math.sin(P.az), ct = Math.cos(P.tilt), st = Math.sin(P.tilt);
       const icx = bx + bw / 2, icy = by + 5 + 28;
-      const ipt = (v) => { const x1 = v[0] * ca - v[1] * sa, y1 = v[0] * sa + v[1] * ca; return [icx - x1 * s, icy + (y1 * ct - v[2] * st) * s]; };
+      const place = (v) => { const x1 = v[0] * ca - v[1] * sa, y1 = v[0] * sa + v[1] * ca; return [icx - x1 * s, icy + (y1 * ct - v[2] * st) * s]; };
+      // dots that would lie on each other stand side by side: where one of the four is far from the others, those were one dot
+      const at = MMSL.beside(F.v.map(([, v]) => place(v)), 5.6);
       ctx.beginPath();
-      for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const p = ipt(F.v[i][1]), q = ipt(F.v[j][1]); ctx.moveTo(...p); ctx.lineTo(...q); }
+      for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { ctx.moveTo(...at[i]); ctx.lineTo(...at[j]); }
       stroke(ctx, "rgba(255,255,255,0.25)", 0.7);
-      for (const [n, v] of F.v) { const q = ipt(v); circle(ctx, q[0], q[1], 2.5, rgba(PROBE[n])); formDots.push({ n, q }); }
+      for (const [i, [n]] of F.v.entries()) { const q = at[i]; circle(ctx, q[0], q[1], 2.5, rgba(PROBE[n])); formDots.push({ n, q }); }
       text(ctx, label, icx, by + bh - 9, `8px ${MONO}`, rgba(DS.textMuted));
       imfDial(ctx, w, bx - 8 - 44, by + bh - 56);
     }
@@ -4653,6 +4775,7 @@
       if (sun) drawSkySun(ctx, sun);
       drawSkyPlanets(ctx);
       if (rung === "leo") {
+        seedsApart(hasMMS && mmsSpread(time) > FEET_KM);
         drawLEO(ctx, dpr);
         if (o.feet && window.FieldLines && fieldModel !== "off") for (const c of feetSeeds(time, true)) if (c.p && len3(c.p) > 1.05 && insideShue(c.p, B)) saw(c.m);
         if (sun) text(ctx, "☀ Sun", sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6, `600 10px ${MONO}`, "#FFE08A");
@@ -4667,17 +4790,15 @@
       // tilts. Seen from the side that cut is one line through the Earth, and the surface's outline takes its place.
       const edgeOn = clamp((vis - 0.90) / 0.09, 0, 1), bold = edgeOn * edgeOn * (3 - 2 * edgeOn), flat = 1 - 0.75 * bold;
       if (show.bs && show.mp) {
-        path(ctx, G.bs, true);
-        const q = G.mp;
-        for (let i = 0; i < q.length; i++) { const p = P.pt([q[i][0], q[i][1], 0]); if (i) ctx.lineTo(...p); else ctx.moveTo(...p); }
+        shape(ctx, [G.bs, G.mp], true);
         ctx.fillStyle = tailShade(ctx, 0x2a4a6e, 0.20); ctx.fill("evenodd");
       }
-      if (show.mp) { path(ctx, G.mp, true); ctx.fillStyle = tailShade(ctx, 0x14365f, 0.20); ctx.fill(); }
-      if (show.bs) { path(ctx, G.bs, true); stroke(ctx, tailShade(ctx, 0x6fb0e0, 0.5 * flat), 1, [5, 4]); }
+      if (show.mp) { shape(ctx, [G.mp], true); ctx.fillStyle = tailShade(ctx, 0x14365f, 0.20); ctx.fill(); }
+      if (show.bs) { path(ctx, G.bs, [5, 4], true); stroke(ctx, tailShade(ctx, 0x6fb0e0, 0.5 * flat), 1, [5, 4]); }
       if (show.mp) {
-        path(ctx, G.mp, true);
+        path(ctx, G.mp, null, true);
         stroke(ctx, tailShade(ctx, rim, 0.10 * flat), 6); stroke(ctx, tailShade(ctx, rim, 0.22 * flat), 3); stroke(ctx, tailShade(ctx, rim, 0.85 * flat), 1.2);
-        for (const g of earlier(time)) { path(ctx, g.pts, true); stroke(ctx, tailShade(ctx, rim, 0.26 * g.alpha * flat), 1, [2, 3]); }
+        for (const g of earlier(time)) { path(ctx, g.pts, [2, 3], true); stroke(ctx, tailShade(ctx, rim, 0.26 * g.alpha * flat), 1, [2, 3]); }
       }
       // the 3-D shells and the plasma sheet, fading in as the view tilts
       let mpEdge = null, bsEdge = null;
@@ -4695,10 +4816,10 @@
         const a0 = P.pt(ns(-8, zNS(-8))), a1 = P.pt(ns(-60, zNS(-60))), long = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]) >= 1;
         const along = (a) => { if (!long) return rgba(0xffa050, a); const g = ctx.createLinearGradient(a0[0], a0[1], a1[0], a1[1]); g.addColorStop(0, rgba(0xffa050, 0)); g.addColorStop(0.22, rgba(0xffa050, a)); g.addColorStop(0.55, rgba(0xffa050, a)); g.addColorStop(1, rgba(0xffa050, 0)); return g; };
         for (const h of [3, 2.4, 1.8, 1.2, 0.6]) {
-          path(ctx, xs.map(x => ns(x, zNS(x) + h)).concat(xs.slice().reverse().map(x => ns(x, zNS(x) - h))));
-          ctx.closePath(); ctx.fillStyle = along(0.034 * vis); ctx.fill();
+          shape(ctx, [xs.map(x => ns(x, zNS(x) + h)).concat(xs.slice().reverse().map(x => ns(x, zNS(x) - h)))]);
+          ctx.fillStyle = along(0.034 * vis); ctx.fill();
         }
-        path(ctx, xs.map(x => ns(x, zNS(x)))); stroke(ctx, tailShade(ctx, 0xff8c4d, 0.5 * vis), 0.9, [5, 4]);
+        path(ctx, xs.map(x => ns(x, zNS(x))), [5, 4]); stroke(ctx, tailShade(ctx, 0xff8c4d, 0.5 * vis), 0.9, [5, 4]);
         if (vis > 0.3) {
           const on = (x, up) => P.pt(ns(x, zNS(x) + up));
           names.add({ key: "sheet", q: on(-30, 0), r: 0, prio: 12, at: [[-30, 4.5], [-30, -4.5], [-38, 4.5], [-38, -4.5], [-22, 4.5], [-22, -4.5], [-46, 4.5]].map(([x, u]) => on(x, u)), rows: oneLine("plasma sheet", `9px ${MONO}`, rgba(0xffa050, 0.9 * vis)) });
@@ -4720,7 +4841,7 @@
       });
       // the Earth's umbra
       {
-        path(ctx, [[0, 1, 0], [-45, 0.82, 0], [-45, -0.82, 0], [0, -1, 0]]); ctx.closePath();
+        shape(ctx, [[[0, 1, 0], [-45, 0.82, 0], [-45, -0.82, 0], [0, -1, 0]]]);
         const p0 = P.earth, p1 = P.pt([-45, 0, 0]);
         if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 1) {
           const g = ctx.createLinearGradient(p0[0], p0[1], p1[0], p1[1]);
@@ -4732,28 +4853,22 @@
       if (show.topo && topoSegs) {
         for (const [k, col, a] of [["closed", "150,200,255", 0.38], ["open", "190,160,255", 0.34]]) {
           ctx.beginPath();
-          for (const run of topoSegs[k]) for (let i = 0; i < run.length; i++) { const q = P.pt(run[i]); if (i) ctx.lineTo(...q); else ctx.moveTo(...q); }
+          const N = penOf(ctx); for (const run of topoSegs[k]) for (let i = 0; i < run.length; i++) { const q = P.pt(run[i]); if (i) N.line(q[0], q[1]); else N.move(q[0], q[1]); }
           stroke(ctx, `rgba(${col},${a})`, 0.8);
         }
       }
-      // MMS's orbit: one period, dashed, with the direction of travel a quarter of the way round
-      if (shows("mms")) { path(ctx, loopPts); stroke(ctx, "rgba(255,255,255,0.85)", 0.9, [7, 5], "round"); }
-      if (shows("mms") && P.scale > 2.5 && loopPts.length > 8) {
-        const k = loopPts.length >> 2, a = P.pt(loopPts[k]), b = P.pt(loopPts[k + 1]);
-        const l = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.001), ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
-        ctx.beginPath();
-        ctx.moveTo(...b); ctx.lineTo(b[0] - ux * 7 - uy * 4, b[1] - uy * 7 + ux * 4);
-        ctx.moveTo(...b); ctx.lineTo(b[0] - ux * 7 + uy * 4, b[1] - uy * 7 - ux * 4);
-        stroke(ctx, "rgba(255,255,255,0.6)", 1.4);
+      mmsNow();
+      if (MM) drawMMSOrbits(ctx);
+      if (shows("themis")) for (const th of S.themis) {
+        if (th.path && curveOf(th)) trail(ctx, curveOf(th), th.path.a, th.path.b, "rgba(255,255,255,0.22)", 0.9, [3, 3]);
+        else { path(ctx, th.track, [3, 3]); stroke(ctx, "rgba(255,255,255,0.22)", 0.9, [3, 3]); }
       }
-      if (shows("themis")) for (const th of S.themis) { path(ctx, th.track); stroke(ctx, "rgba(255,255,255,0.22)", 0.9, [3, 3]); }
       drawEarth(ctx, dpr);
       if (o.feet && window.FieldLines && fieldModel !== "off") drawLines(ctx);
 
       const flAll = fleetNow(), fl = flAll.filter(x => showsFleet(x.f)), thNow = inFlight(S.themis).map(x => P.pt(posAt(x, time)));
       for (const x of flAll) saw(fleetMission(x.f));
-      const mmsNow = hasMMS ? orbitAt(time) : null;
-      if (mmsNow && onCanvas(P.pt(mmsNow))) saw("mms");
+      if (hasMMS && [1, 2, 3, 4].some(n => { const p = probeAt(n, time); return p && onCanvas(P.pt(p)); })) saw("mms");
       if (thNow.some(onCanvas)) saw("themis");
       names.mark(P.earth[0], P.earth[1], P.scale * earthR(P.scale) + 2);
       drawMMS(ctx); drawThemis(ctx); drawFleet(ctx, fl);
@@ -4763,7 +4878,7 @@
       // the clickable rings over each spacecraft; the one the pointer is on is drawn full
       for (const r of rings) {
         const lit = hover && hover.ring && hover.ring.name === r.name;
-        ctx.beginPath(); ctx.arc(r.q[0], r.q[1], RING - 0.65, 0, TAU);
+        ctx.beginPath(); ctx.arc(r.q[0], r.q[1], (r.r || RING) - 0.65, 0, TAU);
         stroke(ctx, rgba(r.color, lit ? 1 : 0.85), lit ? 2 : 1.3);
       }
       insetsBlock();
@@ -4820,8 +4935,9 @@
         for (const m of cmeHits) if (m.box && x >= m.box[0] && x <= m.box[2] && y >= m.box[1] && y <= m.box[3]) return { ring: m.ring };
         return o.sunClick && sunHit && Math.hypot(sunHit.q[0] - x, sunHit.q[1] - y) < sunHit.r ? { ring: { kind: "sun", name: "Sun" } } : null;
       }
-      for (const d of formDots) if (Math.hypot(d.q[0] - x, d.q[1] - y) < 6.5) return { dot: d };
       let best = null;
+      for (const dot of formDots) { const d = Math.hypot(dot.q[0] - x, dot.q[1] - y); if (d < 6.5 && (!best || d < best.d)) best = { dot, d }; }
+      if (best) return { dot: best.dot };
       for (const r of rings) { const d = Math.hypot(r.q[0] - x, r.q[1] - y); if (d < 14 && (!best || d < best.d)) best = { ring: r, d }; }
       if (!best && o.onEarth && P) {                       // the Earth itself: the host's solar-wind window
         const e = P.earth, rr = Math.max(9, P.scale * (rung === "mag" ? earthR(P.scale) : 1) * 1.1);
@@ -4830,13 +4946,11 @@
       return best;
     };
     function nearestOrbit(x, y) {
-      if (!shows("mms")) return null;
+      if (!MM) return null;
+      const [a, b] = turnDrawn(), view = eye();
       let best = null;
-      for (let i = 0; i < trackP.length; i++) {
-        const q = P.pt(trackP[i]), d = Math.hypot(q[0] - x, q[1] - y);
-        if (!best || d < best.d) best = { d, i, q };
-      }
-      return best && best.d < 26 ? best : null;
+      for (const n of [1, ...MM.far]) { const h = ScenePaths.nearest(MT[n], a, b, view, x, y); if (h && h.d < 26 && (!best || h.d < best.d - 0.5)) best = Object.assign(h, { n, whose: MM.far.length > 0 }); }
+      return best;
     }
     /** Whose magnetopause a region's name goes by, and whose is drawn: near the cusps the two are up to a few R_E apart, and a craft can be inside the one and
      *  outside the other. Nothing for the names the bow shock decides: that one is drawn as it is judged. */
@@ -4849,10 +4963,10 @@
     function showCard(h) {
       if (card.classList.contains("st")) { card.classList.remove("st"); stationKey = ""; }
       if (!h) { card.hidden = true; return; }
-      const p = trackP[h.i], [[name, col], wind] = settled(() => [region(p, geometry(time).B), windWhy()]), whose = mpWhose(name), more = wind.length + whose.length, hh = 58 + 14 * more;
+      const p = MT[h.n].at(h.t), [[name, col], wind] = settled(() => [region(p, geometry(time).B), windWhy()]), whose = mpWhose(name), more = wind.length + whose.length, hh = 58 + 14 * more;
       card.innerHTML = `<p class="hc-r" style="--c:${rgba(col)}"><i></i>${name}</p>` + wind.map(s => `<p class="hc-p">${s}</p>`).join("") + whose.map(s => `<p class="hc-t">${s}</p>`).join("") +
         `<p class="hc-p">GSE  ${p.map(v => (v >= 0 ? "+" : "") + v.toFixed(1)).join("  ")}</p>` +
-        `<p class="hc-t">|r| ${len3(p).toFixed(1)} Rₑ · ${o.stamp(trackT[h.i])}</p>`;
+        `<p class="hc-t">|r| ${len3(p).toFixed(1)} Rₑ · ${h.whose ? `MMS${h.n} · ` : ""}${o.stamp(h.t)}</p>`;
       card.style.borderColor = rgba(col, 0.45); card.hidden = false;
       const w = more ? card.offsetWidth : 158;
       let x = h.q[0] + 16;
@@ -4990,7 +5104,8 @@
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "cme" ? h.ring.name
         : h.ring.kind === "mag" ? ""                        // (so does the magnetometer's: GROUND)
-        : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images") : `Open ${h.ring.name} data window`) : "";
+        : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images")
+        : h.ring.with && h.ring.with.length ? `Open MMS${h.ring.n} data window. ${h.ring.with.map(n => `MMS${n}`).join(" and ")} ${h.ring.with.length > 1 ? "are" : "is"} too close to it to tell apart at this zoom.` : `Open ${h.ring.name} data window`) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
       if (rung === "sun" && !h) { const m = through.signUnder(x, y); if (m) cv.title = m.title; }   // [zoom]
@@ -5020,7 +5135,7 @@
       if (h.ring && h.ring.kind === "cme") { window.dispatchEvent(new CustomEvent("hso-cme-pick", { detail: h.ring.id })); return; }
       if (h.earth) o.onEarth(time);
       else if (h.dot) o.onMMS(h.dot.n, time);
-      else if (h.ring.kind === "mms") o.onMMS(1, time);
+      else if (h.ring.kind === "mms") o.onMMS(h.ring.n, time);
       else if (h.ring.kind === "station") { if (o.onStation) { cardAway(was.px, was.py); o.onStation(h.ring.m.s, time, skyShown ? skyShown.get(h.ring.m.s.code) : undefined); } else say(`In Helios, this opens ${h.ring.name}'s keogram for the day.`); }
       else if (h.ring.kind === "mag") { if (o.onMagnetometer) { cardAway(was.px, was.py); o.onMagnetometer(h.ring.mag); } }   // GROUND
       else if (!(o.onOther && o.onOther(h.ring.name, time))) say(`In Helios, this opens ${h.ring.name}'s data. The demo carries MMS1–4, THEMIS-A and Cluster 4.`);
@@ -5039,7 +5154,8 @@
     const magOf = (p) => { const q = toSM(p), r = len3(q); return { mlat: Math.asin(clamp(q[2] / r, -1, 1)) / DEG, mlt: ((Math.atan2(q[1], q[0]) / Math.PI * 12 + 12) % 24 + 24) % 24, r }; };
     /** Where a craft named on the view is now, and its field-line seed. */
     function craftAt(name) {
-      if (name === "MMS" || /^MMS[1-4]$/.test(name)) { const p = hasMMS ? orbitAt(time) : null; return p && { label: name === "MMS" ? "MMS1–4" : name, p, seed: "mms" }; }
+      const mm = /^MMS([1-4])?/.exec(name);
+      if (mm) { const n = +(mm[1] || 1), p = hasMMS ? probeAt(n, time) : null; return p && { label: name === "MMS" ? "MMS1–4" : name, p, seed: feetApart ? `mms${n}` : "mms" }; }
       const th = /^THEMIS-([A-Z])$/.exec(name);
       if (th) { const x = inFlight(S.themis).find(t => t.id === th[1]); return x ? { label: name, p: posAt(x, time), seed: `th${x.id}`, predicted: x.predicted } : null; }
       const f = inFlight(S.fleet).find(f => f.id === name);
@@ -5514,11 +5630,11 @@
         return { w, mpR0: B.mpR0, bsR0: B.bsR0, linR0: Lin.radius(0, 0, B.lin), dp: B.dp, bz: B.bz, dpAssumed: !(w.n > 0 && w.v > 0), bzAssumed: !isFinite(w.bz) };
       },
       /** Each drawn spacecraft (the Moon left out) against the model boundaries at t (region(): Shue 1998 and Jelínek
-       *  2012 in the aberrated frame): [{ name, region, color, r (R_E) }]. MMS1–4 share one entry (MMS1's orbit). */
+       *  2012 in the aberrated frame): [{ name, region, color, r (R_E) }]. MMS1–4 share one entry (MMS1's orbit) while they are within 1000 km of each other. */
       regionsAt(t) {
         const B = boundary(winds.at(t), tiltAt(t), gsmAt(t)), out = [];
         const add = (nm, p) => { if (!p) return; const [reg, col] = region(p, B); out.push({ name: nm, region: reg, color: rgba(col), r: len3(p) }); };
-        if (mmsHere(t)) add("MMS1–4", orbitAt(t));
+        if (mmsHere(t)) { if (mmsSpread(t) > FEET_KM) for (const n of [1, 2, 3, 4]) add(`MMS${n}`, probeAt(n, t)); else add("MMS1–4", orbitAt(t)); }
         for (const th of inFlight(S.themis, t)) add(`THEMIS-${th.id}`, posAt(th, t));
         for (const f of inFlight(S.fleet, t)) if (f.cat !== "moon") add(f.id, posAt(f, t));
         return out;

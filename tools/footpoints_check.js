@@ -18,7 +18,7 @@ const ok = (c, what) => { if (c) passes++; else { fails++; console.log("FAIL", w
 const eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
 
 // ───────────────────────── the page ─────────────────────────
-const SCRIPTS = ["igrf14", "fieldlines", "heliosphere", "omni", "scene-names", "scene-shell", "globe-light", "zoomthrough", "zoomview", "hsoview"].map(f => new vm.Script(read(`js/${f}.js`).toString(), { filename: `js/${f}.js` }));
+const SCRIPTS = ["igrf14", "fieldlines", "heliosphere", "omni", "scene-names", "scene-shell", "scene-paths", "globe-light", "zoomthrough", "zoomview", "hsoview"].map(f => new vm.Script(read(`js/${f}.js`).toString(), { filename: `js/${f}.js` }));
 const HSO = "assets/data/hso/", M = JSON.parse(read(HSO + "manifest.json")), T0 = Date.parse(M.event.t0), SCENE = read(HSO + "scene.json").toString();
 const DEMO = { orbit: {}, omni: {} };
 { const dat = read(HSO + "context.bin"); for (const [k, v] of Object.entries(M.context.arrays)) { const [g, p] = k.split("."); DEMO[g][p] = Float32Array.from({ length: v.count }, (_, i) => dat.readFloatLE(v.offset + i * 4)); } }
@@ -281,7 +281,7 @@ for (const [rung, model] of VIEWS) {
 {
   // (OMNI's gaps are what this is about: every seventh minute is gone, and there are some of the archive's own)
   const gappy = hro(1, i => i % 7 !== 0), p = page({ wind: gappy, scene: alone }), q = page({ wind: gappy, scene: alone });
-  const dots = (o) => o.filter(x => x.kind === "stroke" && x.dash === "2,3" && x.style.startsWith("gradient")).map(x => x.path);
+  const dots = (o) => o.filter(x => x.kind === "stroke" && x.dash === "2,3" && /^gradient|^rgba\(255,196,77,/.test(x.style)).map(x => x.path);
   let n = 0, wrong = 0, eg = "", two = 0;
   for (let t = sec("13:20:05"); t <= sec("14:20:05"); t += 10) {
     const a = dots(p.at(t).paint(33)); q.v.setWind(q.omni); const b = dots(q.at(t).paint(33)); n++; two += b.length === 2;   // (the second page makes its boundaries anew at every frame)

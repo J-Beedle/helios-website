@@ -3745,6 +3745,13 @@
     for (let i = 0; i < o.t.length; i++) if (o.t[i] >= KEEP[0] - 900 && o.t[i] <= KEEP[1] + 900) { t.push(o.t[i]); p.push(o.p[i]); }
     return { t, p, holes: holes(o) };
   }
+  /** Every row SSCWeb sent over [a, b] and over KEEP, unrounded: the view draws the orbit from a to b and the craft's mark from the one curve through them
+   *  (js/scene-paths.js). `moon`: the rows about the Moon, each at its own time. */
+  function pathOf(o, a, b, moon = null) {
+    const t = [], p = [], from = Math.min(a, KEEP[0] - 900), to = Math.max(b, KEEP[1] + 900);
+    for (let i = 0; i < o.t.length; i++) if (o.t[i] >= from && o.t[i] <= to) { const m = moon ? posAt(moon, o.t[i]) : [0, 0, 0]; t.push(o.t[i]); p.push([0, 1, 2].map(k => o.p[i][k] - m[k])); }
+    return { t, p, a, b };
+  }
   function lunarRing(q, a, b) {                               // Helios's lunarRing: the circle through the Moon in the arc's plane
     const R = Math.hypot(...q), cr = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const nz = (v) => { const m = Math.hypot(...v); return v.map(x => x / m); };
@@ -3762,7 +3769,7 @@
     if (mecP) return mecP;
     const a = AT - 43 * 3600e3, b = AT + 43 * 3600e3, k0 = T0 + KEEP[0] * 1000, k1 = T0 + KEEP[1] * 1000;
     const none = { t: new Float64Array(0), cols: [], n: 0, empty: true }, lost = { t: none.t, cols: [], n: 0, lost: true };
-    const fromSSC = () => (mecS = mecS || mecFromSSC(a, b, k0, k1).then((x) => { if (x[0].lost) mecS = null; return x; }));   // (a failure is not remembered)
+    const fromSSC = () => (mecS = mecS || mecFromSSC(a, b).then((x) => { if (x[0].lost) mecS = null; return x; }));   // (a failure is not remembered)
     // before MMS (Helios's pre-MMS epochs, 2026-10-15): nothing is asked of MMS's archives; the frames are worked out
     // here, and the view opens with the other missions and the planets
     if (AT < MMS_SINCE) return (mecP = Promise.resolve(framesOnly(a, b)));
@@ -3879,7 +3886,7 @@
     });
     return [{ t: Float64Array.from(t), cols, n, computed: true, noMMS: true, ...(lost ? { lost } : {}) }, null, null, null];
   }
-  async function mecFromSSC(a, b, k0, k1) {
+  async function mecFromSSC(a, b) {
     const pos = await trackView(NOW ? "MMS positions (SSCWeb, predicted) and computed frames" : MMS_SSC,
       opening((P) => ssc(["mms1", "mms2", "mms3", "mms4"], a, b, P), "ssc").then(o => (covers(o.mms1) ? o : { empty: true }))).catch(() => ({ lost: true }));
     const o1 = pos.mms1;
@@ -3893,8 +3900,7 @@
     }
     const other = (o) => {
       if (!o || !o.t.length) return null;
-      const keep = []; for (let i = 0; i < o.t.length; i++) { const ms = T0 + o.t[i] * 1000; if (ms >= k0 && ms <= k1) keep.push(i); }
-      return { t: Float64Array.from(keep, i => o.t[i]), cols: [0, 1, 2].map(c => Float64Array.from(keep, i => o.p[i][c] * RE_KM)), n: keep.length };
+      return { t: Float64Array.from(o.t), cols: [0, 1, 2].map(c => Float64Array.from(o.p, p => p[c] * RE_KM)), n: o.t.length };
     };
     return [{ t: Float64Array.from(o1.t), cols, n, computed: true }, other(pos.mms2), other(pos.mms3), other(pos.mms4)];
   }
@@ -4266,6 +4272,26 @@
         watch();
       }, { once: true });
     } else if (!have.mms && (heard.cda || heard.ssc)) await inTime(mmsP, heard.cda ? FRAME_BY : 500);
+    // MMS2–4's orbits beyond the hours of the formation: asked for once their orbits are drawn apart from MMS1's, the same request as for those hours. (Before a
+    // part of an orbit is asked for, the view draws it as far as the positions go. SSCWeb's come whole.)
+    const orbits = {}, ORBITS = "MMS2–4 orbits (MEC)";       // probe → [the rows before KEEP, those after it]
+    let orbitsAsked = 0;
+    function askOrbits() {
+      const x = mmsHeld();
+      if (NOW || orbitsAsked > 1 || tasks.get(ORBITS) === "loading" || WAITS.mms || !x || x[0].computed || x[0].noMMS) return;
+      const which = [2, 3, 4].filter(n => !orbits[n] && x[n - 1] && x[n - 1].n);
+      if (!which.length) return;
+      orbitsAsked++;
+      const k0 = T0 + KEEP[0] * 1000, k1 = T0 + KEEP[1] * 1000, piece = (n, a, b) => opening((P) => hapi(`MMS${n}_MEC_SRVY_L2_EPHT89D`, [`mms${n}_mec_r_gse`], a, b, undefined, undefined, { ...P, there: true })).then(r => (r.n ? placed(whole(r, 3), [0, 1, 2]) : r));
+      const got = which.map(n => Promise.all([piece(n, AT - 43 * 3600e3, k0), piece(n, k1, AT + 43 * 3600e3)]).then((r) => { orbits[n] = r; if (put) put(); return r; }));
+      trackView(ORBITS, Promise.all(got).then(rs => ({ empty: rs.every(r => r.every(x => !x.n)), short: rs.some(r => lacks(r)) }))).catch(() => { setTimeout(() => { if (put) put(); }, AGAIN); });
+    }
+    /** Rows of km in several pieces as one list in R_E, 59 s apart or more. */
+    function rowsOf(pieces) {
+      const t = [], p = [];
+      for (const o of pieces) for (let i = 0; o && i < o.n; i++) if (!(t.length && o.t[i] - t[t.length - 1] < 59)) { t.push(o.t[i]); p.push(o.cols[0][i] / RE_KM, o.cols[1][i] / RE_KM, o.cols[2][i] / RE_KM); }
+      return { t: Float64Array.from(t), p: Float64Array.from(p) };
+    }
     // The craft of the scene from the positions in hand.
     const craftOf = (m1, others, fleetData) => {
     // MMS1's track every 4 minutes over ±43 h, one period of it drawn; MMS2–4 beside it in km
@@ -4285,12 +4311,16 @@
       formT.push(t);
       op.forEach((o, k) => { const p = posAt(o, t); rel[k + 2].push(r3([0, 1, 2].map(c => p[c] - p1[c]), 2)); });
     }
+    // Each of the four's own rows, a minute apart and unrounded: the marks and the orbits are drawn from the one curve through them (hsoview.js). Until 2026-12-29
+    // MMS's orbit was the rows every 4 minutes rounded to 0.001 R_E, and its mark was on others: 40 times zoomed in, the mark stood beside the line.
+    const rows = {};
+    if (!m1.noMMS) [m1, ...others].forEach((o, k) => { const r = rowsOf([orbits[k + 1] && orbits[k + 1][0], o, orbits[k + 1] && orbits[k + 1][1]]); if (r.t.length > 1) rows[k + 1] = r; });
     // THEMIS and the SSCWeb fleet as the demo's scene carries them
     const th = [], missing = [];                            // missing: asked of SSCWeb, but no position for the present
     for (const [id, L] of [["themisa", "A"], ["themisd", "D"], ["themise", "E"]]) {
       const o = fleetData[id];
       if (!stands(o)) { if (NOW) missing.push(`THEMIS-${L}`); continue; }
-      th.push({ id: L, pos: r3(posAt(o, HALF)), track: thin(o, HALF - 12 * 3600, HALF + 12 * 3600, 150), timeline: timeline(o), predicted: o.predicted });
+      th.push({ id: L, pos: r3(posAt(o, HALF)), track: thin(o, HALF - 12 * 3600, HALF + 12 * 3600, 150), path: pathOf(o, HALF - 12 * 3600, HALF + 12 * 3600), timeline: timeline(o), predicted: o.predicted });
     }
     const FLEET = [["moon", "Moon", "moon", 0], ["artemisp1", "ARTEMIS-P1", "artemis", 150], ["artemisp2", "ARTEMIS-P2", "artemis", 150],
                    ["ace", "ACE", "l1", 0], ["dscovr", "DSCOVR", "l1", 0], ["wind", "Wind", "l1", 0], ["sdo", "SDO", "sdo", 130],
@@ -4315,7 +4345,8 @@
         continue;
       }
       const pos = posAt(o, HALF);
-      let orbit = m && !(cat === "goes" && fleet.some(f => f.cat === "goes")) ? thin(o, HALF - (span_[cat] || 12) * 3600, HALF + (span_[cat] || 12) * 3600, m) : [];
+      const ring = !!m && !(cat === "goes" && fleet.some(f => f.cat === "goes")), long = (span_[cat] || 12) * 3600, path = pathOf(o, HALF - (ring ? long : 0), HALF + (ring ? long : 0));
+      let loop = null, orbit = ring ? thin(o, HALF - (span_[cat] || 12) * 3600, HALF + (span_[cat] || 12) * 3600, m) : [];
       if (cat === "moon") orbit = lunarRing(pos, posAt(o, HALF - 12 * 3600), posAt(o, HALF + 12 * 3600));
       let anchor = null;
       const mo = fleetData.moon;
@@ -4329,12 +4360,13 @@
         if (use.length > 1) {
           anchor = HALF;
           const m0 = posAt(mo, anchor);
+          loop = pathOf(o, st, end, mo);
           orbit = use.map(i => { const mi = posAt(mo, o.t[i]); return r3([0, 1, 2].map(c => o.p[i][c] - mi[c] + m0[c])); });
         }
       }
-      fleet.push({ id: name, cat, pos: r3(pos), orbit, anchor, timeline: timeline(o), predicted: o.predicted });
+      fleet.push({ id: name, cat, pos: r3(pos), orbit, anchor, path, loop, timeline: timeline(o), predicted: o.predicted });
     }
-    return { mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, missing };
+    return { mms: { t: T, p: P, loop: P.length ? loopOf(P) : [0, 0], rows, formation: { t: formT, rel }, ...(m1.noMMS ? { none: true } : {}) }, themis: th, fleet, missing };
     };
     // the frames every 5 minutes from MEC's quaternions, turned the way that lands the Sun on GSE +X and the ecliptic
     // pole on +Z (transposed()), and worked out here where MEC has no row at that second: the Earth turns on without MMS (it
@@ -4422,6 +4454,7 @@
       /** What the view still waits for (how many answers, by what they bring), and what was asked for and did not come, for its own words (hsoview.js). mms: no
        *  positions of MMS at all; part: MMS2–4's; craft: some of the others'; kp: whose Kp or AL; sun: a craft near the Sun; cameras: "loading" or "failed" while there is no list of their sites. */
       waits: WAITS,
+      askOrbits,
       lacks: () => ({ mms: !WAITS.mms && !!mmsHeld() && !!mmsHeld()[0].lost, part: !WAITS.mms && !!mmsHeld() && mmsHeld().some(x => x && x.lost && !x.noMMS), craft: !WAITS.craft && [...tasks].some(([k, v]) => /^Fleet:/.test(k) && (v === "error" || v === "short")),
         kp: !WAITS.kp && (failed(KP_TASK) ? "OMNI" : noaa.lost() && "NOAA SWPC"), sun: !WAITS.sun && Object.keys(SUN).some(sunGone), cameras: sites, ...(NOW ? {} : { wind: windVerdict() }) }),
       /** Why there is no Kp: "wait" while OMNI2 or MEC is still asked, "error" where OMNI2 did not come or broke off, "noaa" where it has none and NOAA's

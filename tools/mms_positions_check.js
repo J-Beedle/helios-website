@@ -24,7 +24,7 @@ function ok(cond, what) { if (cond) passes++; else { fails++; console.log(`  FAI
 function eq(v, ref, what) { const a = JSON.stringify(v), b = JSON.stringify(ref); ok(a === b, `${what}: ${a}, expected ${b}`); }
 const MIN = 60e3, HOUR = 3600e3, RE = 6371.2, RAD = Math.PI / 180, iso = (ms) => new Date(ms).toISOString();
 // (three requests a second to CDAWeb are lifted: the clock does not keep up with the timers here. tools/requests_check.js looks at those)
-const SCRIPTS = ["stage-wait", "igrf14", "now-rules", "fieldlines", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "hsoview", "hso-live"]
+const SCRIPTS = ["stage-wait", "igrf14", "now-rules", "fieldlines", "skymosaic", "leo-sky-data", "leo-sky", "keogram", "omni", "scene-paths", "hsoview", "hso-live"]
   .map(n => new vm.Script(`(function (Math) {${fs.readFileSync(path.join(TOP, `js/${n}.js`), "utf8").replace("STARTS = 3,", "STARTS = 1e9,")}\n})(Math);`, { filename: `js/${n}.js` }));
 
 // ───────────────────────── the made-up archives ─────────────────────────
