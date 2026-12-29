@@ -403,19 +403,19 @@
     earthRE = clamp(perigee - 0.30, 0.55, 1.0);
     }
     fit();
-    /** Whether one of the times (in order) is within s seconds of t. */
-    const holds = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t - s) i = m + 1; else hi = m; } return i < ts.length && ts[i] <= t + s; };
+    /** Whether t lies in the span of the times (in order), from the first to the last. */
+    const spans = (ts, t) => ts.length > 0 && t >= ts[0] && t <= ts[ts.length - 1];
     /** Whether t lies between two times that are more than s seconds apart: in a hole. */
     const inHole = (ts, t, s) => { let i = 0, hi = ts.length; while (i < hi) { const m = (i + hi) >> 1; if (ts[m] < t) i = m + 1; else hi = m; } return i > 0 && i < ts.length && ts[i] > t && ts[i] - ts[i - 1] > s; };
-    const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position. Until 2026-12-27 it went on into a hole for 150 s, straight toward the row behind it)
-      if (!holds(O.t, t, 150) || inHole(O.t, t, 300)) return null;
+    const O = o.orbit, orbitAt = (t) => {                   // (null where MMS has no position: in a hole, before its first row and after its last. Until 2026-12-28 it was held at those two for 150 s more)
+      if (!spans(O.t, t) || inHole(O.t, t, 300)) return null;
       let i = 1, hi = O.t.length - 1;                      // the first sample at or after t, from the second on
       while (i < hi) { const m = (i + hi) >> 1; if (O.t[m] < t) i = m + 1; else hi = m; }
       const f = clamp((t - O.t[i - 1]) / (O.t[i] - O.t[i - 1]), 0, 1);
       return [0, 1, 2].map(k => O.r[(i - 1) * 3 + k] + (O.r[i * 3 + k] - O.r[(i - 1) * 3 + k]) * f);
     };
     // Whether the time shown is in the hours that positions of a craft are at hand for: the present's strip of time runs on past them. (In a gap of theirs orbitAt has none.)
-    const mmsHere = (t = time) => hasMMS && t > O.t[0] - 150 && t < O.t[O.t.length - 1] + 150;
+    const mmsHere = (t = time) => hasMMS && spans(O.t, t);
     // (Until 2026-12-27 a craft stood at its last position for 15 minutes more, and went straight across the hours its positions are missing for.)
     const flying = (x, t = time) => { const L = x.timeline, q = L && L.t; return !q || !q.length || (t >= q[0] && t <= q[q.length - 1] && !(L.holes || []).some(([a, b]) => t > a && t < b)); };
     const inFlight = (list, t = time) => list.filter(x => flying(x, t));
@@ -4504,9 +4504,9 @@
       ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
       ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
     }
-    function formationAt(t) {                               // (null where one of the four has no position)
+    function formationAt(t) {                               // (null where one of the four has no position. Until 2026-12-28 the last one was held for up to 300 s)
       const F = S.mms.formation, rel = { 1: [0, 0, 0] };
-      if (!holds(F.t, t, 300) || inHole(F.t, t, 600) || !orbitAt(t)) return null;
+      if (!spans(F.t, t) || inHole(F.t, t, 600) || !orbitAt(t)) return null;
       for (const n of [2, 3, 4]) rel[n] = lerpTrack(F.t, F.rel[n], t);
       const cen = [0, 1, 2].map(i => (rel[1][i] + rel[2][i] + rel[3][i] + rel[4][i]) / 4);
       const v = [1, 2, 3, 4].map(n => [n, [0, 1, 2].map(i => rel[n][i] - cen[i])]);

@@ -146,6 +146,13 @@ for (const [rung, what, seen] of [["mag", "its line is drawn", (p) => mmsLine(p.
   eq([dense, thin, mmsLine(o) || !!mmsTrack(o)], [false, true, false], `another wind for the same minute: ${what} once the craft is inside, and nothing of it is left when it is outside again`);
 }
 
+// MMS's orbit ends at 58 minutes: no line and no sample of the track is traced from a place it was only held at (issue 12: until 2026-12-28 for 150 s more)
+{
+  const last = 3480, orbit = { t: NOSE.orbit.t.filter(t => t <= last), r: NOSE.orbit.r.filter((_, i) => NOSE.orbit.t[Math.floor(i / 3)] <= last) }, how = { ...NOSE, orbit, wind: () => steady(1) };
+  const p = on("mag", "t89", how); eq([last, last + 60, last + 120, last].map(t => mmsLine(p.at(t).paint())), [true, false, false, true], "past the last of MMS's positions it has no line");
+  const q = on("leo", "t89", how); q.at(last).paint(); const at = (t) => asked(q).some(x => x.startsWith(`${T0 + t * 1000}|`)); eq([3000, 3300, 3600, 3900].map(at), [true, true, false, false], "and its track no sample");
+}
+
 // ───────────────────────── 2. inside or outside, at every frame of a play ─────────────────────────
 // Shue et al. (1998) worked out here from the wind the view says it draws, against whether MMS has a line, frame by frame.
 {

@@ -5,7 +5,7 @@
  *   - MMS's positions are MEC's where MMS1's rows hold the whole time bar, else SSCWeb's. SSCWeb without any: what there is of MEC;
  *   - the Earth turns on where MEC has no row: its frames are worked out for that minute;
  *     While SSCWeb is asked, what MEC has of the moment is drawn;
- *   - no formation where one of the four has no position, and no MMS where MMS has none, from the first second of a hole on;
+ *   - no formation where one of the four has no position, and no MMS where MMS has none, from the first second of a hole on, before the first row and after the last;
  *   - the data list: refused or short is "error", nothing for the moment is "none";
  *   - the other craft stand where SSCWeb's rows have them, at every row;
  *   - and nowhere before their first row, after their last one, and in a hole between two;
@@ -208,6 +208,16 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const q = await open(gap(30, 34)); eq([30, 31, 32, 33, 34].map(m => at(q, m)[0]), ["1", "1", "1", "1", "1"], "three rows missing: MMS goes on");
     const r = await open(gap(30, 37)); eq([30, 31, 33, 36, 37].map(m => at(r, m)), ["11", "00", "00", "00", "11"], "six rows missing: no MMS, and no formation without it");
   });
+  await part("before the first of MMS's positions and after the last", async () => {   // (issue 12: MMS was held there for 150 s, and the formation for 300)
+    const p = await open({ mec: { all: { rows: (t) => t >= AT - 40 * MIN && t <= AT + 62 * MIN } }, ssc: 503 }), at = (min) => { const d = drawn(p.words(7200 + min * 60)); return [d.mms, d.formation].map(Number).join(""); };
+    eq([-43, -42.4, -41, -40.02, -40, -39, 0, 56, 60, 61, 62, 62.02, 63, 64.4, 65].map(at), ["00", "00", "00", "00", "11", "11", "11", "11", "11", "10", "10", "00", "00", "00", "00"], "MMS from its first row to its last, the formation from the first to the last of its own, one in four minutes");
+    const told = (min) => p.view.regionsAt(7200 + min * 60).some(k => /MMS/.test(k.name));
+    eq([-42, -40.02, -40, 62, 62.02, 64].map(told), [false, false, true, true, false, false], "its region is told at the rows, and not beyond them");
+    // the card of a right click, with its places and its footpoints: over MMS it is there at the last row, and gone a minute on
+    const card = (min) => { p.words(7200 + min * 60); const c = p.cardOf("contextmenu", /MMS/); return c ? c.filter(l => /^GSE|^r/.test(l)).length > 0 : null; };
+    eq([card(62), card(63), card(-41), card(-40)], [true, null, null, true], "nor its place, in the card of a right click");
+    eq([at(62), at(63), at(62)], ["10", "00", "10"], "and going back it is there again");
+  });
   await part("one of MMS2–4 is missing", async () => {
     for (const [what, m3] of [["refused", 503], ["without a row", { rows: () => false }], ["all fills", { fill: () => true }]]) {
       const p = await open({ mec: { 3: m3 } });
@@ -218,7 +228,7 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     eq([drawn(p.words()), drawn(p.words(14000))], [ALL, ALONE], "MMS3 ends within the time bar: the formation ends there");
     const q = await open({ mec: { 3: { rows: (t) => t < AT + 31.5 * MIN } } }), F = q.S.mms.formation;
     ok(F.t.length > 50 && F.rel[3].every(r => Math.hypot(r[0], r[1] - 10, r[2]) < 0.1), `every formation is of one time, the last before MMS3's end too: ${JSON.stringify(F.rel[3][F.t.length - 1])} km`);
-    for (const [what, rows, w] of [["begins a minute after the moment", (t) => t >= AT + MIN, "12 km sep"], ["has no row from 37 minutes before the moment to 41 after it", (t) => t <= AT - 37 * MIN || t >= AT + 41 * MIN, null], ["has a row every other minute", (t) => t % (2 * MIN) === 0, "12 km sep"]]) {
+    for (const [what, rows, w] of [["begins a minute after the moment", (t) => t >= AT + MIN, null], ["has no row from 37 minutes before the moment to 41 after it", (t) => t <= AT - 37 * MIN || t >= AT + 41 * MIN, null], ["has a row every other minute", (t) => t % (2 * MIN) === 0, "12 km sep"]]) {
       const x = await open({ mec: { 3: { rows } } }), G = x.S.mms.formation, off = G.t.map((t, i) => [t, Math.hypot(G.rel[3][i][0], G.rel[3][i][1] - 10, G.rel[3][i][2])]).filter(y => y[1] > 0.1);
       eq([x.words().find(k => /km sep/.test(k)) || null, off.map(y => `${y[0]} s: ${y[1].toFixed(1)} km off`), G.t.length > 40], [w, [], true], `MMS3 ${what}: every formation is of one time`);
     }
