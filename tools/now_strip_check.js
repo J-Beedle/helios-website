@@ -85,6 +85,9 @@ const SCENES = {
     eq(bz.sort((a, b) => a - b), [-50, 50], `${what}: B_z's axis holds −50 nT`); ok(v.texts.filter(t => t.s === "G5").length >= 3, `${what}: the storm's level by name, measured and forecast, beside the axis's own`); if (wide(w)) ok(said(v, /^G4$/) && said(v, /^A CME may arrive Dec 29$/) && said(v, /^Estimated arrival of CMEs, NASA DONKI, ± 12 hours$/), `${what}: each level of the last day, and the CME`);
   }, async (P) => {
     ok(/Kp at most 9, extreme storm, G5; Bz between minus 50 and /.test((await P.see()).about), "the storm in words");
+    // NOAA's yellow and orange take dark letters: the site's own --ink, near white, once made "S1" unreadable
+    const pills = await P.js(`return [...document.querySelectorAll(".ng-rows .np-lv.up")].map(e => ({ s: e.textContent, rgb: getComputedStyle(e).color.match(/\\d+/g).slice(0, 3).map(Number) }))`);
+    ok(pills.length >= 2 && pills.every(p => /5$/.test(p.s) ? Math.min(...p.rgb) > 200 : Math.max(...p.rgb) < 60), `the levels of the rows are readable on their colors: ${JSON.stringify(pills)}`);
     await P.size(390, 844); const at = await P.js("const Z = NowStrip.scale(Date.now(), 30 * 6e4, 390), m = window.HSO_NOW; return Z.parts[0].x0 + 8;"); let v = await P.see(); const six = v.texts.find(t => t.s === "6" && t.t < 36); ok(!!six && six.l >= at - 8, "six marks on a phone"); v = await P.at((six.l + six.r) / 2 / v.w, 28, true);
     ok(said(v, /^6 {2}X3\.9 flare, strong radio blackout \(R3\)$/) && said(v, /^Dec 27 23:13 · Kp 3 · Bz /), `a tap on a mark on a phone: its line and its time: ${texts(v).slice(-12).join(" / ")}`); figure(v, "a mark tapped on a phone"); await P.shot("storm-tapped-390x844"); }),
   "no Kp": scene("quiet", "14:25", refuse(/k-index\.json|k_index_1m/), (v, what) => ok(said(v, /^(NOAA's Kp does not answer|no Kp)$/), `${what}: said where Kp would stand`), async (P) => ok(/Kp is not known; Bz between/.test((await P.see()).about), "no Kp: in words")),

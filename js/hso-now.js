@@ -749,7 +749,7 @@
   /** A small level dot, in the ToolsKit's way of marking a level beside text. */
   const dot = (c, title) => `<i class="np-dot" style="--c:${c}"${title ? ` title="${esc(title)}"` : ""}></i>`;
   /** A NOAA scale level as a pill: plain at level 0, NOAA's color from level 1. */
-  const lvPill = (k, v, title) => `<i class="np-lv${v ? " up" : ""}"${v ? ` style="--c:${scaleColor(v)}${v >= 5 ? ";--ink:#fff" : ""}"` : ""}${title ? ` title="${esc(title)}"` : ""}>${k}${v ?? "–"}</i>`;
+  const lvPill = (k, v, title) => `<i class="np-lv${v ? " up" : ""}"${v ? ` style="--c:${scaleColor(v)}${v >= 5 ? ";--lv-ink:#fff" : ""}"` : ""}${title ? ` title="${esc(title)}"` : ""}>${k}${v ?? "–"}</i>`;
   const kpWord = (k) => (!isFinite(k) ? "no Kp" : kpG(k) ? `G${kpG(k)} geomagnetic storm` : k >= 3.66 ? "active" : k >= 2.66 ? "unsettled" : "quiet");
   // ── the figures (2026-11-15): drawn by the data windows' own renderer (hso.js's HSO_FIGURE), white with black axes,
   //    tick marks inside the frame and the legend to the right, as every figure in Helios is. Each is a node built once

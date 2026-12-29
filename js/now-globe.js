@@ -41,7 +41,7 @@
   // ── a text of js/now-words.js as markup: escaped, its subscripts (B_z, R_E) set, a level of NOAA's scales as a pill ──
   const { esc, scaleColor } = N.text;
   const markup = (s) => esc(s).replace(/\b([BR])_([zE])/g, "$1<sub>$2</sub>");
-  const pill = (p) => `<i class="np-lv${p.level ? " up" : ""}"${p.level ? ` style="--c:${scaleColor(p.level)}${p.level >= 5 ? ";--ink:#fff" : ""}"` : ""}>${p.scale}${p.level}</i>`;
+  const pill = (p) => `<i class="np-lv${p.level ? " up" : ""}"${p.level ? ` style="--c:${scaleColor(p.level)}${p.level >= 5 ? ";--lv-ink:#fff" : ""}"` : ""}>${p.scale}${p.level}</i>`;
   const value = (parts) => parts.map(p => (typeof p === "string" ? markup(p) : pill(p))).join(" ");
   /** Sets an element's markup where it has changed. */
   const put = (el, html) => { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
