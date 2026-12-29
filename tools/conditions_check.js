@@ -239,12 +239,27 @@ is(W.keyText(view(null), { kp: 5.33 }).oval, "typical oval for Kp 5+", "the key:
   { const r = S.radiation(p(0.3, 12, 40, 30)); ok(r.level === 1 && r.t === NOW - 15 * MIN && r.flux === undefined, "a storm that begins in the file has its minute"); }
   { const r = S.radiation(p(30, 55, 40)); ok(r.level === 1 && r.t === NOW - 10 * MIN && r.flux === 55, "a storm on before the file has no start: it stands at its maximum, with the value"); }
   is(S.radiation([]), null, "no protons, no storm"); }
-{ const rows = (f, n = 120) => Array.from({ length: n }, (_, i) => ({ arr: NOW - (n - i) * MIN, dp: 1, r: f(i) })), so = (q) => q.r, go = (f) => S.insideGeo(rows(f), so, 6.6, NOW);
+{ const rows = (f, n = 120) => Array.from({ length: n }, (_, i) => ({ arr: NOW - (n - i) * MIN, dp: 1, bz: 0, r: f(i) })), so = (q) => q.r, go = (f) => S.insideGeo(rows(f), so, 6.6, NOW);
   is(go(() => 10), null, "the magnetopause never inside");
   is(go(i => (i > 50 && i < 58 ? 6 : 10)), null, "seven minutes inside are not said");
   { const g = go(i => (i >= 30 && i < 70 ? 6 : 10)); ok(g && g.to - g.from === 39 * MIN, "forty minutes inside"); }
   { const g = go(i => (i >= 30 && i < 80 && i !== 50 && i !== 51 ? 6 : 10)); ok(g && g.to - g.from === 49 * MIN, "two minutes outside do not end it"); }
   { const g = go(i => (i >= 90 ? 6 : 10)); ok(g && g.to === null, "still inside: no end"); } }
+{ // a run counts where the wind is there, and its words say no more than is known (#34)
+  const r0 = (q) => (10.22 + 1.29 * Math.tanh(0.184 * (q.bz + 8.14))) * q.dp ** (-1 / 6.6), IN = { dp: 30, bz: -20 }, OUT = { dp: 2, bz: 0 }, row = (min, q) => ({ arr: NOW + min * MIN, ...q }), each = (a, b, q) => Array.from({ length: b - a + 1 }, (_, i) => row(a + i, q));
+  const go = (...l) => S.insideGeo(l.flat(), r0, 6.6, NOW), say = (g) => R.happened({ now: NOW, inside: g ? [g] : [] }).past.map(e => e.text).join(), is2 = (l, from, to, text, what) => { const g = go(...l); is(g && [(g.from - NOW) / MIN, g.to === null ? null : (g.to - NOW) / MIN].join(), from === null ? null : [from, to].join(), what); is(say(g), text, `${what}: in words`); }, ON = "Magnetopause inside geosynchronous orbit";
+  is2([[row(-120, IN), row(-60, IN)]], null, null, "", "two minutes an hour apart are no hour inside");
+  is2([[row(-11, IN)]], null, null, "", "one minute, 11 min old, is no event");
+  is2([each(-14, -10, IN), each(-9, 0, OUT)], null, null, "", "five minutes inside and ten outside, none missing"); is2([each(-14, -10, IN), each(-9, 1, OUT)], null, null, "", "and a minute later");
+  is2([each(-60, -25, OUT), each(-24, 0, IN)], -24, null, ON, "inside until now, minute by minute");
+  is2([each(-60, -25, OUT), each(-24, -3, IN)], -24, null, ON, "the last three minutes not in yet"); is2([each(-60, -25, OUT), each(-24, -8, IN)], -24, -8, `${ON} for at least 16 min`, "none for eight minutes: not said to be so still");
+  is2([each(-60, -25, OUT), each(-24, -1, IN), [row(0, OUT)]], -24, -1, `${ON} for 23 min`, "outside in the newest minute: not so still");
+  is2([each(-400, -301, OUT), each(-300, -200, IN), each(-80, -41, IN), each(-40, 0, OUT)], -300, -200, `${ON} for at least 1 h 40 min`, "a gap of two hours is not bridged, and the longer of its two sides is said");
+  is2([each(-300, -201, OUT), each(-200, -160, IN), each(-155, -100, IN), each(-99, 0, OUT)], -200, -100, `${ON} for 1 h 40 min`, "four minutes missing are");
+  is2([each(-90, -61, OUT), each(-60, -40, IN), each(-39, -32, OUT), each(-31, -20, IN), each(-19, 0, OUT)], -60, -20, `${ON} for 40 min`, "eight minutes outside do not end it");
+  is2([each(-90, -61, OUT), each(-60, -56, IN), each(-55, -48, OUT), each(-47, -43, IN), each(-42, 0, OUT)], null, null, "", "but do not make ten minutes of two times four");
+  is2([each(-90, -61, OUT), each(-60, -30, { dp: NaN, bz: -20 }), each(-29, 0, OUT)], null, null, "", "no density: not known"); is2([each(-90, -61, OUT), each(-60, -30, { dp: 30, bz: NaN }), each(-29, 0, OUT)], null, null, "", "no Bz: not known");
+  is2([each(-90, -61, OUT), each(-60, -40, IN), each(-39, -30, { dp: 30, bz: NaN }), each(-29, 0, OUT)], -60, -40, `${ON} for at least 20 min`, "Bz lost while it lies inside"); }
 for (const [w, ahead] of [[1330, 68 * MIN], [1330, 0], [390, 30 * MIN], [1100, 90 * MIN]]) {
   const Z = T.scale(NOW, ahead, w), [p, n, d] = Z.parts;
   ok(p.x0 < p.x1 && p.x1 < n.x0 && n.x1 < d.x0 && d.x1 <= w - 4, `the strip at ${w} px: three parts in order, on the canvas`);
