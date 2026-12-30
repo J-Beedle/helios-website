@@ -30,7 +30,8 @@ const PARTS = {
     await P.place("Winnipeg"); let c = await P.card();
     ok(c.open && c.x[2] >= 30 && c.x[3] >= 30 && c.touch.every(v => v >= 44), `the button is 30 px or more, 44 to a finger: ${c.x.slice(2)}, ${c.touch}`);
     ok(c.card[0] + c.card[2] - c.x[0] - c.x[2] <= 12 && c.x[1] - c.card[1] <= 12 && c.hit, `at the card's top right corner, with nothing over it: ${c.x} in ${c.card}`);
-    await P.js("document.querySelector('.ng-in').scrollTop = 9999"); const d = await P.card(); ok(Math.abs(d.x[1] - d.card[1] - c.x[1] + c.card[1]) < 1 && d.hit && await P.js("return document.querySelector('.ng-in').scrollTop > 20"), "it stays there when the card is scrolled");
+    await P.until("return !document.querySelector('.ng-hrs').hidden", 8000); c = await P.card();
+    await P.js("document.querySelector('.ng-in').scrollTop = 9999"); const d = await P.card(), down = await P.js("return document.querySelector('.ng-in').scrollTop"); ok(Math.abs(d.x[1] - d.card[1] - c.x[1] + c.card[1]) < 1 && d.hit && down > 20, `it stays there when the card is scrolled: ${d.x[1] - d.card[1]} of ${c.x[1] - c.card[1]}, ${down} px down`);
     await P.click(".ng-off"); ok(!(await P.card()).open, "a click on it closes the card");
     await P.place("Winnipeg"); await P.js("document.querySelector('.ng-off').focus()"); for (const type of ["keyDown", "keyUp"]) await P.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await wait(200); ok(!(await P.card()).open, "so does Esc");
     await P.place("Winnipeg"); const pin = await P.pin(); ok(!!pin, "the place's mark is on the figure"); if (pin) { await P.mouse(...pin); await wait(400); ok(!(await P.card()).open, "so does a click on the place's mark"); }

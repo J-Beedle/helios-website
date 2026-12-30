@@ -349,7 +349,7 @@
     for (let t = Math.ceil(from / step) * step; t < to; t += step) if (x(t) > (moment ? 34 : 42) && x(t) < w - 30) marks.push(t);
     const last = marks.length - 1, word = (t, i) => `<text x="${n1(x(t))}" y="${h + 14}" text-anchor="middle">${R.hm(t).slice(0, 2)}${i === last ? " UTC" : ""}</text>`;
     if (dark) s += `<path d="M${n1(x(dark[0]))} ${h + 2.5}H${n1(x(dark[1]))}" stroke="#a9c8ff" stroke-width="1.6"/>`;
-    return `<svg viewBox="0 0 ${w} ${h + 17}" role="img" aria-label="${esc(about)}"><g shape-rendering="crispEdges">${s}</g><text x="0" y="${h + 14}">${first}</text>${marks.map(word).join("")}</svg>`;
+    return `<svg viewBox="0 0 ${w} ${h + 17}" role="img" aria-label="${esc(about)}"><g shape-rendering="crispEdges">${s}</g><rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="none" stroke="rgba(235,238,248,0.3)"/><text x="0" y="${h + 14}">${first}</text>${marks.map(word).join("")}</svg>`;
   }
   function placeWords(sky = null) {
     const f = light.forecast(shownMs);

@@ -200,11 +200,11 @@
     const near = C().at(F, t), during = (from, to) => { const Q = C().between(F, from, to), of = (k) => Q.filter(q => q.kind === k).length / Q.length; return !Q.length ? null : Object.keys(SKYIS).find(k => of(k) > 0.7) || (of("cloudy") > 0.15 ? "mixed" : of("high") > of("partly") ? "high" : "partly"); };
     if (!all.length) return { ...none(near ? "The cloud forecast does not reach the next night." : "The cloud forecast does not reach this time."), now: near && !past ? near.kind : null };
     const R = C().stretches(all), localDay = (ms) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms)), present = Math.abs(t - now) < H;
-    const span = !night ? "for the next 12 hours" : night.all ? "for the next 24 hours" : night.now ? "" : !present ? "for the night that follows" : localDay(night.from) === localDay(t) ? "tonight" : "in the next night";
-    const word = (r) => SKYIS[r.kind], then = (r) => (r.kind === "clear" ? "clearing" : r.kind === "high" ? "only high cloud" : word(r)), lead = past ? "By the forecast model" : "Forecast", with_ = span && ` ${span}`;
+    const span = !night ? "for the next 12 hours" : night.all ? "for the next 24 hours" : night.now ? "" : !present ? "in the night that follows" : localDay(night.from) === localDay(t) ? "tonight" : "in the next night";
+    const word = (r) => SKYIS[r.kind], then = (r) => (r.kind === "clear" ? "clearing" : r.kind === "high" ? "only high cloud" : word(r)), lead = past ? "By the forecast model:" : "Forecast", with_ = span && ` ${span}`;
     const own = (...ms) => (clock(ms[0]) ? ` (${ms.map(x => clock(x)).join(" and ")} on your clock)` : "");
     let say;
-    if (R.length === 1) say = R[0].kind === "high" ? `${lead}${past ? ":" : ""} high cloud${with_ || " until it gets light"}, with little below it. Bright aurora can show through.` : `${lead} ${word(R[0])}${with_ || " until it gets light"}.`;
+    if (R.length === 1) say = R[0].kind === "high" ? `${lead} high cloud${with_ || " until it gets light"}, with little below it. Bright aurora can show through.` : `${lead} ${word(R[0])}${with_ || " until it gets light"}.`;
     else if (R.length === 2) say = `${lead} ${word(R[0])}${with_} until about ${utc(R[1].from)}${own(R[1].from)}, then ${then(R[1])}.`;
     else if (R.length === 3) say = `${lead} ${word(R[0])}${with_} until about ${hm(R[1].from)}, ${word(R[1])} until about ${utc(R[2].from)}, then ${then(R[2])}${own(R[1].from, R[2].from)}.`;
     else { const best = R.reduce((x, r) => (r.hid < x.hid ? r : x)); say = best.kind === "clear" || best.kind === "partly" ? `${lead} changeable${with_}, clearest ${best === R[0] ? "until" : "from"} about ${utc(best === R[0] ? R[1].from : best.from)}${own(best === R[0] ? R[1].from : best.from)}.` : `${lead} changeable${with_}, mostly cloudy.`; }
