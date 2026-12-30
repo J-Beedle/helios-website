@@ -2,7 +2,7 @@
  * aurora can be seen, the towns, and the mark of the place asked about. js/hsoview.js draws the globe and calls `under` before
  * the cameras' pictures and `over` after the cameras' marks; where the aurora is and who can see it is js/aurora-now.js's.
  *
- *   NowLight.create(host) → { layer: { under, hold, over }, forecast(ms), typical(V), drawn(), had }
+ *   NowLight.create(host) → { layer: { under, hold, over, onPin }, forecast(ms), typical(V), drawn(), had }
  *     host.scene()     js/hsoview.js's scene            host.grid()   NOAA's grid (AURORA_NOW.ovation), or null
  *     host.now()       the present [ms]                 host.shown()  the time the globe shows [ms]
  *     host.phone()     a narrow screen: fewer towns     host.calm()   the reader asked for less motion
@@ -250,7 +250,9 @@
     }
     /** taken: the boxes [x, y, w, h] of what is drawn there already (the cameras' marks); what is added here joins them. While the view changes into
      *  another (V.passing) what stands over the globe is not measured again, and the card of the place waits. */
-    let covered = [];
+    let covered = [], pinned = null;                           // pinned: where the mark stood last
+    /** Whether (x, y) is on that mark: its head and its point, a little wider than drawn. */
+    const onPin = (x, y) => !!pinned && !!host.place() && Math.abs(x - pinned[0]) <= HEAD + 4 && y >= pinned[1] - PIN - 4 && y <= pinned[1] + 4;
     /** The place asked about, as it stands on the figure: { p, at, seen, name, size }. */
     const asked = (V) => { const p = host.place(), at = p ? V.at(p.lat, p.lon) : null, seen = !!at && at[2] > 0.02; return { p, at, seen, name: seen ? host.placeName() : null, size: V.W > 1650 ? 14 : 12 }; };
     /** Before the cameras' names are written: the room of the pin and its name. */
@@ -261,12 +263,13 @@
       const shown = host.shown(), f = forecast(shown), dark = A.darkAt(f ? [shown, f.at] : [shown]);
       const sight = on && drawn ? drawn.sight[V.lat < 0 ? -1 : 1] : null;
       const { p, at, seen, name, size } = asked(V);
+      pinned = seen ? at : null;
       if (sight) sightLine(ctx, V, taken, sight, dark, !!drawn.typical);
       towns(ctx, V, taken, sight, dark);
       if (seen) mark(ctx, at, name, size);
       if (p && !V.passing) host.seat(at, seen, V);
     }
-    return { layer: { under, hold, over }, forecast, typical: stand, drawn: () => drawn, edgePoints, /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
+    return { layer: { under, hold, over, onPin }, forecast, typical: stand, drawn: () => drawn, edgePoints, /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
   }
   /** The key of the light, painted into a canvas: 0 to 100 %, marked at 10, 50 and 90. big: larger letters across a room. */
   function key(big = 1) {

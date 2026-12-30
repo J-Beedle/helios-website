@@ -5103,10 +5103,10 @@
       if (!P || e.pointerType === "touch") return;
       if (clicked) { if (Math.hypot(x - clicked[0], y - clicked[1]) < 6) return; clicked = null; }   // its window has opened: no card until the pointer moves on
       hoverAt = [x, y];
-      const h = hit(x, y);
-      cv.style.cursor = h ? "pointer" : "";
+      const pin = onPin(x, y), h = pin ? null : hit(x, y);
+      cv.style.cursor = h || pin ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
-      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : !pastLimit() ? "open line" : fh.c.line.topology === "incomplete" ? "trace stopped at its length limit" : "line past 60 Rₑ"} · ${feetNow ? modelText(feetNow.model) : ""}`
+      cv.title = pin ? "Close this place's card" : fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : !pastLimit() ? "open line" : fh.c.line.topology === "incomplete" ? "trace stopped at its length limit" : "line past 60 Rₑ"} · ${feetNow ? modelText(feetNow.model) : ""}`
         : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "cme" ? h.ring.name
@@ -5129,14 +5129,17 @@
       cmeOver = id; request();
       if (tell) window.dispatchEvent(new CustomEvent("hso-cme-over", { detail: id }));
     }
+    /** On the present's globe: whether the pointer is on the mark of the place asked about, which a click takes away. */
+    const onPin = (x, y) => rung === "leo" && !!(leoLayer && leoLayer.onPin && leoLayer.onPin(x, y));
     const end = (e) => {
       if (!drag) return;
       const was = drag;
       drag = null; cv.classList.remove("grabbing");
       if (dragging) { dragging = false; request(); }
       if (was.moved || e.type === "pointercancel") return;
+      if (onPin(was.px, was.py)) { leoLayer.drop(); return; }   // (it stands over what is behind it)
       const h = hit(was.px, was.py);
-      if (!h) { const g = leoLayer && leoLayer.ground && groundAt(was.px, was.py); if (g) leoLayer.ground(g); return; }
+      if (!h) { const g = leoLayer && leoLayer.ground && groundAt(was.px, was.py); if (g) leoLayer.ground(g); else if (leoLayer && leoLayer.drop && rung === "leo") leoLayer.drop(); return; }
       if (h.link) { window.open(h.link.url, "_blank", "noopener"); return; }
       if (h.ring && (h.ring.kind === "jup" || h.ring.kind === "mars" || h.ring.kind === "mercury")) { if (h.ring.act) h.ring.act(); return; }
       if (h.ring && h.ring.kind === "cme") { window.dispatchEvent(new CustomEvent("hso-cme-pick", { detail: h.ring.id })); return; }

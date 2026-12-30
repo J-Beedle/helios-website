@@ -281,6 +281,7 @@
 
   // ───────────────────────── one place ─────────────────────────
   function setPlace(p) {
+    if (p && p !== place) $(".ng-in", card).scrollTop = 0;      // another place is read from its top
     place = p; card.hidden = !p || card.hidden;
     render(); strip.draw();
     if (scene) scene.redraw();
@@ -306,9 +307,18 @@
     const f = light.forecast(shownMs);
     return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f ? null : typical(), night: tonight() });
   }
-  const CARD_HTML = `<canvas class="ng-sky" role="img" aria-label="The sky of this place, drawn, not a picture"></canvas>
-    <p class="ng-ph"><b></b><button type="button" data-ng="unplace" aria-label="Close" title="Close (Esc)">×</button></p>
-    <div aria-live="polite"><p class="ng-pv"></p><p data-t="where"></p></div><p data-t="cloud"></p><p data-t="light"></p><p data-t="moon"></p><p data-t="tonight"></p><p class="ng-ps"></p>`;
+  // (the button stands on the card, not in what is scrolled: it is always at the top right)
+  const CARD_HTML = `<button type="button" class="ng-off" data-ng="unplace" aria-label="Close this place" title="Close (Esc)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button>
+    <div class="ng-in"><canvas class="ng-sky" role="img" aria-label="The sky of this place, drawn, not a picture"></canvas>
+    <p class="ng-ph"><b></b></p>
+    <div aria-live="polite"><p class="ng-pv"></p><p data-t="where"></p></div><p data-t="cloud"></p><p data-t="light"></p><p data-t="moon"></p><p data-t="tonight"></p><p class="ng-ps"></p></div>`;
+  /** Takes the place away: its button, Esc, a click on its mark, or on the dark beside the globe. The keyboard goes back to the line of the aurora. */
+  function dropPlace() {
+    const on = card.contains(document.activeElement);
+    setPlace(null);
+    const to = on && $('[data-row="aurora"]', col);
+    if (to && to.offsetWidth) to.focus({ preventScroll: true });
+  }
   /** Hangs the card beside its mark, once a frame. q: the mark on the figure; seen: it is on the side of the globe in front. */
   function seat(q, seen, V) {
     if (!seen && !narrow()) { card.hidden = true; return; }
@@ -451,7 +461,7 @@
       const row = e.target.closest("[data-row]"), b = e.target.closest("[data-ng]");
       if (row) open(row.dataset.row);
       if (b && b.dataset.ng === "fold") foldLines();
-      if (b && b.dataset.ng === "unplace") setPlace(null);
+      if (b && b.dataset.ng === "unplace") dropPlace();
       if (b && b.dataset.ng === "shut" && opened) open(opened);
     });
     part.addEventListener("submit", (e) => {
@@ -488,6 +498,7 @@
       forecast: (t) => !!light.forecast(stage.epoch + t * 1000),   // the light of the forecast stands in the place of the view's own oval
       words: () => `OVATION, NOAA SWPC · the chance of aurora overhead, ${W.keyText({ forecast: light.forecast(shownMs) }).time}`,
       ground: (g) => { place = g; $("#ng-place", part).value = `${g.lat.toFixed(1)}, ${g.lon.toFixed(1)}`; setPlace(g); },
+      drop: () => { if (place) dropPlace(); },
       turned: (held) => press(held),
       codes: () => sideHeld && hemi === "cameras",             // the cameras' names, while their button is pressed
     } });
@@ -533,7 +544,7 @@
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || $("dialog[open]")) return;
-    if (opened) open(opened); else if (place) setPlace(null);
+    if (opened && !card.contains(document.activeElement)) open(opened); else if (place) dropPlace(); else if (opened) open(opened);
   });
   build();                                                     // (the page's elements stand above the scripts)
   setInterval(() => { if (!document.hidden) soon(); }, 15000);
