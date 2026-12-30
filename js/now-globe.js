@@ -568,7 +568,7 @@
       codes: () => sideHeld && hemi === "cameras",             // the cameras' names, while their button is pressed
     } });
     const oval = $(".hso-side .ac-oval", body);
-    if (oval) oval.insertAdjacentHTML("afterend", `<label class="hv-row" data-ahead hidden><input type="checkbox" data-ng-ahead><span>Dotted: how far it may be seen at NOAA's highest forecast Kp</span></label>`);
+    if (oval) oval.insertAdjacentHTML("afterend", `<label class="hv-row" data-ahead hidden><input type="checkbox" data-ng-ahead><span>Dotted line for the highest forecast Kp</span></label>`);
     const hint = $(".hso-title span", body), said = hint && hint.textContent;
     /** The globe's own controls come and go with it: the strip of time, the key and the three sides. */
     const own = (on) => {
