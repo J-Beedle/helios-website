@@ -4045,6 +4045,8 @@
     function mmsSpread(t) { const p = [1, 2, 3, 4].map(n => probeAt(n, t)).filter(Boolean); let m = 0; for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) m = Math.max(m, len3([0, 1, 2].map(k => p[i][k] - p[j][k]))); return m * 6371.2; }
     const mmsSeeds = (t) => (feetApart ? [1, 2, 3, 4].map(n => [n, probeAt(n, t)]).filter(x => x[1]).map(([n, p]) => ({ id: `mms${n}`, m: "mms", label: `MMS${n}`, fam: "MMS", tag: String(n), color: PROBE[n], p }))
       : [orbitAt(t)].filter(Boolean).map(p => ({ id: "mms", m: "mms", label: "MMS1–4", fam: "MMS", tag: "1234", color: PROBE[1], p })));
+    /** The order they are drawn in: MMS over the others, and MMS1 over MMS2–4, as its orbit is (three of the four can lie on each other while the fourth is far off). */
+    const mmsLast = (a, b) => (a.m === "mms") - (b.m === "mms") || (a.m === "mms" ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0) : 0);
     /** The craft the overlay maps at t: MMS (mmsSeeds),
      *  THEMIS, and the fleet's magnetospheric missions, each with its family, tag and color. */
     function feetSeeds(t, all) {
@@ -4200,7 +4202,7 @@
       }
       // the feet: closed a filled dot, open a ring; MMS last, on top
       const marks = [];
-      for (const c of now.craft.slice().sort((a, b) => (a.fam === "MMS") - (b.fam === "MMS"))) {
+      for (const c of now.craft.slice().sort(mmsLast)) {
         for (const hemi of ["north", "south"]) {
           const f = c.line[hemi];
           if (!f) continue;
@@ -4445,7 +4447,7 @@
         }
       }
       if (!show.lines) return;
-      const list = feetAt(time).craft.filter(c => c.line.line && c.line.line.length > 1).sort((a, b) => (a.m === "mms") - (b.m === "mms"));
+      const list = feetAt(time).craft.filter(c => c.line.line && c.line.line.length > 1).sort(mmsLast);
       for (const c of list) {
         const l = c.line, m = insideOf(l), odd = l.winds || l.topology === "incomplete";
         const dash = odd ? WIND_DASH : l.topology === "closed" ? [] : [6, 4];

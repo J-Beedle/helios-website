@@ -65,8 +65,8 @@ const HAND = `window.__D = (() => {
     length: (I) => I.lines.reduce((n, l) => n + l.subs.reduce((m, s) => { for (let i = 1; i < s.length; i++) m += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); return m; }, 0), 0) };
 })(); window.__t0 = __scene.time;`;
 const READY = "return !!window.__scene && window.__scene.namesPlaced && !(document.querySelector('#stage-loading') || {}).offsetWidth";
-async function page(open, kind, hook = "", last = Infinity) {
-  const P = await open(`app.html?t=${AT}`, { answer: answers(kind, last), hook: HOOK + hook, w: 1440, h: 900 });
+async function page(open, kind, hook = "", last = Infinity, at = AT) {
+  const P = await open(`app.html?t=${at}`, { answer: answers(kind, last), hook: HOOK + hook, w: 1440, h: 900 });
   await P.until(READY); await P.until("return __scene.regionsAt(__scene.time).some(x => /^MMS/.test(x.name))"); await wait(1500); await P.js(HAND); return P;
 }
 
@@ -129,6 +129,10 @@ const CHECKS = {
     if (d.every(Boolean)) { let least = Infinity; d.forEach((a, i) => d.slice(i + 1).forEach(b => { least = Math.min(least, Math.hypot(a.x - b.x, a.y - b.y)); })); ok(least > 4, `none of them on another (${least.toFixed(1)} px)`); }
     eq(r.names.length, 2, `on the figure: the three, and the fourth (${r.names})`); eq(r.regions, ["MMS1", "MMS2", "MMS3", "MMS4"], "each has its region where they are 21,000 km apart");
     await P.close();
+    const Q = await page(open, "far", "", Infinity, "2024-05-11T00:40:00Z");   // (inside the magnetopause: they have field lines)
+    const over = await Q.js(`document.querySelector('.hso-view [data-model="igrf"]').click(); await __D.preset("3d"); const I = await __D.frame(), of = (rgb) => I.lines.findLastIndex(l => l.style === "rgba(" + rgb + ", 0.9)" && !l.dash.length); return ["235, 235, 235", "237, 120, 33", "18, 140, 102"].map(of)`);
+    ok(over[2] >= 0 && over[0] > over[1] && over[1] > over[2], `of field lines that lie on each other MMS1's is on top (${over})`);
+    await Q.close();
   },
 
   async "field lines are off at every opening"(open) {
