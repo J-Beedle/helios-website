@@ -55,6 +55,11 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
 // ── the forecast as the page uses it, and from where it can be seen ──
 { const X = A.forecast(g), r = A.reach(X, now), Y = A.reach(A.forecast(q), now), dark = A.darkAt([now, g.at]);
   ok("a storm is in sight from both sides, a quiet oval from neither", r[1].low > 20 && r[1].low < 60 && r[-1].low > 20 && Y[1].low === null && Y[-1].low === null, `${r[1].low.toFixed(1)}° N, ${r[-1].low.toFixed(1)}° S`);
+  // the outline: the forecast's own 18 %, between the cells
+  const O = X.outline[1], E = X.edge[1]; let off = 0, jump = 0; for (let i = 0; i < 360; i++) if (isFinite(O[i])) { off = Math.max(off, Math.abs(O[i] - E[i])); if (isFinite(O[(i + 1) % 360])) jump = Math.max(jump, Math.abs(O[i] - O[(i + 1) % 360])); }
+  ok("the outline keeps to the 18 % cells, without their steps", off < 2 && jump < 1, `at most ${off.toFixed(1)}° off, ${jump.toFixed(2)}° from one degree of longitude to the next`);
+  ok("it says how far down aurora may stand overhead", isFinite(r[1].over) && r[1].over > r[1].low + 4 && [...O].every((v, i) => !(v < r[1].over - 1e-9) || !dark(v, i)) && Y[1].over === null, `${r[1].over.toFixed(1)}° N`);
+  { const p = new Uint8Array(g.p.length); for (let i = 290; i < 296; i++) p[i * 181 + 90 + 65] = 20; const few = A.forecast({ ...g, p }); ok("a few cells at 18 % have no outline, though aurora may be seen from them", [...few.outline[1]].every(v => !isFinite(v)) && [...few.sight[1]].some(isFinite)); }
   ok("the reach is the line's lowest point in the dark", [...X.sight[1]].every((la, i) => !(la < r[1].low - 1e-9) || !dark(la, i)));
   ok("the highest chance in the dark is not above the highest at all", r[1].top.p <= r[1].any.p && r[-1].top.p <= r[-1].any.p, `${r[1].top.p} of ${r[1].any.p} %`);
   const north = A.townsInSight(X, 1, now), south = A.townsInSight(X, -1, now), all = (names, sg) => names.every(k => { const t = A.TOWNS.find(x => x[0] === k); return t && (t[1] < 0) === (sg < 0) && dark(t[1], t[2]); });
@@ -118,6 +123,14 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
       ok("nor is it none where the oval is far in the night's first hours only (Anchorage)", A.tonight(61.22, -149.9, t, (ms) => ({ kp: ms < from ? 3.67 : 1.33 }), starkov).best.state === "faint");
       ok("at a steady Kp 4− the oval stands over Fairbanks that night", steady.best.state === "over", steady.best.state);
       ok("a night far from the oval has none in sight", A.tonight(40.42, -3.7, t, () => ({ kp: 2 }), starkov).best.state === "far"); }
+    // how far NOAA's Kp forecast takes the aurora
+    const B = (...k) => k.map((v, i) => ({ t: t + (i - 1) * 3 * 3600e3, k: v }));
+    ok("the highest forecast Kp, its first hours", A.ahead(B(2, 3, 5, 6, 6, 2), t, 2).t === t + 6 * 3600e3 && A.ahead(B(2, 3, 5, 6, 6, 2), t, 2).kp === 6);
+    ok("none below a minor storm, none that is not above the present, none that is over or beyond three days", A.ahead(B(2, 3, 4.33), t, 1) === null && A.ahead(B(2, 6), t, 6) === null && A.ahead(B(9, 2, 2), t, 2) === null && A.ahead([{ t: t + 73 * 3600e3, k: 8 }], t, 2) === null && A.ahead(null, t, 2) === null);
+    ok("with no present Kp it is drawn all the same", A.ahead(B(2, 6), t, NaN).kp === 6);
+    const five = A.aheadLine({ t, kp: 5 }, 1, starkov), eight = A.aheadLine({ t, kp: 8 }, 1, starkov), mid = t + 5400e3;
+    ok("its line comes farther down for a higher Kp, and where it is lowest it is dark in the middle of those hours", eight.low < five.low && [...five.sight].some((v, i) => v === five.low && A.sunHeight(v, i, mid) < A.DUSK), `${five.low.toFixed(1)}°, ${eight.low.toFixed(1)}°`);
+    ok("no line where it is dark nowhere along it", A.aheadLine({ t: Date.UTC(2026, 11, 22, 3), kp: 5 }, -1, () => 0.05) === null);
     ok("no night within two days", A.tonight(-77.85, 166.67, t, fc, starkov) === null);
     ok("a night NOAA's forecast does not reach", A.tonight(53.55, -113.49, t, () => null, starkov).best === null);
   } }
