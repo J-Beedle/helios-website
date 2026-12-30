@@ -434,7 +434,7 @@
   }
   /** Hangs the card beside its mark, once a frame. q: the mark on the figure; seen: it is on the side of the globe in front. */
   function seat(q, seen, V) {
-    if (!seen && !narrow()) { card.hidden = true; return; }
+    if (!seen && !narrow()) { card.hidden = true; cloudFc.rest(); return; }   // (no card stands: nothing is asked, not even again after a failure)
     if (!card.hidden && !document.hidden) cloudFc.want(place.lat, place.lon);
     const sky = skyWords(), p = placeWords(sky), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = light.forecast(shownMs);
     const say = (s, text) => { const el = $(s, card); if (el.textContent !== text) el.textContent = text; el.hidden = !text; };
@@ -647,7 +647,7 @@
       else { el.style.display = "block"; const gone = () => { el.style.display = ""; }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
     };
     // zooming through (js/zoomview.js): they change as the picture does, and the page is told once it stands still ("hso-rung")
-    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; } });
+    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); } });
     /** On a phone the row of views is wider than the screen: a view come to by a zoom has its button in sight. */
     const inView = () => {
       const row = $(".hso-row.rungs", body), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
@@ -660,7 +660,7 @@
       own(on);
       inView();
       if (hint) hint.textContent = on ? "Click a place or a camera" : said;
-      if (!on) { strip.stop(); openSigns(false); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
+      if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
       soon();
     };
     window.addEventListener("hso-rung", rung); rung();

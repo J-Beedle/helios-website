@@ -20,7 +20,8 @@
  *   - Solid line: where the aurora ends toward the equator, the 18 % of the forecast's chance or the edge of the typical oval. It answers "how far down
  *     is the aurora forecast", so it is the strongest. Dashed: from where that aurora may be seen, 8° farther. Dotted: from where it may be seen in the
  *     three hours for which NOAA forecasts the highest Kp of the next three days, by the typical oval for it; only from G1 on, and only where that is
- *     farther than now. The name of each says how far it comes down.
+ *     farther than now. The solid line's name says how far it comes down; how far the
+ *     aurora may be seen is in the sentence at the left.
  *   - The light is NOAA's grid smoothed. The line and the towns in sight go by the grid itself, as the card of a place does.
  *   - By day aurora cannot be seen, so its light is a fifth as bright there.
  */
@@ -165,12 +166,12 @@
       ctx.restore();
     }
     /** The lines on the globe, each where the sky is dark enough, and each named once where it runs level near the middle. The first is the strongest, and its name
-     *  finds its place first.
+     *  finds its place first. lay() finds the points of each and the place of its name; draw() draws them, open where `gaps` stand on them.
      *  list: [{ what: "over" (the aurora's own edge), "sight" (from where it may be seen) or "ahead" (from where it may be in the hours of NOAA's highest Kp), line: |latitude| by degree
      *  of longitude, dark(lat, lon), say: what js/now-words.js's lineName needs of it }] */
     const STROKE = { over: { dash: [], width: 2.1, color: "#b4f3cb", under: 4.4 }, sight: { dash: [7, 6], width: 1.3, color: "rgba(242,242,250,0.88)", under: 3.2 }, ahead: { dash: [0.1, 5.5], width: 2.2, color: "rgba(242,242,250,0.8)", under: 0 } };
-    function lines(ctx, V, taken, list) {
-      const s = V.lat < 0 ? -1 : 1, size = host.phone() ? 11 : V.W > 1650 ? 14 : 12, W = root.NowWords, big = V.W > 1650 ? 1.25 : 1, room = [];
+    function lay(ctx, V, taken, list) {
+      const s = V.lat < 0 ? -1 : 1, size = host.phone() ? 11 : V.W > 1650 ? 14 : 12, W = root.NowWords, room = [];
       for (const L of list) {
         L.points = [];
         for (let i = 0; i <= 360; i++) { const lat = s * L.line[i % 360], q = isFinite(lat) ? V.at(lat, i) : null; L.points.push(q && q[2] >= 0.02 && L.dark(lat, i) ? q : null); }
@@ -202,6 +203,14 @@
         const best = spots.find(x => !host.place() || !on(x.box));
         if (best) { L.name = { text: name, box: best.box, x: best.x, y: best.y }; taken.push(best.box); room.push(best.box); }
       }
+      named = list.filter(L => L.name).map(L => ({ what: L.what, text: L.name.text, box: L.name.box }));
+      drawnLines = list.map(L => L.what);
+      const along = [];                                        // where the lines run: the towns' names keep off them
+      for (const L of list) { let last = null; for (const q of L.points) if (q && (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 9)) { along.push([q[0] - 4, q[1] - 4, 8, 8]); last = q; } }
+      return along;
+    }
+    function draw(ctx, V, list, gaps) {
+      const size = host.phone() ? 11 : V.W > 1650 ? 14 : 12, big = V.W > 1650 ? 1.25 : 1, room = list.filter(L => L.name).map(L => L.name.box);
       for (const L of list.slice().reverse()) {
         const k = STROKE[L.what], trace = () => {
           ctx.beginPath();
@@ -209,7 +218,7 @@
           for (const q of L.points) { if (!q) pen = false; else if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; } }
         };
         ctx.save();
-        for (const [x, y, w, h] of room) { ctx.beginPath(); ctx.rect(0, 0, V.W, V.H); ctx.rect(x - 4, y - 2, w + 8, h + 4); ctx.clip("evenodd"); }
+        for (const [x, y, w, h] of [...room.map(b => [b[0] - 4, b[1] - 2, b[2] + 8, b[3] + 4]), ...gaps]) { ctx.beginPath(); ctx.rect(0, 0, V.W, V.H); ctx.rect(x, y, w, h); ctx.clip("evenodd"); }
         ctx.lineCap = ctx.lineJoin = "round"; ctx.setLineDash(k.dash.map(d => d * big));
         if (k.under) { trace(); ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = k.under * big; ctx.stroke(); }
         trace(); ctx.strokeStyle = k.color; ctx.lineWidth = k.width * big; ctx.stroke();
@@ -220,9 +229,6 @@
         ctx.beginPath(); ctx.roundRect(x - 2, y - 1, w + 4, h + 2, 5); ctx.fillStyle = "rgba(5,5,7,0.66)"; ctx.fill();
         word(ctx, n.text, n.x, n.y, { size, color: "#f2f2fa", align: "center", weight: 600 });
       }
-      named = list.filter(L => L.name).map(L => ({ what: L.what, text: L.name.text, box: L.name.box }));
-      drawnLines = list.map(L => L.what);
-      for (const L of list) { let last = null; for (const q of L.points) if (q && (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 9)) { taken.push([q[0] - 4, q[1] - 4, 8, 8]); last = q; } }   // the towns' names keep off them
     }
     let named = [], drawnLines = [];                           // the names written last, and the lines (for the checks)
     /** What there is to draw of them now. */
@@ -238,8 +244,10 @@
       return list;
     }
     /** Towns, so a reader knows where the line runs: white in the dark within sight of the aurora, gray elsewhere (a lighter gray
-     *  over ground in daylight, which can be ice). In sight by the forecast as the Aurora part lists them, by the typical oval inside its line. */
-    function towns(ctx, V, taken, sight, dark) {
+     *  over ground in daylight, which can be ice). In sight by the forecast as the Aurora part lists them, by the typical oval inside its line.
+     *  A name keeps off the lines (along). One of the best known towns that finds no such place stands on a line, which is open behind it.
+     *  → { write(): the names, gaps: the boxes of those that stand on a line } */
+    function towns(ctx, V, taken, along, sight, dark) {
       const phone = host.phone(), most = phone ? 9 : 22, rank = V.zoom > 2.4 ? 3 : V.zoom > 1.5 || !phone ? 2 : 1, size = V.W > 1650 ? 12.6 : 10.5;
       const inSight = ([name, lat, lon]) => !!sight && (drawn.near ? drawn.near.has(name) : Math.abs(lat) >= sight[((Math.round(lon) % 360) + 360) % 360]) && dark(lat, lon);
       const p = host.place(), here = (t) => !!p && A.km(p.lat, p.lon, t[1], t[2]) < 60;   // (the place asked about has a mark and a name of its own)
@@ -247,21 +255,27 @@
         .filter(({ q }) => q[2] > 0.2 && q[0] > 4 && q[0] < V.W - 4 && q[1] > 4 && q[1] < V.H - 4)
         .map(x => ({ ...x, white: inSight(x.t) }))
         .sort((a, b) => b.white - a.white || a.t[3] - b.t[3] || b.q[2] - a.q[2]);
-      let count = 0;
-      for (const { t: [name, lat, lon], q, white } of list) {
-        if (count >= most) break;
+      const names = [], gaps = [];
+      townsNamed = [];
+      for (const { t: [name, lat, lon, rank1], q, white } of list) {
+        if (names.length >= most) break;
         ctx.font = `500 ${size}px ${FONT}`;
         const w = ctx.measureText(name).width;
-        for (const [align, x, left] of [["left", q[0] + 6, q[0] - 3], ["right", q[0] - 6, q[0] - w - 9]]) {
-          const box = [left, q[1] - 7, w + 12, 14];
-          if (meets(taken, box) || box[0] < 4 || box[0] + box[2] > V.W - 4) continue;
+        const sides = [["left", q[0] + 6, q[0] - 3], ["right", q[0] - 6, q[0] - w - 9]].map(([align, x, left]) => ({ align, x, box: [left, q[1] - 7, w + 12, 14] }))
+          .filter(({ box }) => !meets(taken, box) && box[0] >= 4 && box[0] + box[2] <= V.W - 4);
+        const at = sides.find(s => !meets(along, s.box)) || (rank1 === 1 ? sides[0] : null);
+        if (!at) continue;
+        if (meets(along, at.box)) gaps.push(at.box);
+        taken.push(at.box);
+        names.push(() => {
           ctx.beginPath(); ctx.arc(q[0], q[1], 1.7, 0, TAU); ctx.fillStyle = white ? "#fff" : "rgba(220,220,230,0.65)"; ctx.fill();
-          word(ctx, name, x, q[1], { size, color: white ? "rgba(255,255,255,0.96)" : V.sunElev(lat, lon) > -2 ? "rgba(236,236,242,0.92)" : "rgba(220,220,230,0.68)", align });
-          taken.push(box); count++;
-          break;
-        }
+          word(ctx, name, at.x, q[1], { size, color: white ? "rgba(255,255,255,0.96)" : V.sunElev(lat, lon) > -2 ? "rgba(236,236,242,0.92)" : "rgba(220,220,230,0.68)", align: at.align });
+        });
+        townsNamed.push(name);
       }
+      return { write: () => names.forEach(f => f()), gaps };
     }
+    let townsNamed = [];
     /** The mark of the place asked about: a pin that stands on it (rings are the cameras' and the cloud's), with its name. */
     const PIN = 17, HEAD = 5.4;
     function mark(ctx, q, { text, left }, size) {
@@ -302,12 +316,13 @@
       const sight = on && drawn ? drawn.sight[V.lat < 0 ? -1 : 1] : null;
       const { p, at, seen, name, size } = asked(V);
       pinned = seen ? at : null;
-      lines(ctx, V, taken, linesNow(V, on, dark));
-      towns(ctx, V, taken, sight, dark);
+      const list = linesNow(V, on, dark), along = lay(ctx, V, taken, list), T = towns(ctx, V, taken, along, sight, dark);
+      draw(ctx, V, list, T.gaps);
+      T.write();
       if (seen) mark(ctx, at, name, size);
       if (p && !V.passing) host.seat(at, seen, V);
     }
-    return { layer: { under, hold, over, onPin }, forecast, typical: stand, drawn: () => drawn, edgePoints, named: () => named, lines: () => drawnLines, /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
+    return { layer: { under, hold, over, onPin }, forecast, typical: stand, drawn: () => drawn, edgePoints, named: () => named, lines: () => drawnLines, towns: () => townsNamed, /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
   }
   /** The key of the light, painted into a canvas: 0 to 100 %, marked at 10, 50 and 90. big: larger letters across a room. */
   function key(big = 1) {
