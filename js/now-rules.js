@@ -159,13 +159,16 @@
     return { out, off };
   }
   /** Faster wind catches the slower wind in front of it: a minute caught before it arrives never arrives as it was measured.
-   *  It loses its time (r.arr NaN, r.caught), so the times only rise. rows: sorted by t. */
-  function dropCaught(rows) {
-    let next = Infinity;                                     // from the last measured to the first
+   *  It loses its time (r.arr NaN, r.caught), so the times only rise. rows: sorted by t.
+   *  tracks(r) → { on, ahead }: where the rows are of more than one row of times. on: those in which r is caught by what comes behind it; ahead: those in which it catches. */
+  function dropCaught(rows, tracks = null) {
+    const next = new Map(), ONE = { on: [0], ahead: [0] };   // by track, from the last measured to the first
     for (let i = rows.length - 1; i >= 0; i--) {
       const r = rows[i]; r.caught = false;
       if (!isFinite(r.arr)) continue;
-      if (r.arr >= next) { r.arr = NaN; r.caught = true; } else next = r.arr;
+      const { on, ahead } = tracks ? tracks(r) : ONE;
+      if (on.some(k => r.arr >= (next.get(k) ?? Infinity))) { r.arr = NaN; r.caught = true; }
+      else for (const k of ahead) next.set(k, Math.min(r.arr, next.get(k) ?? Infinity));
     }
     return rows;
   }

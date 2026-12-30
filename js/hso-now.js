@@ -221,11 +221,12 @@
   /** The plasma or the field of a minute, with where it is carried from: `via`, the monitor's name, x its X [R_E]; or `via` "SWPC", its own propagated time alone; or `via` null.
    *  The day's files come first: they name the monitor and its quality. The last hour's stand where the day's have nothing, or nothing that can be placed, and add a
    *  quantity that is missing where they are the same monitor's. SWPC's time is given to the day's values where it is theirs: the numbers agree, and it does not lead back
-   *  to another monitor. The numbers alone do not tell: two monitors can measure the same (#33). */
+   *  to another monitor. The numbers alone do not tell: two monitors can measure the same (#33). (Without a V_x the speed tells where a time leads, a few R_E less well.)
+   *  at: where the last hour's says it was measured [R_E], for a monitor that has no name. */
   function partOf(m, t, k) {
     const has = (q) => !!q && PART[k].some(x => isFinite(q[x])), same = (a, b) => PART[k].every(x => a[x] === b[x] || !(isFinite(a[x]) && isFinite(b[x])));
     const placed = (q) => { const e = q.src ? ephAt(q.src, t) : null; return e ? { ...q, via: q.src, x: e.x } : { ...q, via: isFinite(q.tSwpc) ? "SWPC" : null, x: NaN }; };
-    const hw = m.hour.wind, x = hw ? cameFrom(t, hw.vx, hw.tSwpc) : NaN, h = has(m.hour[k]) ? placed({ ...m.hour[k], src: monitorOf(t, x) }) : null;
+    const hw = m.hour.wind, x = hw ? cameFrom(t, isFinite(hw.vx) ? hw.vx : -hw.v, hw.tSwpc) : NaN, h = has(m.hour[k]) ? placed({ ...m.hour[k], src: monitorOf(t, x), at: x }) : null;
     const theirs = (src) => { const e = src ? ephAt(src, t) : null; return e ? !isFinite(x) || Math.abs(e.x - x) <= 1 : !src || !h.src || h.src === src; };
     if (!has(m.day[k])) return h;
     const d = { ...m.day[k] };
@@ -247,9 +248,13 @@
     for (const t of minutes.keys()) if (t < Date.now() - 26 * 3600e3) minutes.delete(t);   // a day kept: nothing older is wanted
     const none = Object.fromEntries(Object.values(PART).flat().map(k => [k, NaN])), cut = (q, k) => (q ? Object.fromEntries(PART[k].map(x => [x, q[x]])) : {});
     const list = [...minutes.keys()].sort((a, b) => a - b).map(t => { const m = minutes.get(t), P = partOf(m, t, "wind"), F = partOf(m, t, "mag"); return { t, P, F, ...none, ...cut(P, "wind"), ...cut(F, "mag") }; });
-    const flow = list.map(({ t, v, vx, P }) => ({ t, v, vx, src: P ? P.src : null })), ofP = list.map(({ P, F }) => (P || F || {}).src ?? null), ofF = list.map(({ F }) => (F ? F.src : null));
+    // whose speed it is: the monitor's name, or for one without a name the place its minutes were measured at, to 1 R_E: two of those are two (#33)
+    const spots = [], who = (q) => { if (!q) return null; if (q.src || !isFinite(q.at)) return q.src ?? null; let s = spots.find(o => Math.abs(o.x - q.at) <= 1); if (!s) spots.push(s = { x: q.at }); return s; };
+    const flow = list.map(({ t, v, vx, P }) => ({ t, v, vx, src: who(P) })), ofP = list.map(({ P, F }) => who(P || F)), ofF = list.map(({ F }) => who(F));
     const speeds = (of) => { const by = [], u = window.NowRules.speeds(flow, of, by); return { u, by, of }; }, VP = speeds(ofP), VF = speeds(ofF);
-    let rbs = jelinekR0(2); const all = [], groups = new Map();
+    /** Whether a monitor measured this one minute and none within ten of it: that can be a wrong row, and it takes nothing of another monitor's away. */
+    const alone = (of, i) => { for (const d of [-1, 1]) for (let k = i + d; list[k] && Math.abs(list[k].t - list[i].t) <= 10 * MIN; k += d) if (of[k] === of[i] && (of !== ofP || isFinite(list[k].v))) return false; return true; };
+    let rbs = jelinekR0(2); const all = [], tracks = new Map(), vias = new Set();
     for (const [i, { P, F, ...r }] of list.entries()) {
       if (!P && !F) continue;
       r.dp = flowPressure(r.n, r.v);
@@ -258,18 +263,20 @@
       const one = !P || !F || (P.via === F.via && (P.via || P.src === F.src));
       for (const [from, o] of one ? [[P || F, r]] : [[P, { ...r, ...cut(none, "mag") }], [F, { ...r, ...cut(none, "wind"), dp: NaN }]]) {
         o.src = P && from === P ? P.src : null; o.srcB = F && (one || from === F) ? F.src : null; o.tSwpc = from.tSwpc;
-        const V = from === P || one ? VP : VF, u = V.u[i]; o.lent = u > 50 && V.by[i] !== V.of[i] ? { by: V.by[i] } : null;
+        const V = from === P || one ? VP : VF, u = V.u[i]; o.lent = u > 50 && V.by[i] !== V.of[i] ? { by: typeof V.by[i] === "string" ? V.by[i] : null } : null;
         o.arr = NaN; o.how = null; o.caught = false; o.lacks = u > 50 ? null : "speed";
         if (!o.lacks) {
           if (isFinite(from.x)) { o.arr = o.t + (from.x - rbs) * RE_KM / u * 1000; o.how = "eph"; o.xL1 = from.x; }
           else if (isFinite(from.tSwpc)) { o.arr = from.tSwpc + (32 - rbs) * RE_KM / u * 1000; o.how = "swpc"; }
           else o.lacks = "place";
         }
-        all.push(o); o.via = from.via; if (groups.has(o.via)) groups.get(o.via).push(o); else groups.set(o.via, [o]);
+        all.push(o); o.via = from.via; vias.add(o.via); tracks.set(o, { on: [`of ${o.via}`, from === P ? "plasma" : "field"], ahead: [`of ${o.via}`, ...(from === P && !alone(ofP, i) ? ["plasma"] : []), ...((from === F || (one && F)) && !alone(ofF, i) ? ["field"] : [])] });
       }
     }
-    for (const g of groups.values()) window.NowRules.dropCaught(g);   // (each monitor's by itself: what one measured does not catch what another did)
-    if (groups.size > 1) join(all);
+    // Plasma catches plasma and field catches field, whoever measured them: where NOAA changes to another monitor in faster wind, or to a nearer one, the last minutes of the
+    // one before are caught, else slow and fast took turns at Earth (until 2026-12-30). The plasma of one monitor does not catch the field of another: those two are joined.
+    window.NowRules.dropCaught(all, (r) => tracks.get(r));
+    if (vias.size > 1) join(all);
     rows = all.filter(r => !r.joined);
     const newest = (k) => rows.reduce((a, r) => (r[k] && (!a || r.t >= a.t) ? r : a), null), p = newest("src"), b = newest("srcB");
     activeSrc = p && b && p.src !== b.srcB ? `${p.src} (plasma) and ${b.srcB} (field)` : p ? p.src : b ? b.srcB : null;

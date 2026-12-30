@@ -25,8 +25,8 @@
     return first > 0 ? { level, t: protons[first].t, src: "NOAA, GOES" } : { level, t: top.t, flux: top.v, src: "NOAA, GOES" };
   }
 
-  /** Minutes missing between two of the wind for which the model magnetopause is taken to have stayed on its side of the orbit. Past that nothing is known of it. It is a
-   *  gap in the measurement that counts, whatever is left of it at Earth. Wind that slows down by 150 km/s from one minute to the next reaches Earth with seven minutes between
+  /** The longest time from one measured minute to the next for which the model magnetopause is taken to have stayed on its side of the orbit: four minutes may be missing
+   *  between the two, five may not. Past that nothing is known of it. It is a gap in the measurement that counts, whatever is left of it at Earth. Wind that slows down by 150 km/s from one minute to the next reaches Earth with seven minutes between
    *  the two, and none is missing. Faster wind after half an hour without a measurement can arrive a minute behind the last one before it, and the half hour is missing (#34). */
   const GAP = 5 * MIN;
   /** When the model magnetopause lay inside geosynchronous orbit in the last 24 hours: the longest run with ten minutes or more inside, { from, to, more }, `to` null
