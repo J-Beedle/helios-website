@@ -8,6 +8,7 @@
  *     host.phone()     a narrow screen: fewer towns     host.calm()   the reader asked for less motion
  *     host.covers()    the page's own boxes over the globe, [x, y, w, h] in the figure's px: names keep off them
  *     host.place()     the place asked about { lat, lon }, or null
+ *     host.ahead(s)    where NOAA's Kp forecast takes the aurora farther (js/aurora-now.js, aheadLine), s: 1 north, −1 south; or null
  *     host.placeName()  its name { text, left: the name stands at the left of its mark }
  *     host.seat(q, seen, V)  where that place stands on the figure, once a frame: its card hangs beside it
  *
@@ -15,7 +16,11 @@
  *   - The forecast (30 to 90 minutes ahead) stands for the present alone. For any other time of the strip, and where there is no
  *     forecast, the oval of Starkov (1994) that is typical for that time's Kp stands in, as light of the same kind. Its brightness
  *     follows Kp: it is a drawing, not a chance, and the key beside the globe says which of the two is shown. From G1 on it has
- *     a dashed line too, 8° from its own edge, with a name of its own: by Kp alone, a rougher guide than the forecast's.
+ *     the lines too, with names of their own: by Kp alone, a rougher guide than the forecast's.
+ *   - Solid line: where the aurora ends toward the equator, the 18 % of the forecast's chance or the edge of the typical oval. It answers "how far down
+ *     is the aurora forecast", so it is the strongest. Dashed: from where that aurora may be seen, 8° farther. Dotted: from where it may be seen in the
+ *     three hours for which NOAA forecasts the highest Kp of the next three days, by the typical oval for it; only from G1 on, and only where that is
+ *     farther than now. The name of each says how far it comes down.
  *   - The light is NOAA's grid smoothed. The line and the towns in sight go by the grid itself, as the card of a place does.
  *   - By day aurora cannot be seen, so its light is a fifth as bright there.
  */
@@ -43,9 +48,9 @@
       const night = (1 + Math.cos(mlt * 15 * DEG)) / 2;        // 1 at midnight, 0 at noon
       return off >= 1.25 ? 0 : peak * (0.4 + 0.6 * night) * Math.pow(Math.cos(off / 1.25 * Math.PI / 2), 1.2);
     });
-    const out = { F: field, edge: {}, sight: {}, typical: true };
-    // in a storm it, too, has a line from which it can be seen, 8° from its edge toward the equator
-    if (kp >= A.SEEN_KP) for (const s of [1, -1]) { out.edge[s] = A.ovalEdge(ms, kp, starkov, s); out.sight[s] = A.sightLine(out.edge[s]); }
+    const out = { F: field, edge: {}, outline: {}, sight: {}, typical: true, kp };
+    // in a storm it, too, has an outline, and a line from which it can be seen, 8° farther toward the equator
+    if (kp >= A.SEEN_KP) for (const s of [1, -1]) { out.outline[s] = out.edge[s] = A.ovalEdge(ms, kp, starkov, s); out.sight[s] = A.sightLine(out.edge[s]); }
     return out;
   }
 
@@ -159,45 +164,78 @@
       ctx.fillText(s, x, y); ctx.fillText(s, x, y);
       ctx.restore();
     }
-    /** The dashed line from which the aurora can be seen, where the sky is dark enough, named once where it runs level near the middle.
-     *  sight: |latitude| by degree of longitude (js/aurora-now.js, sightLine); typical: that of the oval typical for a Kp. */
-    function sightLine(ctx, V, taken, sight, dark, typical) {
-      const s = V.lat < 0 ? -1 : 1, name = typical ? "may be seen from about here, by Kp alone" : "may be seen from here under a clear sky", size = host.phone() ? 11 : V.W > 1650 ? 14 : 12;
-      ctx.font = `600 ${size}px ${FONT}`;
-      const wide = ctx.measureText(name).width, points = [], spots = [];
-      for (let i = 0; i <= 360; i++) {
-        const lat = s * sight[i % 360], q = isFinite(lat) ? V.at(lat, i) : null;
-        if (!q || q[2] < 0.02 || !dark(lat, i)) { points.push(null); continue; }
-        points.push(q);
-        // a place for the name: under the line, on the figure, clear of what stands there
-        const before = points.length > 8 ? points[points.length - 9] : null, box = [q[0] - wide / 2 - 4, q[1] + s * 14 - 8, wide + 8, 16];
-        if (!before || q[2] < 0.2 || box[0] < 6 || box[0] + box[2] > V.W - 6 || meets(taken, box)) continue;
-        const slope = Math.abs((q[1] - before[1]) / (q[0] - before[0] || 1e-6));
-        spots.push({ q, box, cost: Math.abs(q[0] - V.e[0]) / V.r + 2 * Math.min(slope, 3) });
+    /** The lines on the globe, each where the sky is dark enough, and each named once where it runs level near the middle. The first is the strongest, and its name
+     *  finds its place first.
+     *  list: [{ what: "over" (the aurora's own edge), "sight" (from where it may be seen) or "ahead" (from where it may be in the hours of NOAA's highest Kp), line: |latitude| by degree
+     *  of longitude, dark(lat, lon), say: what js/now-words.js's lineName needs of it }] */
+    const STROKE = { over: { dash: [], width: 2.1, color: "#b4f3cb", under: 4.4 }, sight: { dash: [7, 6], width: 1.3, color: "rgba(242,242,250,0.88)", under: 3.2 }, ahead: { dash: [0.1, 5.5], width: 2.2, color: "rgba(242,242,250,0.8)", under: 0 } };
+    function lines(ctx, V, taken, list) {
+      const s = V.lat < 0 ? -1 : 1, size = host.phone() ? 11 : V.W > 1650 ? 14 : 12, W = root.NowWords, big = V.W > 1650 ? 1.25 : 1, room = [];
+      for (const L of list) {
+        L.points = [];
+        for (let i = 0; i <= 360; i++) { const lat = s * L.line[i % 360], q = isFinite(lat) ? V.at(lat, i) : null; L.points.push(q && q[2] >= 0.02 && L.dark(lat, i) ? q : null); }
       }
-      spots.sort((a, b) => a.cost - b.cost);
-      // off the line itself where that is possible, else on it: the line stands open behind its name. Beside an open card it may go without one
-      const on = (box) => points.some(q => q && q[0] > box[0] && q[0] < box[0] + box[2] && q[1] > box[1] && q[1] < box[1] + box[3]);
-      const best = spots.find(x => !on(x.box)) || (host.place() ? null : spots[0]);
-      const trace = () => {
-        ctx.beginPath();
-        let pen = false;
-        for (const q of points) { if (!q) pen = false; else if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; } }
+      const on = (box) => list.some(L => L.points.some(q => q && q[0] > box[0] && q[0] < box[0] + box[2] && q[1] > box[1] && q[1] < box[1] + box[3]));
+      // on the poleward side of its own line a name would lie in the light
+      const pole = V.at(90 * s, 0), inside = (L, x, y) => {
+        let near = null, off = 0.2;
+        for (const q of L.points) if (q) { const a = Math.abs(((Math.atan2(q[1] - pole[1], q[0] - pole[0]) - Math.atan2(y - pole[1], x - pole[0]) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); if (a < off) { off = a; near = q; } }
+        return !!near && Math.hypot(x - pole[0], y - pole[1]) < Math.hypot(near[0] - pole[0], near[1] - pole[1]);
       };
-      ctx.save();
-      if (best) { const [x, y, w, h] = best.box; ctx.beginPath(); ctx.rect(0, 0, V.W, V.H); ctx.rect(x - 4, y - 2, w + 8, h + 4); ctx.clip("evenodd"); }
-      ctx.lineCap = ctx.lineJoin = "round"; ctx.setLineDash([7, 6]);
-      trace(); ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 3.4; ctx.stroke();
-      trace(); ctx.strokeStyle = "rgba(242,242,250,0.95)"; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.restore();
-      if (best) {
-        const [x, y, w, h] = best.box;                         // on a small dark ground: under it can be ice, a city or a bright oval
-        ctx.beginPath(); ctx.roundRect(x - 2, y - 1, w + 4, h + 2, 5); ctx.fillStyle = "rgba(5,5,7,0.66)"; ctx.fill();
-        word(ctx, name, best.q[0], best.q[1] + s * 14, { size, color: "#f2f2fa", align: "center", weight: 600 });
-        taken.push(best.box);
+      for (const L of list) {
+        const low = A.lowestIn(L.line, s, L.dark), name = low === null ? "" : W.lineName({ ...L.say, what: L.what, low, south: s < 0, short: V.W < 1250 });
+        if (!name) continue;
+        ctx.font = `600 ${size}px ${FONT}`;
+        const wide = ctx.measureText(name).width, spots = [];
+        for (let i = 0; i < 360; i++) {
+          // a place for the name: on the line's side toward the equator (under it, over it on the far side of the pole, or beside it), on the figure, clear of what
+          // stands there; best where the line runs level, near the middle, and where the globe is seen face on
+          const q = L.points[i], lower = q && q[2] >= 0.25 && L.points[(i + 4) % 360] && L.points[(i + 356) % 360] ? V.at(s * (L.line[i] - 2), i) : null;
+          if (!lower) continue;
+          const dx = lower[0] - q[0], dy = lower[1] - q[1], tilt = Math.abs(dx) / (Math.hypot(dx, dy) || 1), beside = tilt > 0.8;
+          const x = beside ? q[0] + Math.sign(dx) * (wide / 2 + 13) : q[0], y = beside ? q[1] : q[1] + Math.sign(dy) * 14, box = [x - wide / 2 - 4, y - 8, wide + 8, 16];
+          if (box[0] < 6 || box[0] + box[2] > V.W - 6 || box[1] < 8 || meets(taken, box) || inside(L, x, y)) continue;
+          spots.push({ x, y, box, cost: Math.abs(x - V.e[0]) / V.r + (beside ? 1.6 : 2 * tilt) + 1.2 * (1 - q[2]) + (dy < 0 ? 0.6 : 0) + (on(box) ? 0.5 : 0) + (room.some(b => meets([[b[0], b[1] - 12, b[2], b[3] + 24]], box)) ? 0.35 : 0) });
+        }
+        spots.sort((a, b) => a.cost - b.cost);
+        // rather off the lines than on them, which stand open behind it. Beside an open card a name may be left out
+        const best = spots.find(x => !host.place() || !on(x.box));
+        if (best) { L.name = { text: name, box: best.box, x: best.x, y: best.y }; taken.push(best.box); room.push(best.box); }
       }
-      let last = null;                                         // the towns' names keep off the line
-      for (const q of points) if (q && (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 9)) { taken.push([q[0] - 4, q[1] - 4, 8, 8]); last = q; }
+      for (const L of list.slice().reverse()) {
+        const k = STROKE[L.what], trace = () => {
+          ctx.beginPath();
+          let pen = false;
+          for (const q of L.points) { if (!q) pen = false; else if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; } }
+        };
+        ctx.save();
+        for (const [x, y, w, h] of room) { ctx.beginPath(); ctx.rect(0, 0, V.W, V.H); ctx.rect(x - 4, y - 2, w + 8, h + 4); ctx.clip("evenodd"); }
+        ctx.lineCap = ctx.lineJoin = "round"; ctx.setLineDash(k.dash.map(d => d * big));
+        if (k.under) { trace(); ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = k.under * big; ctx.stroke(); }
+        trace(); ctx.strokeStyle = k.color; ctx.lineWidth = k.width * big; ctx.stroke();
+        ctx.restore();
+      }
+      for (const { name: n } of list) if (n) {
+        const [x, y, w, h] = n.box;                            // on a small dark ground: under it can be ice, a city or a bright oval
+        ctx.beginPath(); ctx.roundRect(x - 2, y - 1, w + 4, h + 2, 5); ctx.fillStyle = "rgba(5,5,7,0.66)"; ctx.fill();
+        word(ctx, n.text, n.x, n.y, { size, color: "#f2f2fa", align: "center", weight: 600 });
+      }
+      named = list.filter(L => L.name).map(L => ({ what: L.what, text: L.name.text, box: L.name.box }));
+      drawnLines = list.map(L => L.what);
+      for (const L of list) { let last = null; for (const q of L.points) if (q && (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 9)) { taken.push([q[0] - 4, q[1] - 4, 8, 8]); last = q; } }   // the towns' names keep off them
+    }
+    let named = [], drawnLines = [];                           // the names written last, and the lines (for the checks)
+    /** What there is to draw of them now. */
+    function linesNow(V, on, dark) {
+      const s = V.lat < 0 ? -1 : 1, list = [];
+      if (!on || !drawn) return list;
+      const typical = !!drawn.typical, say = { typical, kp: drawn.kp };
+      if (drawn.outline[s]) list.push({ what: "over", line: drawn.outline[s], dark, say });
+      if (drawn.sight[s]) list.push({ what: "sight", line: drawn.sight[s], dark, say });
+      // farther than now, at the present alone: another time of the strip has its own oval
+      const next = Math.abs(host.shown() - host.now()) <= LAST ? host.ahead(s) : null;
+      if (next) { const low = drawn.sight[s] ? A.lowestIn(drawn.sight[s], s, dark) : null; if (low === null || next.low <= low - 1) list.push({ what: "ahead", line: next.sight, dark: next.dark, say: { t: next.t, kp: next.kp } }); }
+      return list;
     }
     /** Towns, so a reader knows where the line runs: white in the dark within sight of the aurora, gray elsewhere (a lighter gray
      *  over ground in daylight, which can be ice). In sight by the forecast as the Aurora part lists them, by the typical oval inside its line. */
@@ -264,12 +302,12 @@
       const sight = on && drawn ? drawn.sight[V.lat < 0 ? -1 : 1] : null;
       const { p, at, seen, name, size } = asked(V);
       pinned = seen ? at : null;
-      if (sight) sightLine(ctx, V, taken, sight, dark, !!drawn.typical);
+      lines(ctx, V, taken, linesNow(V, on, dark));
       towns(ctx, V, taken, sight, dark);
       if (seen) mark(ctx, at, name, size);
       if (p && !V.passing) host.seat(at, seen, V);
     }
-    return { layer: { under, hold, over, onPin }, forecast, typical: stand, drawn: () => drawn, edgePoints, /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
+    return { layer: { under, hold, over, onPin }, forecast, typical: stand, drawn: () => drawn, edgePoints, named: () => named, lines: () => drawnLines, /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
   }
   /** The key of the light, painted into a canvas: 0 to 100 %, marked at 10, 50 and 90. big: larger letters across a room. */
   function key(big = 1) {

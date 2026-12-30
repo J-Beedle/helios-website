@@ -9,9 +9,12 @@
  *   js/now-rules.js   levels, changes in the wind, the day's list    js/now-words.js   every text
  *   js/aurora-now.js  where the aurora is and who can see it         js/now-light.js   the light, the line, the towns
  *   js/now-strip.js   the strip of time                              js/sky-from.js    the drawn sky of a place
+ *   js/now-clouds.js  the cloud forecast for a place
  *   js/cme.js         DONKI's CMEs and which come to Earth           js/hsoview.js     the globe
  *
- * No place leaves the page: the browser's location is never asked for, and no request depends on a place that is typed or clicked.
+ * What is sent of a place: one request depends on the place that a reader clicks or types, that for its cloud forecast (js/now-clouds.js, Open-Meteo). It goes
+ * out only while the card of that place is on show, and has its latitude and longitude rounded to 0.25°. No other request depends on it. The browser's own
+ * location is never asked for.
  *
  * It and the files above load right after the page's own elements, before the scripts of the view, and build at once: on a slow phone
  * the sentence, the lines and the strip stand while the globe is still on its way.
@@ -19,7 +22,7 @@
 (function () {
   "use strict";
   const N = window.HSO_NOW, A = window.AURORA_NOW, R = window.NowRules, W = window.NowWords;
-  if (!N || !A || !R || !W || !window.NowState || !window.NowLight || !window.NowStrip || new URLSearchParams(location.search).has("solo") || !document.getElementById("stage-body")) return;
+  if (!N || !A || !R || !W || !window.NowState || !window.NowLight || !window.NowStrip || !window.NowClouds || new URLSearchParams(location.search).has("solo") || !document.getElementById("stage-body")) return;
   window.NOW_GLOBE = true;                                     // js/hso-now.js, js/hso.js and js/hso-live.js ask whether this view is on
   const MIN = 60e3, H = 3600e3, DAY = 24 * H;
   const $ = (s, el = document) => el.querySelector(s);
@@ -92,6 +95,7 @@
     scene: () => scene, now, shown: () => shownMs, grid: () => N.data.aurora, phone: narrow, calm: () => calmQ.matches, place: () => place, seat,
     /** The name of the place asked about, and the side of its mark where its card does not hang. */
     placeName: () => { const t = place.name ? place : A.townNear(place.lat, place.lon, 60, true); return { text: t ? t.name : A.degText(place.lat, place.lon), left: !narrow() && hung.side === "right" }; },
+    ahead: (s) => (aheadOn ? aheadOf(s) : null),
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
@@ -103,6 +107,20 @@
       return out;
     },
   });
+  // ── how far NOAA's Kp forecast takes the aurora in the next three days: a line that the reader can hide, kept in this browser ──
+  const AHEAD = "helios-now-ahead";
+  let aheadOn = true, aheadWas = { key: "" };
+  try { aheadOn = localStorage.getItem(AHEAD) !== "off"; } catch (e) { /* it is drawn */ }
+  function aheadOf(s) {
+    const kp = N.kpAt(now()), b = scene ? A.ahead(N.data.kpFc, now(), kp ? kp.kp : NaN) : null, key = b ? `${b.t}|${b.kp}|${s}` : "none";
+    if (aheadWas.key !== key) aheadWas = { key, is: b && A.aheadLine(b, s, scene.starkov) };
+    return aheadWas.is;
+  }
+  /** Its switch, in the Aurora part and on the Aurora card beside the globe; there only while there is such a line. */
+  function aheadSwitch() {
+    const there = !!aheadOf(hemi === "south" ? -1 : 1);
+    for (const el of body.querySelectorAll("[data-ahead]")) { el.hidden = !there; el.querySelector("input").checked = aheadOn; }
+  }
   const strip = NowStrip.create({
     state, data: () => N.data, kpAt: N.kpAt, blocks: () => N.kpBlocks(now()), clock, color: scaleColor, shown: () => shownMs, moved: () => moved, looked: () => looked, place: () => place,
     go: (ms) => { if (stage) stage.setTime((ms - stage.epoch) / 1000); }, home: () => { if (stage) stage.home(); }, redraw: () => { if (scene) scene.redraw(); },
@@ -160,6 +178,7 @@
     if (opened === "aurora") auroraPart(m, v);
     else inPanel(m);
     key(v);
+    aheadSwitch();
     fitLines(top, list);
     body.style.setProperty("--ng-part", `${col.offsetTop + top.offsetTop + top.offsetHeight + 14}px`);   // the opened part starts under the sentence
   }
@@ -217,17 +236,20 @@
       <datalist id="ng-towns">${A.TOWNS.concat(A.MORE).map(t => t[0]).sort((a, b) => a.localeCompare(b)).map(t => `<option value="${t}"></option>`).join("")}</datalist>
       <em class="ng-bad" id="ng-bad" role="alert"></em></form>
     <div class="ng-pl" data-t="place" hidden></div><p data-t="time"></p><p data-t="sight"></p><p data-t="power"></p><p class="np-n" data-t="green"></p>
-    <p class="np-n">Dashed line: ${A.SIGHT_DEG}° (about 900 km) from where that chance is ${A.AURORA_AT} %, the rule of <a href="${DOI}" ${LINK}>Case et al. (2016)</a>. It agreed with 91 % of the reports by aurora watchers from March and April 2015. The line is drawn where the Sun is 6° or more below the horizon, now and at the forecast's time. Cloud is not in it.</p>
+    <p class="np-n">Solid line: how far toward the equator the aurora is forecast to stand overhead. It runs where that chance falls to ${A.AURORA_AT} %, and only where there is such an edge over 1,000 km or more. The forecast's grid has cells of 1°, about 110 km.</p>
+    <p class="np-n">Dashed line: ${A.SIGHT_DEG}° (about 900 km) from where that chance is ${A.AURORA_AT} %, the rule of <a href="${DOI}" ${LINK}>Case et al. (2016)</a>. It agreed with 91 % of the reports by aurora watchers from March and April 2015. Both lines are drawn where the Sun is 6° or more below the horizon, now and at the forecast's time. Cloud is not in them.</p>
+    <p class="np-n" data-t="ahead"></p>
+    <label class="ng-ck" data-ahead hidden><input type="checkbox" data-ng-ahead><span>Show the dotted line</span></label>
     <p class="np-n">The cameras' newest pictures lie over the forecast. A ring round a camera shows how much cloud the nearest airport reports. The thick part of the ring is the part of the sky that is covered. Without a report there is no ring.</p>
-    <p class="np-n">A place you choose stays in this page. <a href="${TIPS}" ${LINK}>NOAA's tips on viewing the aurora</a></p>`;
+    <p class="np-n">The cloud forecast for a place you choose comes from <a href="https://open-meteo.com/" ${LINK}>Open-Meteo.com</a>. For it the place is sent there, rounded to 0.25° of latitude and longitude. <a href="${TIPS}" ${LINK}>NOAA's tips on viewing the aurora</a></p>`;
   function auroraPart(m, v) {
     const side = v.south ? -1 : 1, other = moved ? { ms: shownMs, kp: N.kpAt(shownMs), forecast: !!light.forecast(shownMs) } : null;
-    const t = W.auroraPart(m, v, v.forecast ? A.townsInSight(v.forecast, side, m.t) : [], N.data.hp, other);
-    for (const k of ["time", "sight", "power", "green"]) { const el = $(`[data-t="${k}"]`, part); el.textContent = t[k]; el.hidden = !t[k]; }
+    const t = W.auroraPart(m, v, v.forecast ? A.townsInSight(v.forecast, side, m.t) : [], N.data.hp, other, aheadOf(side));
+    for (const k of ["time", "sight", "power", "green", "ahead"]) { const el = $(`[data-t="${k}"]`, part); el.textContent = t[k]; el.hidden = !t[k]; }
     // on a phone the part covers the place's card: its lines stand here
-    const at = $('[data-t="place"]', part), p = place && narrow() ? placeWords() : null;
+    const at = $('[data-t="place"]', part), sky = place && narrow() ? skyWords() : null, p = sky ? placeWords(sky) : null;
     at.hidden = !p;
-    if (p) put(at, `${p.head ? `<p><b>${esc(p.head)}</b></p>` : ""}${[p.where, p.cloud, p.light, p.moon, p.tonight].filter(Boolean).map(s => `<p>${esc(s)}</p>`).join("")}`);
+    if (p) put(at, `${p.head ? `<p><b>${esc(p.head)}</b></p>` : ""}${[p.where, sky.say, p.cloud, p.differ, p.light, p.moon, p.tonight].filter(Boolean).map(s => `<p>${esc(s)}</p>`).join("")}`);
   }
 
   // ── what the sections of the Now panel do not hold: the last day's list, the CMEs on their way, the Sun's picture ──
@@ -283,11 +305,12 @@
   function setPlace(p) {
     if (p && p !== place) $(".ng-in", card).scrollTop = 0;      // another place is read from its top
     place = p; card.hidden = !p || card.hidden;
+    if (!p) cloudFc.rest();
     render(); strip.draw();
     if (scene) scene.redraw();
   }
-  /** The sky an airport within 35 km reports, { sky, station, km, t }, or null. The page asks no one about a chosen place, for that would tell where
-   *  the reader is: a report counts only where it is here already, asked for with those of all cameras and all named towns (js/airsky.js). */
+  /** The sky an airport within 35 km reports, { sky, state, station, km, t }, or null. No report is asked for because of a place: one counts only
+   *  where it is here already, asked for with those of all cameras and all named towns (js/airsky.js). */
   const reported = () => (scene && scene.airSky ? scene.airSky.near(place.lat, place.lon, shownMs) : null);
   /** NOAA's Kp for the time shown and what the oval typical for it means there, where no forecast stands; null without a Kp. */
   function typical() {
@@ -303,15 +326,40 @@
       night = { place, m, fc: N.data.kpFc, kp: kp && kp.kp, is: A.tonight(place.lat, place.lon, now(), N.kpAt, scene.starkov) };
     return night.is;
   }
-  function placeWords() {
+  /** The cloud forecast for the place, in words and hours (js/now-words.js, clouds): asked for by seat(), while the card is on show. */
+  const cloudFc = NowClouds.create({ now, changed: () => soon() });
+  let nightHere = { key: "", is: null };                       // the night at the place for the time shown, worked out every five minutes of it
+  function skyWords() {
+    const sky = cloudFc.of(place.lat, place.lon), key = `${place.lat}|${place.lon}|${Math.floor(shownMs / (5 * MIN))}`;
+    if (nightHere.key !== key) nightHere = { key, is: A.nightOf(place.lat, place.lon, shownMs) };
+    const w = W.clouds(sky, { t: shownMs, now: now(), night: nightHere.is, clock });
+    return w && { ...w, sky };
+  }
+  /** The row of hours under that sentence: from the time shown to the end of the night, an hour a cell. A cell is as light as the sky is covered: whole by low and
+   *  middle cloud, its upper part alone by high cloud. The hours of day have a blue ground, and a line under the row marks the dark ones. */
+  function cloudRow({ from, to, hours, dark, about }, w) {
+    const h = 15, x = (ms) => Math.round(clamp((ms - from) / (to - from), 0, 1) * w), n1 = (v) => v.toFixed(1), box = (a, b, y, t, fill) => `<rect x="${n1(a)}" y="${y}" width="${n1(Math.max(0, b - a))}" height="${t}" fill="${fill}"/>`;
+    let s = box(0, w, 0, h, "#24344f") + (dark ? box(x(dark[0]), x(dark[1]), 0, h, "#0b0e18") : "");
+    for (const q of hours) {
+      const a = x(q.t - H / 2), b = x(q.t + H / 2), high = 0.55 * q.high;
+      s += box(a, b, 0, h, `rgba(214,218,228,${(q.near * 0.92).toFixed(2)})`) + (high > 0.03 ? box(a, b, 0, 5, `rgba(214,218,228,${(high * (1 - q.near)).toFixed(2)})`) : "");
+    }
+    // the hours: every third or sixth, of UTC, none where "now" stands
+    const long = to - from > 14 * H, step = (long ? 6 : 3) * H, moment = Math.abs(from - now()) < 2 * MIN, first = moment ? "now" : R.hm(from), marks = [];
+    for (let t = Math.ceil(from / step) * step; t < to; t += step) if (x(t) > (moment ? 34 : 42) && x(t) < w - 30) marks.push(t);
+    const last = marks.length - 1, word = (t, i) => `<text x="${n1(x(t))}" y="${h + 14}" text-anchor="middle">${R.hm(t).slice(0, 2)}${i === last ? " UTC" : ""}</text>`;
+    if (dark) s += `<path d="M${n1(x(dark[0]))} ${h + 2.5}H${n1(x(dark[1]))}" stroke="#a9c8ff" stroke-width="1.6"/>`;
+    return `<svg viewBox="0 0 ${w} ${h + 17}" role="img" aria-label="${esc(about)}"><g shape-rendering="crispEdges">${s}</g><text x="0" y="${h + 14}">${first}</text>${marks.map(word).join("")}</svg>`;
+  }
+  function placeWords(sky = null) {
     const f = light.forecast(shownMs);
-    return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f ? null : typical(), night: tonight() });
+    return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f ? null : typical(), night: tonight(), sky });
   }
   // (the button stands on the card, not in what is scrolled: it is always at the top right)
   const CARD_HTML = `<button type="button" class="ng-off" data-ng="unplace" aria-label="Close this place" title="Close (Esc)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button>
     <div class="ng-in"><canvas class="ng-sky" role="img" aria-label="The sky of this place, drawn, not a picture"></canvas>
     <p class="ng-ph"><b></b></p>
-    <div aria-live="polite"><p class="ng-pv"></p><p data-t="where"></p></div><p data-t="cloud"></p><p data-t="light"></p><p data-t="moon"></p><p data-t="tonight"></p><p class="ng-ps"></p></div>`;
+    <div aria-live="polite"><p class="ng-pv"></p><p data-t="where"></p><p data-t="sky"></p></div><div class="ng-hrs" hidden></div><p class="ng-by" hidden></p><p data-t="cloud"></p><p data-t="differ"></p><p data-t="light"></p><p data-t="moon"></p><p data-t="tonight"></p><p class="ng-ps"></p></div>`;
   /** Takes the place away: its button, Esc, a click on its mark, or on the dark beside the globe. The keyboard goes back to the line of the aurora. */
   function dropPlace() {
     const on = card.contains(document.activeElement);
@@ -322,10 +370,20 @@
   /** Hangs the card beside its mark, once a frame. q: the mark on the figure; seen: it is on the side of the globe in front. */
   function seat(q, seen, V) {
     if (!seen && !narrow()) { card.hidden = true; return; }
-    const p = placeWords(), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = light.forecast(shownMs);
+    if (!card.hidden && !document.hidden) cloudFc.want(place.lat, place.lon);
+    const sky = skyWords(), p = placeWords(sky), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = light.forecast(shownMs);
     const say = (s, text) => { const el = $(s, card); if (el.textContent !== text) el.textContent = text; el.hidden = !text; };
     $("[aria-live]", card).setAttribute("aria-live", strip.held ? "off" : "polite");
     say(".ng-ph b", town ? town.name : where); say(".ng-pv", p.head);
+    const hrs = $(".ng-hrs", card), by = $(".ng-by", card), line = sky && sky.line;
+    say('[data-t="sky"]', sky ? sky.say : ""); say('[data-t="differ"]', p.differ);
+    hrs.hidden = by.hidden = !line;
+    if (line) {
+      hrs.title = line.about;
+      put(hrs, cloudRow(line, Math.round(hrs.clientWidth) || 246));
+      const [before, name, after] = W.cloudsBy(sky.sky);
+      put(by, `${esc(before)}<a href="https://open-meteo.com/" ${LINK}>${esc(name)}</a>${esc(after)}`);
+    }
     say('[data-t="where"]', p.where); say('[data-t="cloud"]', p.cloud); say('[data-t="light"]', p.light); say('[data-t="moon"]', p.moon); say('[data-t="tonight"]', p.tonight);
     say(".ng-ps", p.note + (town ? ` ${where}.` : ""));
     if (card.hidden) { card.hidden = false; requestAnimationFrame(() => scene.redraw()); }   // the names on the globe keep off it, too
@@ -464,6 +522,13 @@
       if (b && b.dataset.ng === "unplace") dropPlace();
       if (b && b.dataset.ng === "shut" && opened) open(opened);
     });
+    body.addEventListener("change", (e) => {
+      if (!e.target.matches("[data-ng-ahead]")) return;
+      aheadOn = e.target.checked;
+      try { localStorage.setItem(AHEAD, aheadOn ? "on" : "off"); } catch (err) { /* this visit only */ }
+      aheadSwitch();
+      if (scene) scene.redraw();
+    });
     part.addEventListener("submit", (e) => {
       e.preventDefault();
       const field = $("#ng-place", part), p = A.parsePlace(field.value) || A.findTown(field.value);
@@ -502,6 +567,8 @@
       turned: (held) => press(held),
       codes: () => sideHeld && hemi === "cameras",             // the cameras' names, while their button is pressed
     } });
+    const oval = $(".hso-side .ac-oval", body);
+    if (oval) oval.insertAdjacentHTML("afterend", `<label class="hv-row" data-ahead hidden><input type="checkbox" data-ng-ahead><span>Dotted: how far it may be seen at NOAA's highest forecast Kp</span></label>`);
     const hint = $(".hso-title span", body), said = hint && hint.textContent;
     /** The globe's own controls come and go with it: the strip of time, the key and the three sides. */
     const own = (on) => {
