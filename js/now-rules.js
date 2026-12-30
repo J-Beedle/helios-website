@@ -302,7 +302,7 @@
     return d ? { level: d.g, by: "Watch", day: d.t, text: `${upper(WORD[d.g])} storm (G${d.g}) possible ${day(d.t)}` } : null;
   }
   /** m: { now, watches: [{ days: [{ t, g }], issued }], warnings: [{ k, more, until }], kpHist: [{ t, k }], flares: [{ max, maxT, sat }],
-   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null, glancing }], shocks: [{ time }], fronts, inside: [{ from, to }], sMax: { level, t, flux (where the storm was on before), src } }
+   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null, glancing }], shocks: [{ time }], fronts, inside: [{ from, to, more: it may have lasted longer }], sMax: { level, t, flux (where the storm was on before), src } }
    *  → { next: [...], past: [...] }: { t, time (as written), text, src, kind, w (its weight), look (a storm's: the time to show it at) } newest first; next: the soonest last. */
   function happened(m) {
     const now = m.now, next = [], past = [], from = now - DAY;
@@ -342,7 +342,7 @@
         text: `${upper(WORD[g])} geomagnetic storm (G${g}), Kp ${kpLabel(k.k)}${k.running ? " so far" : ""}` });
     }
     if (m.sMax && m.sMax.level > 0) past.push({ t: m.sMax.t, kind: "storm", w: 9 + m.sMax.level, level: m.sMax.level, src: m.sMax.src || "GOES", text: `${upper(WORD[m.sMax.level])} radiation storm (S${m.sMax.level})${m.sMax.flux ? `, protons up to ${thousands(m.sMax.flux)} pfu` : ""}` });
-    for (const i of m.inside || []) past.push({ t: i.from, kind: "mp", w: 7, src: "model", text: i.to ? `Magnetopause inside geosynchronous orbit for ${span(i.to - i.from)}` : "Magnetopause inside geosynchronous orbit" });
+    for (const i of m.inside || []) past.push({ t: i.from, kind: "mp", w: 7, src: "model", text: i.to ? `Magnetopause inside geosynchronous orbit for ${i.more ? "at least " : ""}${span(i.to - i.from)}` : "Magnetopause inside geosynchronous orbit" });
     // flares: class M and X, several as one line; else the largest
     const fl = (m.flares || []).filter(f => f.maxT > from && f.maxT <= now && classFlux(f.max) > 0).sort((a, b) => classFlux(b.max) - classFlux(a.max));
     const big = fl.filter(f => classFlux(f.max) >= 1e-5), src = (f) => (f.sat ? `GOES-${f.sat}` : "GOES");

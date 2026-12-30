@@ -12,7 +12,7 @@
  * A polite client: one request per feed per refresh (the solar wind's full-day pair excepted, two files every 30 min, and
  * the last hour's file beside them where one of the two failed or is late), and no feed that answers more often than once a
  * minute. One that failed is asked again after 5 s, then after pauses that double, to 30 min (RETRY); after a refusal that
- * asks for less (HTTP 403, 429) not before a minute, nor before the time it names. A request that has no answer after 10 s has
+ * asks for less (HTTP 403, 429) not before a minute, nor before the time it names, whoever asks (HELD). A request that has no answer after 10 s has
  * a second one beside it (getText). Nothing is fetched while the tab is hidden. Everything downloaded is treated as untrusted: numbers are range-checked, names pattern-checked, and
  * nothing from a feed is put into the page as markup.
  *
@@ -64,6 +64,33 @@
    *  the browser's store: Chrome lets one request at a time write an address there, and held the second back for 20 s, until the first was given up. (Until 2026-12-29 a request that
    *  hung as the page opened left its line empty for 30 s, and then for the 2 to 60 minutes to the next try.) */
   const SECOND = 10e3;
+  /** The addresses that refused, each with the time before which nothing asks for it again: { until [ms], said }. getText keeps to it for every caller, at the opening
+   *  too: it is kept with the browser, for the page opens afresh every two hours. The time a refusal names is kept to for HELD_MOST at most. That is longer than
+   *  a server asks for in earnest, and a header that is wrong ("in the year 2099") does not leave the page without a file for longer than a quarter of a day. */
+  const HELD_MOST = 6 * 3600e3, HELD_KEY = "helios-now-held", HELD = new Map();
+  try {
+    const kept = JSON.parse(localStorage.getItem(HELD_KEY) || "{}");
+    for (const k of Object.keys(kept).slice(0, 50)) { const u = kept[k] && kept[k].until; if (u > Date.now() && u <= Date.now() + HELD_MOST) HELD.set(k, { until: u, said: /^HTTP \d{3}$/.test(kept[k].said) ? kept[k].said : "refused" }); }
+  } catch (e) { /* none kept */ }
+  const address = (url) => url.split("?")[0], heldFor = (url) => {
+    const h = HELD.get(address(url)), left = h ? h.until - Date.now() : 0;
+    if (left > HELD_MOST) HELD.delete(address(url));           // (the computer's clock was set back: the time is no longer a time to wait for)
+    return left > HELD_MOST ? 0 : Math.max(0, left);
+  };
+  function hold(url, rest, said) {
+    const until = Date.now() + rest, was = HELD.get(address(url));
+    if (was && was.until >= until) return;
+    HELD.set(address(url), { until, said });
+    for (const [k, h] of HELD) if (h.until <= Date.now()) HELD.delete(k);
+    try { localStorage.setItem(HELD_KEY, JSON.stringify(Object.fromEntries(HELD))); } catch (e) { /* this visit only */ }
+  }
+  /** Retry-After [ms]: whole seconds, or an HTTP date (in any of its three forms, of which one names no zone and is UTC too; against the server's own clock where it gives it); 0 where there is none. */
+  function retryAfter(headers) {
+    const v = (headers.get("retry-after") || "").trim();
+    if (/^\d+$/.test(v)) return Number(v) * 1000;
+    const t = /^[A-Z][a-z]{2,8},? .*\d\d:\d\d:\d\d/.test(v) ? Date.parse(/\d{4}$/.test(v) ? `${v} GMT` : v) : NaN, now = Date.parse(headers.get("date") || "");
+    return isFinite(t) ? Math.max(0, t - (isFinite(now) ? now : Date.now())) : 0;
+  }
   async function once(url, stop, begun, cache) {
     let timer = setTimeout(() => stop.abort(new Error("no answer")), 30e3);
     try {
@@ -71,25 +98,31 @@
       begun(); clearTimeout(timer); timer = setTimeout(() => stop.abort(new Error("the answer broke off")), 30e3);
       if (r.status === 404) return { status: 404, text: await r.text().catch(() => "") };
       if (!r.ok) {
-        const said = Number(r.headers.get("retry-after")) || 0, less = r.status === 429 || r.status === 403;
-        throw Object.assign(new Error(`HTTP ${r.status}`), { rest: Math.min(Math.max(less ? 60 : 0, said), 1800) * 1000 });
+        const less = r.status === 429 || r.status === 403, rest = Math.min(Math.max(less ? MIN : 0, retryAfter(r.headers)), HELD_MOST), said = `HTTP ${r.status}`;
+        if (rest) hold(url, rest, said);
+        throw Object.assign(new Error(said), { rest });
       }
       const text = await r.text();
       if (text.length > 25e6) throw new Error("answer too large");
       return { status: r.status, text };
     } finally { clearTimeout(timer); }
   }
+  /** What a caller is told while an address is held: the refusal, and how long it still holds. */
+  const refusal = (url) => Object.assign(new Error(HELD.get(address(url)).said), { rest: heldFor(url) });
   async function getText(url) {
+    if (heldFor(url)) throw refusal(url);
     const stops = [], go = () => { const stop = new AbortController(); stops.push(stop); return once(url, stop, () => clearTimeout(late), stops.length > 1 ? "no-store" : "no-cache"); };
     let late = 0;
-    const second = new Promise((r) => { late = setTimeout(() => r(go()), SECOND); });   // (never where the first has begun to answer: the race is then the first's)
+    // (never where the first has begun to answer: the race is then the first's; nor where the tab is hidden by then, or the address refused elsewhere)
+    const second = new Promise((r) => { late = setTimeout(() => { if (document.visibilityState !== "hidden" && !heldFor(url)) r(go()); }, SECOND); });
     second.catch(() => {});
     const first = go();
     try {
       return await Promise.race([first.catch((e) => { if (stops.length < 2) throw e; return second; }), second.catch(() => first)]);
-    } finally { clearTimeout(late); for (const s of stops) s.abort(); }
+    } catch (e) { throw heldFor(url) ? refusal(url) : e; }     // (both failed: a refusal of either holds, whichever came last)
+    finally { clearTimeout(late); for (const s of stops) s.abort(); }
   }
-  /** The pause after the nth failure in a row [ms]: 5, 10, 20, 40 s and so on, to 30 minutes; and no shorter than the refusal asks for. */
+  /** The pause after the nth failure in a row [ms]: 5, 10, 20, 40 s and so on, to 30 minutes; and no shorter than the refusal asks for, also beyond those. */
   const RETRY = 5e3, pause = (n, e, from = RETRY) => Math.max(Math.min(from * 2 ** (n - 1), 30 * MIN), (e && e.rest) || 0);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const getJSON = async (url) => { const { status, text } = await getText(url); if (status === 404) throw new Error("HTTP 404"); return JSON.parse(text); };
@@ -104,33 +137,36 @@
   const GEO_RE = 6.6;
 
   // ───────────────────────── the real-time solar wind: NOAA SWPC RTSW ─────────────────────────
-  // rows by their L1 time (ms): { t, v, vx, n, temp, bx, by, bz, bt (nT, GSM; Bx is the same in GSE), src, tSwpc (SWPC's
-  // propagated time to ~32 R_E, ms), dp, rbs, arr (arrival at the bow-shock nose, ms), how }
-  const rows = new Map();
-  let activeSrc = null;
-  const blank = (t) => ({ t, v: NaN, vx: NaN, n: NaN, temp: NaN, bx: NaN, by: NaN, bz: NaN, bt: NaN, src: null, tSwpc: NaN });
-  const rowAt = (t) => { let r = rows.get(t); if (!r) rows.set(t, r = blank(t)); return r; };
+  /* What NOAA gives, each value with whose it is. By the minute at L1, the plasma (wind) and the field (mag) apart, for SWPC may take the two from two monitors;
+   * and by the product they came in: `day`, the day's two files, which name the monitor of each row, and `hour`, the last hour's file, which names none and has SWPC's
+   * own propagated time. Nothing is written over by another product, so the order in which they come does not matter.
+   * A part: { its quantities, src: the monitor, tSwpc: SWPC's propagated time for these very values [ms], of: the newest minute of the answer it came in }. */
+  const minutes = new Map(), PART = { wind: ["v", "vx", "n", "temp"], mag: ["bx", "by", "bz", "bt"] };
+  // the rows made of them, by their time at L1 (propagate): { t, v, vx, n, temp, bx, by, bz, bt (nT, GSM; Bx is the same in GSE), dp, rbs, arr (arrival at the
+  // bow-shock nose, ms), src, how, xL1, tSwpc: the plasma's (the field's where it is alone), srcB: whose field it is, tB, xB: where another monitor's: when it measured it, and where }
+  let rows = [], activeSrc = null;
+  /** One part of a minute from one product. A later answer of the same product replaces it (NOAA corrects its values), an older copy of the file does not. */
+  function put(t, product, part, q, of) {
+    let m = minutes.get(t); if (!m) minutes.set(t, m = { day: {}, hour: {} });
+    if (!m[product][part] || of >= m[product][part].of) m[product][part] = { ...q, of };
+  }
   /** The full day (rtsw_wind_1m + rtsw_mag_1m, either of them or both): the active source's rows only, flagged rows
    *  (overall_quality ≠ 0) left out. → how many rows that was. */
   function takeDay(wind, mag) {
     let n = 0;
-    for (const r of Array.isArray(wind) ? wind : []) {
-      if (!r || r.active !== true || (r.overall_quality ?? 0) !== 0) continue;
-      const t = tagMs(r.time_tag); if (!isFinite(t)) continue;
-      const o = rowAt(t); n++;
-      o.v = num(r.proton_speed, 50, 3500); o.vx = num(r.proton_vx_gse, -3500, 500); o.n = num(r.proton_density, 0, 1000); o.temp = num(r.proton_temperature, 0, 1e9);
-      o.src = name(r.source) || o.src;
+    for (const [part, list, read] of [
+      ["wind", wind, (r) => ({ v: num(r.proton_speed, 50, 3500), vx: num(r.proton_vx_gse, -3500, 500), n: num(r.proton_density, 0, 1000), temp: num(r.proton_temperature, 0, 1e9) })],
+      ["mag", mag, (r) => ({ bx: num(r.bx_gsm, -1000, 1000), by: num(r.by_gsm, -1000, 1000), bz: num(r.bz_gsm, -1000, 1000), bt: num(r.bt, 0, 1000) })]]) {
+      const got = [];
+      for (const r of Array.isArray(list) ? list : []) {
+        if (!r || r.active !== true || (r.overall_quality ?? 0) !== 0) continue;
+        const t = tagMs(r.time_tag); if (isFinite(t)) got.push([t, { ...read(r), src: name(r.source), tSwpc: NaN }]);
+      }
+      const of = got.reduce((a, [t]) => Math.max(a, t), -Infinity);
+      for (const [t, q] of got) put(t, "day", part, q, of);
+      n += got.length;
     }
-    for (const r of Array.isArray(mag) ? mag : []) {
-      if (!r || r.active !== true || (r.overall_quality ?? 0) !== 0) continue;
-      const t = tagMs(r.time_tag); if (!isFinite(t)) continue;
-      const o = rowAt(t); n++;
-      o.bx = num(r.bx_gsm, -1000, 1000); o.by = num(r.by_gsm, -1000, 1000); o.bz = num(r.bz_gsm, -1000, 1000); o.bt = num(r.bt, 0, 1000);
-      o.src = name(r.source) || o.src;
-    }
-    let newest = -Infinity, src = null;
-    for (const r of rows.values()) if (r.src && r.t > newest) { newest = r.t; src = r.src; }
-    if (src) activeSrc = src;
+    propagate();
     return n;
   }
   /** The last hour (products/geospace/propagated-solar-wind-1-hour.json): the active source's values, B in GSM, with
@@ -140,65 +176,114 @@
     const H = tab[0].map(String), c = (k) => H.indexOf(k);
     const need = ["time_tag", "speed", "density", "temperature", "bx", "by", "bz", "bt", "vx", "propagated_time_tag"];
     if (need.some(k => c(k) < 0)) throw new Error("columns changed");
-    for (const r of tab.slice(1)) {
-      if (!Array.isArray(r)) continue;
-      const t = tagMs(r[c("time_tag")]); if (!isFinite(t)) continue;
-      const o = rowAt(t), keep = (k, v) => { if (isFinite(v) || !isFinite(o[k])) o[k] = v; };
-      keep("v", num(r[c("speed")], 50, 3500)); keep("vx", num(r[c("vx")], -3500, 500)); keep("n", num(r[c("density")], 0, 1000)); keep("temp", num(r[c("temperature")], 0, 1e9));
-      keep("bx", num(r[c("bx")], -1000, 1000)); keep("by", num(r[c("by")], -1000, 1000)); keep("bz", num(r[c("bz")], -1000, 1000)); keep("bt", num(r[c("bt")], 0, 1000));
-      o.tSwpc = tagMs(r[c("propagated_time_tag")]);
-      if (!o.src) o.src = activeSrc;
+    const got = tab.slice(1).filter(r => Array.isArray(r) && isFinite(tagMs(r[c("time_tag")]))).map(r => [tagMs(r[c("time_tag")]), r]), of = got.reduce((a, [t]) => Math.max(a, t), -Infinity);
+    for (const [t, r] of got) {
+      const own = { src: null, tSwpc: tagMs(r[c("propagated_time_tag")]) }, vx = num(r[c("vx")], -3500, 500);
+      put(t, "hour", "wind", { v: num(r[c("speed")], 50, 3500), vx, n: num(r[c("density")], 0, 1000), temp: num(r[c("temperature")], 0, 1e9), ...own }, of);
+      put(t, "hour", "mag", { bx: num(r[c("bx")], -1000, 1000), by: num(r[c("by")], -1000, 1000), bz: num(r[c("bz")], -1000, 1000), bt: num(r[c("bt")], 0, 1000), ...own }, of);
     }
+    propagate();
   }
-  // the active L1 spacecraft's position (rtsw_ephemerides_1h.json: hourly, GSE, km)
-  const eph = [];
+  // the L1 spacecraft's positions (rtsw_ephemerides_1h.json: hourly, GSE, km), of all that it has, the active one or not
+  const eph = [], ephOf = new Map();                         // (and by monitor)
   function takeEph(list) {
     const got = [];
     for (const r of Array.isArray(list) ? list : []) {
-      if (!r || r.active !== true) continue;
-      const t = tagMs(r.time_tag), x = num(r.x_gse, 5e5, 3e6);
-      if (isFinite(t) && isFinite(x)) got.push({ t, x: x / RE_KM, src: name(r.source) });
+      const t = tagMs(r && r.time_tag), x = num(r && r.x_gse, 5e5, 3e6), src = name(r && r.source);
+      if (isFinite(t) && isFinite(x) && src) got.push({ t, x: x / RE_KM, src, active: r.active === true });
     }
-    if (!got.length) throw new Error("no active position");
+    if (!got.length) throw new Error("no position");
     got.sort((a, b) => a.t - b.t);
-    eph.length = 0; eph.push(...got);
+    eph.length = 0; eph.push(...got); ephOf.clear();
+    for (const e of got) { const l = ephOf.get(e.src); if (!l) ephOf.set(e.src, [e]); else if (last(l).t < e.t) l.push(e); }
+    propagate();
   }
-  /** X (R_E, GSE) of the active L1 spacecraft at t: the nearest hourly row within 3 h. */
-  function ephX(t) {
-    let best = null;
-    for (const e of eph) if (Math.abs(e.t - t) <= 3 * 3600e3 && (!best || Math.abs(e.t - t) < Math.abs(best.t - t))) best = e;
-    return best ? best.x : NaN;
+  /** The row of the ephemeris for the monitor `src` at t: its nearest within 3 h, the earlier of two as near, or null. */
+  function ephAt(src, t) {
+    const list = ephOf.get(src) || [];
+    let lo = 0, hi = list.length;                              // lo: its first row not before t
+    while (lo < hi) { const k = (lo + hi) >> 1; if (list[k].t < t) lo = k + 1; else hi = k; }
+    const p = list[lo - 1], q = list[lo], e = p && !(q && q.t - t < t - p.t) ? p : q;
+    return e && Math.abs(e.t - t) <= 3 * 3600e3 ? e : null;
   }
-  /** Each row carried from L1 to the bow-shock nose: a flat front moving along GSE X, from the spacecraft's X to Jelínek's
+  /** Whose a row of the last hour's file is. It names no monitor, but its propagated time tells where it was measured: SWPC makes it of the way from the monitor to
+   *  X = 32 R_E at |Vx| (checked on its file of 2026-12-29: all 58 rows give SOLAR1's X to within the whole second they are written in, 600 km). So it is the
+   *  monitor's whose position that is, to 1 R_E; of two so close together the active one's. null where it is nobody's: then its own propagated time is all there is. */
+  function monitorOf(t, vx, tSwpc) {
+    const x = 32 + (tSwpc - t) / 1000 * -vx / RE_KM;
+    if (!(vx < 0) || !isFinite(x)) return null;
+    const near = [...ephOf.keys()].map(src => ephAt(src, t)).filter(e => e && Math.abs(e.x - x) <= 1);
+    near.sort((a, b) => b.active - a.active || Math.abs(a.x - x) - Math.abs(b.x - x));
+    return near.length ? near[0].src : null;
+  }
+  /** The plasma or the field of a minute, with where it is carried from: `via`, the monitor's name, x its X [R_E]; or `via` "SWPC", its own propagated time alone; or `via` null.
+   *  The day's files come first: they name the monitor and its quality. The last hour's stand where the day's have nothing, or nothing that can be placed, and add a
+   *  quantity that is missing where they are the same monitor's. */
+  function partOf(m, t, k) {
+    const has = (q) => !!q && PART[k].some(x => isFinite(q[x])), same = (a, b) => PART[k].every(x => a[x] === b[x] || !(isFinite(a[x]) && isFinite(b[x])));
+    const placed = (q) => { const e = q.src ? ephAt(q.src, t) : null; return e ? { ...q, via: q.src, x: e.x } : { ...q, via: isFinite(q.tSwpc) ? "SWPC" : null, x: NaN }; };
+    const hw = m.hour.wind, h = has(m.hour[k]) ? placed({ ...m.hour[k], src: monitorOf(t, hw.vx, hw.tSwpc) }) : null;
+    if (!has(m.day[k])) return h;
+    const d = { ...m.day[k] };
+    if (h && same(d, h)) d.tSwpc = h.tSwpc;                   // the same values: SWPC's time is theirs too
+    if (h && h.src && h.src === d.src) for (const x of PART[k]) if (!isFinite(d[x])) d[x] = h[x];
+    const D = placed(d);
+    return D.via || !h || !h.via ? D : h;
+  }
+  /** Each minute carried from L1 to the bow-shock nose: a flat front moving along GSE X, from its spacecraft's X to Jelínek's
    *  nose for the row's own pressure: Δt = (X_L1 − R_BS) · 6371.2 km / V. V is the median of the five minutes around the row,
    *  as in the app (js/now-rules.js, speeds), and a minute that faster wind behind it catches before the nose is left out
-   *  (dropCaught): kept in, slow and fast minutes took turns in the drawn boundaries. Where SWPC's position is missing,
+   *  (dropCaught): kept in, slow and fast minutes took turns in the drawn boundaries. Where the spacecraft's position is missing,
    *  SWPC's own propagated time (to X ≈ 32 R_E) is carried on from 32 R_E the same way. A row without a density goes to the nose of the row before it, and
    *  where none had one, to that of the 2 nPa then drawn: what is not known of the nose, a few R_E, is a minute of the way, no reason to leave the wind out.
-   *  A row that is left without a time says why: lacks, "speed" or "place". */
+   *  A row that is left without a time says why: lacks, "speed" or "place".
+   *  Plasma and field of two monitors: each is carried from its own, and a minute of plasma has the field that reaches the nose within a minute of it, the nearest;
+   *  where none does, it has none. */
   function propagate() {
-    const list = [...rows.values()].sort((a, b) => a.t - b.t);
-    let rbs = jelinekR0(2); const V = window.NowRules.speeds(list);
-    for (const [i, r] of list.entries()) {
+    for (const t of minutes.keys()) if (t < Date.now() - 26 * 3600e3) minutes.delete(t);   // a day kept: nothing older is wanted
+    const none = Object.fromEntries(Object.values(PART).flat().map(k => [k, NaN])), cut = (q, k) => (q ? Object.fromEntries(PART[k].map(x => [x, q[x]])) : {});
+    const list = [...minutes.keys()].sort((a, b) => a - b).map(t => { const m = minutes.get(t), P = partOf(m, t, "wind"), F = partOf(m, t, "mag"); return { t, P, F, ...none, ...cut(P, "wind"), ...cut(F, "mag") }; });
+    let rbs = jelinekR0(2); const V = window.NowRules.speeds(list), all = [], groups = new Map();
+    for (const [i, { P, F, ...r }] of list.entries()) {
+      if (!P && !F) continue;
       r.dp = flowPressure(r.n, r.v);
       if (isFinite(r.dp)) rbs = jelinekR0(Math.max(r.dp, 0.01));
       r.rbs = rbs;
-      const u = V[i], x = ephX(r.t);
-      r.arr = NaN; r.how = null; r.lacks = u > 50 ? null : "speed";
-      if (r.lacks) continue;
-      if (isFinite(x)) { r.arr = r.t + (x - rbs) * RE_KM / u * 1000; r.how = "eph"; r.xL1 = x; }
-      else if (isFinite(r.tSwpc)) { r.arr = r.tSwpc + (32 - rbs) * RE_KM / u * 1000; r.how = "swpc"; }
-      else r.lacks = "place";
+      const u = V[i], one = !P || !F || (P.via === F.via && (P.via || P.src === F.src));
+      for (const [from, o] of one ? [[P || F, r]] : [[P, { ...r, ...cut(none, "mag") }], [F, { ...r, ...cut(none, "wind"), dp: NaN }]]) {
+        o.src = P && from === P ? P.src : null; o.srcB = F && (one || from === F) ? F.src : null; o.tSwpc = from.tSwpc;
+        o.arr = NaN; o.how = null; o.caught = false; o.lacks = u > 50 ? null : "speed";
+        if (!o.lacks) {
+          if (isFinite(from.x)) { o.arr = o.t + (from.x - rbs) * RE_KM / u * 1000; o.how = "eph"; o.xL1 = from.x; }
+          else if (isFinite(from.tSwpc)) { o.arr = from.tSwpc + (32 - rbs) * RE_KM / u * 1000; o.how = "swpc"; }
+          else o.lacks = "place";
+        }
+        all.push(o); o.via = from.via; if (groups.has(o.via)) groups.get(o.via).push(o); else groups.set(o.via, [o]);
+      }
     }
-    window.NowRules.dropCaught(list);
-    // a day kept: nothing older is wanted
-    for (const [t] of rows) if (t < Date.now() - 26 * 3600e3) rows.delete(t);
-    return list;
+    for (const g of groups.values()) window.NowRules.dropCaught(g);   // (each monitor's by itself: what one measured does not catch what another did)
+    if (groups.size > 1) join(all);
+    rows = all.filter(r => !r.joined);
+    const newest = (k) => rows.reduce((a, r) => (r[k] && (!a || r.t >= a.t) ? r : a), null), p = newest("src"), b = newest("srcB");
+    activeSrc = p && b && p.src !== b.srcB ? `${p.src} (plasma) and ${b.srcB} (field)` : p ? p.src : b ? b.srcB : null;
+    return rows;
+  }
+  /** Gives the plasma that has no field of its own monitor the field of another: that of the minute nearest to it at the nose, within a minute. */
+  function join(all) {
+    const isB = (r) => PART.mag.some(k => isFinite(r[k])), isP = (r) => PART.wind.some(k => isFinite(r[k])), at = all.filter(r => isFinite(r.arr));
+    const fields = at.filter(r => isB(r) && !isP(r)).sort((a, b) => a.arr - b.arr);
+    for (const r of at.filter(q => isP(q) && !isB(q))) {
+      let lo = 0, hi = fields.length;
+      while (lo < hi) { const k = (lo + hi) >> 1; if (fields[k].arr < r.arr - MIN) lo = k + 1; else hi = k; }
+      let f = null;
+      for (let k = lo; k < fields.length && fields[k].arr <= r.arr + MIN; k++) if (fields[k].via !== r.via && (!f || Math.abs(fields[k].arr - r.arr) < Math.abs(f.arr - r.arr))) f = fields[k];
+      if (f) { for (const k of PART.mag) r[k] = f[k]; r.srcB = f.srcB; r.tB = f.t; r.xB = f.xL1; f.joined = true; }
+    }
   }
   const usable = (r) => isFinite(r.arr) && (isFinite(r.v) || isFinite(r.bz));
   /** The view's wind (hso-live's OMNI set): t in seconds after T0 is the arrival at the nose. */
   function windSet() {
-    const list = propagate().filter(usable).sort((a, b) => a.arr - b.arr);
+    const list = rows.filter(usable).sort((a, b) => a.arr - b.arr);
     const F = (k) => Float32Array.from(list, r => r[k]);
     return { t: Float32Array.from(list, r => (r.arr - T0) / 1000), b: F("bt"), bx: F("bx"), by: F("by"), bz: F("bz"), v: F("v"), n: F("n"), p: F("dp"),
              cols: { t: 1, b: 1, bx: 1, by: 1, bz: 1, v: 1, n: 1, p: 1 } };
@@ -208,7 +293,7 @@
    *  to 30 minutes back. null while all there is is still on its way. (Until 2026-12-25 the nearest row of all: with a gap at Earth, wind that was 44
    *  minutes away stood for the present.) */
   function atNose(tMs) {
-    const list = [...rows.values()].filter(r => usable(r) && r.arr <= tMs + window.NowRules.HERE).sort((a, b) => a.arr - b.arr);
+    const list = rows.filter(r => usable(r) && r.arr <= tMs + window.NowRules.HERE).sort((a, b) => a.arr - b.arr);
     if (!list.length) return null;
     let k = 0;
     for (let i = 1; i < list.length; i++) if (Math.abs(list[i].arr + 30e3 - tMs) < Math.abs(list[k].arr + 30e3 - tMs)) k = i;
@@ -225,22 +310,22 @@
   function untimed() {
     let t = -Infinity, place = false;
     const has = (r) => isFinite(r.v) || isFinite(r.n) || isFinite(r.bz);
-    for (const r of rows.values()) if (has(r) && r.t > t) t = r.t;
-    for (const r of rows.values()) if (has(r) && t - r.t < 10 * MIN) { if (isFinite(r.arr)) return null; place = place || r.lacks === "place"; }
+    for (const r of rows) if (has(r) && r.t > t) t = r.t;
+    for (const r of rows) if (has(r) && t - r.t < 10 * MIN) { if (isFinite(r.arr)) return null; place = place || r.lacks === "place"; }
     return t === -Infinity ? null : !place ? "speed" : state.eph && !state.eph.fetched && !state.eph.fails ? "asked" : "none";
   }
   /** What the boundaries at tMs are drawn for where something of the wind is missing (js/now-rules.js, assumed), or null. w: the sample they are drawn from. */
   function assumed(tMs, w = atNose(tMs) || {}) {
     if (w.n > 0 && w.v > 0) return window.NowRules.assumed(w);
     let next = Infinity;                                       // where nothing has arrived by then: the first that will
-    for (const r of rows.values()) if (usable(r)) next = Math.min(next, r.arr);
-    return window.NowRules.assumed(w, { next: next > tMs + window.NowRules.HERE ? next : NaN, untimed: untimed(), asked: !rows.size && !!state.rtsw && !state.rtsw.fetched && !state.rtsw.fails });
+    for (const r of rows) if (usable(r)) next = Math.min(next, r.arr);
+    return window.NowRules.assumed(w, { next: next > tMs + window.NowRules.HERE ? next : NaN, untimed: untimed(), asked: !rows.length && !!state.rtsw && !state.rtsw.fetched && !state.rtsw.fails });
   }
   /** The newest L1 minute with both plasma and field (the two files can be a minute or two apart), else the newest with
    *  either. */
   const newestRow = () => {
     let both = null, any = null;
-    for (const r of rows.values()) {
+    for (const r of rows) {
       if ((isFinite(r.v) || isFinite(r.bz)) && (!any || r.t > any.t)) any = r;
       if (isFinite(r.v) && isFinite(r.n) && isFinite(r.bz) && (!both || r.t > both.t)) both = r;
     }
@@ -275,7 +360,7 @@
     const slow = setTimeout(render, SLOW + 50);
     try {
       const list = await getJSON(`${SWPC}/json/rtsw/${d.file}`), n = k === "wind" ? takeDay(list, null) : takeDay(null, list);
-      d.fails = 0; d.next = Date.now() + 30 * MIN;
+      d.fails = 0; d.next = Date.now() + (n || rows.length ? 30 : 1) * MIN;   // (no row of it, and no wind at all: a minute)
       if (n) {
         const r = newestRow(), st = state.rtsw;             // the feed has answered with it: while the other file is awaited, a minute-old wind was called stale
         if (r && st) { st.newest = r.t; st.fetched = Date.now(); }
@@ -300,7 +385,7 @@
       async run() {
         // the full day: on opening, then every 30 min; the last hour, which has plasma and field, in between, and where one of the day's files gave nothing
         // One that is late is not waited for: it is used when it comes. SWPC's own arrival times are in the hour's file: they stand in for a position that is not in
-        const day = Object.keys(DAY).filter(k => !DAY[k].asked && (Date.now() >= DAY[k].next || !rows.size)), got = day.map(() => null), late = sleep(HOUR_AFTER);
+        const day = Object.keys(DAY).filter(k => !DAY[k].asked && Date.now() >= DAY[k].next), got = day.map(() => null), late = sleep(HOUR_AFTER);
         await Promise.race([late, Promise.all(day.map((k, i) => dayFile(k).then((ok) => { got[i] = ok; })))]);
         if (got.includes(true) && !eph.length && first.eph) await Promise.race([late, first.eph]);
         if (got.filter(Boolean).length < 2 || !eph.length) {
@@ -313,7 +398,7 @@
         return n.t;
       } },
     eph: { label: "L1 spacecraft position", src: "NOAA SWPC RTSW ephemeris, hourly", every: 60 * MIN, stale: 3 * 3600e3,
-      async run() { takeEph(await getJSON(`${SWPC}/json/rtsw/rtsw_ephemerides_1h.json`)); pushWind(); return eph[eph.length - 1].t; } },
+      async run() { takeEph(await getJSON(`${SWPC}/json/rtsw/rtsw_ephemerides_1h.json`)); pushWind(); return (eph.filter(e => e.active).pop() || last(eph)).t; } },
     kp: { label: "Kp, 3-hour", src: "NOAA SWPC planetary K index", every: 15 * MIN, stale: 4 * 3600e3,
       async run() {
         const list = await getJSON(`${SWPC}/products/noaa-planetary-k-index.json`), now = Date.now();
@@ -500,7 +585,7 @@
     if (kpNow()) to(KP_LINE, "ok");
     else if (kpOld()) to(KP_LINE, "none", KP_OLD);
     if (state.eph && state.eph.fetched) to(PLACE_LINE, "ok");
-    if (rows.size && untimed() !== "asked") to(WIND_LINE, ...windTask());
+    if (rows.length && untimed() !== "asked") to(WIND_LINE, ...windTask());
   }
   /** Both of NOAA's Kp files have answered or failed, and what they gave is too old to count: no failure. */
   const KP_OLD = "too old", kpOld = () => !kpNow() && data.kpHist.length + data.kpMin.length > 0 && ["kp", "kpEst"].every(k => state[k] && (state[k].fetched || state[k].fails));
@@ -509,7 +594,7 @@
   function windTask() {
     const w = atNose(Date.now()), why = untimed();
     if (w) { const no = window.NowRules.noPressure(w); return no ? ["short", `${no} missing`] : ["ok"]; }
-    return [...rows.values()].some(usable) ? ["none", "on its way"] : why ? ["none", `${why === "speed" ? "speed" : "position"} missing`] : ["ok"];
+    return rows.some(usable) ? ["none", "on its way"] : why ? ["none", `${why === "speed" ? "speed" : "position"} missing`] : ["ok"];
   }
   /** After this long without an answer a line of the present names the file it waits for [ms] (js/now-words.js). */
   const SLOW = 6000;
@@ -562,7 +647,7 @@
       // (the position is waited for no longer than the hour's file is: a wind that it times later comes with pushWind)
       await first.rtsw;
       if (!eph.length) await Promise.race([first.eph, sleep(HOUR_AFTER)]);
-      if (!rows.size) throw new Error("NOAA SWPC's real-time solar wind did not load");
+      if (!rows.length) throw new Error("NOAA SWPC's real-time solar wind did not load");
       const w = windSet(), [mark, note] = windTask();
       setTimeout(listed);                                   // (what the minute at Earth lacks is on the list too)
       return mark === "none" ? Object.assign(w, { empty: true, note }) : w;
@@ -594,9 +679,9 @@
     assumed, untimed,
     // what js/now-globe.js draws from: the feeds' answers and states, the wind by its arrival, and this page's own words
     data, state, feeds: FEEDS, SLOW, days: DAY, feedClass: (k) => feedClass(k), atNose, newestRow,
-    rows: () => [...rows.values()].filter(usable).sort((a, b) => a.arr - b.arr),
+    rows: () => rows.filter(usable).sort((a, b) => a.arr - b.arr),
     /** Every measured minute by its time at L1, also those faster wind caught on the way (no arrival of their own). */
-    minutes: () => [...rows.values()].filter(r => isFinite(r.v) || isFinite(r.bz)).sort((a, b) => a.t - b.t),
+    minutes: () => rows.filter(r => isFinite(r.v) || isFinite(r.bz)).sort((a, b) => a.t - b.t),
     source: () => activeSrc, flowPressure, shueR0, jelinekR0, GEO_RE,
     text: { esc, hm, age, f, sg, kpThirds, kpG: (k) => kpG(k), xrayClass: (x) => xrayClass(x), xrayR: (x) => xrayR(x), protS: (x) => protS(x), scaleColor: (v) => scaleColor(v), flareClass },
     /** The Now panel shows these sections only (each open, under `title`), or all of it ("all"), or nothing (null). */
@@ -783,7 +868,7 @@
   /** The solar wind against the time it reaches the bow-shock nose, from two hours ago to the newest minute still on its
    *  way from L1: what has arrived in black, what is on its way in gray, a line at now; B_z red where southward. */
   function windSpec(now) {
-    const a = now - 2 * 3600e3, list = [...rows.values()].filter(r => isFinite(r.arr) && r.arr >= a - 5 * MIN).sort((p, q) => p.arr - q.arr);
+    const a = now - 2 * 3600e3, list = rows.filter(r => isFinite(r.arr) && r.arr >= a - 5 * MIN).sort((p, q) => p.arr - q.arr);
     const b = Math.max(now + 5 * MIN, list.length ? list[list.length - 1].arr : now);
     const split = (key) => {
       const past = [], ahead = [];
@@ -1018,8 +1103,8 @@
     const lag = lastRow && isFinite(lastRow.arr) ? (lastRow.arr - lastRow.t) / 60e3 : NaN;
     let w;
     if (!nose || !lastRow) {
-      w = `<p class="np-n${rows.size ? "" : " bad"} np-nowind">${st && st.loading && !st.fetched ? ours("Fetching NOAA SWPC's real-time solar wind… Until it comes, the boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).") : !rows.size ? ours("No real-time solar wind: the boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).") : sub(ours(lacks.line))}</p>`
-        + ([...rows.values()].some(usable) ? `${figSlot("wind")}<p class="np-key">Gray: on its way from L1</p>` : "");
+      w = `<p class="np-n${rows.length ? "" : " bad"} np-nowind">${st && st.loading && !st.fetched ? ours("Fetching NOAA SWPC's real-time solar wind… Until it comes, the boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).") : !rows.length ? ours("No real-time solar wind: the boundaries are drawn for Helios's default (2 nPa, B<sub>z</sub> 0).") : sub(ours(lacks.line))}</p>`
+        + (rows.some(usable) ? `${figSlot("wind")}<p class="np-key">Gray: on its way from L1</p>` : "");
     } else {
       const speedWord = nose.v >= 600 ? "fast" : nose.v >= 450 ? "moderate" : "slow";
       const bzWord = !isFinite(nose.bz) ? "" : nose.bz < -0.5 ? "southward" : nose.bz > 0.5 ? "northward" : "near zero";
@@ -1093,7 +1178,7 @@
         + row("Measured at L1", `${hm(nose.row.t)}`, `${hm(lastRow.t)}`) + row("Reaches the nose", `${hm(nose.row.arr)}`, isFinite(lastRow.arr) ? `${hm(lastRow.arr)}` : "—")
         + row("Speed, km/s", f(nose.v, 0), f(lastRow.v, 0)) + row("Density, cm⁻³", f(nose.n, 2), f(lastRow.n, 2)) + row("Pressure, nPa", f(dpN, 2), f(dpL, 2))
         + row("B<sub>z</sub> GSM, nT", sg(nose.bz, 1), sg(lastRow.bz, 1)) + row("B<sub>t</sub>, nT", f(nose.bt, 1), f(lastRow.bt, 1)) + `</tbody></table>`;
-      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${hm(lastRow.tSwpc)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
+      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${lastRow.tB ? ` The magnetic field is ${esc(lastRow.srcB || "another monitor")}'s, measured at ${hm(lastRow.tB)} and carried ${isFinite(lastRow.xB) ? `from its own X = ${f(lastRow.xB, 0)} R<sub>E</sub>` : "by SWPC's propagation"}: plasma and field are joined by the time they reach the nose.` : ""}${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${hm(lastRow.tSwpc)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
     }
     if (kp) m += `<p class="np-n">Kp, 3-hour: ${f(kp.k, 2)} for ${hm(kp.t)}–${hm(kp.t + 3 * 3600e3)} UTC${isFinite(kp.n) ? ` (${kp.n} stations)` : ""}${run ? `; estimated ${f(run.k, 2)} so far since ${hm(run.t)} UTC` : ""}.${sw2(data.swmf)}</p>`;
     {
