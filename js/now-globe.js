@@ -9,6 +9,7 @@
  *   js/now-rules.js   levels, changes in the wind, the day's list    js/now-words.js   every text
  *   js/aurora-now.js  where the aurora is and who can see it         js/now-light.js   the light, the line, the towns
  *   js/now-strip.js   the strip of time                              js/sky-from.js    the drawn sky of a place
+ *   js/now-events.js  the signs of the last day's events, and what each is
  *   js/cme.js         DONKI's CMEs and which come to Earth           js/hsoview.js     the globe
  *
  * No place leaves the page: the browser's location is never asked for, and no request depends on a place that is typed or clicked.
@@ -18,8 +19,8 @@
  */
 (function () {
   "use strict";
-  const N = window.HSO_NOW, A = window.AURORA_NOW, R = window.NowRules, W = window.NowWords;
-  if (!N || !A || !R || !W || !window.NowState || !window.NowLight || !window.NowStrip || new URLSearchParams(location.search).has("solo") || !document.getElementById("stage-body")) return;
+  const N = window.HSO_NOW, A = window.AURORA_NOW, R = window.NowRules, W = window.NowWords, E = window.NowEvents;
+  if (!N || !A || !R || !W || !E || !window.NowState || !window.NowLight || !window.NowStrip || new URLSearchParams(location.search).has("solo") || !document.getElementById("stage-body")) return;
   window.NOW_GLOBE = true;                                     // js/hso-now.js, js/hso.js and js/hso-live.js ask whether this view is on
   const MIN = 60e3, H = 3600e3, DAY = 24 * H;
   const $ = (s, el = document) => el.querySelector(s);
@@ -106,6 +107,7 @@
   const strip = NowStrip.create({
     state, data: () => N.data, kpAt: N.kpAt, blocks: () => N.kpBlocks(now()), clock, color: scaleColor, shown: () => shownMs, moved: () => moved, looked: () => looked, place: () => place,
     go: (ms) => { if (stage) stage.setTime((ms - stage.epoch) / 1000); }, home: () => { if (stage) stage.home(); }, redraw: () => { if (scene) scene.redraw(); },
+    open: openEvent, opened: () => (opened === "day" ? E.again(state().events, chosen) : null), signs: (b) => openSigns(!signsEl || signsEl.hidden, b),
   });
   /** No camera picture is asked for the future, or while the time is being moved. */
   const noSky = () => shownMs > now() + 2 * MIN || strip.busy();
@@ -197,8 +199,8 @@
   };
   /** Opens the part behind a line, or closes it. The keyboard goes with it: to the part's Close button, and back to the line. */
   function open(k) {
-    const was = opened;
-    opened = opened === k ? null : k;
+    const was = opened, mark = was === "day" && fromMark ? chosen : null;
+    opened = opened === k ? null : k; chosen = null; fromMark = false;
     col.classList.toggle("open", !!opened);
     const [keys, title] = PARTS[opened] || [null, ""];
     if (opened === "craft" || opened === "all") window.dispatchEvent(new Event("hso-craft"));   // (js/hso-live.js asks for the spacecraft's positions, if it has not)
@@ -206,7 +208,9 @@
     part.hidden = opened !== "aurora";
     render(); refit();
     const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : $(`[data-row="${was}"]`, col);
+    if (!opened && mark && onGlobe() && strip.focus(mark)) return strip.draw();   // (it was opened by its mark on the strip)
     if (to) to.focus({ preventScroll: true });
+    strip.draw();
   }
 
   // ── the Aurora part: the place, what is drawn, and the towns in sight. Built once, so what is typed stays ──
@@ -233,18 +237,79 @@
   // ── what the sections of the Now panel do not hold: the last day's list, the CMEs on their way, the Sun's picture ──
   function inPanel(m) {
     const panel = $(".now-panel:not(.ng-det) .np-body", body), fill = { day: dayPart, ahead: cmePart, sun: sunPart }[opened];
-    let el = $(".ng-x", body);
-    if (!panel || !fill) { if (el) el.remove(); return; }
-    if (!el) el = make("div", "ng-x");
-    put(el, fill(m));
-    if (panel.firstChild !== el) panel.prepend(el);
+    if (!panel || !fill) { if (extra) extra.remove(); extraFor = null; return; }
+    // (the panel makes its contents anew when a number changes, and with them this part's place in it: the part, where it was scrolled to and the keyboard's place in it stay)
+    if (!extra) { extra = make("div", "ng-x"); extra.addEventListener("focusin", (e) => { extraFocus = e.target.dataset.do ? [e.target.closest("li").dataset.i, e.target.dataset.do] : null; }); document.addEventListener("focusin", (e) => { if (!extra.contains(e.target)) extraFocus = null; }); document.addEventListener("pointerdown", (e) => { if (!extra.contains(e.target)) extraFocus = null; }, true); }
+    const box = panel.parentNode, at = extra.isConnected ? NaN : extraScroll, had = extraFocus;
+    put(extra, fill(m));
+    if (panel.firstChild !== extra) panel.prepend(extra);
+    if (isFinite(at) && extraFor === opened) box.scrollTop = at;
+    if (had && extraFor === opened && document.activeElement === document.body) { const b = $(`li[data-i="${had[0]}"] [data-do="${had[1]}"]`, extra); if (b) b.focus({ preventScroll: true }); }
+    extraFor = opened; extraScroll = box.scrollTop;
+    if (!box.dataset.kept) { box.dataset.kept = "1"; box.addEventListener("scroll", () => { if (extra.isConnected) extraScroll = box.scrollTop; }, { passive: true }); }
+  }
+  let extra = null, extraFor = null, extraFocus = null, extraScroll = 0;
+
+  // ── the last day's list: each event with its sign, its line and time, and, opened, what it is (js/now-events.js) ──
+  let chosen = null, fromMark = false;               // the event that is opened; whether its mark on the strip opened it
+  /** A click on a mark of the strip: the part "Last 24 hours" with that event opened and in sight. The time stays. */
+  function openEvent(e) {
+    if (opened !== "day") open("day");
+    openSigns(false);
+    chosen = e; fromMark = true;
+    render(); strip.draw(); toEvent();
+  }
+  /** The opened event into the part's sight, under its title, and the keyboard on it. The part alone is scrolled. */
+  function toEvent() {
+    const li = $(".ng-ev li.on", body), box = li && li.closest(".now-panel");
+    if (!box) return;
+    const top = li.getBoundingClientRect().top - box.getBoundingClientRect().top - $(".np-h", box).offsetHeight - 8, over = li.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 12;
+    if (top < 0 || over > 0) box.scrollTop += top < 0 ? top : Math.min(top, over);
+    $("button", li).focus({ preventScroll: true });
+  }
+  /** A click in the list: on an event's line, or on its button for the moment. */
+  function inList(b) {
+    const e = state().events[b.closest("li").dataset.i];
+    if (!e) return;
+    if (b.dataset.do === "moment") {
+      if (strip.picked && E.again([e], strip.picked)) { strip.home(); return render(); }
+      if (narrow()) open("day");                               // (there the part lies over the strip and most of the globe)
+      strip.show(e); render();
+    } else { const same = !!E.again([e], chosen); chosen = same ? null : e; fromMark = false; render(); strip.draw(); if (!same) toEvent(); }
+  }
+
+  // ── the key of the marks: a small card over the strip, or a sheet on a phone. It is there on a day without events, too ──
+  let signsEl = null, signsBy = null;
+  const inBz = (s) => esc(s).replace(/\bBz\b/g, "B<sub>z</sub>");
+  function openSigns(on, by = null) {
+    if (!on && (!signsEl || signsEl.hidden)) return;
+    if (!signsEl) {
+      signsEl = make("section", "now-panel ng-det ng-signs", "What the marks mean"); signsEl.setAttribute("role", "dialog"); signsEl.dataset.sceneClear = "";
+      signsEl.innerHTML = `<div class="np-h np-one"><b>What the marks mean</b><button type="button" class="np-fold" data-ng="unsign" title="Close (Esc)" aria-label="Close">×</button></div>
+        <ul>${E.KEY.map(k => `<li>${E.svg(k.sign, k.level, scaleColor)}<span><b>${inBz(k.name)}</b> ${inBz(k.what)}</span></li>`).join("")}</ul>
+        <p class="ng-lvs"><span>A filled mark has a level on NOAA's scales. For a flare it is the level of its radio blackout.</span><span>${[1, 2, 3, 4, 5].map(l => `<i class="np-lv up" style="--c:${scaleColor(l)}${l >= 5 ? ";--lv-ink:#fff" : ""}">${l}</i>`).join("")}</span><span>minor to extreme</span></p>
+        <dl>${E.ROWS.map(([a, b]) => `<dt>${inBz(a)}</dt><dd>${inBz(b)}</dd>`).join("")}</dl>
+        <p class="np-n">Click a mark on the strip for what that event is and does. <a href="${E.PAGE.scales.url}" ${LINK}>${esc(E.PAGE.scales.text)}</a></p>`;
+      for (const ev of ["pointerdown", "wheel"]) signsEl.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+      body.append(signsEl);
+      document.addEventListener("pointerdown", (e) => { if (!signsEl.hidden && !signsEl.contains(e.target) && !e.target.closest(".ng-events")) openSigns(false); }, true);
+    }
+    signsEl.hidden = !on;
+    $(".ng-events", strip.el).setAttribute("aria-expanded", String(on));
+    if (on) { signsBy = by; $(".np-fold", signsEl).focus({ preventScroll: true }); }
+    else { const had = signsEl.contains(document.activeElement) || document.activeElement === document.body; if (had && signsBy) signsBy.focus({ preventScroll: true }); signsBy = null; }
   }
   const note = (s) => `<p class="np-n">${esc(s)}</p>`;
   function dayPart(m) {
     const L = m.events, was = isFinite(looked) ? `<li class="ng-was"><span>${esc(W.lookedText(looked, m.t))}</span></li>` : "", k = L.findIndex(e => e.t <= looked);
     if (!L.length) return note(W.quietDay(m));
-    const li = L.map((e, i) => `${i === k ? was : ""}<li><i>${i + 1}</i><span>${esc(e.text)}</span><em>${esc(e.time)}${e.utc ? "" : "\u00a0UTC"}, ${esc(e.src)}</em></li>`);
-    return `<ol class="ng-ev">${li.join("")}${k < 0 ? was : ""}</ol>`;
+    const on = E.again(L, chosen), at = strip.picked && E.again(L, strip.picked);
+    const li = L.map((e, i) => `${i === k ? was : ""}<li data-i="${i}" class="${e === on ? "on" : ""}"><button type="button" data-do="what" aria-expanded="${e === on}">${E.svg(E.sign(e), E.level(e), scaleColor)}<span>${inBz(e.text)}</span><em>${esc(e.time)}${e.utc ? "" : "\u00a0UTC"}, ${esc(e.src)}</em><kbd aria-hidden="true" title="The key ${i + 1} on the strip of time">${i + 1}</kbd></button>${e === on ? whatItIs(e, e === at) : ""}</li>`);
+    return `<ol class="ng-ev ng-list">${li.join("")}${k < 0 ? was : ""}</ol>`;
+  }
+  function whatItIs(e, shown) {
+    const { says, links } = E.explain(e);
+    return `<div class="ng-what">${says.map(s => `<p>${inBz(s)}</p>`).join("")}<p class="ng-more"><button type="button" data-do="moment">${shown ? "Back to now" : "Show this moment"}</button>${links.map(l => `<a href="${esc(l.url)}" ${LINK}>${esc(l.text)}</a>`).join("")}</p></div>`;
   }
   function cmePart(m) {
     const { list, note: said } = W.cmePart(m), by = (x) => (x.link ? `<a href="${esc(x.link)}" ${LINK}>NASA DONKI</a>` : "NASA DONKI");
@@ -448,7 +513,9 @@
 
     hemiEl.addEventListener("click", (e) => { const b = e.target.closest("[data-hemi]"); if (b && scene) { turnTo(b.dataset.hemi); render(); } });
     body.addEventListener("click", (e) => {
-      const row = e.target.closest("[data-row]"), b = e.target.closest("[data-ng]");
+      const row = e.target.closest("[data-row]"), b = e.target.closest("[data-ng]"), ev = e.target.closest(".ng-list [data-do]");
+      if (ev) inList(ev);
+      if (b && b.dataset.ng === "unsign") openSigns(false);
       if (row) open(row.dataset.row);
       if (b && b.dataset.ng === "fold") foldLines();
       if (b && b.dataset.ng === "unplace") setPlace(null);
@@ -502,7 +569,7 @@
       else { el.style.display = "block"; const gone = () => { el.style.display = ""; }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
     };
     // zooming through (js/zoomview.js): they change as the picture does, and the page is told once it stands still ("hso-rung")
-    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { strip.stop(); card.hidden = true; } });
+    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; } });
     /** On a phone the row of views is wider than the screen: a view come to by a zoom has its button in sight. */
     const inView = () => {
       const row = $(".hso-row.rungs", body), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
@@ -515,7 +582,7 @@
       own(on);
       inView();
       if (hint) hint.textContent = on ? "Click a place or a camera" : said;
-      if (!on) strip.stop();                                   // (the time stays: js/hso.js moves the other views' time bar there)
+      if (!on) { strip.stop(); openSigns(false); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
       soon();
     };
     window.addEventListener("hso-rung", rung); rung();
@@ -533,7 +600,7 @@
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || $("dialog[open]")) return;
-    if (opened) open(opened); else if (place) setPlace(null);
+    if (signsEl && !signsEl.hidden) openSigns(false); else if (opened) open(opened); else if (place) setPlace(null);
   });
   build();                                                     // (the page's elements stand above the scripts)
   setInterval(() => { if (!document.hidden) soon(); }, 15000);

@@ -333,7 +333,7 @@ for (const [w, h] of [[1388, 176], [1048, 148], [390, 146], [492, 138], [2098, 1
   for (const t of ["00:05", "04:40", "12:00", "23:55"].map(x => at(`2026-12-23T${x}Z`))) for (const ahead of [15, 68, 90]) { const Z = T.scale(t, ahead * MIN, w), k = T.ticks(Z); ok(k.length > 20 && k.every(q => Z.parts.some(p => q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)) && Z.parts.every(p => k.some(q => q.forms && q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)), `ticks of time in every part, ${w} px, ${R.hm(t)}, ${ahead} minutes ahead`); } }
 
 // ───────────────────────── 3  end to end ─────────────────────────
-const SOURCES = ["now-rules", "aurora-now", "cme", "hso-now", "now-state", "now-words", "now-strip"].map(f => [f, fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")]);
+const SOURCES = ["now-rules", "aurora-now", "cme", "hso-now", "now-state", "now-words", "now-events", "now-strip"].map(f => [f, fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")]);
 const clock = Date.now, sleep = (ms) => new Promise(r => setTimeout(r, ms));
 /** The page's own code at the moment `t` on the answers of a set: { m, view, W, kpAt, hp }. */
 async function page(set, t) {
@@ -419,13 +419,13 @@ const TEXTS = {
   Date.now = clock;
 
   // ───────────────────────── 4  the page ─────────────────────────
-  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), scripts = [...html.matchAll(/<script src="([^"?]+)\?v=(\d+)"/g)].map(x => x[1]), order = ["now-rules", "aurora-now", "sky-from", "hso-now", "now-state", "now-words", "now-light", "now-strip", "now-globe", "hso-live"].map(f => scripts.indexOf(`js/${f}.js`));
+  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), scripts = [...html.matchAll(/<script src="([^"?]+)\?v=(\d+)"/g)].map(x => x[1]), order = ["now-rules", "aurora-now", "sky-from", "hso-now", "now-state", "now-words", "now-light", "now-events", "now-strip", "now-globe", "hso-live"].map(f => scripts.indexOf(`js/${f}.js`));
   ok(order.every((i, k) => i >= 0 && (!k || i > order[k - 1])), `app.html loads the present's scripts, each after those it needs (${order.join()})`);
   ok(scripts.every(f => fs.existsSync(path.join(ROOT, f))), "every script of app.html is there");
   ok(!/conditions_sets/.test(html) && scripts.every(f => !/conditions_sets/.test(fs.readFileSync(path.join(ROOT, f), "utf8"))), "no test data in the page or its scripts");
-  const own = ["now-state", "now-words", "now-light", "now-strip", "now-globe"].map(f => fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")).join("\n");
+  const own = ["now-state", "now-words", "now-events", "now-light", "now-strip", "now-globe"].map(f => fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")).join("\n");
   ok(!/geolocation|navigator\.|sendBeacon|XMLHttpRequest|eval\(|new Function/.test(own), "the present's own files ask for no location and send nothing");
-  const links = ["doi.org", "www.spaceweather.gov"], hosts = [...new Set([...own.matchAll(/https:\/\/([\w.]+)/g)].map(x => x[1]))].filter(h => !links.includes(h)), csp = (/Content-Security-Policy" content="([^"]+)"/.exec(html) || [])[1] || "";
+  const links = ["doi.org", "www.spaceweather.gov", "ccmc.gsfc.nasa.gov"], hosts = [...new Set([...own.matchAll(/https:\/\/([\w.]+)/g)].map(x => x[1]))].filter(h => !links.includes(h)), csp = (/Content-Security-Policy" content="([^"]+)"/.exec(html) || [])[1] || "";
   ok(hosts.length && hosts.every(h => csp.includes(h)), `the hosts they ask are in the page's policy: ${hosts.join(", ")}`);
   // ── the page asks for its scripts at once: each is named in the head by the address it has at the page's end ──
 { const page = require("fs").readFileSync(require("path").join(__dirname, "../app.html"), "utf8"), all = (re) => [...page.matchAll(re)].map(x => x[1]);
