@@ -143,7 +143,8 @@
    * A part: { its quantities, src: the monitor, tSwpc: SWPC's propagated time for these very values [ms], of: the newest minute of the answer it came in }. */
   const minutes = new Map(), PART = { wind: ["v", "vx", "n", "temp"], mag: ["bx", "by", "bz", "bt"] };
   // the rows made of them, by their time at L1 (propagate): { t, v, vx, n, temp, bx, by, bz, bt (nT, GSM; Bx is the same in GSE), dp, rbs, arr (arrival at the
-  // bow-shock nose, ms), src, how, xL1, tSwpc: the plasma's (the field's where it is alone), srcB: whose field it is, tB, xB: where another monitor's: when it measured it, and where }
+  // bow-shock nose, ms), src, how, xL1, tSwpc: the plasma's (the field's where it is alone), srcB: whose field it is, tB, xB: where another monitor's: when it measured it, and where;
+  // lent, lentB: { by: the monitor } whose speed the minute, or its field, travels at where its own monitor measured none about then }
   let rows = [], activeSrc = null;
   /** One part of a minute from one product. A later answer of the same product replaces it (NOAA corrects its values), an older copy of the file does not. */
   function put(t, product, part, q, of) {
@@ -206,27 +207,30 @@
     const p = list[lo - 1], q = list[lo], e = p && !(q && q.t - t < t - p.t) ? p : q;
     return e && Math.abs(e.t - t) <= 3 * 3600e3 ? e : null;
   }
+  /** The X [R_E] at which SWPC's propagated time says a minute was measured, NaN where it does not say. */
+  const cameFrom = (t, vx, tSwpc) => (vx < 0 ? 32 + (tSwpc - t) / 1000 * -vx / RE_KM : NaN);
   /** Whose a row of the last hour's file is. It names no monitor, but its propagated time tells where it was measured: SWPC makes it of the way from the monitor to
    *  X = 32 R_E at |Vx| (checked on its file of 2026-12-29: all 58 rows give SOLAR1's X to within the whole second they are written in, 600 km). So it is the
-   *  monitor's whose position that is, to 1 R_E; of two so close together the active one's. null where it is nobody's: then its own propagated time is all there is. */
-  function monitorOf(t, vx, tSwpc) {
-    const x = 32 + (tSwpc - t) / 1000 * -vx / RE_KM;
-    if (!(vx < 0) || !isFinite(x)) return null;
+   *  monitor's whose position that is, to 1 R_E; of two so close together the active one's. null where it is nobody's: then its own propagated time is all there is. x: cameFrom's. */
+  function monitorOf(t, x) {
+    if (!isFinite(x)) return null;
     const near = [...ephOf.keys()].map(src => ephAt(src, t)).filter(e => e && Math.abs(e.x - x) <= 1);
     near.sort((a, b) => b.active - a.active || Math.abs(a.x - x) - Math.abs(b.x - x));
     return near.length ? near[0].src : null;
   }
   /** The plasma or the field of a minute, with where it is carried from: `via`, the monitor's name, x its X [R_E]; or `via` "SWPC", its own propagated time alone; or `via` null.
    *  The day's files come first: they name the monitor and its quality. The last hour's stand where the day's have nothing, or nothing that can be placed, and add a
-   *  quantity that is missing where they are the same monitor's. */
+   *  quantity that is missing where they are the same monitor's. SWPC's time is given to the day's values where it is theirs: the numbers agree, and it does not lead back
+   *  to another monitor. The numbers alone do not tell: two monitors can measure the same (#33). */
   function partOf(m, t, k) {
     const has = (q) => !!q && PART[k].some(x => isFinite(q[x])), same = (a, b) => PART[k].every(x => a[x] === b[x] || !(isFinite(a[x]) && isFinite(b[x])));
     const placed = (q) => { const e = q.src ? ephAt(q.src, t) : null; return e ? { ...q, via: q.src, x: e.x } : { ...q, via: isFinite(q.tSwpc) ? "SWPC" : null, x: NaN }; };
-    const hw = m.hour.wind, h = has(m.hour[k]) ? placed({ ...m.hour[k], src: monitorOf(t, hw.vx, hw.tSwpc) }) : null;
+    const hw = m.hour.wind, x = hw ? cameFrom(t, hw.vx, hw.tSwpc) : NaN, h = has(m.hour[k]) ? placed({ ...m.hour[k], src: monitorOf(t, x) }) : null;
+    const theirs = (src) => { const e = src ? ephAt(src, t) : null; return e ? !isFinite(x) || Math.abs(e.x - x) <= 1 : !src || !h.src || h.src === src; };
     if (!has(m.day[k])) return h;
     const d = { ...m.day[k] };
-    if (h && same(d, h)) d.tSwpc = h.tSwpc;                   // the same values: SWPC's time is theirs too
-    if (h && h.src && h.src === d.src) for (const x of PART[k]) if (!isFinite(d[x])) d[x] = h[x];
+    if (h && same(d, h) && theirs(d.src)) d.tSwpc = h.tSwpc;
+    if (h && h.src && h.src === d.src) for (const q of PART[k]) if (!isFinite(d[q])) d[q] = h[q];
     const D = placed(d);
     return D.via || !h || !h.via ? D : h;
   }
@@ -238,20 +242,23 @@
    *  where none had one, to that of the 2 nPa then drawn: what is not known of the nose, a few R_E, is a minute of the way, no reason to leave the wind out.
    *  A row that is left without a time says why: lacks, "speed" or "place".
    *  Plasma and field of two monitors: each is carried from its own, and a minute of plasma has the field that reaches the nose within a minute of it, the nearest;
-   *  where none does, it has none. */
+   *  where none does, it has none. Each travels at the speed its own monitor measured; a field whose monitor measures no plasma then has the other's, and says so (lentB). */
   function propagate() {
     for (const t of minutes.keys()) if (t < Date.now() - 26 * 3600e3) minutes.delete(t);   // a day kept: nothing older is wanted
     const none = Object.fromEntries(Object.values(PART).flat().map(k => [k, NaN])), cut = (q, k) => (q ? Object.fromEntries(PART[k].map(x => [x, q[x]])) : {});
     const list = [...minutes.keys()].sort((a, b) => a - b).map(t => { const m = minutes.get(t), P = partOf(m, t, "wind"), F = partOf(m, t, "mag"); return { t, P, F, ...none, ...cut(P, "wind"), ...cut(F, "mag") }; });
-    let rbs = jelinekR0(2); const V = window.NowRules.speeds(list), all = [], groups = new Map();
+    const flow = list.map(({ t, v, vx, P }) => ({ t, v, vx, src: P ? P.src : null })), ofP = list.map(({ P, F }) => (P || F || {}).src ?? null), ofF = list.map(({ F }) => (F ? F.src : null));
+    const speeds = (of) => { const by = [], u = window.NowRules.speeds(flow, of, by); return { u, by, of }; }, VP = speeds(ofP), VF = speeds(ofF);
+    let rbs = jelinekR0(2); const all = [], groups = new Map();
     for (const [i, { P, F, ...r }] of list.entries()) {
       if (!P && !F) continue;
       r.dp = flowPressure(r.n, r.v);
       if (isFinite(r.dp)) rbs = jelinekR0(Math.max(r.dp, 0.01));
       r.rbs = rbs;
-      const u = V[i], one = !P || !F || (P.via === F.via && (P.via || P.src === F.src));
+      const one = !P || !F || (P.via === F.via && (P.via || P.src === F.src));
       for (const [from, o] of one ? [[P || F, r]] : [[P, { ...r, ...cut(none, "mag") }], [F, { ...r, ...cut(none, "wind"), dp: NaN }]]) {
         o.src = P && from === P ? P.src : null; o.srcB = F && (one || from === F) ? F.src : null; o.tSwpc = from.tSwpc;
+        const V = from === P || one ? VP : VF, u = V.u[i]; o.lent = u > 50 && V.by[i] !== V.of[i] ? { by: V.by[i] } : null;
         o.arr = NaN; o.how = null; o.caught = false; o.lacks = u > 50 ? null : "speed";
         if (!o.lacks) {
           if (isFinite(from.x)) { o.arr = o.t + (from.x - rbs) * RE_KM / u * 1000; o.how = "eph"; o.xL1 = from.x; }
@@ -277,9 +284,11 @@
       while (lo < hi) { const k = (lo + hi) >> 1; if (fields[k].arr < r.arr - MIN) lo = k + 1; else hi = k; }
       let f = null;
       for (let k = lo; k < fields.length && fields[k].arr <= r.arr + MIN; k++) if (fields[k].via !== r.via && (!f || Math.abs(fields[k].arr - r.arr) < Math.abs(f.arr - r.arr))) f = fields[k];
-      if (f) { for (const k of PART.mag) r[k] = f[k]; r.srcB = f.srcB; r.tB = f.t; r.xB = f.xL1; f.joined = true; }
+      if (f) { for (const k of PART.mag) r[k] = f[k]; r.srcB = f.srcB; r.tB = f.t; r.xB = f.xL1; r.lentB = f.lent; f.joined = true; }
     }
   }
+  /** The panel's words where a minute, or its field, travels at another monitor's speed. lent: { by } or null; who: whose the minute is. */
+  const lentText = (lent, who) => (lent ? ` ${who ? esc(who) : "The monitor of these values"} measured no speed in these minutes: ${lent.by ? `${esc(lent.by)}'s` : "another monitor's"} is used.` : "");
   const usable = (r) => isFinite(r.arr) && (isFinite(r.v) || isFinite(r.bz));
   /** The view's wind (hso-live's OMNI set): t in seconds after T0 is the arrival at the nose. */
   function windSet() {
@@ -1178,7 +1187,7 @@
         + row("Measured at L1", `${hm(nose.row.t)}`, `${hm(lastRow.t)}`) + row("Reaches the nose", `${hm(nose.row.arr)}`, isFinite(lastRow.arr) ? `${hm(lastRow.arr)}` : "—")
         + row("Speed, km/s", f(nose.v, 0), f(lastRow.v, 0)) + row("Density, cm⁻³", f(nose.n, 2), f(lastRow.n, 2)) + row("Pressure, nPa", f(dpN, 2), f(dpL, 2))
         + row("B<sub>z</sub> GSM, nT", sg(nose.bz, 1), sg(lastRow.bz, 1)) + row("B<sub>t</sub>, nT", f(nose.bt, 1), f(lastRow.bt, 1)) + `</tbody></table>`;
-      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${lastRow.tB ? ` The magnetic field is ${esc(lastRow.srcB || "another monitor")}'s, measured at ${hm(lastRow.tB)} and carried ${isFinite(lastRow.xB) ? `from its own X = ${f(lastRow.xB, 0)} R<sub>E</sub>` : "by SWPC's propagation"}: plasma and field are joined by the time they reach the nose.` : ""}${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${hm(lastRow.tSwpc)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
+      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${lastRow.tB ? ` The magnetic field is ${esc(lastRow.srcB || "another monitor")}'s, measured at ${hm(lastRow.tB)} and carried ${isFinite(lastRow.xB) ? `from its own X = ${f(lastRow.xB, 0)} R<sub>E</sub>` : "by SWPC's propagation"}: plasma and field are joined by the time they reach the nose.` : ""}${lentText(lastRow.lent, lastRow.src || lastRow.srcB)}${lentText(lastRow.lentB, lastRow.srcB)}${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${hm(lastRow.tSwpc)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
     }
     if (kp) m += `<p class="np-n">Kp, 3-hour: ${f(kp.k, 2)} for ${hm(kp.t)}–${hm(kp.t + 3 * 3600e3)} UTC${isFinite(kp.n) ? ` (${kp.n} stations)` : ""}${run ? `; estimated ${f(run.k, 2)} so far since ${hm(run.t)} UTC` : ""}.${sw2(data.swmf)}</p>`;
     {

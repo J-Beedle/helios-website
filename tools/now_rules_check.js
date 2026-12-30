@@ -36,6 +36,16 @@ const g = N.fronts(turn, t0 + 90 * MIN, 0);
 ok(g.length === 1 && g[0].kind === "turn", "a southward turn");
 near(N.lowestAhead(turn, t0 + 90 * MIN).bz, -9, 0.01, "the lowest Bz on its way");
 ok(N.fronts(steady, t0, 0).length === 0, "a steady wind has none");
+{ // the speeds are of one monitor (#33)
+  const rows = (...l) => l.map(([src, v], i) => ({ t: t0 + i * MIN, src, v, vx: -v })), got = (r, of, by) => [...N.speeds(r, of, by)].join(), A = "ACE", D = "DSCOVR";
+  ok(got(rows([A, 400], [A, 400], [D, 800], [D, 800])) === "400,400,800,800", "two minutes of each: none has the speed between");
+  ok(got(rows([A, 400], [D, 800], [A, 402], [D, 804])) === "401,802,401,802", "in turns: each its own");
+  { const by = [], r = rows([A, 400], [A, 400], [D, NaN], [D, NaN], [D, 800], [D, 800]); ok(got(r, null, by) === "400,400,800,800,800,800" && by.join() === "ACE,ACE,DSCOVR,DSCOVR,DSCOVR,DSCOVR", "two minutes without a speed: from their own monitor's"); }
+  { const by = [], r = Array.from({ length: 60 }, (_, i) => ({ t: t0 + i * MIN, src: i < 20 ? D : A, v: i < 20 ? 800 : 400, vx: NaN })), u = N.speeds(r, r.map(() => D), by); ok(u.slice(0, 22).every(x => x === 800) && u.slice(22).every(x => x === 400) && by.slice(0, 22).every(x => x === D) && by.slice(22).every(x => x === A), "a field whose monitor measures no plasma any more: its own speed in the five minutes, then the other's, and whose it is"); }
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, r = Array.from({ length: 900 }, (_, i) => ({ t: t0 + i * MIN, v: rnd() < 0.2 || (i > 300 && i < 390) ? NaN : 350 + 300 * rnd(), vx: rnd() < 0.3 || (i > 300 && i < 390) ? NaN : -340 - 300 * rnd() })).filter((_, i) => rnd() > 0.1 && !(i > 600 && i < 690));
+  const plain = (i) => { const near = (k) => { const w = r.filter(q => Math.abs(q.t - r[k].t) <= 2 * MIN).map(q => (isFinite(q.vx) ? -q.vx : q.v)).filter(isFinite).sort((a, b) => a - b), n = w.length; return n ? (w[(n - 1) >> 1] + w[n >> 1]) / 2 : NaN; }; let best = NaN, off = 30 * MIN + 1; for (let k = 0; k < r.length; k++) if (Math.abs(r[k].t - r[i].t) < off && isFinite(near(k))) { off = Math.abs(r[k].t - r[i].t); best = near(k); } return best; };
+  const u = N.speeds(r), v = N.speeds(r.map(q => ({ ...q, src: A }))); ok(u.every((x, i) => Object.is(x, v[i]) && Object.is(x, plain(i))) && u.some(x => !isFinite(x)), "one monitor, with and without its name: the median of the five minutes, or the nearest within 30, as a plain count gives it");
+}
 
 // the magnetopause: Shue et al. 1998 at 2 nPa and Bz = 0
 near(N.pressure(5, 400), 1.6, 1e-9, "OMNI's dynamic pressure [nPa]");

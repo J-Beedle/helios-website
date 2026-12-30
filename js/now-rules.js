@@ -124,9 +124,25 @@
   // ── the wind on its way ──
   /** The speed each L1 minute travels at (the app's WindArrival): the median of the five minutes around it, toward Earth
    *  where V_x is known; a minute without one takes the nearest within 30 minutes. → Float64Array, km/s, NaN where unknown.
-   *  rows: sorted by t, { t [ms], v, vx [km/s] }. */
-  function speeds(rows) {
-    const n = rows.length, u = rows.map(r => (isFinite(r.vx) && r.vx < -50 ? -r.vx : r.v)), med = new Float64Array(n).fill(NaN), out = new Float64Array(n).fill(NaN);
+   *  rows: sorted by t, { t [ms], v, vx [km/s], src: the monitor that measured them, where it is known }.
+   *  The median is of one monitor's minutes, never of two: where NOAA changes from one to the other, each keeps its own speed (until 2026-12-30 the minutes beside
+   *  a change had one that neither had measured, #33). of: whose speed is wanted for each row, by default that of its own src; a field can be another monitor's.
+   *  Where that one measured none in the five minutes, the speed nearest in time is taken, whoever's it is, its own of two as near. by: an array that is told whose. */
+  function speeds(rows, of = null, by = null) {
+    const n = rows.length, u = rows.map(r => (isFinite(r.vx) && r.vx < -50 ? -r.vx : r.v)), whose = rows.map(r => r.src ?? null), out = new Float64Array(n).fill(NaN);
+    const all = [...new Set(whose.filter((_, i) => isFinite(u[i])))], each = all.map(s => speedsOf(rows, all.length > 1 ? u.map((v, i) => (whose[i] === s ? v : NaN)) : u));
+    for (let i = 0; i < n; i++) {
+      const own = all.indexOf(of ? of[i] ?? null : whose[i]);
+      let k = own;
+      for (let j = 0; j < all.length; j++) if (k < 0 || each[j].off[i] < each[k].off[i]) k = j;
+      if (k < 0 || !(each[k].off[i] <= 30 * MIN)) continue;
+      out[i] = each[k].out[i]; if (by) by[i] = all[k];
+    }
+    return out;
+  }
+  /** The same of one monitor. u: its speeds, NaN in the minutes that are not its own. → { out: km/s, off: how far away in time the minute is whose median it is [ms] } */
+  function speedsOf(rows, u) {
+    const n = rows.length, med = new Float64Array(n).fill(NaN), out = new Float64Array(n).fill(NaN), off = new Float64Array(n).fill(Infinity);
     for (let i = 0; i < n; i++) {
       const w = [];
       for (let k = i; k >= 0 && rows[i].t - rows[k].t <= 2 * MIN; k--) w.push(u[k]);
@@ -138,9 +154,9 @@
     for (let i = n - 1, b = -1; i >= 0; i--) { if (med[i] > 50) b = i; after[i] = b; }
     for (let i = 0; i < n; i++) {
       const p = before[i], q = after[i], dp = p >= 0 ? rows[i].t - rows[p].t : Infinity, dq = q >= 0 ? rows[q].t - rows[i].t : Infinity;
-      if (Math.min(dp, dq) <= 30 * MIN) out[i] = med[dp <= dq ? p : q];
+      if (Math.min(dp, dq) <= 30 * MIN) { out[i] = med[dp <= dq ? p : q]; off[i] = Math.min(dp, dq); }
     }
-    return out;
+    return { out, off };
   }
   /** Faster wind catches the slower wind in front of it: a minute caught before it arrives never arrives as it was measured.
    *  It loses its time (r.arr NaN, r.caught), so the times only rise. rows: sorted by t. */
