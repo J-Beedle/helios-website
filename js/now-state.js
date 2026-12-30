@@ -26,32 +26,42 @@
   }
 
   /** Minutes missing between two of the wind for which the model magnetopause is taken to have stayed on its side of the orbit. Past that nothing is known of it. It is a
-   *  gap in the measurement that counts: wind that slows down by 150 km/s from one minute to the next reaches Earth with seven minutes between the two, and none is missing. */
+   *  gap in the measurement that counts, whatever is left of it at Earth. Wind that slows down by 150 km/s from one minute to the next reaches Earth with seven minutes between
+   *  the two, and none is missing. Faster wind after half an hour without a measurement can arrive a minute behind the last one before it, and the half hour is missing (#34). */
   const GAP = 5 * MIN;
   /** When the model magnetopause lay inside geosynchronous orbit in the last 24 hours: the longest run with ten minutes or more inside, { from, to, more }, `to` null
    *  while it still lies there; more: a gap in the wind bounds the run, so it may have lasted longer. rows: the wind by its arrival. standoff(row) → R_E.
-   *  measured: all minutes by their time at L1, also those that faster wind caught on the way. Without them a gap is told from the arrivals alone.
+   *  measured: all minutes by their time at L1, also those that faster wind caught on the way. Without them a gap is told from the arrivals alone. Where the field is another
+   *  monitor's (tB: its time there), plasma and field are each looked at by their own times: a minute that was caught has no field joined to it, and both were measured.
    *  A minute counts where its pressure and its B_z are measured. A few minutes outside do not end a run, and do not add to its ten; nor does the time since its last minute. */
   function insideGeo(rows, standoff, limit, t, measured = []) {
-    const runs = [], known = (q) => isFinite(q.dp) && isFinite(q.bz), part = new Map();   // part: the minutes at L1 → which unbroken part of the measurement they are of
-    measured.filter(known).forEach((q, i, l) => part.set(q.t, i && q.t - l[i - 1].t <= GAP ? part.get(l[i - 1].t) : i));
-    const unbroken = (a, b) => part.has(a) && part.get(a) === part.get(b);
-    let run = null, was = null, next = null;                   // was: the last minute that is known, { t, r, l1 }; next: the first still on its way
+    const runs = [], known = (q) => isFinite(q.dp) && isFinite(q.bz), fieldAt = (q) => q.tB ?? q.t, there = measured.filter(q => !q.lacks);   // (without a time at Earth, and not caught: nothing is known of Earth from it)
+    /** The times at L1 [ms] → which unbroken part of the measurement they are of. */
+    const parts = (times) => { const m = new Map(); times.sort((a, b) => a - b).forEach((x, i, l) => m.set(x, i && x - l[i - 1] <= GAP ? m.get(l[i - 1]) : i)); return m; };
+    const both = parts(there.filter(known).map(q => q.t)), plasma = parts(there.filter(q => isFinite(q.dp)).map(q => q.t)), field = parts(there.filter(q => isFinite(q.bz)).map(fieldAt));
+    /** Whether something is missing between two known minutes. */
+    const broken = (a, b) => {
+      const far = b.arr - a.arr > GAP;
+      if (!both.has(a.t) || !both.has(b.t)) return far;
+      if (both.get(a.t) === both.get(b.t)) return false;
+      return far || !(isFinite(a.tB) || isFinite(b.tB)) || plasma.get(a.t) !== plasma.get(b.t) || field.get(fieldAt(a)) !== field.get(fieldAt(b));
+    };
+    let run = null, was = null, next = null;                   // was: the last minute that is known, and where the magnetopause was then, r; next: the first still on its way
     const end = (more) => { if (run) runs.push({ ...run, more: run.more || more }); run = null; };
     for (const q of rows) {
       if (!known(q)) continue;
       if (q.arr > t + R.HERE) { next = q; break; }
       const r = standoff(q);
       if (!isFinite(r)) continue;
-      const gap = !was || (q.arr - was.t > GAP && !unbroken(was.l1, q.t));
+      const gap = !was || broken(was, q);
       if (gap) end(!!was && was.r < limit);
       if (r < limit) {
         if (!run) run = { from: q.arr, to: q.arr, in: 0, more: gap };
-        else { if (was.r < limit) run.in += q.arr - was.t; run.to = q.arr; }
+        else { if (was.r < limit) run.in += q.arr - was.arr; run.to = q.arr; }
       } else if (run && q.arr - run.to > 10 * MIN) end(false);
-      was = { t: q.arr, r, l1: q.t };
+      was = { t: q.t, tB: q.tB, arr: q.arr, r };
     }
-    const now = !!was && (t - was.t <= GAP || (!!next && unbroken(was.l1, next.t))), still = now && was.r < limit ? run : null;
+    const now = !!was && (t - was.arr <= GAP || (!!next && !broken(was, next))), still = now && was.r < limit ? run : null;
     if (!still && was) end(!now && was.r < limit);
     const out = runs.map(({ from, to, in: n, more }) => ({ from, to, n, more })).concat(still ? { from: still.from, to: null, n: still.in, more: still.more } : []);
     const top = highest(out.filter(q => q.n >= 10 * MIN), q => (q.to ?? t) - q.from);
