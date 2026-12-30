@@ -347,7 +347,7 @@
     for (const r of m.rows) if (isFinite(r.bz) && r.arr <= ms + R.HERE && ms - r.arr < 10 * MIN && (!best || r.arr > best.arr)) best = r;
     return best ? best.bz : NaN;
   }
-  /** A line of the last day's list in two or three words, beside its number on the strip. */
+  /** A line of the last day's list in two or three words, beside its mark on the strip. */
   function eventShort(e) {
     const s = e.text, of = (re) => (re.exec(s) || [])[0];
     if (e.kind === "storm") return /radiation/.test(s) ? `S${e.level} radiation storm` : `G${e.level} storm`;
@@ -381,7 +381,7 @@
       next && `Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} minutes: Bz ${next}.`,
       `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`,
       by.length ? `${R.cmesText(by, m.t)}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",
-      m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to them.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
+      m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to their moments. The buttons after the strip say what each of them is.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
   }
 
   // ───────────────────────── the lines on the globe ─────────────────────────
