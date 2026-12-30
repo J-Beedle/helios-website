@@ -66,7 +66,7 @@
           ax = x; ay = y; down = true; return;
         }
         if (apart(ax, ay, cx, cy, x, y)) { if (period) s += quadLength(ax, ay, cx, cy, x, y); ax = x; ay = y; down = false; return; }
-        if (Math.hypot(ax - 2 * cx + x, ay - 2 * cy + y) < 0.4) { const end = period ? s + quadLength(ax, ay, cx, cy, x, y) : 0; N.line(x, y); s = end; return; }        // (within 0.1 px of its chord, but for the dashes as long as it is)
+        if (!(Math.hypot(ax - 2 * cx + x, ay - 2 * cy + y) >= 0.4)) { const end = period ? s + quadLength(ax, ay, cx, cy, x, y) : 0; N.line(x, y); s = end; return; }        // (a place that is no number ends here too; within 0.1 px of its chord, but for the dashes as long as it is)
         const px = (ax + cx) / 2, py = (ay + cy) / 2, qx = (cx + x) / 2, qy = (cy + y) / 2;
         N.quad(px, py, (px + qx) / 2, (py + qy) / 2); N.quad(qx, qy, x, y);
       },
@@ -150,20 +150,20 @@
     if (T.n < 2 || !(b > a)) return 0;
     const Q = T.seen(view), k = view.scale, t = T.t, N = pen(ctx, box, period), i0 = T.before(a), i1 = T.before(b);
     const place = (i, x) => { const h = t[i + 1] - t[i], u = (x - t[i]) / h; return T.ends[i] === i ? [Q.x[i] + (Q.x[i + 1] - Q.x[i]) * u, Q.y[i] + (Q.y[i + 1] - Q.y[i]) * u] : [hermite(Q.x[i], Q.u[i] * h, Q.x[i + 1], Q.u[i + 1] * h, u), hermite(Q.y[i], Q.v[i] * h, Q.y[i + 1], Q.v[i + 1] * h, u)]; };
-    const far = (i, x) => (Q.s[i] + (Q.s[i + 1] - Q.s[i]) * (x - t[i]) / (t[i + 1] - t[i])) * k, zero = far(i0, a);
-    let up = true, lx = 0, ly = 0;
+    const far = (i, x) => (Q.s[i] + (Q.s[i + 1] - Q.s[i]) * (x - t[i]) / (t[i + 1] - t[i])) * k, first = far(i0, a);
+    let zero = first, up = true, lx = 0, ly = 0;
     for (let i = i0; i <= i1; i++) {
       if (T.ends[i] === i) { up = true; continue; }         // a hole
       const h = t[i + 1] - t[i], ta = Math.max(a, t[i]), tb = Math.min(b, t[i + 1]);
       if (!(tb > ta)) continue;
-      if (up) { const q = place(i, ta); lx = view.x + q[0] * k; ly = view.y + q[1] * k; N.move(lx, ly, far(i, ta) - zero); up = false; }
+      if (up) { const q = place(i, ta); lx = view.x + q[0] * k; ly = view.y + q[1] * k; zero = far(i, ta); N.move(lx, ly); up = false; }   // (after a hole the lengths begin anew: a piece that begins on a whole period would reach into the hole)
       const ex = view.x + Q.x[i + 1] * k, ey = view.y + Q.y[i + 1] * k, sx = view.x + Q.x[i] * k, sy = view.y + Q.y[i] * k, dev = h * Math.hypot(Q.u[i + 1] - Q.u[i], Q.v[i + 1] - Q.v[i]) / 8 * k;
       const out = Math.max(sx, ex) + dev < box[0] || Math.min(sx, ex) - dev > box[2] || Math.max(sy, ey) + dev < box[1] || Math.min(sy, ey) - dev > box[3];
       const steps = out ? 1 : Math.max(1, Math.min(200, Math.ceil(Math.sqrt(dev / 0.1))));
-      if (steps === 1 && i < i1 && T.ends[i + 1] !== i + 1 && !out && Math.hypot(ex - lx, ey - ly) < 2.5) continue;   // (rows closer together than 2.5 px: the next one)
+      if (steps === 1 && i < i1 && T.ends[i + 1] !== i + 1 && !out && Math.hypot(ex - lx, ey - ly) < 0.5) continue;   // (rows closer together than half a px: the next one. An orbit seen from its side turns back at its end, and stopped short of it by as much)
       for (let j = 1; j <= steps; j++) { const x = ta + (tb - ta) * j / steps, q = place(i, x); lx = view.x + q[0] * k; ly = view.y + q[1] * k; N.line(lx, ly, far(i, x) - zero); }
     }
-    return period ? ((zero % period) + period) % period : 0;
+    return period ? ((first % period) + period) % period : 0;
   }
   /** The place on the track between two times that is nearest (x, y) on the figure: { t, d [px], q }; null where there is none. */
   function nearest(T, from, to, view, x, y) {

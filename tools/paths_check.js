@@ -60,6 +60,7 @@ function apart(a, b, period) {
     if (pts === curve) ok(cut.length < 1200, `${name}, ${kind}: ${Math.round(cut.length)} px of ${Math.round(whole.length)} are given to the browser`);
   }
   const g = paper(), N = P.pen(g, BOX, 9); N.move(-500, -500); N.line(-400, 2000); N.quad(-300, 2500, -200, 2000); eq(g.subs.length, 0, "a line that is not on the figure is not drawn");
+  const n = P.pen(paper(), BOX, 9); n.move(0, 0); n.quad(NaN, 5, 10, 10); ok(true, "a place that is no number does not stop the page");
   const e = paper(), M = P.pen(e, BOX, 9); M.move(10, 10); M.line(20, 10); M.quad(30, 10, 40, 20); eq(e.subs[0].map(p => p[0]).filter((_, i, a) => i < 2 || i === a.length - 1), [10, 20, 40], "one that is all on it is drawn as it is");
 }
 {
@@ -89,6 +90,10 @@ const mms = kepler(1.2, 12, 0, -1), DAY = 86400;
   eq([2940, 2941, 3500, 4019, 4020, -1, 7201].map(t => G.has(t)), [true, false, false, false, true, false, false], "in a hole, before the first row and after the last there is no place");
   ok(off(G.at(2935), mms(2935)) < 0.05 && off(G.at(4030), mms(4030)) < 0.05, "beside the hole it is as good as elsewhere");
   const g = paper(); P.put(g, G, 0, 7200, { right: [1, 0, 0], down: [0, 1, 0], scale: 50, x: 500, y: 300 }, BOX, 0); eq(g.subs.length, 2, "the orbit is not drawn across it");
+  for (const scale of [50, 333, 900]) {
+    const c = G.at(4020), v = { right: [1, 0, 0], down: [0, 1, 0], scale, x: 500 - c[0] * scale, y: 300 - c[1] * scale }, h = paper(); P.put(h, G, 0, 7200, v, BOX, 12);
+    const q = h.subs[h.subs.length - 1][0]; ok(Math.hypot(q[0] - 500, q[1] - 300) < 1e-6, `nor into it: at ${scale} px per Earth radius the dashed line begins on the first row after it (${Math.hypot(q[0] - 500, q[1] - 300).toFixed(1)} px off)`);
+  }
 }
 /** The view with the place at t in the middle of the figure. */
 const at = (T, t, scale) => { const p = T.at(t); return { right: [1, 0, 0], down: [0, 0.8, 0.6], scale, x: W / 2 - p[0] * scale, y: H / 2 - (0.8 * p[1] + 0.6 * p[2]) * scale }; };
@@ -100,6 +105,9 @@ const toLine = (g, q) => { let d = Infinity; for (const s of g.subs) for (let i 
     let most = 0; for (let t = -30000; t < 40000; t += 1171) { const v = at(T, t, scale), g = paper(); P.put(g, T, -DAY, DAY, v, BOX, 12); most = Math.max(most, toLine(g, [W / 2, H / 2])); for (const k of [-90, 45, 200]) { const q = seen(v, mms(t + k)); if (q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H) most = Math.max(most, toLine(g, q)); } }
     ok(most < 0.5, `${scale} px per Earth radius: the mark, and where the craft is minutes before and after, are on the drawn orbit (${most.toFixed(3)} px)`);
   }
+  // from the side an orbit is a line that turns back at its end; on a small one (the L1 view) the rows about the end are all within a px or two
+  let end = 0; for (let t = -DAY; t < DAY; t += 607) { const p = mms(t), v = { right: [1, 0, 0], down: [0, 0, 1], scale: 3, x: 500, y: 300 }, g = paper(); P.put(g, T, -DAY, DAY, v, BOX, 12); end = Math.max(end, toLine(g, [500 + p[0] * 3, 300 + p[2] * 3])); }
+  ok(end < 0.5, `3 px per Earth radius, from the side: every place is on the line (${end.toFixed(2)} px)`);
   const v = at(T, 20000, 1200), all = paper(), part = paper(), a = P.put(all, T, -DAY, DAY, v, BOX, 12), b = P.put(part, T, 13333, 52345, v, BOX, 12), d = apart(dashes(part, 12, b), dashes(all, 12, a), 12);
   ok(d.most < 0.7 && !d.alone, `another beginning of the line leaves its dashes where they are (${d.most.toFixed(2)} px)`);
   const n = P.nearest(T, -DAY, DAY, v, W / 2 + 3, H / 2 + 4); ok(Math.abs(n.d) <= 5 && Math.abs(n.t - 20000) < 60, `the place on it nearest the pointer: ${n.t.toFixed(0)} s, ${n.d.toFixed(1)} px`);

@@ -429,7 +429,7 @@
       for (const n of [1, 2, 3, 4]) if (R[n]) MT[n] = ScenePaths.track(R[n].t, R[n].p, MMS_HOLE);
       for (const n of [2, 3, 4]) if (MT[n]) MMS_OFF[n] = ScenePaths.MMS.offsets(MT[n], MT[1]);
     }
-    /** MMS1's revolution at t: from one perigee to the next, else from one apogee to the next; [first, last time], the whole track where neither is in it. */
+    /** MMS1's revolution at t: from one perigee to the next, else from one apogee to the next, else as long about t; [first, last time], the whole track where it is shorter than that. */
     function turnAt(t) {
       const T = MT[1];
       if (!turns) {
@@ -447,7 +447,11 @@
         });
       }
       for (const e of turns) { const k = e.findIndex(x => x > t); if (k > 0) return [e[k - 1], e[k]]; }
-      return [T.t[0], T.t[T.n - 1]];
+      // near an end of its positions neither is on both sides of t: as long a time about it as a revolution takes (all of them were two lines beside each other)
+      const [lo, hi] = turns, first = T.t[0], last = T.t[T.n - 1], span = lo.length > 1 ? lo[1] - lo[0] : hi.length > 1 ? hi[1] - hi[0] : lo.length && hi.length ? 2 * Math.abs(hi[0] - lo[0]) : Infinity;
+      if (!(span < last - first)) return [first, last];
+      const a = clamp(t - span / 2, first, last - span);
+      return [a, a + span];
     }
     /** What of MMS's orbit is drawn: the revolution of the moment loaded with all of the time bar on it, so that nothing changes while the bar plays; away from that
      *  bar (the present's strip of time is longer) the revolution of the time shown. A probe behind MMS1 on the same orbit is where MMS1 was `lag` seconds before:

@@ -3,6 +3,7 @@
  *   - What a frame gives the browser to draw does not grow with the zoom: at 60× it was over a million px of dashed line, nearly all of it off the figure.
  *   - MMS's mark is on MMS's orbit, at every zoom and time (it was the orbit of another revolution, with its places rounded).
  *   - MMS1–4 have a mark, a name, a click and a card of their own where they are apart on the figure, and one where they are not, without a flicker between.
+ *   - Near the end of its positions MMS has one revolution drawn, not two beside each other.
  *   - The small formation figure shows four dots also where three of them are close together and the fourth is far off.
  *   - The field lines are off at every opening of the page, whatever was picked on an earlier visit.
  *
@@ -25,11 +26,11 @@ const FLIGHT = {
   far: (n, ms) => (n < 4 ? plus(orbit(ms), [[0, 0, 0], [120, 60, 0], [-40, 90, 60]][n - 1]) : plus(orbit(ms), [9000, -14000, 9000])),   // three together and one far away
 };
 /** NASA's answers: MMS's positions and frames, and nothing else. */
-const answers = (kind) => (address) => {
+const answers = (kind, last = Infinity) => (address) => {
   const u = new URL(address), q = u.searchParams, M = /^MMS(\d)_MEC/.exec(q.get("id") || ""); if (!/\/data$/.test(u.pathname)) return null;
   const NONE = { body: JSON.stringify({ HAPI: "2.0", status: { code: 1201, message: "OK - no data for time range" } }) }; if (!M) return NONE;
   const names = (q.get("parameters") || "").split(","), a = Date.parse(q.get("time.min")), b = Date.parse(q.get("time.max")), rows = [];
-  for (let t = Math.ceil(a / 3e4) * 3e4; t < b; t += 3e4) {
+  for (let t = Math.ceil(a / 3e4) * 3e4; t < Math.min(b, last); t += 3e4) {
     const c = Array(17).fill(0), w = t / 864e5 * 2 * Math.PI; c[0] = 10; c[1] = 2; c[4] = Math.sin(w / 2); c[5] = Math.cos(w / 2); c[9] = c[16] = 1; FLIGHT[kind](+M[1], t).forEach((v, i) => { c[10 + i] = v.toFixed(3); });
     rows.push([new Date(t).toISOString(), ...(names.length > 3 ? c : c.slice(10, 13))].join(","));
   }
@@ -64,8 +65,8 @@ const HAND = `window.__D = (() => {
     length: (I) => I.lines.reduce((n, l) => n + l.subs.reduce((m, s) => { for (let i = 1; i < s.length; i++) m += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); return m; }, 0), 0) };
 })(); window.__t0 = __scene.time;`;
 const READY = "return !!window.__scene && window.__scene.namesPlaced && !(document.querySelector('#stage-loading') || {}).offsetWidth";
-async function page(open, kind, hook = "") {
-  const P = await open(`app.html?t=${AT}`, { answer: answers(kind), hook: HOOK + hook, w: 1440, h: 900 });
+async function page(open, kind, hook = "", last = Infinity) {
+  const P = await open(`app.html?t=${AT}`, { answer: answers(kind, last), hook: HOOK + hook, w: 1440, h: 900 });
   await P.until(READY); await P.until("return __scene.regionsAt(__scene.time).some(x => /^MMS/.test(x.name))"); await wait(1500); await P.js(HAND); return P;
 }
 
@@ -107,6 +108,16 @@ const CHECKS = {
     ok(new Set(steps).size >= 2 && steps.length <= 7, `zooming out and in again, the names change ${steps.length - 1} times (${[...new Set(steps)].join(" / ")})`);
     const play = await P.js(`const out = []; for (let i = 0; i < 60; i++) { __scene.setTime(__t0 - 1500 + 50 * i); await __D.raf(); out.push(__D.names().join()); } return out.filter((x, i, a) => !i || x !== a[i - 1])`);
     ok(play.length <= 3, `playing the time bar, they change ${play.length - 1} times (${play.join(" / ")})`);
+    eq(P.errors, [], "no errors"); await P.close();
+  },
+
+  async "where the positions end"(open) {
+    const P = await page(open, "tight", "", T0 + 20 * 60e3 + 1); await P.js(`await __D.preset("top")`);
+    // (all the positions there were are two revolutions, a line beside a line)
+    const r = await P.js(`const I = await __D.frame(), n = 2 * Math.PI * Math.sqrt((6.6 * ${RE}) ** 3 / 398600.4418) / 60, once = __D.length({ lines: __D.orbits(I).slice(0, 1) }); let round = 0; for (let i = 1; i <= 2000; i++) { const a = __D.px(__D.place(n * i / 2000)), b = __D.px(__D.place(n * (i - 1) / 2000)); round += Math.hypot(a[0] - b[0], a[1] - b[1]); } return [once / round, __D.off(I, __D.px(__D.place()))]`);
+    ok(Math.abs(r[0] - 1) < 0.02, `20 minutes before MMS's last position one revolution is drawn (${r[0].toFixed(2)} of them)`); ok(r[1] < 0.5, `and MMS is on it (${r[1].toFixed(2)} px)`);
+    const at = await P.js(`await __D.zoomTo(60); const out = []; for (const s of [1140, 1170, 1200, 1230]) { __scene.setTime(__t0 + s); const I = await __D.frame(), q = __D.px(__D.place()); out.push(__D.orbits(I).length ? Math.max(__D.off(I, q), __D.mark(I, q)) : null); } return out`);
+    ok(at.slice(0, 3).every(d => d !== null && d < 0.5) && at[3] === null, `at 60× the mark is on the line to the last position, and MMS is gone after it (${at.map(d => (d === null ? "none" : d.toFixed(2)))})`);
     eq(P.errors, [], "no errors"); await P.close();
   },
 
