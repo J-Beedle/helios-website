@@ -22,6 +22,8 @@ const ORBIT = `(ms) => { const a = 6.6 * ${RE}, e = 10.8 / 13.2, n = Math.sqrt(3
 const orbit = eval(ORBIT), plus = (p, d) => p.map((v, i) => v + d[i]);
 const FLIGHT = {
   tight: (n, ms) => plus(orbit(ms), [[0, 0, 0], [10, 0, 0], [5, 8, 0], [5, 3, 8]][n - 1]),            // the tetrahedron, 10 km a side
+  loose: (n, ms) => plus(orbit(ms), [[0, 0, 0], [6, 22, 0], [2, 5, 3], [4, 14, 6]][n - 1]),           // their orbits part at 60×, their marks do not
+  wide: (n, ms) => plus(orbit(ms), [[0, 0, 0], [40, 90, 0], [-60, 60, 30], [30, 150, 60]][n - 1]),    // both part
   pearls: (n, ms) => orbit(ms - [0, 20, 78, 156][n - 1] * 60e3),                                       // a string of pearls: minutes to hours behind each other
   far: (n, ms) => (n < 4 ? plus(orbit(ms), [[0, 0, 0], [120, 60, 0], [-40, 90, 60]][n - 1]) : plus(orbit(ms), [9000, -14000, 9000])),   // three together and one far away
 };
@@ -87,6 +89,16 @@ const CHECKS = {
     const w = await P.js(`await __D.zoomTo(60); const out = []; for (const s of [-1500, -700, 0, 77, 700, 1500]) { __scene.setTime(__t0 + s); await __D.zoomTo(60); const I = await __D.frame(), q = __D.px(__D.place()); out.push(Math.max(__D.off(I, q), __D.mark(I, q))); } return out`);
     ok(w.every(d => d < 0.5), `along the time bar at 60×, the mark stays on the orbit (${w.map(d => d.toFixed(2)).join(", ")} px)`);
     eq(P.errors, [], "no errors"); await P.close();
+  },
+
+  async "one orbit for one mark"(open) {
+    for (const [kind, marks] of [["loose", 1], ["wide", 4]]) {
+      const P = await page(open, kind);
+      const r = await P.js(`await __D.preset("top"); await __D.zoomTo(60); await new Promise(r => setTimeout(r, 1500)); const I = await __D.frame(); return { names: __D.names(), orbits: __D.orbits(I).length, off: __D.off(I, __D.px(__D.place())) }`);
+      if (marks === 1) { eq(r.names, ["MMS"], "60×, the probes some 5 px from each other: one mark"); eq(r.orbits, 1, "and one orbit, though the four lie more than 2 px beside each other"); }
+      else { ok(r.names.length > 1, `60×, the probes far enough from each other: names of their own (${r.names})`); ok(r.orbits > 1, `and orbits of their own (${r.orbits})`); }
+      ok(r.off < 0.5, `MMS1 is on its orbit (${r.off.toFixed(2)} px)`); eq(P.errors, [], "no errors"); await P.close();
+    }
   },
 
   async "a string of pearls"(open) {

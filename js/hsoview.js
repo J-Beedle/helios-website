@@ -1450,7 +1450,7 @@
 
     const RING = 7.5;                                       // the clickable ring about a craft; names stand off it
     // MMS1–4, one mark while they are too close to tell apart on the figure, else four, by Helios's rules (js/scene-paths.js, MMS). In a string of pearls the four go
-    // along one orbit, hours apart: four marks and one line. Where the orbits themselves are apart each has its own line.
+    // along one orbit, hours apart: four marks and one line. Where the marks and the orbits are apart each has its own line.
     const MMSL = ScenePaths.MMS;
     let mmsIs = { split: false, joined: new Set(), apart: {} }, MM = null;   // what the last frame had (the rules have a memory, so that nothing flickers), and this frame's
     /** MMS on this frame: where each is, whether they are drawn apart, which of them touch, and which have a line of their own. null without MMS. */
@@ -1461,7 +1461,8 @@
       const ns = Object.keys(p).map(Number), view = eye();
       mmsIs.split = MMSL.turned(MMSL.spread(Object.values(q)), mmsIs.split, MMSL.split, MMSL.merge);
       const groups = mmsIs.split ? MMSL.groups(ns.map(n => ({ n, q: q[n] })), mmsIs.joined) : [ns];
-      for (const n of [2, 3, 4]) mmsIs.apart[n] = !!MMS_OFF[n] && MMSL.turned(MMSL.apart(MMS_OFF[n].list, view), !!mmsIs.apart[n], MMSL.pathSplit, MMSL.pathMerge);
+      // (one line while there is one mark, also where the orbits are 2 to 9 px apart: a second line there has no mark to belong to. Helios draws it)
+      for (const n of [2, 3, 4]) mmsIs.apart[n] = mmsIs.split && !!MMS_OFF[n] && MMSL.turned(MMSL.apart(MMS_OFF[n].list, view), !!mmsIs.apart[n], MMSL.pathSplit, MMSL.pathMerge);
       const far = [2, 3, 4].filter(n => mmsIs.apart[n]);
       MM = { p, q, split: mmsIs.split, groups, far };
       seedsApart(MM.split);
