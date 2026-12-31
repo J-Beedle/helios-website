@@ -108,6 +108,10 @@ const PARTS = {
       const on = await P.js(`const m = document.querySelector("${menu}").getBoundingClientRect(), c = document.querySelector(".ng-place").getBoundingClientRect(), l = Math.max(m.left, c.left), r = Math.min(m.right, c.right), t = Math.max(m.top, c.top), b = Math.min(m.bottom, c.bottom), e = document.elementFromPoint((l + r) / 2, (t + b) / 2); return [r - l > 20 && b - t > 20, !!e && !!e.closest("${menu}")];`); ok(on[0] && on[1], `a menu that is opened lies over the card: ${btn} ${on}`); await P.js(`document.querySelector("${btn}").click()`); }
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
+  async low(open) {      // a phone on its side, and a laptop at 200 %
+    for (const [w, h] of [[844, 390], [720, 406]]) { const P = await present(open, { w, h }); await P.place("Winnipeg"); const c = await P.card(), row = await P.js("const r = document.querySelector('.ng-hrs').getBoundingClientRect(); return [r.top, r.bottom]");
+      ok(c.open && c.hit && row[1] - row[0] > 20 && row[0] > c.card[1] && row[1] <= c.card[1] + c.card[3], `${w} × ${h}: the signs of the weather stand in sight in the card: ${row} in ${c.card}`); ok(!P.errors.length, `no error: ${P.errors}`); await P.close(); }
+  },
   async calm(open) {   // a card that nobody has moved, while the globe turns: it keeps its side of the mark, and goes no farther at once than the mark does
     const P = await present(open, {}); await P.place("Winnipeg"); await wait(700);
     const r = await P.js(`const c = document.querySelector('.ng-place'), cv = document.querySelector('.stage-hso > canvas'), b = cv.getBoundingClientRect(), out = []; let pin = null;

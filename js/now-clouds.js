@@ -50,7 +50,7 @@
       if (!parts && !isFinite(all)) continue;                // (only the total: it counts in full)
       const near = parts ? 1 - (1 - low) * (1 - mid) : all, hid = parts ? 1 - (1 - near) * (1 - high / 2) : all;
       const c = code(i), fog = c === 45 || c === 48, mm = rain(i), falls = mm >= 0.1 || !isFinite(mm) ? fallsBy(c) : null;   // (a trace is not drawn as snow or rain)
-      out.push({ t, near, high: parts ? high : 0, hid: fog ? Math.max(hid, 0.9) : hid, kind: fog ? "fog" : kindOf(near, parts ? high : 0, hid), fog, temp: temp(i), falls, mm: falls ? mm : 0, thunder: !!falls && c >= 95 });
+      out.push({ t, near, high: parts ? high : 0, hid: fog ? Math.max(hid, 0.9) : hid, kind: fog ? "fog" : kindOf(near, parts ? high : 0, hid), fog, temp: Math.abs(temp(i)) < 95 ? temp(i) : NaN, falls, mm: falls ? mm : 0, thunder: !!falls && c >= 95 });
     }
     if (!out.length) throw new Error("a cloud forecast without a number");
     return out;

@@ -358,6 +358,8 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .ng-place .ng-sky { height: 48px; margin-bottom: 4px; } body.ng .ng-tab { position: relative; }
   body.ng:not(.ng-leo) .hso-time { left: 312px; right: 12px; bottom: 10px; translate: none; }
 }
+/* lower still (a phone on its side, a laptop at 200 %): the signs of the weather stand where the drawing would push them out of sight */
+@media (min-width: 700px) and (max-height: 459px) { body.ng .ng-place .ng-sky { display: none; } body.ng .ng-place .ng-tab { padding: 16px 44px 0 11px; } }
 body.ng:not(.ng-leo) .ng-place { display: none; }
 
 /* full screen, and nobody moves (js/now-globe.js, rest): what is not the picture fades. The sentence, the lines, the globe and the strip stay */
