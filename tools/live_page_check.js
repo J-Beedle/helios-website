@@ -282,15 +282,15 @@ CHECKS["the oval's note and the magnetometers' key"] = async (open) => {
 };
 
 CHECKS["the cameras' side of the present on a phone"] = async (open) => {
-  for (const [w, h, clear] of [[390, 844, true], [360, 780, true], [412, 785, true], [360, 640, false], [1440, 900, true]]) {
+  for (const [w, h, clear] of [[390, 844, true], [360, 780, true], [412, 785, true], [360, 640, true], [320, 568, false], [1440, 900, true]]) {
     const P = await open("app.html?t=now", { answer: none, w, h }), at = `${w} × ${h}`; await P.until(`return !!window.__scene && document.body.classList.contains("ng-leo") && !!document.querySelector('[data-hemi="cameras"]')`); await wait(600);
-    // (the sentence of an ordinary night, in two lines: without a forecast the page has a longer one)
-    const words = await P.js(`const e = document.querySelector(".ng-say"); e.textContent = "Unsettled. The aurora may be seen as far south as 61° N."; const foot = e.getBoundingClientRect().bottom - document.querySelector("#stage-body").getBoundingClientRect().top; document.querySelector('[data-hemi="cameras"]').click(); return foot`); await wait(1800);
+    // (between the rows of buttons at the top and the buttons of the sides: the sentence is in the sheet)
+    const words = await P.js(`const foot = Math.max(...[...document.querySelectorAll(".hso-row.rungs, .ng-lens")].map(e => e.getBoundingClientRect().bottom)) - document.querySelector("#stage-body").getBoundingClientRect().top; document.querySelector('[data-hemi="cameras"]').click(); return foot`); await wait(1800);
     const v = await P.js(`const d = __scene.earthDisc, c = __scene.leoCam, y = (la) => d.y - d.r * Math.sin((la - c.lat) * Math.PI / 180);
-      return { lat: c.lat, iowa: y(41.7), resu: y(74.7), foot: document.querySelector(".ng-strip").getBoundingClientRect().top - document.querySelector("#stage-body").getBoundingClientRect().top - 8 - 120 }`);
+      return { lat: c.lat, iowa: y(41.7), resu: y(74.7), foot: document.querySelector(".ng-hemi").getBoundingClientRect().top - document.querySelector("#stage-body").getBoundingClientRect().top }`);
     if (w > 700) { near(v.lat, 57, 0.01, `${at}: the camera stands at 57° N`); await P.close(); continue; }
-    ok(v.resu >= words + 8, `${at}: the northernmost camera (RESU) stands under the sentence: ${Math.round(v.resu)} under ${Math.round(words)}`);
-    if (clear) ok(v.iowa <= v.foot - 9, `${at}: the southernmost (IOWA) stands above the key: ${Math.round(v.iowa)} above ${Math.round(v.foot)}`); else ok(v.resu <= words + 20, `${at}: too low for both, the globe turns no farther than the sentence asks: ${v.lat.toFixed(1)}° N`);
+    ok(v.resu >= words + 8, `${at}: the northernmost camera (RESU) stands under the buttons at the top: ${Math.round(v.resu)} under ${Math.round(words)}`);
+    if (clear) ok(v.iowa <= v.foot, `${at}: the southernmost (IOWA) stands above the sides' buttons: ${Math.round(v.iowa)} above ${Math.round(v.foot)}`); else ok(v.resu <= words + 20, `${at}: too low for both, the globe turns no farther than those buttons ask: ${v.lat.toFixed(1)}° N`);
     await P.close();
   }
 };

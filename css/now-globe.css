@@ -360,7 +360,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .stage .hso-view { right: 12px; } body.ng .stage .hso-row:not(.rungs) { margin-right: 46px; } body.ng .stage-fs { top: 10px; }
 }
 @media (max-width: 699px) { body.ng .stage-fs { display: none; } body.ng-when .la-pick #live-day { width: 38px; } }
-@media (max-width: 699px) and (max-height: 600px) { body.ng { --ng-strip: 127px; } body.ng .ng-top { padding: 1px 16px 7px; } body.ng .ng-grab { height: 18px; } .ng-grab::after { inset: -14px 0 -5px; } }
+@media (max-width: 699px) and (max-height: 600px) { body.ng { --ng-strip: 127px; } body.ng .ng-top { padding: 0 16px 4px; } body.ng .ng-grab { height: 22px; } .ng-grab::after { inset: -14px 0 0; } }
 @media (max-width: 374px) { body.ng .ng-say { font-size: 16px; } }   /* (a low screen: its height goes to the globe) */
 
 /* ── fingers: what a phone and a tablet have in common ── */
@@ -404,6 +404,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   .ng-cap b { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: #e3e3eb; font-weight: 500; } .ng-cap b svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; rotate: 180deg; } .ng-cap[aria-expanded="true"] b svg { rotate: none; }
   .ng-cap:focus-visible { outline: 2px solid #ffc44d; outline-offset: -2px; border-radius: 6px; }
 }
+@media (max-width: 374px) { body.ng .hv-panel :is(.hv-seg button, .hs-chips button) { padding-left: 5px; padding-right: 5px; } body.ng .hv-panel .ac-lbl { flex-basis: 46px; } }
 
 /* ── a phone on its side, held in the hand: the words in a column at the left, the globe as high as the screen, the lenses at the right. Nothing under the cutout or the home bar ── */
 @media (min-width: 700px) and (max-height: 559px) and (pointer: coarse) {
