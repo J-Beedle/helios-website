@@ -247,7 +247,8 @@
   }
   /** fetch, retried three times (1.5, 3, 6 s apart; `tries` in all) on a network error, a 5xx/429 answer, or nothing new
    *  within `wait` ms: no answer (CDAWeb sometimes sits on a request under load, then answers a retry in seconds), or no
-   *  further byte of one. The wait begins again with each piece, so a slow line has the time it needs. A request to CDAWeb leaves when it may
+   *  further byte of one. A refusal that names its own time (Retry-After) is not asked again before it, and not at all by the same call where that is more than NAMED
+   *  away. The wait begins again with each piece, so a slow line has the time it needs. A request to CDAWeb leaves when it may
    *  (turn), and its wait begins then; left(): told of it. */
   async function get(url, init, wait = 45000, onBytes = null, tries = 4, left = null) {
     const stop = new AbortController(), end = () => stop.abort(), by = [visit.signal, init && init.signal].filter(Boolean);   // the page is left, or the caller's own cancel: at once, and no retry after it
@@ -270,7 +271,7 @@
   // once, for ONCE, by those that come later, and where it is silent then too, not at all for REST. All this holds until it says something, or the reader asks
   // again, or SHUT_FOR has passed. (With CDAWeb silent a window waited its three minutes. It asks for one data set in place of another, so THEMIS's stood empty
   // for 19.) ESA's archive packs a file for each question: its second try is whole.
-  const WHOLE = 45e3, NEXT = 20e3, ONCE = 10e3, REST = 30e3, SHUT_FOR = 120e3, shut = new Map(), mute = new Map(), trust = () => { shut.clear(); mute.clear(); }, isShut = (who) => Date.now() - (shut.get(who) ?? -Infinity) < SHUT_FOR;
+  const WHOLE = 45e3, NEXT = 20e3, ONCE = 10e3, REST = 30e3, NAMED = 30e3, SHUT_FOR = 120e3, shut = new Map(), mute = new Map(), trust = () => { shut.clear(); mute.clear(); }, isShut = (who) => Date.now() - (shut.get(who) ?? -Infinity) < SHUT_FOR;
   // Which archives have not said a word yet to what was asked of them: a window's loading card says so (hso.js fetchCard).
   const HOSTS = { "cdaweb.gsfc.nasa.gov": "CDAWeb", "sscweb.gsfc.nasa.gov": "SSCWeb", "csa.esac.esa.int": "ESA", "lasp.colorado.edu": "LASP", "services.swpc.noaa.gov": "NOAA SWPC", "www.ncei.noaa.gov": "NOAA/NCEI", "amda.irap.omp.eu": "CDPP/AMDA" };
   const waiting = new Set(), word = new Map(), views = new WeakSet();   // the requests on their way; when each archive last sent anything; the signals of the view's own requests
@@ -303,7 +304,8 @@
         }
         if (r.ok) { const body = await r.arrayBuffer(); clearTimeout(timer); return new Response(body.byteLength ? body : null, { status: r.status, headers: r.headers }); }
         clearTimeout(timer);
-        if ((r.status >= 500 || r.status === 429) && k < tries - 1) { await pause(1500 * 2 ** k, stop); continue; }
+        const named = window.NowRules ? window.NowRules.retryAfter(r.headers, Date.now()) : 0;
+        if ((r.status >= 500 || r.status === 429) && k < tries - 1 && named <= NAMED) { await pause(Math.max(1500 * 2 ** k, named), stop); continue; }
         return r;
       } catch (e) {
         clearTimeout(timer);

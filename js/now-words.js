@@ -127,18 +127,20 @@
   }
   /** NOAA's forecast reaches three days; a CME of DONKI's list may be due up to five days ahead (js/cme.js, AHEAD). */
   const aheadName = (m) => (m.cmes.some(x => x.arrival > m.t + 3 * DAY) ? "Next five days" : "Next three days");
+  /** "The forecast has no value for 9 hours"; empty where it has them all. */
+  const forecastLacks = (m) => (m.kpNext && m.kpLacks ? `The forecast has no value for ${m.kpLacks} hours` : "");
   /** NOAA's warning, else its watch, else a storm in its forecast, else a radiation storm it warns of, else the CMEs on their way. */
   function aheadLine(m) {
-    const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), cmes = R.cmesText(m.cmes, m.t), p = m.kpNext, w = m.protonWarning;
+    const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), cmes = R.cmesText(m.cmes, m.t), p = m.kpNext, w = m.protonWarning, lacks = forecastLacks(m);
     const until = (ms) => `until ${when(ms, m.t)}\u00a0UTC`, S = w ? `Radiation storm (S${w.s} or more) expected ${until(w.until)}` : "";
     const small = (...a) => a.filter(Boolean).join(". ");
     if (c) return { value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} ${until(c.until)}`],
       small: small(`${upper(WORD[c.level])} storm${c.more ? " or stronger" : ""}, NOAA's ${c.by.toLowerCase()}`, S, cmes) };
-    if (p && kpG(p.k)) return { value: [{ scale: "G", level: kpG(p.k) }, `forecast ${day(p.t)}`], small: small(`Kp ${kpLabel(p.k)}, NOAA`, S, cmes) };
-    const none = p ? `No geomagnetic storm in NOAA's forecast, Kp at most ${kpLabel(p.k)}` : "";
+    if (p && kpG(p.k)) return { value: [{ scale: "G", level: kpG(p.k) }, `forecast ${day(p.t)}`], small: small(`Kp ${kpLabel(p.k)}, NOAA`, lacks, S, cmes) };
+    const none = p ? small(`No geomagnetic storm in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks) : "";
     if (w) return { value: [{ scale: "S", level: w.s }, `or more ${until(w.until)}`], small: small(`${upper(WORD[w.s])} radiation storm or stronger, NOAA's warning`, none, cmes) };
     if (cmes) return { value: [cmes], small: small(m.cmes.every(x => !x.runs) ? "NASA DONKI, by its speed and drag" : "NASA DONKI, a model's estimate", none) };
-    return p ? { value: ["no geomagnetic storm"], small: `in NOAA's forecast, Kp at most ${kpLabel(p.k)}` } : awaited(m, "kpFc");
+    return p ? { value: [`no geomagnetic storm${lacks ? " in the known hours" : ""}`], small: small(`in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks) } : awaited(m, "kpFc");
   }
   /** looked: when this page was last looked at [ms], NaN where that is not a visit of the last day. */
   function dayLine(m, looked) {
@@ -192,7 +194,7 @@
    *  dark, the next twelve. sky: { state, hours, read } of js/now-clouds.js, or null where nothing is asked; night: js/aurora-now.js's nightOf() for t, the
    *  time shown; now: the present; clock(ms).
    *  → { say, fell: what falls in those hours, or "", now: the kind of cloud forecast at t, or null, also for what is past, during(a, b): the kind that most of those hours have, "mixed" where some of
-   *  them are cloudy, "part" where it has no numbers for some of them, "none" where it has none for all, or null; and where there is a forecast for them, for glance(), row() and best() below: night: { F: all hours, R: their stretches, from, to, span, past, present, cut: it ends before
+   *  them are cloudy, "part" where it has no numbers for some of them or ends before them, "none" where it has none for all, or null; and where there is a forecast for them, for glance(), row() and best() below: night: { F: all hours, R: their stretches, from, to, span, past, present, cut: it ends before
    *  they do, gaps: when it has no numbers (js/now-clouds.js) }, else null }, or null where nothing is asked */
   function clouds(sky, { t, now, night, clock = () => "" }) {
     if (!sky) return null;
@@ -200,7 +202,7 @@
     if (sky.state === "asked") return none("Asking Open-Meteo for the cloud forecast.", true);
     if (!sky.hours) return none("The cloud forecast did not come.");
     const F = sky.hours, dark = night ? [night.from, night.to] : null, [a, b] = dark || [t, t + 12 * H], all = C().between(F, a, b), gaps = C().gaps(F, a, b), end = C().spanOf(F)[1] + H / 2, past = t < now - H;
-    const near = C().at(F, t), is = near && !past ? (C().falling(F, t).falls ? "cloudy" : near.kind) : null, during = (from, to) => { const Q = C().between(F, from, to), of = (k) => Q.filter(q => q.kind === k).length / Q.length; return C().gaps(F, from, to).length ? (Q.length ? "part" : "none") : !Q.length ? null : Object.keys(SKYIS).find(k => of(k) > 0.7) || (of("cloudy") + of("fog") > 0.15 ? "mixed" : of("high") > of("partly") ? "high" : "partly"); };
+    const near = C().at(F, t), is = near && !past ? (C().falling(F, t).falls ? "cloudy" : near.kind) : null, during = (from, to) => { const Q = C().between(F, from, to), of = (k) => Q.filter(q => q.kind === k).length / Q.length; const no = C().gaps(F, from, to).length; return !Q.length ? (no ? "none" : null) : no || end < to - MIN ? "part" : Object.keys(SKYIS).find(k => of(k) > 0.7) || (of("cloudy") + of("fog") > 0.15 ? "mixed" : of("high") > of("partly") ? "high" : "partly"); };
     if (!all.length) return { ...none(`The cloud forecast ${gaps.length ? "has no numbers for" : "does not reach"} ${near ? "the next night" : "this time"}.`), now: is };
     const R = C().stretches(all), localDay = (ms) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms)), present = Math.abs(t - now) < H;
     const hours = (n) => (present ? `for the next ${n} hours` : `in the ${n} hours that follow`), span = !night ? hours(12) : night.now && night.all ? hours(24) : night.now ? "" : !present ? "in the night that follows" : localDay(night.from) === localDay(t) ? "tonight" : "in the next night";
@@ -238,9 +240,9 @@
   const hour = (ms, clock) => (clock(ms) ? clock(ms).replace(/^24/, "00") : utc(ms)), span = (a, b, clock) => (clock(a) ? `${clock(a)}–${clock(b)}` : `${hm(a)}–${utc(b)}`);
   const SHORT = { clear: "Clear", partly: "Some cloud", cloudy: "Cloudy", high: "High cloud", fog: "Fog", rain: "Rain", snow: "Snow" };
   /** The full hours from one time to another, each for the hour that it begins: [{ a, b: the part of it that counts, is: the kind of sky, or what falls, hid, k: 2 clear, 1 with some or with high cloud, 0 cloudy, fog, rain or snow, null not
-   *  known }]. An hour that a gap begins or ends in comes in its parts. Both the short words (glance) and the hours that are best (best) go by them. */
+   *  known }]. An hour that a gap or the end of the forecast lies in comes in its parts. Both the short words (glance) and the hours that are best (best) go by them. */
   function hoursOf(F, from, to) {
-    const out = [], gaps = C().gaps(F, from, to);
+    const out = [], end = F.length ? C().spanOf(F)[1] + H / 2 : to, gaps = [...C().gaps(F, from, to), ...(end < to ? [{ from: Math.max(end, from), to }] : [])];
     for (let h = Math.floor(from / H) * H; h < to; h += H) {
       const L = [Math.max(h, from), ...gaps.flatMap(g => [g.from, g.to]).filter(x => x > Math.max(h, from) && x < Math.min(h + H, to)), Math.min(h + H, to)];
       for (let i = 1; i < L.length; i++) {
@@ -311,7 +313,7 @@
       // ("now" is the sky of this moment, as it is drawn above; the hours that follow in the same step are in the text of the row alone where they differ, and so is that they are not known)
       const here = i === 0 && c.from - t < 20 * MIN && c.from <= t + MIN, no = c.kind === "unknown", wet = here ? C().falling(n.F, t) : null, q = here && (!no || c.part) ? C().at(n.F, t) : null, seen = here && told ? { kind: told, falls: rep.falls || null } : q ? { kind: q.kind, falls: wet.falls, thunder: wet.thunder } : c, sign = seen.falls || seen.kind;
       const word = seen.falls ? (seen.thunder ? "thunderstorm" : seen.falls) : SKYIS[seen.kind], first = no && seen !== c, say = first ? `${word} now, then cloud not known,` : word, T = c.temp ? (c.temp[0] + c.temp[1]) / 2 : NaN, at = (ms) => (clock(ms) ? `${clock(ms)}` : hm(ms));
-      const label = here && moment ? "now" : at(i && c.from % H ? c.from : Math.round(c.from / H) * H).replace(/^24/, "00").replace(/:00$/, "");   // (a night begins between two hours: the title has the minute; a gap has it here too)
+      const near = Math.round(c.from / H) * H, label = here && moment ? "now" : at(i && c.from % H ? c.from : !i && S[1] && S[1].from === near ? near - H : near).replace(/^24/, "00").replace(/:00$/, "");   // (a night begins between two hours: the title has the minute, and the hour here is the nearest that is not the next sign's; a gap has the minute here too)
       return { from: c.from, to: c.to, sign, say, here, day: sun((c.from + c.to) / 2), label, title: `${at(c.from)} to ${at(c.to)}${clock(c.from) ? ` on your clock (${hm(c.from)} to ${utc(c.to)})` : "\u00a0UTC"}: ${word}${first ? " now" : ""}${here && told ? ", by the airport's report" : ""}${no ? `. The forecast has no numbers for ${c.part ? "some of these hours" : "this time"}` : ""}${isFinite(T) ? `, ${degrees(T, us)}${us ? ` (${degrees(T, false)})` : ""}` : ""}` };
     });
     if (!cells.length) return null;
@@ -526,7 +528,7 @@
     const past = range(m.t - DAY, m.t), next = onItsWay(m) ? range(m.t, m.t + m.ahead) : "", k = m.kpMax, p = m.kpNext, by = m.cmes, level = (q) => (kpG(q.k) ? `, ${kpWord(q.k).replace(/ \((G\d)\)/, ", $1")}` : "");
     return ["Kp from 0 to 9, and Bz in nanotesla in GSM coordinates, southward below 0.", `Measured, the last 24 hours: ${k ? `Kp at most ${kpLabel(k.k).replace("−", " minus").replace("+", " plus")}${level(k)}` : "Kp is not known"}; ${past ? `Bz ${past}` : "Bz is not known"}.`,
       next && `Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} minutes: Bz ${next}.`,
-      `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`,
+      `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`, forecastLacks(m) && `${forecastLacks(m)}.`,
       by.length ? `${R.cmesText(by, m.t)}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",
       m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to their moments. The buttons after the strip say what each of them is.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
   }

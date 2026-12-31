@@ -49,6 +49,14 @@ async function numbers() {
     const g = await d.map(D.pick(all, START, START)), n = N.asked.length; await d.map(D.pick(all, START, START)); await d.list(START); eq([g.time, N.asked.length], [NEWEST, n], "a map and the list are asked for once");
     N.lost.add("20261220T1205"); let e = null; await d.map(D.pick(all, Date.UTC(2026, 11, 20, 12, 1), START)).catch(x => { e = x; }); eq(e && e.why, "none", "a map that is not there");
   }
+  { // NOAA refuses, and names a time or not (Retry-After; helios-website issue 36)
+    const MIN = 60e3, make = (say) => { const X = { t: START, n: 0, say }; X.d = D.create({ gap: 0, now: () => X.t, fetch: async () => { X.n++; return new Response("", { status: X.say.status, headers: Object.fromEntries(Object.entries({ "retry-after": X.say.retry, date: X.say.date }).filter(([, v]) => v !== undefined)) }); } }); X.why = (k = "list") => X.d[k](k === "radio" ? undefined : X.t).then(() => "came", (e) => [e.why, e.until ? Math.round((e.until - X.t) / MIN) : 0]); return X; };
+    for (const status of [429, 503]) for (const [retry, date, min, what] of [["3600", undefined, 60, "seconds"], [new Date(START + 45 * MIN).toUTCString(), undefined, 45, "a date"], [new Date(START + 105 * MIN).toUTCString(), new Date(START + 60 * MIN).toUTCString(), 45, "a date, by the server's own clock"], ["99999999", undefined, 360, "years"]]) {
+      const X = make({ status, retry, date }); eq([await X.why(), await X.why("radio"), X.n], [["refused", min], ["rest", min], 1], `HTTP ${status}, ${what}: nothing more is asked of NOAA, for the other map either`); X.t += min * MIN - 1; await X.why(); eq(X.n, 1, "nor just before that time"); X.t += 1; await X.why(); eq(X.n, 2, "then it is asked"); }
+    for (const [retry, what] of [[undefined, "a hidden header"], ["soon", "a word"], ["0", "none"]]) { const X = make({ status: 429, retry }); eq([await X.why(), await X.why("radio"), X.n], [["refused", 0], ["refused", 0], 2], `${what}: as before, each map's own pause`); }
+    { const X = make({ status: 429, retry: "3600" }); await X.why(); X.t -= 2 * 864e5; await X.why(); eq(X.n, 2, "the computer's clock set back by two days: the refusal does not hold for two days"); }
+    { const X = make({ status: 429, retry: "3600" }), all = await Promise.all([X.why(), X.why("radio"), X.why("radio")]); eq([X.n, all.map(a => a[0])], [1, ["refused", "rest", "rest"]], "those that stood in line are not sent after the refusal"); }
+  }
   { // the scales are the Mac app's (ITMGrid.swift): ends, colors at places, how dense, the numbers' words
     eq(Object.fromEntries(Object.entries(L.Q).map(([k, q]) => [k, [...q.usual, q.unit]])), { tec: [0, 100, "TECU"], anomaly: [-30, 30, "TECU"], height: [200, 500, "km"], density: [3e10, 3e12, "m⁻³"], radio: [0, 35, "MHz"] }, "the ends and units");
     const px = (k, t) => [...L.scale(k).table.slice(4 * Math.round(255 * t), 4 * Math.round(255 * t) + 4)];
@@ -138,6 +146,8 @@ const PARTS = {
   },
   async trouble(open) {
     const T = await page(open, "t=now&ionosphere=tec", { before: (N) => N.refuse.add("glotec") }); await T.there(); eq(await T.text(".hs-iono .io-say"), "NOAA SWPC refused the request.", "refused"); eq(await T.key(), "NOAA SWPC refused the request.", "the key"); const n = T.asked().length; await wait(2500); eq(T.asked(), [], `after ${n} request${n > 1 ? "s" : ""} it leaves the server alone`); await T.done("refused");
+    // it names a time (Retry-After): the other map is not asked for either, and what is said is the refusal
+    const R = await page(open, "t=now&ionosphere=tec", { before: (N) => { N.refuse.add("glotec"); N.retry = "3600"; } }); await R.there(); R.asked(); await R.press(".hs-iono [data-iokind=radio]"); await R.there(); eq([R.asked(), await R.text(".hs-iono .io-say")], [[], "NOAA SWPC refused the request."], "refused for an hour: nothing is asked for the other map, and it says why"); await R.done("refused for an hour");
     const Q = await page(open, "t=now&ionosphere=tec", { before: (N) => { N.newest -= 9 * 3600e3; } }); await Q.there(); has(await Q.text(".hs-iono .io-say"), /^NOAA has no newer map than that of Dec 30, 22:55 UTC\.$/, "NOAA's own delay"); await Q.done("late");
     const G = await page(open, "t=now&ionosphere=tec", { more: `{ const f = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k) { return k === "webgl2" ? null : f.apply(this, arguments); }; }` }); ok(await G.until("return /needs WebGL 2/.test(document.querySelector('.hs-iono .io-say').textContent)"), "without WebGL 2 it says what is missing"); await G.done("no WebGL 2");
   },

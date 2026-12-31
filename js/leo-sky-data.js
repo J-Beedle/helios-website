@@ -5,7 +5,7 @@
  *   - at most 3 requests in flight and 3 started in any second, shared by UCalgary's servers and AuroraX; a request
  *     holds its place until its body is read;
  *   - a 429, or a 503 with Retry-After, rests that service alone (UCalgary's images, or AuroraX) for the time asked,
- *     30 s to 10 min; a timeout or a 5xx is asked once more after 2 s;
+ *     30 s at least; a timeout or a 5xx is asked once more after 2 s;
  *   - a full frame is one ranged GET of the start of its .pgm.gz (THEMIS 160 KB, REGO 448 KB; then 1.15 × what the
  *     site's last frame took, in 16 KB steps, 64 KB at least), inflated only until the first PGM image is complete;
  *   - the files of a network-hour come from ONE listing request (an hour less than 3 h old is asked again after
@@ -60,15 +60,7 @@
   /** kind: "transient" | "notFound" | "cancelled"; `retry`: worth the gate's one more try (a timeout, a network
    *  failure, a 5xx other than a 503 naming a Retry-After). */
   class Miss extends Error { constructor(kind, why, retry = false) { super(why); this.kind = kind; this.retry = retry; } }
-  const REST_FLOOR_S = 30, REST_CEILING_S = 600, RETRY_DELAY = 2000;
-  /** Seconds from a Retry-After header, delta-seconds or an HTTP date (UCalgaryGate.retryAfter), or null. */
-  function retryAfterS(h) {
-    if (h == null) return null;
-    const s = String(h).trim();
-    if (/^\d+$/.test(s)) return +s;
-    const t = Date.parse(s);
-    return isFinite(t) ? (t - Date.now()) / 1000 : null;
-  }
+  const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js"), REST_FLOOR = 30e3, RETRY_DELAY = 2000;
   /** The body of `r`, at most `limit` bytes (a 200 to a ranged request: the server ignored Range and sends the whole
    *  file; only its start is read, then the transfer is dropped, as UCalgaryGate.body does). */
   async function readBody(r, limit) {
@@ -89,7 +81,7 @@
    *     (it used to free the slot once the headers came in).
    *   - A request that waited for its turn is dropped, not sent, if it is no longer wanted or its service began a
    *     rest meanwhile.
-   *   - A rest lasts the Retry-After named, 30 s at least and 10 min at most, and is never shortened.
+   *   - A rest lasts the Retry-After named (js/now-rules.js), 30 s at least, and is never shortened.
    *   - A timeout, a network failure or a 5xx is asked once more after 2 s, through the queue again. This does not
    *     apply to a 429 or a rest, a 404, a request no longer wanted, or a POST (a search sent twice is two searches).
    */
@@ -98,7 +90,7 @@
     const svc = service(url), canRetry = !init.method || init.method === "GET";
     const range = /^bytes=(\d+)-(\d+)$/.exec((init.headers && init.headers.Range) || "");
     const refusal = () => (init.signal && init.signal.aborted ? new Miss("cancelled", "no longer wanted")
-      : Date.now() < rest[svc] ? new Miss("transient", `${svc} resting`) : null);
+      : restLeft(rest[svc], Date.now()) ? new Miss("transient", `${svc} resting`) : null);
     const once = () => {
       const no = refusal();
       if (no) return Promise.reject(no);
@@ -116,9 +108,8 @@
           try {
             const { lane, ...asked } = init, r = await fetch(url, Object.assign(asked, { signal: ac.signal }));
             if (r.status === 429 || (r.status === 503 && r.headers.get("retry-after"))) {
-              const s = retryAfterS(r.headers.get("retry-after"));
-              const wait_s = Math.min(Math.max(s != null && isFinite(s) ? s : REST_FLOOR_S, REST_FLOOR_S), REST_CEILING_S);
-              rest[svc] = Math.max(rest[svc], Date.now() + 1000 * wait_s);
+              const now = Date.now();
+              rest[svc] = now + Math.max(restLeft(rest[svc], now), retryAfter(r.headers, now), REST_FLOOR);
               stats.refused++;
               if (r.body) r.body.cancel().catch(() => {});
               throw new Miss("transient", `HTTP ${r.status}`);
@@ -780,9 +771,9 @@
     keogramList, keogramsDue, seedKeogramList, keogramImage, keogramBySite,
     installation, lookupFor, regoCal, cloudHour,
     hurry,
-    resting: () => ({ ucalgary: Math.max(0, rest.ucalgary - Date.now()), aurorax: Math.max(0, rest.aurorax - Date.now()) }),
+    resting: () => ({ ucalgary: restLeft(rest.ucalgary, Date.now()), aurorax: restLeft(rest.aurorax, Date.now()) }),
     stats: () => JSON.parse(JSON.stringify(stats)),
-    _test: { pick, cameraRank, keogramName, minuteStamp, parseClouds, inflateFirstImage, decodeFlat, adaptivePrefix, gated, retryAfterS,
+    _test: { pick, cameraRank, keogramName, minuteStamp, parseClouds, inflateFirstImage, decodeFlat, adaptivePrefix, gated,
              sizes: () => ({ frames: frames.size, frameBytes, montages: montages.size, montageBytes }) },
   };
   root.LeoSkyData = api;

@@ -328,13 +328,15 @@
 
   // ───────────────────────── asking ─────────────────────────
   /** One gate for every request of this file: at most 3 in flight and one every 340 ms. Nothing is asked twice by itself. A server that refuses (403, 429, 503) is
-   *  left alone for five minutes, then ten, then twenty. One that fails twice in a row in another way rests for one minute, then two, four, eight. A missing file (404) is an answer.
+   *  left alone for five minutes, then ten, then twenty, and longer where it names a later time (Retry-After, js/now-rules.js). One that fails twice in a row in another way rests for one minute, then two, four, eight. A missing file (404) is an answer.
    *  A request is given up when nothing comes for 12 s, or after 40 s in all. o: { fetch, now() }. */
   function Gate(o = {}) {
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js");          // (not read by the worker, which asks for nothing)
     const now = o.now || (() => Date.now()), ask = o.fetch || ((u, i) => root.fetch(u, i)), most = 3, gap = o.gap ?? 340, quiet = o.quiet || 12e3, whole = o.whole || 40e3;
     let flying = 0, last = -1e15, timer = 0;
     const line = [], hosts = new Map(), stats = { asked: 0, bytes: 0, failed: 0, most: 0, urls: [] };
-    const host = (url) => { const h = new URL(url).host; if (!hosts.has(h)) hosts.set(h, { until: 0, fails: 0, refused: 0 }); return hosts.get(h); };
+    const host = (url) => { const h = new URL(url).host; if (!hosts.has(h)) hosts.set(h, { until: 0, fails: 0, refused: 0, no: false }); return hosts.get(h); };
+    const left = (h) => restLeft(h.until, now()), alone = (h) => miss("rest", "the server is left alone for now", { until: h.until, refused: h.no });      // (no: it rests because it refused)
     function pump() {
       clearTimeout(timer); timer = 0;
       while (line.length && flying < most) {
@@ -347,7 +349,7 @@
     async function get(url, { cap, range, signal, type } = {}) {
       const h = host(url);
       if (signal && signal.aborted) throw stopped();
-      if (h.until > now()) throw miss("rest", "the server is left alone for now", { until: h.until });
+      if (left(h)) throw alone(h);
       await new Promise((go, no) => {
         const me = () => { if (signal) signal.removeEventListener("abort", off); go(); }, off = () => { const i = line.indexOf(me); if (i >= 0) { line.splice(i, 1); no(stopped()); } };
         if (signal) signal.addEventListener("abort", off, { once: true });
@@ -358,12 +360,12 @@
       const wait = () => { clearTimeout(clock); clock = setTimeout(() => { late = true; ac.abort(); }, Math.max(0, Math.min(quiet, started + whole - Date.now()))); };
       if (signal) { signal.addEventListener("abort", cancel, { once: true }); if (signal.aborted) ac.abort(); }
       try {
-        if (h.until > now()) throw miss("rest", "the server is left alone for now", { until: h.until });      // (refused while this one stood in line)
+        if (left(h)) throw alone(h);                                       // (refused while this one stood in line)
         stats.asked++; stats.urls.push(range ? `${url} ${range[0]}-${range[1]}` : url); if (stats.urls.length > 60) stats.urls.shift();
         wait();
         const r = await ask(url, { signal: ac.signal, credentials: "omit", referrerPolicy: "no-referrer", ...(range ? { headers: { Range: `bytes=${range[0]}-${range[1]}` } } : {}) });
         if (r.status === 404) { ac.abort(); h.fails = h.refused = 0; throw miss("none", "no such file"); }
-        if ([401, 403, 429, 503].includes(r.status)) throw miss("refused", `HTTP ${r.status}`);
+        if ([401, 403, 429, 503].includes(r.status)) throw miss("refused", `HTTP ${r.status}`, { named: retryAfter(r.headers, now()) });
         if (!r.ok) throw miss("offline", `HTTP ${r.status}`);
         if (range && r.status !== 206) throw miss("bad", "the whole file instead of a part of it");           // (45 MB: not read)
         const kind = (r.headers && r.headers.get("content-type")) || "";
@@ -387,13 +389,13 @@
         const m = e.why ? e : late ? miss("slow", "no answer in time") : miss("offline", "no connection to the server");
         if (m.why === "rest" || m.why === "none") throw m;
         stats.failed++;
-        if (h.until > now()) throw m;                                      // (those that were on their way with it count once)
-        if (m.why === "refused") h.until = now() + 5 * MIN * 2 ** Math.min(2, h.refused++);
-        else if (++h.fails >= 2) h.until = now() + MIN * 2 ** Math.min(3, h.fails - 2);
+        const had = left(h);                                               // (those that were on their way with it count once; a later time that one of them names holds)
+        if (m.why === "refused") { h.until = m.until = now() + Math.max(had, had && h.no ? 0 : 5 * MIN * 2 ** Math.min(2, h.refused++), m.named); h.no = true; }
+        else if (!had && ++h.fails >= 2) { h.until = now() + MIN * 2 ** Math.min(3, h.fails - 2); h.no = false; }
         throw m;
       } finally { clearTimeout(clock); if (signal) signal.removeEventListener("abort", cancel); ac.abort(); flying--; pump(); }
     }
-    return { get, stats, resting: (url) => Math.max(0, host(url).until - now()) };
+    return { get, stats, resting: (url) => left(host(url)) };
   }
 
   /** The last things used, at most `most` bytes of them. */

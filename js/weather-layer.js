@@ -128,8 +128,9 @@
   }
 
   // ───────────────────────── the layer ─────────────────────────
-  /** How long a request that failed is left alone. */
+  /** How long a request that failed is left alone; longer where its server is asked again later than that (lostUntil). */
   const PAUSE = { offline: 20e3, slow: 40e3, rest: 40e3, refused: 5 * MIN, before: 30 * MIN, after: 10 * MIN, none: 10 * MIN, absent: 30 * MIN, bad: 10 * MIN };
+  const lostUntil = (e, why) => Math.max(Date.now() + (PAUSE[why] || MIN), e.until || 0);
   const FRESH = 40 * MIN;                                    // fields of today's hours are asked for again after this time: a newer run may be there
 
   function layer(o) {
@@ -208,7 +209,7 @@
       for (const [k, f] of mine) flying.set(k, f);
       const lost = (want, e) => {
         const why = e.why || "bad";
-        failed.set(`${want} ${a}`, { why, edge: e.edge, until: Date.now() + (PAUSE[why] || MIN) });
+        failed.set(`${want} ${a}`, { why: e.refused ? "refused" : why, edge: e.edge, until: lostUntil(e, why) });
         if (failed.size > 60) failed.delete(failed.keys().next().value);
         if (PAUSE[why] < MIN) setTimeout(() => o.request(), PAUSE[why] + 500);
         if (why === "bad") console.warn("[weather]", want, e.message);
@@ -244,7 +245,7 @@
       } catch (e) {
         if (picture.busy !== mine) return;
         const why = e.why || "bad";
-        picture = { busy: null, why: e.name === "AbortError" ? null : why, hour, until: now + (e.name === "AbortError" ? 0 : PAUSE[why] || MIN) };
+        picture = { busy: null, why: e.name === "AbortError" ? null : why, hour, until: e.name === "AbortError" ? now : lostUntil(e, why) };
         if (e.name === "AbortError") return;
         if (why === "bad") console.warn("[weather] picture:", e.message);
       }

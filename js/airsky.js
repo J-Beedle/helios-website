@@ -19,7 +19,8 @@
  *   - From the Iowa Environmental Mesonet: one request for all airports and the UT day (about 100 kB), with the 70 minutes before
  *     it. It is kept: for this visit, and a whole day that is over for a month in this browser. Asked for only while the timeline rests. The
  *     server refuses requests that follow each other within a second or two (HTTP 429), so they are 8 s apart (one that has no
- *     answer after 5 s goes out once more), and after a refusal nothing is asked for a minute, then two, and so on. The present is
+ *     answer after 5 s goes out once more), and after a refusal nothing is asked for a minute, then two, and so on, nor before the
+ *     time that the server names (Retry-After, js/now-rules.js). The present is
  *     asked for again every ten minutes, only what is new of it.
  *   - The Mesonet gives no length, and an answer that breaks off comes without an error (2026-12-25). Its lines are in the order of time, and one of the 27
  *     airports reports every few minutes: the last report of four whole days was of 23:55 to 23:57 UT. So an answer whose last line has no end, or whose last
@@ -242,7 +243,8 @@
    *  towns: the present's, which asks for the towns' airports too }. */
   function Reports(o = {}) {
     const now = o.now || (() => Date.now()), ask = o.fetch || ((u, i) => root.fetch(u, i));
-    const days = new Map(), st = { asked: -1e15, rest: 0, fails: 0, flying: false, stats: { asked: 0, bytes: 0 } };
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js");
+    const days = new Map(), st = { asked: -1e15, rest: 0, named: 0, fails: 0, flying: false, stats: { asked: 0, bytes: 0 } };
     /** A UT day's reports: { by, at: when asked, from, to: the first and the last moment they are known for, cut: whether the last answer seems to have broken
      *  off, end: where that answer ended (as in readAnswer) }. Of the hours before `from`, which the present asks for later: { gap: until when they are known, or
      *  null, gapEnd: where their last answer ended }. A later answer can be shorter than one before it, so what is known and where an answer ended are two things. */
@@ -256,7 +258,7 @@
       const ac = new AbortController(), timer = setTimeout(() => ac.abort(), WAIT);
       const one = async () => {
         const r = await ask(at, { signal: ac.signal, credentials: "omit", referrerPolicy: "no-referrer" });
-        if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status, after: +(r.headers && r.headers.get("retry-after")) || 0 });
+        if (!r.ok) { st.named = now() + Math.max(named(), retryAfter(r.headers, now())); throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status }); }   // (kept also where the other connection answers)
         return r.text();
       };
       let late = 0;
@@ -276,10 +278,12 @@
       const ends = text.endsWith("\n"), by = parseAnswer(ends ? text : text.slice(0, text.lastIndexOf("\n") + 1)), last = by.size ? Math.max(...[...by.values()].map(l => l[l.length - 1].at)) : a;
       return { by, last, end: ends && by.size ? last : null, whole: ends && last >= b - REPORT_AGE };
     }
-    /** Refused: a minute, then two, four, eight; longer where the server says so. No answer, or half of one: 15 s before that. */
-    function failed(refused = false, after = 0) {
+    /** What is left of the time that the server named itself [ms]. */
+    const named = () => restLeft(st.named, now());
+    /** Refused: a minute, then two, four, eight; longer where the server says so (named). No answer, or half of one: 15 s before that. */
+    function failed(refused = false) {
       const n = st.fails++, wait = (k) => Math.min(8, 2 ** k) * MIN;
-      st.rest = now() + (refused ? Math.max(after * 1000, wait(n)) : n ? wait(n - 1) : MIN / 4);
+      st.rest = now() + (refused ? wait(n) : n ? wait(n - 1) : MIN / 4);
     }
     /** early: the hours of the day that the present's first question left out. */
     async function load(day, early = false) {
@@ -302,15 +306,16 @@
         days.set(day, early ? { ...D, by, from: whole ? full : D.from, gap: whole ? null : Math.max(last, D.gap ?? last), gapEnd: whole ? null : end }
           : { ...D, by, at: now(), to: whole ? b : Math.max(last, D.to), cut: !whole, end: whole ? null : end });
         if (whole) { st.fails = 0; st.rest = 0; } else failed();
-      } catch (e) { failed(!!e.status, e.after); }
+      } catch (e) { failed(!!e.status); }
       st.flying = false;
       for (const k of days.keys()) { if (days.size <= 8) break; days.delete(k); }
       if (o.changed) o.changed();
     }
     return {
       of, stats: st.stats,
-      /** Whether the server failed or refused the last time. */
-      get silent() { return st.fails > 0; },
+      /** Whether the server failed or refused the last time, or is left alone until the time that it named; and that time [ms], or 0. */
+      get silent() { return st.fails > 0 || named() > 0; },
+      get until() { return named() && st.named; },
       get asking() { return st.flying; },
       /** What is missing of `want` (UT days, the most wanted first) for the moment `ms` is asked for, one request at a time. A day that was not
        *  over when it was asked for, or whose answer broke off, is asked for again, what is new of it, once the moment is past what is here.
@@ -321,7 +326,7 @@
         const day = want.find(d => { if (d > t) return false; const D = of(d); return !D || (D.to < d + DAY && (D.cut || t - D.at >= FRESH) && (live || (d === dayStart(ms) && ms > D.to))); });
         const early = day == null ? want.find(d => { const D = of(d); return D && D.from > d - REPORT_AGE; }) : null;
         if (day == null && early == null) return live ? FRESH : Infinity;
-        const wait = Math.max(st.rest - t, st.asked + GAP - t);
+        const wait = Math.max(restLeft(st.rest, t), named(), st.asked > t ? 0 : st.asked + GAP - t);   // (asked later than now: the clock was set back)
         if (wait > 0) return wait;
         load(day ?? early, day == null);
         return Infinity;
@@ -426,7 +431,7 @@
       const got = [...st.drawn].filter(([c, d]) => d.what && st.codes.has(c)).map(([, d]) => d.what), n = st.codes.size;
       return { on: st.on, low: got.some(w => w.state === "low"), signs: KEY.map(k => k[0]).filter(k => got.some(w => w.state === k || w.falls === k)),
                says: !st.on || !n ? "" : reports.ready(st.ms) ? (got.length === n ? "" : `${got.length} of the ${n} cameras in view ${got.length === 1 ? "has" : "have"} a report. The others have no ring.`)
-                 : reports.silent ? "The airport reports did not arrive. They are asked for again every few minutes." : "Airport reports: loading…" };
+                 : reports.silent ? `The airport reports did not arrive. They are asked for again ${reports.until ? `after ${hhmm(reports.until)} UT` : "every few minutes"}.` : "Airport reports: loading…" };
     }
     return api.last = {
       begin, draw, cardLines, at, near, asked, info, reports,

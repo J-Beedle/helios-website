@@ -4,6 +4,7 @@
  *   - an answer that stops after some pieces is given up 45 s after the last one, and asked for again;
  *   - an archive that says nothing to anyone is asked twice, for 45 s and for 20 s. Then the others that wait for it end too, what is asked after that has
  *     10 s, and the next is not sent for 30 s. A word from it, or "Ask again", ends all that. One that answers others is asked four times;
+ *   - a refusal that names its own time is not asked again before it, and not at all by the same request where that is more than half a minute away;
  *   - a page that is left ends its requests at once, also in the pause before another try, and asks for nothing more. Brought back by the browser it loads
  *     again if something was unfinished;
  *   - a piece of a long request that fails for good ends the other pieces of the view's, and a window draws the others;
@@ -41,8 +42,8 @@ function clock(start) {
     },
   };
 }
-const CODE = fs.readFileSync(path.join(TOP, "js/hso-live.js"), "utf8"), TAP = "window.HSO_SOURCE = {";
-/** js/hso-live.js at a past moment. `answer(url, n)`: { ms: until the first word, status, body, piece: bytes at once, gap: ms between two, stop: how many
+const RULES = fs.readFileSync(path.join(TOP, "js/now-rules.js"), "utf8"), CODE = fs.readFileSync(path.join(TOP, "js/hso-live.js"), "utf8"), TAP = "window.HSO_SOURCE = {";
+/** js/hso-live.js at a past moment. `answer(url, n)`: { ms: until the first word, status, headers, body, piece: bytes at once, gap: ms between two, stop: how many
  *  pieces come before it falls silent }, or null for a silent archive. */
 async function page(answer, search = "") {
   const C = clock(Date.UTC(2026, 11, 26, 9)), asked = [], on = {};
@@ -61,7 +62,7 @@ async function page(answer, search = "") {
         if (o >= body.length) { me.ended = C.at; ctl.close(); return; }
         ctl.enqueue(new Uint8Array(body.subarray(o, o + piece))); o += piece; k++; C.set(next, a.gap || 0);
       };
-      res(new Response(stream, { status: a.status || 200 })); next();
+      res(new Response(stream, { status: a.status || 200, headers: a.headers || {} })); next();
     }, a.ms || 0);
   });
   const env = { document: { body: null, hidden: false, addEventListener() {} }, location: { search: `?t=2015-10-16T13:07:00Z${search}`, hash: "", reload() { env.reloaded = true; } }, console: { warn() {}, log() {}, info() {}, error() {} },
@@ -70,11 +71,13 @@ async function page(answer, search = "") {
     ...Object.fromEntries(["Event", "CustomEvent", "URL", "URLSearchParams", "Response", "ReadableStream", "Blob", "AbortController", "AbortSignal", "DOMException", "TextDecoder", "TextEncoder"].map(k => [k, globalThis[k]])) };
   env.window = env;
   if (!CODE.includes(TAP)) throw new Error(`js/hso-live.js has no "${TAP}"`);
-  vm.runInNewContext(CODE.replace(TAP, `window.TAP = { get, opening, ssc, hapi, hapiChunked, slot, turn: typeof turn === "function" ? turn : null, kept, state: () => ({ active, queue: queue.length, ...(typeof line === "object" ? { line: line.length } : {}) }) }; ${TAP}`), env, { filename: "js/hso-live.js" });
+  vm.createContext(env); vm.runInContext(RULES, env);
+  vm.runInContext(CODE.replace(TAP, `window.TAP = { get, opening, ssc, hapi, hapiChunked, slot, turn: typeof turn === "function" ? turn : null, kept, state: () => ({ active, queue: queue.length, ...(typeof line === "object" ? { line: line.length } : {}) }) }; ${TAP}`), env, { filename: "js/hso-live.js" });
   await C.pass(0);
   return { C, asked, T: env.TAP, env };
 }
 /** What becomes of a promise: { v } or { e }, and the second it came to it. */
+const gone0 = (p) => p.env.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
 const watch = (C, p) => { const w = {}; p.then(v => { w.v = v; }, e => { w.e = e; }).finally(() => { w.at = C.at; }); return w; };
 const CDA = "https://cdaweb.gsfc.nasa.gov/hapi/data?id=TEST", KB = 1024;
 const csv = (n) => Array.from({ length: n }, (_, i) => `${new Date(Date.UTC(2015, 9, 16, 12) + i * 1000).toISOString()},${i}.000000`).join("\n") + "\n";
@@ -116,6 +119,13 @@ const places = (ids, n) => JSON.stringify(["r", { Result: ["r", { StatusCode: "S
   // (one request that it sits on, while it answers others)
   p = await page((u) => (/STUCK/.test(u) ? null : { ms: 100, body: csv(5) })); w = first(p, `${CDA}STUCK`); for (let i = 0; i < 40 && w.at === undefined; i++) { first(p, `${CDA}${i}`); await p.C.pass(5, () => w.at !== undefined); } await p.C.pass(600, () => w.at !== undefined);
   ok(w.e && p.asked.filter(x => /STUCK/.test(x.url)).length === 4 && Math.abs(w.at - 190.5) < 0.2, `one that answers others and sits on this is asked four times, 45 s each: given up at ${w.at} s`);
+
+  // ── a refusal that names its own time (Retry-After; helios-website issue 36) ──
+  for (const status of [429, 503]) for (const [retry, at, what] of [["20", [0, 20], "seconds, later than its own 1.5 s"], ["DATE", [0, 25], "a date"], ["1", [0, 1.5], "earlier than its own"], [null, [0, 1.5], "none"], ["soon", [0, 1.5], "a word"]]) {
+    let P = null; P = p = await page((u, n) => (n > 1 ? { body: csv(5) } : { status, headers: retry ? { "Retry-After": retry === "DATE" ? new Date(Date.UTC(2026, 11, 26, 9) + 25e3).toUTCString() : retry } : {} })); w = watch(p.C, p.T.get(CDA)); await p.C.pass(100, () => w.at !== undefined);
+    ok(w.v && w.v.status === 200 && p.asked.length === 2 && at.every((s, i) => Math.abs(p.asked[i].at - s) < 0.1), `HTTP ${status}, ${what}: asked at ${p.asked.map(x => x.at).join(" and ")} s, not ${at.join(" and ")}`); }
+  p = await page(() => ({ status: 503, headers: { "Retry-After": "3600" } })); w = watch(p.C, p.T.get(CDA)); await p.C.pass(100, () => w.at !== undefined); ok(w.v && w.v.status === 503 && p.asked.length === 1 && w.at < 0.1, `an hour: given up at once, after ${p.asked.length} request(s), at ${w.at} s`);
+  p = await page((u) => (/esac/.test(u) ? { body: csv(5) } : { status: 429, headers: { "Retry-After": "20" } })); w = watch(p.C, p.T.get(CDA)); await p.C.pass(3); const free = watch(p.C, p.T.get(`${ESA}9`)); await p.C.pass(1); ok(free.v && free.at < 3.2, `another archive answers meanwhile: at ${free.at} s`); gone0(p); await p.C.pass(100); ok(w.e && w.at === 4 && p.asked.filter(x => x.url === CDA).length === 1, `leaving in that pause ends it at once: ${w.at} s`);
 
   // ── the page is left ──
   const gone = (p, type, o = {}) => p.env.dispatchEvent(Object.assign(new Event(type), o)), six = (p, n = 9) => Array.from({ length: n }, (_, i) => watch(p.C, p.T.slot(() => p.T.get(`${CDA}${i}`))));
