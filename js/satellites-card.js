@@ -48,7 +48,7 @@
     const short = width < 700;
     if (i.bad) return `<span class="sl-row">satellites: ${{ refused: "refused by CelesTrak", busy: "CelesTrak is overloaded", silent: "CelesTrak does not answer", offline: "no connection" }[i.bad] || "not readable"}</span>`;
     if (!i.named && !i.starlink) return `<span class="sl-row">satellites: loading</span>`;
-    return `<span class="sl-row">${marks(i).map(k => `<span>${svg(k)}${KIND[k]}</span>`).join("")}<span>${short ? "approximate" : "approximate places"}</span></span>`;
+    return `<span class="sl-row">${marks(i).map(k => `<span>${svg(k)}${KIND[k]}</span>`).join("")}<span>${width < 380 ? "approximate" : "approximate places"}</span></span>`;
   }
 
   // ── the address ──

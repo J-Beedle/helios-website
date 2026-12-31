@@ -13,6 +13,7 @@ body.ng:not(.ng-leo) .ng-line, body.ng:not(.ng-leo) .stage .ng-lens { display: n
 body.ng.ng-leo .ng-strip { display: block; }
 body.ng.ng-leo .ng-key { display: flex; }
 body.ng.ng-leo .hso-time { display: none; }
+body.ng .hso-side.leo .hs-card { background: #151519; }   /* (no mark of the globe shines through) */
 body.ng.ng-leo .hso-side.leo { bottom: calc(var(--ng-strip) + var(--ng-key, 25px) + 7px); max-height: calc(100% - var(--ng-strip) - var(--ng-key, 25px) - 125px); }
 body.ng.ng-leo .stage-dock { bottom: calc(var(--ng-strip) + 8px); }
 .ng-skip { position: fixed; z-index: 60; left: 12px; top: -60px; height: 34px; padding: 0 14px; border: 1px solid rgba(240, 240, 250, 0.3); border-radius: 8px; background: #17171c; color: #f2f2fa; font: 600 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; cursor: pointer; }

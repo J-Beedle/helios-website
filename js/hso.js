@@ -5150,6 +5150,14 @@
       l.scrollTop = at;
     };
     window.addEventListener("resize", fitList);
+    /** An open list of events or satellites is as long as its column has room for, three lines at the least: longer, its card ran off the column, and one scrolled inside the other. */
+    const fitLong = () => {
+      for (const l of side ? side.querySelectorAll(".nat-list[open] div, .sl-list[open] div") : []) {
+        const at = l.scrollTop; l.style.maxHeight = ""; const over = side.scrollHeight - side.clientHeight;
+        if (over > 0 && l.offsetHeight) l.style.maxHeight = `${Math.max(66, l.offsetHeight - over)}px`;
+        l.scrollTop = at;
+      }
+    };
     /** Picks a CME, or lets go of the one picked; its row, with its details, comes into sight in the list. */
     const pickCME = (id, show) => {
       st.cmePick = st.cmePick === id ? "" : id;
@@ -5187,8 +5195,8 @@
     const moreBelow = () => { if (side) side.classList.toggle("goes-on", !side.hidden && side.scrollHeight - side.clientHeight - side.scrollTop > 6); };
     if (side) {
       side.addEventListener("scroll", moreBelow, { passive: true });
-      side.addEventListener("toggle", () => { fitList(); moreBelow(); }, true);
-      if (window.ResizeObserver) { const ro = new ResizeObserver(moreBelow); ro.observe(side); side.querySelectorAll(".hs-card").forEach(c => ro.observe(c)); }
+      side.addEventListener("toggle", () => { fitList(); fitLong(); moreBelow(); }, true);
+      if (window.ResizeObserver) { const ro = new ResizeObserver(() => { fitLong(); moreBelow(); }); ro.observe(side); side.querySelectorAll(".hs-card").forEach(c => ro.observe(c)); }
     }
     const renderAurora = () => {
       const g = side && side.querySelector('[data-for="aurora"]');

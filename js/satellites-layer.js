@@ -234,7 +234,12 @@
         if (!lit(s) && (!st.names || s.rank >= least)) continue;
         const w = s.wide || (s.wide = g.measureText(s.name).width), h = 11, d = s.size + (s.id === picked ? 9 : 4), sides = [[s.x + d, s.y - h / 2], [s.x - d - w, s.y - h / 2], [s.x - w / 2, s.y - d - h], [s.x - w / 2, s.y + d]];
         const free = ([x, y]) => x > 4 && y > 4 && x + w < V.W - 4 && y + h < V.H - 4 && ![...boxes, ...placed, ...taken].some(b => b[4] !== s && x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1]) && !covers.some(b => x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1]);
-        let k = [s.side, 0, 1, 2, 3].find(k => free(sides[k])); if (k === undefined) { if (!lit(s) && s.kind !== "station") continue; k = s.side; }
+        let k = [s.side, 0, 1, 2, 3].find(k => free(sides[k])); if (k === undefined) {                                      // (no side is free: such a name is there all the same, where it hides the least)
+          if (!lit(s) && s.kind !== "station") continue;
+          const on = ([x, y], a, b, c, d) => Math.max(0, Math.min(x + w, c) - Math.max(x, a)) * Math.max(0, Math.min(y + h, d) - Math.max(y, b));
+          const hides = sides.map((q) => [...placed, ...taken].reduce((n, b) => n + on(q, b[0], b[1], b[0] + b[2], b[1] + b[3]), 0) + 3 * covers.reduce((n, b) => n + on(q, ...b), 0) + (w * h - on(q, 4, 4, V.W - 4, V.H - 4)) * 9), least = Math.min(...hides);
+          k = hides[s.side || 0] <= least + 40 ? s.side || 0 : hides.indexOf(least);
+        }
         s.side = k; const [x, y] = sides[k]; placed.push(s.named = [x - 2, y - 1, w + 4, h + 2]);
         g.globalAlpha = lit(s) ? 1 : 0.35 + 0.6 * s.dim; g.lineWidth = 2.6; g.strokeStyle = "rgba(4,6,11,0.78)"; g.strokeText(s.name, x, y + h / 2); g.fillStyle = INK[s.kind]; g.fillText(s.name, x, y + h / 2);
       }
