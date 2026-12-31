@@ -22,7 +22,7 @@
   "use strict";
   const MIN = 60e3, HOUR = 3600e3, DAY = 864e5, HOST = "https://services.swpc.noaa.gov", LIST = `${HOST}/products/glotec/geojson_2d_urt.json`, DRAP = `${HOST}/text/drap_global_frequencies.txt`;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  /** Why something is not there. why: "before" | "future" (outside the list), "gap" (the list has no map near), "none" (no such file), "refused", "slow", "offline", "bad". */
+  /** Why something is not there. why: "before" | "future" (outside the list), "gap" (the list has no map near), "none" (no such file), "refused", "rest" (it refused, and named a time that has not come), "slow", "offline", "bad". */
   const miss = (why, message, more) => Object.assign(new Error(message), { why }, more);
   const stopped = () => Object.assign(new Error("no longer wanted"), { name: "AbortError" });
 
@@ -113,14 +113,16 @@
   }
 
   // ───────────────────────── asking ─────────────────────────
-  /** o: { fetch, now() }. One request at a time and at most two a second. → { list(ms, signal), map(entry, signal), radio(signal), stats, last: the list that is held }. */
+  /** o: { fetch, now() }. One request at a time and at most two a second. Where NOAA refuses and names a time (Retry-After, js/now-rules.js), nothing is asked before it. → { list(ms, signal), map(entry, signal), radio(signal), stats, last: the list that is held }. */
   function create(o = {}) {
     const now = o.now || (() => Date.now()), ask = o.fetch || ((u, i) => root.fetch(u, i)), gap = o.gap ?? 500, quiet = 15e3, whole = o.whole || 90e3, stats = { asked: 0, bytes: 0, urls: [] };
-    let line = Promise.resolve(), last = -1e15, held = null, drap = null; const maps = new Map();
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js");
+    let line = Promise.resolve(), last = -1e15, held = null, drap = null, until = 0; const maps = new Map();   // until: the time that NOAA named
     function get(url, cap, signal) {
       const go = async () => {
         const rest = gap - (Date.now() - last); if (rest > 0 && rest <= gap) await new Promise(r => setTimeout(r, rest));
         if (signal && signal.aborted) throw stopped();
+        if (restLeft(until, now())) throw miss("rest", "the server is left alone for now", { until });
         const ac = new AbortController(), off = () => ac.abort(), t0 = Date.now(); let clock = 0, late = false;
         const wait = () => { clearTimeout(clock); clock = setTimeout(() => { late = true; ac.abort(); }, Math.max(0, Math.min(quiet, t0 + whole - Date.now()))); };
         if (signal) signal.addEventListener("abort", off, { once: true });
@@ -129,7 +131,7 @@
           wait();
           const r = await ask(url, { signal: ac.signal, credentials: "omit", referrerPolicy: "no-referrer" });
           if (r.status === 404) throw miss("none", "no such file");
-          if ([401, 403, 429, 503].includes(r.status)) throw miss("refused", `HTTP ${r.status}`);
+          if ([401, 403, 429, 503].includes(r.status)) { until = now() + retryAfter(r.headers, now()); throw miss("refused", `HTTP ${r.status}`, { until }); }
           if (!r.ok) throw miss("offline", `HTTP ${r.status}`);
           const parts = [], rd = r.body.getReader(); let n = 0;
           for (;;) { wait(); const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > cap) throw miss("bad", "longer than it can be"); parts.push(value); }
