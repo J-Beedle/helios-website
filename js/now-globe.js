@@ -713,6 +713,7 @@
   window.addEventListener("hso-aurora", () => key());
   window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => { key(); toEvents(); }); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
   window.addEventListener("hso-lens", (e) => face(e.detail));   // (js/hso.js: a lens was picked)
+  window.addEventListener("hso-layers", () => key());         // (a layer went on or off)
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {

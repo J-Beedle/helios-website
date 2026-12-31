@@ -5300,7 +5300,9 @@
       const lit = Lens.of(st), on = Lens.layers(st);
       if (row) for (const b of row.children) b.setAttribute("aria-pressed", String(b.dataset.lens === lit));
       each("[data-layer]", b => b.setAttribute("aria-pressed", String(on[b.dataset.layer])));
+      const k = JSON.stringify(on); if (k !== drawnNow) { drawnNow = k; window.dispatchEvent(new CustomEvent("hso-layers")); }   // (the key under the globe: js/now-globe.js)
     };
+    let drawnNow = "";
     let sentHidden = null;
     const sync = () => {
       if (window.Lens) Lens.keep(st);
