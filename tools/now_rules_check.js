@@ -153,6 +153,7 @@ ok(N.days([at("2026-12-25T12:00Z"), at("2026-12-26T00:00Z")]) === "Dec 25 and 26
 // ── what the page hands to itself when it opens afresh ──
 { const t = at("2026-12-24T12:00Z"), full = { t: t - 4e3, rung: "mars", opened: "aurora", hemi: "south", held: false, place: { name: "Yellowknife", lat: 62.45, lon: -114.4 } }, h = (o, when = t) => JSON.stringify(N.handed(typeof o === "string" ? o : JSON.stringify(o), when));
   ok(h(full) === JSON.stringify({ rung: "mars", opened: "aurora", hemi: "south", held: false, place: full.place }), "the view, the open line, the side and the place come over");
+  { const c = (card) => N.handed(JSON.stringify({ ...full, card }), t).card; ok(JSON.stringify(c([120, 80])) === "[120,80]" && [null, [1], [1, "a"], [1, 1e9], { 0: 1 }].every(v => c(v) === undefined), "and where the reader put its card, if that is a place in a window"); }
   ok(h(full, t + 60e3) === "null" && h(full, t - 10e3) === "null" && h("{") === "null" && N.handed(null, t) === null, "nothing after a minute, and nothing from what is no such text");
   ok(h({ t, rung: "<b>", opened: "constructor", hemi: 3, place: { lat: 200, lon: 0 } }) === JSON.stringify({ rung: "leo", opened: null, hemi: "north", held: true, place: null }), "only values this page knows"); }
 

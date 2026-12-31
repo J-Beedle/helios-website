@@ -130,6 +130,33 @@
     for (const c of C) if (!(Math.abs(c.la) >= out[c.lo])) out[c.lo] = Math.abs(c.la);
     return out;
   }
+  /** That edge as it is drawn: between two cells where the chance passes 18 %, and eased over ±4° so that the grid's degrees do not make steps. |latitude| for each
+   *  degree of longitude, NaN where there is none or where the stretch with one is shorter than 1,000 km (a few cells at 18 % are no edge). */
+  function outline(g, sg, E) {
+    const raw = new Float64Array(360).fill(NaN), out = new Float64Array(360).fill(NaN);
+    for (let i = 0; i < 360; i++) {
+      const a = E[i];
+      if (!isFinite(a)) continue;
+      const p = chance(g, sg * a, i), q = a > LAT0 ? chance(g, sg * (a - 1), i) : p;
+      raw[i] = p > q ? a - (p - AURORA_AT) / (p - q) : a;
+    }
+    for (let i = 0; i < 360; i++) {
+      if (!isFinite(raw[i])) continue;
+      let s = 0, n = 0, km = 0;
+      const long = (j) => 111.2 * Math.cos(raw[j] * Math.PI / 180);
+      for (let k = -4; k <= 4; k++) { const v = raw[(i + k + 360) % 360]; if (isFinite(v) && Math.abs(v - raw[i]) < 6) { const w = 5 - Math.abs(k); s += w * v; n += w; } }
+      for (let k = 0; k < 360 && km < 1000 && isFinite(raw[(i + k) % 360]); k++) km += long((i + k) % 360);
+      for (let k = 1; k < 360 && km < 1000 && isFinite(raw[(i - k + 360) % 360]); k++) km += long((i - k + 360) % 360);
+      if (km >= 1000) out[i] = s / n;
+    }
+    return out;
+  }
+  /** The |latitude| nearest the equator that a line has where dark(lat, lon) says so, null where it has none there. */
+  function lowestIn(L, sg, dark) {
+    let low = null;
+    for (let i = 0; i < 360; i++) if (isFinite(L[i]) && (low === null || L[i] < low) && dark(sg * L[i], i)) low = L[i];
+    return low;
+  }
   /** From how far places can be seen: for each degree of longitude the lowest |latitude| within `km` of any of them, NaN where
    *  none is. P: [|latitude|, degree of longitude] each. (A circle of angular radius g about (φ, λ) reaches down to φ′ at Δλ,
    *  where sin φ sin φ′ + cos φ cos φ′ cos Δλ = cos g.) */
@@ -164,23 +191,40 @@
     return s;
   }
 
+  /** A line as it is drawn. NOAA's grid has cells of 1°: the line 8° from them is made of arcs about single cells, which meet in corners, and corners is what a reader saw of it.
+   *  Here it is bent as little as it can be (the least sum of its second differences squared) while no point of it moves by more than `most` degrees on the ground, less than half a cell.
+   *  What is said of a place, the number in a name and the towns in sight go by the line as it was. */
+  function smooth(L, most = 0.45) {
+    const n = 360, at = (v, i) => v[(i + n) % n], room = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = at(L, i - 1), b = at(L, i + 1), d = isFinite(a) && isFinite(b) ? (b - a) / 2 : isFinite(a) ? L[i] - a : isFinite(b) ? b - L[i] : 0;
+      room[i] = most * Math.min(3, Math.hypot(1, d / Math.cos(L[i] * DEG)));   // (where it runs steeply a degree of latitude is a small step off it)
+    }
+    let v = Float64Array.from(L), w = new Float64Array(n);
+    const bend = new Float64Array(n);
+    for (let k = 0; k < 600; k++) {
+      for (let i = 0; i < n; i++) { const x = at(v, i - 1) - 2 * v[i] + at(v, i + 1); bend[i] = isFinite(x) ? x : 0; }
+      for (let i = 0; i < n; i++) w[i] = isFinite(L[i]) ? clamp(v[i] - (at(bend, i - 1) - 2 * bend[i] + at(bend, i + 1)) / 16, L[i] - room[i], L[i] + room[i]) : NaN;
+      [v, w] = [w, v];
+    }
+    return v;
+  }
+
   /** NOAA's grid (ovation) made ready to draw and to ask: { g, at, obs, F (field, for the light alone), and from its own cells
-   *  under, edge, sight (each for 1 and −1) and near: the names of the towns under the aurora or in sight of it }. */
+   *  under, edge, outline (the edge between the cells), sight, line (outline and sight as they are drawn, smooth; each for 1 and −1) and near: the names of the towns under the aurora or in sight of it }. */
   function forecast(g) {
-    const out = { g, at: g.at, obs: g.obs, F: field((i, j) => g.p[i * 181 + j]), under: {}, edge: {}, sight: {} };
-    for (const sg of [1, -1]) { const C = out.under[sg] = under(g, sg); out.edge[sg] = edge(C); out.sight[sg] = forecastLine(C); }
+    const out = { g, at: g.at, obs: g.obs, F: field((i, j) => g.p[i * 181 + j]), under: {}, edge: {}, outline: {}, sight: {}, line: {} };
+    for (const sg of [1, -1]) { const C = out.under[sg] = under(g, sg); out.edge[sg] = edge(C); out.outline[sg] = outline(g, sg, out.edge[sg]); out.sight[sg] = forecastLine(C); out.line[sg] = { over: smooth(out.outline[sg]), sight: smooth(out.sight[sg]) }; }
     out.near = new Set(TOWNS.filter(t => aurora(out, t[1], t[2]).state !== "far").map(t => t[0]));
     return out;
   }
   /** From where a forecast's aurora can be seen, for each side of the globe: { low: the |latitude| nearest the equator, null where
-   *  none is; top: the highest chance in the dark; any: the highest at all }. Dark now and at the forecast's time: the two are up
+   *  none is; over: that of the aurora itself, null where it has no edge in the dark; top: the highest chance in the dark; any: the highest at all }. Dark now and at the forecast's time: the two are up
    *  to 90 minutes apart. It changes as the Earth turns, so it is asked for again while a forecast stands. */
   function reach(X, now) {
     const dark = darkAt([now, X.at]), out = {};
     for (const sg of [1, -1]) {
-      let low = null;
-      for (let i = 0; i < 360; i++) { const la = X.sight[sg][i]; if (isFinite(la) && dark(sg * la, i) && (low === null || la < low)) low = la; }
-      out[sg] = { low, top: darkTop(X.g, sg, dark), any: sg > 0 ? X.g.north : X.g.south };
+      out[sg] = { low: lowestIn(X.sight[sg], sg, dark), over: lowestIn(X.outline[sg], sg, dark), top: darkTop(X.g, sg, dark), any: sg > 0 ? X.g.north : X.g.south };
     }
     return out;
   }
@@ -282,6 +326,21 @@
   }
   /** From which Kp on that oval is said to be seen from afar: a minor storm's. */
   const SEEN_KP = 4.66;
+  /** NOAA's Kp forecast where it takes the aurora farther than the present: its highest three hours of those that run or come in the next three days, the first of
+   *  them where several are as high: { t (they begin), kp }. null where that is less than a minor storm's Kp, or not above the present's.
+   *  blocks: [{ t, k }], hours of three; kpNow: the present's, NaN where it is not known. */
+  function ahead(blocks, now, kpNow) {
+    const B = 3 * 3600e3;
+    let best = null;
+    for (const b of blocks || []) if (b.t + B > now && b.t < now + 72 * 3600e3 && b.k >= SEEN_KP && (!best || b.k > best.k)) best = b;
+    return best && !(best.k <= kpNow + 0.3) ? { t: best.t, kp: best.k } : null;
+  }
+  /** From how far that aurora may be seen on one side of the globe, by the oval typical for its Kp, where the Sun is 6° or more below the horizon in the middle of those
+   *  hours: { t, kp, sight (as sightLine), dark, low }, null where it is dark nowhere along it. */
+  function aheadLine(b, sg, starkov) {
+    const mid = b.t + 1.5 * 3600e3, sight = sightLine(ovalEdge(mid, b.kp, starkov, sg)), dark = darkAt([mid]), low = lowestIn(sight, sg, dark);
+    return low === null ? null : { ...b, sight, dark, low };
+  }
   /** What that oval means for one place: { state: "over" | "sight" | "faint" (within 8°, but its Kp is low) | "far", km, bearing, toward, high } (the nearest point of its edge). */
   function ovalPlace(lat, lon, ms, kp, starkov, R = ring(kp, starkov), D = dipole(ms)) {
     const sg = lat < 0 ? -1 : 1, m = magnetic(D, lat, lon), sgm = m.lat < 0 ? -1 : 1, colat = 90 - Math.abs(m.lat);
@@ -293,14 +352,21 @@
     const d = RE * Math.acos(clamp(best.c, -1, 1)), b = bearing(lat, lon, Math.asin(clamp(q[2], -1, 1)) / DEG, Math.atan2(q[1], q[0]) / DEG);
     return { state: d > SIGHT_KM ? "far" : kp >= SEEN_KP ? "sight" : "faint", km: d, bearing: b, toward: compass(b), high: elevation(d) };
   }
+  /** The hours of the night that runs at a place, or of its next one: { from, to (a day later at most), now: it is dark there already, all: it stays dark }, null
+   *  where it does not get dark within two days. */
+  function nightOf(lat, lon, ms) {
+    const dark = sunHeight(lat, lon, ms) < DARK, first = dark ? null : nextPass(lat, lon, ms, DARK);
+    if (!dark && !first) return null;
+    const from = dark ? ms : first.ms, end = nextPass(lat, lon, from + 5 * 60e3, DARK);
+    return { from, to: Math.min(end && !end.down ? end.ms : Infinity, from + 24 * 3600e3), now: dark, all: !(end && !end.down) };
+  }
   /** The night a place has now, or its next one: { from, to, now: it is dark there already, best: { state, kp, a, b }: ovalPlace's best answer in it,
    *  the first and last hour of the longest stretch with it and the highest Kp in that stretch, kp: the highest Kp NOAA forecasts in the night }, null where it does not get
    *  dark within two days, and `best` null where NOAA's forecast does not reach. Looked at every full and half hour. kpAt(ms) → { kp } or null. */
   function tonight(lat, lon, ms, kpAt, starkov) {
-    const dark = sunHeight(lat, lon, ms) < DARK, first = dark ? null : nextPass(lat, lon, ms, DARK);
-    if (!dark && !first) return null;
-    const from = dark ? ms : first.ms, end = nextPass(lat, lon, from + 5 * 60e3, DARK), to = Math.min(end && !end.down ? end.ms : Infinity, from + 24 * 3600e3);
-    const rank = { far: 0, faint: 1, sight: 2, over: 3 }, rings = new Map(), out = { from, to, now: dark, all: !(end && !end.down), best: null, kp: NaN };
+    const N = nightOf(lat, lon, ms);
+    if (!N) return null;
+    const { from, to } = N, rank = { far: 0, faint: 1, sight: 2, over: 3 }, rings = new Map(), out = { ...N, best: null, kp: NaN, hours: [] };   // hours: the times looked at when it may be overhead or in sight
     let run = null;                                            // the stretch of hours with one answer; of the best answer's the longest stands
     for (let t = from, half = 30 * 60e3; t <= to; t = (Math.floor(t / half) + 1) * half) {
       const k = kpAt(t);
@@ -308,6 +374,7 @@
       if (!rings.has(k.kp)) rings.set(k.kp, ring(k.kp, starkov));
       const o = { ...ovalPlace(lat, lon, t, k.kp, starkov, rings.get(k.kp)), kp: k.kp };
       if (!(out.kp >= k.kp)) out.kp = k.kp;
+      if (rank[o.state] > 1) out.hours.push(t);
       if (run && rank[run.state] === rank[o.state]) { run.b = t; if (o.kp > run.kp) run.kp = o.kp; } else run = { state: o.state, kp: o.kp, a: t, b: t };
       const was = out.best;
       if (!was || rank[run.state] > rank[was.state] || (rank[run.state] === rank[was.state] && run.b - run.a > was.b - was.a)) out.best = run;
@@ -404,7 +471,7 @@
     return best;
   }
 
-  const api = { AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
+  const api = { outline, smooth, lowestIn, ahead, aheadLine, AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, nightOf, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
                 sunOver, moonOver, sunHeight, moonAt, nextPass, place, parsePlace, degText, TOWNS, townNear, wrap };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.AURORA_NOW = api;

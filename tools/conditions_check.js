@@ -199,6 +199,12 @@ is(plain(W.cloud({ sky: "clear", station: "Red Deer", km: 0.4, t: at("2026-12-23
 is(plain(W.cloud({ sky: "no cloud below about 3,700 m", limit: "The station is automatic and sees no higher.", station: "airport PABA", km: 12, t: at("2026-12-23T05:00Z") })), "No cloud below about 3,700 m at 05:00 UTC, reported by airport PABA, 12 km away. The station is automatic and sees no higher.", "what its station cannot see");
 { const p = P({}, { rep: { sky: "overcast", station: "airport CYZF", km: 8, t: at("2026-12-23T04:00Z") } }); is(plain(p.cloud), "Overcast at 04:00 UTC, reported by airport CYZF, 8 km away.", "a report has a line of its own"); is(p.note, "The sky above is drawn from the forecast for 05:18 UTC, not a picture.", "and the note no longer says that cloud is not known"); }
 is(P({}).cloud, "", "without a report no such line");
+// the names of the lines on the globe, about five words, and what they say in full where the pointer is
+{ const T0 = Date.parse("2026-12-24T03:00Z"), of = (o) => ({ low: 51.6, south: false, ...o }), N = (o) => plain(W.lineName(of(o))), F = (o) => plain(W.lineSays(of(o)));
+  is(N({ what: "over" }), "aurora may reach 52° N", "the outline"); is(N({ what: "over", south: true }), "aurora may reach 52° S", "the outline in the south"); is(N({ what: "over", typical: true, kp: 6 }), "typical oval for Kp 6", "the outline of the typical oval");
+  is(N({ what: "sight" }), "may be seen from here", "the dashed line"); is(N({ what: "sight", typical: true }), "may be seen from about here", "the dashed line by Kp"); is(N({ what: "ahead", t: T0, kp: 6 }), "may be seen Thu 03–06 UTC", "the dotted line"); is(N({ what: "ahead", t: T0 + 18 * 3600e3, kp: 5 }), "may be seen Thu 21–00 UTC", "up to midnight");
+  is(F({ what: "over" }), "Aurora may be overhead down to 52° N, by the forecast.", "the outline in full"); is(F({ what: "over", south: true }), "Aurora may be overhead as far north as 52° S, by the forecast.", "in the south"); is(F({ what: "over", typical: true, kp: 6 }), "The oval that is typical for Kp 6. It comes down to about 52° N.", "the typical oval in full");
+  is(F({ what: "sight" }), "Aurora may be seen from here under a clear sky.", "the dashed line in full"); is(F({ what: "sight", typical: true }), "Aurora may be seen from about here. This line goes by Kp alone.", "and by Kp"); is(F({ what: "ahead", t: T0, kp: 6 }), "NOAA forecasts a G2 storm for Thu 03–06 UTC. Aurora may then be seen from about here.", "the dotted line in full"); is(F({ what: "ahead", t: T0, kp: 8 }), "NOAA forecasts a G4 storm for Thu 03–06 UTC. Aurora may then be seen at least from here.", "a strong storm: the typical oval says too little"); }
 is(js("airsky.js").KEY.filter(([k]) => !W.RINGS[k]).join(), "", "the key has a word for every sign of the rings");
 is(P({}).toward, 0, "the drawn sky looks north where the aurora is overhead");
 is(P({ aurora: "sight", near: { km: 643, toward: "northeast", bearing: 40, high: 5 } }).toward, 40, "and toward its nearest edge where it is not");
@@ -333,7 +339,7 @@ for (const [w, h] of [[1388, 176], [1048, 148], [390, 146], [492, 138], [2098, 1
   for (const t of ["00:05", "04:40", "12:00", "23:55"].map(x => at(`2026-12-23T${x}Z`))) for (const ahead of [15, 68, 90]) { const Z = T.scale(t, ahead * MIN, w), k = T.ticks(Z); ok(k.length > 20 && k.every(q => Z.parts.some(p => q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)) && Z.parts.every(p => k.some(q => q.forms && q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)), `ticks of time in every part, ${w} px, ${R.hm(t)}, ${ahead} minutes ahead`); } }
 
 // ───────────────────────── 3  end to end ─────────────────────────
-const SOURCES = ["now-rules", "aurora-now", "cme", "hso-now", "now-state", "now-words", "now-strip"].map(f => [f, fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")]);
+const SOURCES = ["now-rules", "aurora-now", "cme", "hso-now", "now-state", "now-words", "now-events", "now-strip"].map(f => [f, fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")]);
 const clock = Date.now, sleep = (ms) => new Promise(r => setTimeout(r, ms));
 /** The page's own code at the moment `t` on the answers of a set: { m, view, W, kpAt, hp }. */
 async function page(set, t) {
@@ -419,13 +425,13 @@ const TEXTS = {
   Date.now = clock;
 
   // ───────────────────────── 4  the page ─────────────────────────
-  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), scripts = [...html.matchAll(/<script src="([^"?]+)\?v=(\d+)"/g)].map(x => x[1]), order = ["now-rules", "aurora-now", "sky-from", "hso-now", "now-state", "now-words", "now-light", "now-strip", "now-globe", "hso-live"].map(f => scripts.indexOf(`js/${f}.js`));
+  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), scripts = [...html.matchAll(/<script src="([^"?]+)\?v=(\d+)"/g)].map(x => x[1]), order = ["now-rules", "aurora-now", "sky-from", "hso-now", "now-state", "now-words", "now-clouds", "now-weather", "now-seat", "globe-names", "now-light", "now-events", "now-strip", "now-globe", "hso-live"].map(f => scripts.indexOf(`js/${f}.js`));
   ok(order.every((i, k) => i >= 0 && (!k || i > order[k - 1])), `app.html loads the present's scripts, each after those it needs (${order.join()})`);
   ok(scripts.every(f => fs.existsSync(path.join(ROOT, f))), "every script of app.html is there");
   ok(!/conditions_sets/.test(html) && scripts.every(f => !/conditions_sets/.test(fs.readFileSync(path.join(ROOT, f), "utf8"))), "no test data in the page or its scripts");
-  const own = ["now-state", "now-words", "now-light", "now-strip", "now-globe"].map(f => fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")).join("\n");
-  ok(!/geolocation|navigator\.|sendBeacon|XMLHttpRequest|eval\(|new Function/.test(own), "the present's own files ask for no location and send nothing");
-  const links = ["doi.org", "www.spaceweather.gov"], hosts = [...new Set([...own.matchAll(/https:\/\/([\w.]+)/g)].map(x => x[1]))].filter(h => !links.includes(h)), csp = (/Content-Security-Policy" content="([^"]+)"/.exec(html) || [])[1] || "";
+  const own = ["now-state", "now-words", "now-clouds", "now-weather", "now-seat", "globe-names", "now-light", "now-events", "now-strip", "now-globe"].map(f => fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")).join("\n");
+  ok(!/geolocation|navigator\.|sendBeacon|XMLHttpRequest|eval\(|new Function/.test(own), "the present's own files never ask for the reader's location");
+  const links = ["doi.org", "www.spaceweather.gov", "open-meteo.com", "ccmc.gsfc.nasa.gov"], hosts = [...new Set([...own.matchAll(/https:\/\/([\w.]+)/g)].map(x => x[1]))].filter(h => !links.includes(h)), csp = (/Content-Security-Policy" content="([^"]+)"/.exec(html) || [])[1] || "";
   ok(hosts.length && hosts.every(h => csp.includes(h)), `the hosts they ask are in the page's policy: ${hosts.join(", ")}`);
   // ── the page asks for its scripts at once: each is named in the head by the address it has at the page's end ──
 { const page = require("fs").readFileSync(require("path").join(__dirname, "../app.html"), "utf8"), all = (re) => [...page.matchAll(re)].map(x => x[1]);

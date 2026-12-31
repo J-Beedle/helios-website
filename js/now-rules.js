@@ -321,8 +321,8 @@
     return d ? { level: d.g, by: "Watch", day: d.t, text: `${upper(WORD[d.g])} storm (G${d.g}) possible ${day(d.t)}` } : null;
   }
   /** m: { now, watches: [{ days: [{ t, g }], issued }], warnings: [{ k, more, until }], kpHist: [{ t, k }], flares: [{ max, maxT, sat }],
-   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null, glancing }], shocks: [{ time }], fronts, inside: [{ from, to, more: it may have lasted longer }], sMax: { level, t, flux (where the storm was on before), src } }
-   *  → { next: [...], past: [...] }: { t, time (as written), text, src, kind, w (its weight), look (a storm's: the time to show it at) } newest first; next: the soonest last. */
+   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null, glancing, link: its page at DONKI }], shocks: [{ time }], fronts, inside: [{ from, to, more: it may have lasted longer }], sMax: { level, t, flux (where the storm was on before), src } }
+   *  → { next: [...], past: [...] }: { t, time (as written), text, src, kind, w (its weight), look (a storm's: the time to show it at), link (a CME's page at DONKI) } newest first; next: the soonest last. */
   function happened(m) {
     const now = m.now, next = [], past = [], from = now - DAY;
     // changes in the wind. One line for one thing: a jump that DONKI lists as a shock is the shock's line, and of the day's
@@ -342,7 +342,7 @@
     // a CME that left within the day and may come to Earth, with the day alone (the app's words); several are one line
     const left = (m.left || []).filter(c => c.start > from && c.start <= now && isFinite(c.arrival ?? NaN)).sort((a, b) => b.speed - a.speed);
     if (left.length > 2) past.push({ t: left[0].start, kind: "cme", w: 8, src: "NASA DONKI", text: `${left.length} CMEs left the Sun, the fastest at ${thousands(left[0].speed)} km/s, and ${mayCome(left)} ${days(left.map(c => c.arrival))}` });
-    else for (const c of left) past.push({ t: c.start, kind: "cme", w: 8, src: "NASA DONKI", text: `CME at ${thousands(c.speed)} km/s, ${mayCome([c])} ${day(c.arrival)}` });
+    else for (const c of left) past.push({ t: c.start, kind: "cme", w: 8, src: "NASA DONKI", text: `CME at ${thousands(c.speed)} km/s, ${mayCome([c])} ${day(c.arrival)}`, ...(c.link ? { link: c.link } : {}) });
     // a watch: the day with the highest level (the other days are in the Kp forecast); it happened when NOAA issued it
     for (const w of m.watches || []) for (const d of (w.days || []).filter(q => q.t + DAY > now && q.g > 0).sort((a, b) => b.g - a.g || a.t - b.t).slice(0, 1)) {
       if (w.issued > from) past.push({ t: w.issued, kind: "watch", w: 6, src: "NOAA", text: `Watch: ${WORD[d.g]} storm (G${d.g}) possible ${day(d.t)}` });
@@ -395,16 +395,17 @@
   }
 
   // ───────────────────────── the page opens afresh ─────────────────────────
-  /** What the present's page hands to itself when it opens afresh after its two hours: the view, the line that is open, the place asked about and the side of
-   *  the globe. `text`: as it was kept, by JSON; it counts for a minute, and only what this page can have written. */
+  /** What the present's page hands to itself when it opens afresh after its two hours: the view, the line that is open, the place asked about, where the reader put
+   *  its card, and the side of the globe. `text`: as it was kept, by JSON; it counts for a minute, and only what this page can have written. */
   const VIEWS = ["leo", "mag", "moon", "l1", "sun", "mercury", "mars", "jupiter", "interstellar"];
   const handed = (text, t) => {
     let o = null;
     try { o = JSON.parse(text); } catch (e) { return null; }
     if (!o || !(t - o.t >= 0 && t - o.t < 60e3)) return null;
-    const p = o.place, one = (v, list, not) => (list.includes(v) ? v : not);
+    const p = o.place, k = o.card, one = (v, list, not) => (list.includes(v) ? v : not);
     return { rung: one(o.rung, VIEWS, "leo"), opened: one(o.opened, ["wind", "aurora", "ahead", "day", "sun", "craft", "all"], null), hemi: one(o.hemi, ["north", "south", "cameras"], "north"), held: o.held !== false,
-      place: p && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 360 ? { ...(typeof p.name === "string" ? { name: p.name.slice(0, 60) } : {}), lat: +p.lat, lon: +p.lon } : null };
+      place: p && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 360 ? { ...(typeof p.name === "string" ? { name: p.name.slice(0, 60) } : {}), lat: +p.lat, lon: +p.lon } : null,
+      ...(p && Array.isArray(k) && k.length === 2 && k.every(v => Number.isFinite(v) && Math.abs(v) < 2e4) ? { card: k } : {}) };
   };
 
   const api = { KP_OLD, KP_AHEAD, HERE, kpLast, kpOld, kpWhose, noPressure, assumed, RE_KM, NOSE_RE, GEO_RE, MON, hm, day, when, span, signed, minus, thousands, upper, median, mean, WORD, kpLabel, kpG, kpWord, xrayR, flareClass, classFlux, protonS,

@@ -9,7 +9,7 @@
  *
  * Kept to throughout:
  *   - One fact a sentence. Measured, estimated, forecast and modeled are told apart in the words.
- *   - The aurora "may be seen": the rule (js/aurora-now.js) speaks of a clear dark sky, and cloud is not in it.
+ *   - The aurora "may be seen": the rule (js/aurora-now.js) speaks of a clear dark sky, and cloud is not in it. For a chosen place the cloud forecast is said beside it.
  *   - What nobody has answered is not claimed, and never looks like "nothing happens".
  *   - Every time says UTC. NOAA's Kp stands for three hours, and those hours are named.
  *   - A CME has its day. The hour stands only where "give or take 12 hours" (15 before its first model run) stands beside it.
@@ -184,6 +184,160 @@
   /** When NOAA last answered. */
   const updated = (m) => (isFinite(m.updated) ? `updated ${utc(m.updated)}` : "");
 
+  // ───────────────────────── one place: its weather forecast ─────────────────────────
+  const SKYIS = { clear: "clear", partly: "partly cloudy", cloudy: "cloudy", high: "high cloud", fog: "fog" }, C = () => root.NowClouds || require("./now-clouds.js");
+  /** The cloud forecast for a place in one sentence, for the hours in which it is dark there: those of the night that runs or comes, or, where it does not get
+   *  dark, the next twelve. sky: { state, hours, read } of js/now-clouds.js, or null where nothing is asked; night: js/aurora-now.js's nightOf() for t, the
+   *  time shown; now: the present; clock(ms).
+   *  → { say, fell: what falls in those hours, or "", now: the kind of cloud forecast at t, or null, also for what is past, during(a, b): the kind that most of those hours have, "mixed" where some of
+   *  them are cloudy, or null; and where there is a forecast for them, for glance(), row() and best() below: night: { F: all hours, R: their stretches, from, to, span, past, present, cut: it ends before
+   *  they do }, else null }, or null where nothing is asked */
+  function clouds(sky, { t, now, night, clock = () => "" }) {
+    if (!sky) return null;
+    const none = (say, asked = false) => ({ say, fell: "", night: null, now: null, during: () => null, asked });
+    if (sky.state === "asked") return none("Asking Open-Meteo for the cloud forecast.", true);
+    if (!sky.hours) return none("The cloud forecast did not come.");
+    const F = sky.hours, dark = night ? [night.from, night.to] : null, [a, b] = dark || [t, t + 12 * H], all = C().between(F, a, b), end = F[F.length - 1].t + H / 2, past = t < now - H;
+    const near = C().at(F, t), is = near && !past ? (C().falling(F, t).falls ? "cloudy" : near.kind) : null, during = (from, to) => { const Q = C().between(F, from, to), of = (k) => Q.filter(q => q.kind === k).length / Q.length; return !Q.length ? null : Object.keys(SKYIS).find(k => of(k) > 0.7) || (of("cloudy") + of("fog") > 0.15 ? "mixed" : of("high") > of("partly") ? "high" : "partly"); };
+    if (!all.length) return { ...none(near ? "The cloud forecast does not reach the next night." : "The cloud forecast does not reach this time."), now: is };
+    const R = C().stretches(all), localDay = (ms) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms)), present = Math.abs(t - now) < H;
+    const hours = (n) => (present ? `for the next ${n} hours` : `in the ${n} hours that follow`), span = !night ? hours(12) : night.now && night.all ? hours(24) : night.now ? "" : !present ? "in the night that follows" : localDay(night.from) === localDay(t) ? "tonight" : "in the next night";
+    const word = (r) => SKYIS[r.kind], then = (r) => (r.kind === "clear" ? "clearing" : r.kind === "high" ? "only high cloud" : word(r)), lead = past ? "By the forecast model:" : "Forecast";
+    // (a number of hours stands only beside one kind of sky, and nothing is said up to dawn where the forecast ends before it)
+    const cut = end < b - H, counted = !night || (night.now && night.all), with_ = span && !(counted && (cut || R.length > 1)) ? ` ${span}` : "", light = with_ || counted || cut ? with_ : " until it gets light";
+    const own = (...ms) => (clock(ms[0]) ? ` (${ms.map(x => clock(x)).join(" and ")} on your clock)` : ""), span2 = (a, b) => own(a, b).replace(" and ", " to ");
+    let say;
+    if (R.length === 1) say = R[0].kind === "high" ? `${lead} high cloud${light}, with little below it. Bright aurora can show through.` : `${lead} ${word(R[0])}${light}.`;
+    else if (R.length === 2) say = `${lead} ${word(R[0])}${with_} until about ${utc(R[1].from)}${own(R[1].from)}, then ${then(R[1])}.`;
+    else if (R.length === 3) say = `${lead} ${word(R[0])}${with_} until about ${hm(R[1].from)}, ${word(R[1])} until about ${utc(R[2].from)}, then ${then(R[2])}${own(R[1].from, R[2].from)}.`;
+    else {                                                     // the stretch with the least cloud, from when to when
+      const k = R.reduce((x, r, i) => (r.hid < R[x].hid ? i : x), 0), from = k > 0 && R[k].from, to = k < R.length - 1 && R[k + 1].from;
+      say = `${lead} changeable${with_}, ${R[k].kind === "high" ? "with only high cloud" : "clearest"} ${from && to ? `from about ${hm(from)} to ${utc(to)}${span2(from, to)}` : from ? `from about ${utc(from)}${own(from)}` : `until about ${utc(to)}${own(to)}`}.`;
+    }
+    if (cut) say += ` The forecast ends at ${utc(end - H / 2)}, ${day(end - H / 2)}.`;
+    // what falls in those hours, from its first hour to its last (what falls stands with the hour after it: js/now-clouds.js)
+    const wet = F.filter(q => q.falls && q.t > a && q.t - H < b), first = wet.length && Math.max(wet[0].t - H, a), last = wet.length && Math.min(wet[wet.length - 1].t, b), snow = wet.filter(q => q.falls === "snow").length * 2 >= wet.length;
+    const fell = !wet.length ? "" : `${snow ? "Snow" : "Rain"} ${past ? "fell by that model" : "is forecast"} between ${hm(first)} and ${utc(last)}${own(first, last)}.`;
+    return { say, fell, now: is, during, asked: false, night: { F, R, from: a, to: Math.min(b, end), span: !night ? "half" : night.all && night.now ? "all" : night.now ? "now" : localDay(night.from) === localDay(t) ? "today" : "next", dark: !!night, past, present, cut, wet: wet.length ? { snow, share: wet.length * H / (b - a) } : null } };
+  }
+  /** A time on the reader's own clock, or in UTC where that is it, and from one time to another. The card's row and its short lines are on that clock, for it is the one by which a reader goes outside; every
+   *  other text has UTC with it. */
+  const hour = (ms, clock) => (clock(ms) ? clock(ms).replace(/^24/, "00") : utc(ms)), span = (a, b, clock) => (clock(a) ? `${clock(a)}–${clock(b)}` : `${hm(a)}–${utc(b)}`);
+  const SHORT = { clear: "Clear", partly: "Some cloud", cloudy: "Cloudy", high: "High cloud", fog: "Fog", rain: "Rain", snow: "Snow" };
+  /** The full hours from one time to another, each for the hour that it begins: [{ a, b: the part of it that counts, is: the kind of sky, or what falls, hid, k: 2 clear, 1 with some or with high cloud, 0 cloudy, fog, rain or snow, null not
+   *  known }]. Both the short words (glance) and the hours that are best (best) go by them. */
+  function hoursOf(F, from, to) {
+    const out = [];
+    for (let h = Math.floor(from / H) * H; h < to; h += H) {
+      const q = C().at(F, Math.max(h, from)), is = q && (C().falling(F, Math.max(h + H / 2, from)).falls || q.kind);
+      out.push({ h, a: Math.max(h, from), b: Math.min(h + H, to), is, hid: q ? q.hid : NaN, k: !q ? null : is === "clear" ? 2 : is === "partly" || is === "high" ? 1 : 0 });
+    }
+    return out;
+  }
+  /** The longest stretch of hours one after another for which ok(hour) is true: { a, b, L: its hours }, or null. */
+  function longest(L, ok) {
+    let run = null, top = null;
+    for (const q of L) { if (!ok(q)) { run = null; continue; } if (run && q.a - run.b < MIN) { run.b = q.b; run.L.push(q); } else run = { a: q.a, b: q.b, L: [q] }; if (!top || run.b - run.a > top.b - top.a) top = run; }
+    return top;
+  }
+  /** What stands for a stretch of hours: what falls or the fog where at least half of them have it, else the kind that most have. */
+  function mostly(L) {
+    const n = (...k) => L.filter(q => k.includes(q.is)).length;
+    if (n("rain", "snow") * 2 >= L.length) return n("snow") * 2 >= n("rain", "snow") ? "snow" : "rain";
+    return n("fog") * 2 > L.length ? "fog" : L.every(q => q.k === 0) ? "cloudy" : ["clear", "partly", "high", "cloudy"].reduce((x, k) => (n(k) > n(x) ? k : x), "partly");
+  }
+  /** The longest stretch that is worth going out for: 40 minutes of it, or all that is left of the night; else what is left of the hour that runs, 10 minutes at least. */
+  function worth(L, ok, from, to) {
+    const top = longest(L, ok), q = L[0];
+    return top && top.b - top.a >= Math.min(40 * MIN, Math.max(to - from - MIN, MIN)) ? top : q && ok(q) && q.a <= from + MIN && q.b - q.a >= 10 * MIN ? { a: q.a, b: q.b, L: [q] } : null;
+  }
+  /** What the night brings, in a sign (js/now-weather.js) and four words at most: { sign, say, title: the whole sentence, with UTC }. w: clouds(). rep: an airport's report for t: where it does not agree
+   *  with the forecast, it is what stands here. */
+  function glance(w, { t, clock = () => "", rep = null, present = true }) {
+    const told = reads(rep), n = w && w.night;
+    if (!n) return told ? { sign: rep.falls || told, say: `${rep.falls ? (rep.falls === "snow" ? "Snow" : "Rain") : SHORT[told]} ${present ? "now" : "then"}`, title: cloud(rep) } : { sign: null, say: w && w.asked ? "Asking for the weather" : "No cloud forecast", title: w ? w.say : "" };
+    // (what the Sun never leaves or never reaches is "today" and "all day"; the whole sentence has the hours)
+    const title = [w.say, w.fell].filter(Boolean).join(" "), is = (sign, say) => ({ sign, say, title });
+    if (contradict(told, w.now)) return is(rep.falls || told, `${SHORT[rep.falls || told]} now`);   // (that the forecast has it otherwise is a sentence of the card: place()'s differ)
+    const when_ = !n.present ? (n.dark ? "that night" : "in these hours") : { half: "today", all: "all day", now: n.to - t < 5 * H ? "until dawn" : "tonight", today: "tonight", next: "next night" }[n.span];
+    const L = hoursOf(n.F, n.from, n.to).filter(q => q.k !== null), late = (r) => r.b >= n.to - 20 * MIN, whole = (r) => r.a <= n.from + MIN && late(r), all = (sign, word) => is(sign, `${word} ${n.cut ? "at first" : when_}`);
+    if (!L.length) return is(null, "No cloud forecast");
+    const part = (word, r) => (r.a <= n.from + MIN ? `${word} until ${hour(r.b, clock)}` : late(r) && !n.cut ? `${word} after ${hour(r.a, clock)}` : `${word} ${span(r.a, r.b, clock)}`);
+    // the clear hours first, for they are what one looks for; then those with less cloud; then what there is
+    const good = worth(L, q => q.k === 2, n.from, n.to);
+    if (good) return whole(good) ? all("clear", L.reduce((s, q) => s + q.hid, 0) / L.length > 0.12 ? "Mostly clear" : "Clear") : is("clear", part("Clear", good));
+    const fair = longest(L, q => q.k > 0), kind = fair && mostly(fair.L);
+    if (!fair || (fair.b - fair.a < 90 * MIN && !whole(fair))) { const k = mostly(L.filter(q => q.k === 0)); return all(k, SHORT[k]); }
+    if (whole(fair)) return all(kind, SHORT[kind]);
+    const after = L.filter(q => q.a >= fair.b - MIN);
+    if (fair.a <= n.from + MIN && after.every(q => q.k === 0) && !n.cut) return is(mostly(after), `${SHORT[mostly(after)]} after ${hour(fair.b, clock)}`);
+    return is(kind, part("Less cloud", fair));
+  }
+  const degrees = (c, us) => (us ? `${minus(c * 9 / 5 + 32, 0)}\u00a0°F` : `${minus(c, 0)}\u00a0°C`);
+  /** The coldest of those hours, in a word, on the scale of the reader's language region (us: Fahrenheit), and the range in both. Or null. */
+  function cold(w, us = false) {
+    const n = w && w.night, T = n ? C().between(n.F, n.from, n.to).map(q => q.temp).filter(isFinite) : [];
+    if (!T.length) return null;
+    const a = Math.min(...T), b = Math.max(...T), both = (u) => (Math.round(a) === Math.round(b) ? degrees(a, u) : `${degrees(a, u)} to ${degrees(b, u)}`);
+    return { say: `low ${degrees(a, us)}`, title: `The air at 2 m in these hours, ${n.past ? "by the forecast model" : "forecast"}: ${both(false)} (${both(true)})` };
+  }
+  /** The row of signs from the time shown to the end of those hours: { cells: [{ from, to, sign, day, label, title }], about: the row in words, with UTC }, or null. sun(ms): whether the Sun is up there. */
+  function row(w, { t, now, clock = () => "", sun = () => false, us = false, rep = null }) {
+    const n = w && w.night;
+    if (!n) return null;
+    const S = C().steps(n.F, Math.max(n.from, n.dark && !n.present ? n.from : t), n.to), told = reads(rep), moment = Math.abs(t - now) < 20 * MIN;
+    const cells = S.map((c, i) => {
+      // ("now" is the sky of this moment, as it is drawn above; the hours that follow in the same step are in the text of the row alone where they differ)
+      const here = i === 0 && c.from - t < 20 * MIN && c.from <= t + MIN, wet = here ? C().falling(n.F, t) : null, q = here ? C().at(n.F, t) : null, seen = here && told ? { kind: told, falls: rep.falls || null } : q ? { kind: q.kind, falls: wet.falls, thunder: wet.thunder } : c, sign = seen.falls || seen.kind;
+      const say = seen.falls ? (seen.thunder ? "thunderstorm" : seen.falls) : SKYIS[seen.kind], T = c.temp ? (c.temp[0] + c.temp[1]) / 2 : NaN, at = (ms) => (clock(ms) ? `${clock(ms)}` : hm(ms));
+      const label = here && moment ? "now" : at(Math.round(c.from / H) * H).replace(/^24/, "00").replace(/:00$/, "");   // (a night begins between two hours: the title has the minute)
+      return { from: c.from, to: c.to, sign, say, here, day: sun((c.from + c.to) / 2), label, title: `${at(c.from)} to ${at(c.to)}${clock(c.from) ? ` on your clock (${hm(c.from)} to ${utc(c.to)})` : "\u00a0UTC"}: ${here && told ? `${say}, by the airport's report` : say}${isFinite(T) ? `, ${degrees(T, us)}${us ? ` (${degrees(T, false)})` : ""}` : ""}` };
+    });
+    if (!cells.length) return null;
+    const about = `The weather by the hour, ${n.past ? "by the forecast model" : "forecast"}: ${cells.map(c => `${c.say} from ${utc(c.from)}${clock(c.from) ? `, ${clock(c.from)} on your clock` : ""}`).join("; ")}; to ${utc(cells[cells.length - 1].to)}.`;
+    return { cells, about };
+  }
+  /** The hours that are best for looking up, 40 minutes of them or more: dark, with the least cloud in the forecast and nothing falling, while aurora may be overhead or in sight. That is by NOAA's Kp for the night (night: js/aurora-now.js's
+   *  tonight()), and for the present by OVATION (soon: the time until which its forecast has aurora there, or NaN).
+   *  → { from, to, fair: with some cloud, say } or { say } alone: why there are none, or null where nothing is asked of the night (another time of the strip). */
+  function best(w, { t, night, soon = NaN, clock = () => "", rep = null }) {
+    if (!night) return null;
+    const n = w && w.night, kp = night.best, name = night.all && night.now ? "in the next 24 hours" : night.now || localOf(night.from, clock) === localOf(t, clock) ? "tonight" : "in the next night";
+    const from = Math.max(t, night.from), told = reads(rep), half = H / 2;
+    /** When in the hour from h it may be so: [from, to], or null. */
+    const may = (h) => { const T = night.hours.filter(x => x >= h && x < h + H && x + half > from).map(x => [Math.max(x, from), Math.floor(x / half) * half + half]); if (from <= soon && h <= soon) T.push([Math.max(h, from), Math.min(h + H, Math.max(soon, from + half))]); return T.length ? [Math.min(...T.map(x => x[0])), Math.min(night.to, Math.max(...T.map(x => x[1])))] : null; };
+    const end = (ms) => (ms > night.to - 20 * MIN && !night.all ? "dawn" : hour(ms, clock)), words = (a, b) => (a <= t + MIN ? `now until ${end(b)}` : end(b) === "dawn" ? `${hour(a, clock)} to dawn` : `${hour(a, clock).replace(/\u00a0UTC$/, "")} to ${end(b)}`);
+    const Q = hoursOf(n ? n.F : [], from, night.to).map(q => ({ ...q, at: may(q.h) })).filter(q => q.at).map(q => ({ ...q, a: q.at[0], b: q.at[1], k: q.k !== null && q.h <= t && told === "cloudy" ? 0 : q.k }));
+    if (!Q.length) return { say: !kp ? "NOAA's Kp forecast does not reach that night." : kp.state === "faint" ? `At most a faint aurora ${name}, by NOAA's Kp.` : night.kp >= STRONG ? `Far from the typical oval ${name}. ${FARTHER}` : `No aurora expected ${name}, by NOAA's Kp.` };
+    const run = (k) => worth(Q, q => q.k === k, from, night.to), good = run(2), fair = good || run(1), open = fair || run(null);
+    if (good) return { from: good.a, to: good.b, fair: false, say: `Best time to look: ${words(good.a, good.b)}.` };
+    if (fair) return { from: fair.a, to: fair.b, fair: true, say: `Best chance: ${words(fair.a, fair.b)}, ${fair.L.filter(q => q.is === "high").length * 2 > fair.L.length ? "through high cloud" : "between clouds"}.` };
+    if (open) return { say: `If the sky is clear: ${words(open.a, open.b)}.` };
+    // (where it is cloudy all night the signs have said so)
+    return { say: `Little chance ${name}${n && worth(hoursOf(n.F, from, night.to), q => q.k > 0, from, night.to) ? ": cloudy while aurora may be in sight" : ""}.` };
+  }
+  const localOf = (ms, clock) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms));
+  /** Whose the forecast is, when it was read, and what was sent for it. */
+  const cloudsBy = (sky) => `The weather is Open-Meteo.com's forecast, read ${utc(sky.read)}. Sent to it: ${A.degText(sky.sent.lat, sky.sent.lon, 2)}, rounded.`;
+  /** For the card's Details: what the line under the row marks, and what the drawn cloud says and what not. */
+  /** What the drawn sky shows, for those who do not see it. drawn: js/now-weather.js's sky(), or null. */
+  const skySays = (drawn, t) => `The sky of this place at ${utc(t)}, drawn, not a picture: ${!drawn ? "its cloud is not known" : `${SKYIS[drawn.fog ? "fog" : C().kindOf(drawn.near, drawn.high)]}${drawn.falls ? `, with ${drawn.falls}` : ""}`}`;
+  const MARKED = "The line under the row marks the hours with the least cloud in the forecast while aurora may be overhead or in sight.", DRAWN = "Its clouds show how much of the sky is covered, not where. It reaches from the ground to 72° up.";
+  /** The small line under the card's short part: whose the weather is, and whose clock its hours are on: [before the link, the link's text, after it], or one text without a link.
+   *  drawn: whose cloud stands in the sky above, "report", "forecast" or null; w: clouds(); own: the row is on the reader's own clock. (That the sky is a drawing stands on it, js/sky-from.js.) */
+  function smallLine(drawn, w, { own = false } = {}) {
+    const by = drawn === "report" ? "Sky by the airport's report. " : drawn ? "" : "The sky is drawn without cloud. ";
+    return w && w.night ? [`${by}${by ? "Forecast by" : "By"} `, "Open-Meteo.com", own ? ". Hours on your clock." : ". Hours in UTC."] : [by.trim()];
+  }
+  /** The time that stands on the drawn sky: "now" where the signs under it are those of a night to come, the hour where another time than the present is shown, else nothing. */
+  const drawnAt = (w, { t, now }) => (Math.abs(t - now) > H ? utc(t) : w && w.night && w.night.from > t + 20 * MIN ? "now" : "");
+  /** What is clear or cloudy by an airport's report, on the forecast's scale; none for a report that leaves higher cloud out. */
+  const REPORTED = { clear: "clear", few: "clear", sct: "partly", bkn: "cloudy", ovc: "cloudy", hidden: "cloudy" };
+  /** That of a report, "" for one that says too little: a station that does not see high cloud has not said that the sky is clear. */
+  const reads = (rep) => { const is = rep && REPORTED[rep.state]; return !is ? "" : is !== "clear" ? is : rep.limit ? "" : rep.falls ? "partly" : is; };   // (out of a sky without a cloud nothing falls)
+  /** Whether a report and the forecast for the same time cannot both be right. */
+  const contradict = (said, fc) => (said === "clear" && (fc === "cloudy" || fc === "fog")) || (said === "cloudy" && fc === "clear");
+
   // ───────────────────────── one place ─────────────────────────
   /** From this Kp on (G3) the typical oval says too little: NOAA's storm scale names places far beyond it. No place is told then that none is in sight by Kp alone. */
   const STRONG = 6.66, FARTHER = "In a strong storm it can reach farther.";
@@ -196,9 +350,10 @@
   }
   /** What the sky holds for a place. q: js/aurora-now.js's place(); at: the forecast's time, or null without one; t: the time shown;
    *  clock(ms); rep: as cloud(). Without a forecast typical = { kp, what, o: js/aurora-now.js's ovalPlace } speaks, by Kp alone.
-   *  night: js/aurora-now.js's tonight(), at the present.
-   *  → { head, where, cloud (a report alone), light, moon, tonight, note, toward }: a sentence or two each, and the way to look [degrees east of north] */
-  function place(q, { at, t, clock = () => "", rep = null, then = false, typical = null, night = null }) {
+   *  night: js/aurora-now.js's tonight(), at the present. sky: clouds() of the cloud forecast, or null.
+   *  → { head, look: when to look up, best: those hours { from, to, fair } or null, where, cloud (a report alone), differ: that the report and the forecast do not agree, light, moon, tonight, note, toward }: a
+   *  sentence or two each, and the way to look [degrees east of north] */
+  function place(q, { at, t, clock = () => "", rep = null, then = false, typical = null, night = null, sky = null }) {
     const pole = q.lat < 0 ? "south" : "north", o = at === null && typical ? typical.o : null, state = o ? o.state : at === null ? null : q.aurora, some = at !== null && q.chance >= SOME;
     const high = (h) => (h < 1 ? "on the horizon" : `up to ${Math.round(h)}° above the horizon`);
     const time = (ms) => `${utc(ms)}${Math.abs(ms - t) > 18 * H ? `, ${day(ms)}` : ""}${clock(ms) ? `, ${clock(ms)} on your clock` : ""}`;
@@ -208,6 +363,15 @@
     else if (o && state === "far" && typical.kp >= STRONG) out.head = "Far from the typical oval.";
     else if (lit) out.head = state === "over" ? `Aurora above, ${but}.` : state === "sight" ? `Aurora near, ${but}.` : some ? `A faint aurora is possible, ${but}.` : "No aurora in sight.";
     else out.head = state === "over" ? "Aurora may be overhead." : state === "sight" ? "Aurora may be in sight." : some ? `A faint aurora is possible${moon ? ", but the Moon is bright" : ""}.` : "No aurora in sight.";
+    // whether cloud is in the way: by the airport's report, else by the forecast. Where the two do not agree neither is taken into the judgment
+    const possible = !lit && (state === "over" || state === "sight" || (some && state !== null)), said = reads(rep), fc = sky && sky.now;
+    out.differ = contradict(said, fc) ? `The airport reports ${said === "clear" ? "little cloud" : "a cloudy sky"}, but the forecast has ${fc === "clear" ? "a clear one" : fc === "fog" ? "fog" : "a cloudy sky"}.` : "";
+    if (possible && !out.differ && (said || fc)) {
+      // ("likely" and "should" where it is forecast, neither where it is reported)
+      const what = said ? { clear: ", and the sky is clear", partly: ", between clouds", cloudy: ", behind cloud" }[said]
+        : { clear: ", and the sky should be clear", partly: ", likely between clouds", cloudy: ", likely behind cloud", high: ", behind high cloud", fog: ", likely behind fog" }[fc];
+      out.head = `${out.head.replace(/, but the Moon is bright(?=\.$)/, (x) => ((said || fc) === "clear" ? x : "")).replace(/\.$/, "")}${/Moon is bright\.$/.test(out.head) && (said || fc) === "clear" ? "" : what}.`;
+    }
     if (o) out.where = `For Kp ${kpLabel(typical.kp)}${typical.what === "forecast" ? ", NOAA's forecast," : ""} the typical oval ${o.state === "over" ? "is overhead" : `has its edge ${distance(o.km)} to the ${o.toward}${o.state === "sight" ? `, ${high(o.high)}` : ""}`}.${o.state === "faint" ? " At so low a Kp it is faint." : typical.kp >= STRONG ? ` ${FARTHER}` : ""}`;
     else if (at === null) out.where = "Kp is not known for this time.";
     else if (some) out.where = `OVATION gives ${an(Math.round(q.chance))} ${Math.round(q.chance)} % chance overhead.`;
@@ -218,18 +382,21 @@
       : q.light === "day" && !dark ? "It does not get dark there in the next two days." : `${{ dusk: "Twilight.", bright: "Bright twilight.", day: "Daylight." }[q.light]}${dark}`;
     // (by day the Moon does not matter; low over the horizon its light is weak)
     out.moon = lit ? "" : q.moon.height > 0 ? `The Moon is ${Math.round(q.moon.height)}° up, ${Math.round(q.moon.lit * 100)} % lit.${moon && (state === null || state === "over" || state === "sight") ? " Faint aurora is lost in its light." : ""}` : "The Moon is below the horizon.";
-    out.tonight = night ? tonight(night, clock, t) : "";
-    out.note = `The sky above is drawn from ${at !== null ? `the forecast for ${utc(at)}` : o ? `the typical oval for Kp ${kpLabel(typical.kp)}` : "the stars and the Moon alone"}, not a picture.${rep ? "" : ` ${cloud(null, then)}`}`;
+    out.tonight = night ? tonight(night, clock, t, sky) : "";
+    const b = then ? null : best(sky, { t, night, soon: !lit && at !== null && (q.aurora === "over" || q.aurora === "sight") ? at : NaN, clock, rep });
+    out.best = b && b.from ? b : null;
+    out.look = b ? b.say : !then && lit && !dark ? "It does not get dark there in the next two days." : "";
+    out.note = `The sky above is drawn from ${at !== null ? `the forecast for ${utc(at)}` : o ? `the typical oval for Kp ${kpLabel(typical.kp)}` : "the stars and the Moon alone"}, not a picture.${rep || (sky && sky.night) ? "" : ` ${cloud(null, then)}`}`;
     out.cloud = rep ? cloud(rep) : "";
     const look = o || (q.near && { state: q.aurora, km: q.near.km, bearing: q.near.bearing });
     out.toward = look && look.state !== "far" && look.km > 150 ? look.bearing : q.lat < 0 ? 180 : 0;
     return out;
   }
-  /** The night that runs or comes, by NOAA's Kp forecast and the typical oval alone. n: js/aurora-now.js's tonight(). It is "tonight" where it begins
+  /** The night that runs or comes, by NOAA's Kp forecast and the typical oval alone, with the cloud forecast for its hours (sky: clouds()). n: js/aurora-now.js's tonight(). It is "tonight" where it begins
    *  on the day the reader's own clock has now (the clock's UTC day where that is the reader's). */
-  function tonight(n, clock, t) {
+  function tonight(n, clock, t, sky = null) {
     const localDay = (ms) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms));
-    const name = n.all ? "In the next 24 hours" : n.now ? "Until it gets light" : localDay(n.from) === localDay(t) ? "Tonight" : "Next night";
+    const name = n.all && n.now ? "In the next 24 hours" : n.now ? "Until it gets light" : localDay(n.from) === localDay(t) ? "Tonight" : "Next night";
     if (!n.best) return `${name}: NOAA's Kp forecast does not reach there.`;
     // no Kp is "too little" for a place: near the auroral zone the hour decides as much as Kp
     if (n.best.state === "far" && n.kp >= STRONG) return `${name}, by NOAA's Kp alone (${kpLabel(n.kp)}): far from the typical oval. ${FARTHER}`;
@@ -237,13 +404,14 @@
     const kp = `${name}, by NOAA's Kp alone (${kpLabel(n.best.kp)}):`, near = Math.abs(n.best.a - n.best.b) < 30 * MIN, on = n.now && n.best.a === n.from && !near;
     const hours = near ? `about ${utc(n.best.a)}` : on ? `until about ${utc(n.best.b)}` : `between ${hm(n.best.a)} and ${utc(n.best.b)}`;
     const own = clock(n.best.a) ? ` (${near ? clock(n.best.a) : on ? clock(n.best.b) : `${clock(n.best.a)} to ${clock(n.best.b)}`} on your clock)` : "";
-    return n.best.state === "over" ? `${kp} it may stand overhead ${hours}${own}.` : `${kp} it may come in sight ${hours}${own}.`;
+    const k = sky && sky.during(n.best.a, n.best.b), cloudy = k ? { clear: ", and the sky is forecast clear then", partly: ", but the sky is forecast partly cloudy then", cloudy: ", but the sky is forecast cloudy then", fog: ", but fog is forecast then", high: ", but high cloud is forecast then", mixed: ", but part of that time is forecast cloudy" }[k] : "";
+    return `${kp} it may ${n.best.state === "over" ? "stand overhead" : "come in sight"} ${hours}${own}${cloudy}.`;
   }
 
   // ───────────────────────── the opened parts ─────────────────────────
   /** The Aurora part. towns: names of towns in the dark within sight; power: OVATION's hemispheric power { n, s, tf } or null;
-   *  other: where the globe shows another time, { ms, kp, forecast: whether OVATION's still stands for it }. */
-  function auroraPart(m, v, towns, power, other = null) {
+   *  ahead: { t, kp } of the line for NOAA's highest forecast Kp, where there is one; other: where the globe shows another time, { ms, kp, forecast: whether OVATION's still stands for it }. */
+  function auroraPart(m, v, towns, power, other = null, ahead = null) {
     const g = v.forecast, r = reachOf(v), first = towns.slice(0, 8), rest = towns.length - first.length;
     return {
       time: !other ? "" : `The present, ${utc(m.t)}. The globe shows ${day(other.ms)}, ${utc(other.ms)}${other.forecast ? "" : `: the typical oval for ${other.kp ? `Kp ${kpLabel(other.kp.kp)}` : "an assumed Kp 2"}`}.`,
@@ -252,6 +420,7 @@
           : `OVATION gives ${r.top.p} % where it is dark on this side, but it is not dark where the line would run.`)
         : `In sight of it, dark or in twilight: ${first.length ? `${first.join(", ")}${rest ? ` and ${rest} more of the page's towns` : ""}` : "none of the towns drawn"}.`,
       power: power ? `OVATION puts ${whole(power.n)} GW into the northern aurora and ${whole(power.s)} GW into the southern at ${utc(power.tf)}.` : "",
+      ahead: !ahead ? "" : `Dotted line: from about where the aurora may be seen ${threeHours(ahead.t)}, when NOAA's Kp forecast is highest (Kp ${kpLabel(ahead.kp)}, G${kpG(ahead.kp)}). It comes ${v.south ? "up" : "down"} to about ${Math.round(ahead.low)}° ${v.south ? "S" : "N"}. It lies ${A.SIGHT_DEG}° from the edge of the oval typical for that Kp. It goes by Kp alone, and can be off by several hundred kilometers.${ahead.kp >= STRONG ? ` ${FARTHER}` : ""}`,
       green: g ? `Green: the chance of aurora overhead, NOAA SWPC's OVATION model, made from the wind measured at ${utc(g.obs)} for ${utc(g.at)}.` : "Green: that oval, brighter for a higher Kp. It is not a forecast.",
     };
   }
@@ -304,7 +473,7 @@
     for (const r of m.rows) if (isFinite(r.bz) && r.arr <= ms + R.HERE && ms - r.arr < 10 * MIN && (!best || r.arr > best.arr)) best = r;
     return best ? best.bz : NaN;
   }
-  /** A line of the last day's list in two or three words, beside its number on the strip. */
+  /** A line of the last day's list in two or three words, beside its mark on the strip. */
   function eventShort(e) {
     const s = e.text, of = (re) => (re.exec(s) || [])[0];
     if (e.kind === "storm") return /radiation/.test(s) ? `S${e.level} radiation storm` : `G${e.level} storm`;
@@ -338,7 +507,27 @@
       next && `Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} minutes: Bz ${next}.`,
       `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`,
       by.length ? `${R.cmesText(by, m.t)}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",
-      m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to them.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
+      m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to their moments. The buttons after the strip say what each of them is.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
+  }
+
+  // ───────────────────────── the lines on the globe ─────────────────────────
+  const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], two = (n) => String(n).padStart(2, "0");
+  /** "Thu 03–06 UTC": three hours of the next three days. */
+  const threeHours = (t) => `${WEEK[new Date(t).getUTCDay()]} ${two(new Date(t).getUTCHours())}–${two(new Date(t + 3 * H).getUTCHours())}\u00a0UTC`;
+  /** The name of a line on the globe (js/now-light.js), about five words, and what it says in full where the pointer is on it. The solid one says how far the aurora comes down. From where
+   *  it may be seen the sentence of the day says in degrees, so the dashed one has no number. what: "over", "sight" or "ahead"; low: the |latitude| to which it comes down where it is
+   *  dark; typical: that of the oval for a Kp, not of OVATION's forecast; kp; t: the hours of "ahead" begin. */
+  const to = (low, south, about) => `${about ? "about " : ""}${Math.round(low)}°\u00a0${south ? "S" : "N"}`;
+  function lineName({ what, typical = false, low, south, kp = NaN, t = NaN }) {
+    if (what === "ahead") return `may be seen ${threeHours(t)}`;
+    if (what === "over") return typical ? `typical oval for Kp ${kpLabel(kp)}` : `aurora may reach ${to(low, south)}`;
+    return typical ? "may be seen from about here" : "may be seen from here";
+  }
+  function lineSays({ what, typical = false, low, south, kp = NaN, t = NaN }) {
+    const down = south ? "as far north as" : "down to";
+    if (what === "ahead") return `NOAA forecasts a G${kpG(kp)} storm for ${threeHours(t)}. Aurora may then be seen ${kp >= STRONG ? "at least from here" : "from about here"}.`;
+    if (what === "over") return typical ? `The oval that is typical for Kp ${kpLabel(kp)}. It comes ${down} ${to(low, south, true)}.` : `Aurora may be overhead ${down} ${to(low, south)}, by the forecast.`;
+    return typical ? "Aurora may be seen from about here. This line goes by Kp alone." : "Aurora may be seen from here under a clear sky.";
   }
 
   // ───────────────────────── the key of the globe ─────────────────────────
@@ -354,7 +543,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, lineSays, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -5,7 +5,7 @@
  *   - The axes: Kp 0 to 9 with NOAA's levels, B_z even about 0 in nT with round numbers that hold the data, the days and hours, the heads of the three parts.
  *   - A quiet day, a storm of Kp 9 and Bz −50 nT, no Kp, no Bz, no forecast, no answer at all, CMEs that may arrive, 15 and 90 minutes from L1, 00:05 and 23:55 UTC.
  *   - The values drawn, read from the pixels against the numbers fed: B_z (GSM, not GSE) at five hours, the bars of Kp and of its forecast by the hours and days printed under them, a CME's line.
- *   - The value at a time by the pointer, by the keys and by a finger's tap on a numbered mark; what a screen reader is told.
+ *   - The value at a time by the pointer and by the keys, an event's moment by its number; what a screen reader is told.
  *
  *   node tools/now_strip_check.js [a scene's name]       (without Chrome it says so and passes; $CHROME names another one; SHOTS=<folder> writes pictures)
  */
@@ -34,7 +34,7 @@ async function page(open, set, hm, fix = null, { w = 1440, h = 813 } = {}) {
   return P;
 }
 const light = (c) => { const f = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
-/** The contrast of an ink with its ground: dark letters stand on the light flag or circle, the others on the strip, at its lightest. */
+/** The contrast of an ink with its ground: dark letters stand on the light flag, the others on the strip, at its lightest. */
 function contrast(ink) {
   const m = /^#(..)(..)(..)$/.exec(ink), c = m ? m.slice(1).map(x => parseInt(x, 16)).concat(1) : /rgba?\(([^)]+)\)/.exec(ink)[1].split(",").map(Number), a = c[3] ?? 1, dark = light(c) < 0.1, G = dark ? [232, 233, 237] : [36, 36, 40];
   const x = light(c.slice(0, 3).map((v, i) => v * a + G[i] * (1 - a))), y = light(G); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
@@ -76,7 +76,7 @@ const SCENES = {
     let v = await P.at(0.3, 110); figure({ ...v, texts: v.texts.filter(t => !/^B3\.2/.test(t.s)) }, "the pointer in the last day"); ok(said(v, /^Dec 28 \d\d:\d\d UTC.* · Kp \d[+−]? · Bz [+−]?\d nT$/), `the time, Kp and Bz with its unit under the pointer: ${texts(v).slice(-1)}`); eq(/^Now, /.test(v.value), true, "it moves nothing");
     v = await P.at(0.58, 110); ok(said(v, / · Kp 1\+ forecast · Bz [+−]?\d nT, on its way$/), "in the next hour Kp is a forecast and Bz is on its way"); v = await P.at(0.8, 110); ok(said(v, /^Dec (29|30) .* · Kp \d[+−]? forecast$/), "in the three days there is Kp alone");
     await P.js("document.querySelector('.ng-track').focus();"); await P.at(0.8, -200); v = await P.key("ArrowLeft", 37); ok(/^Dec 28, 14:10 UTC\. Kp 1 plus, quiet\. Bz (minus )?\d nanotesla\.$/.test(v.value), `a key: ${v.value}`); ok(said(v, /^Dec 28 14:10 UTC/), "and the flag");
-    v = await P.key("1", 49, "1"); ok(/Event 1: B3\.2 flare, the largest of these 24 hours\.$/.test(v.value) && said(v, /^B3\.2 flare, the largest of these 24 hours$/), `the number of a mark goes to it: ${v.value}`); figure(v, "a mark chosen"); v = await P.key("Home", 36); ok(/^Now, /.test(v.value), "Home: the present");
+    v = await P.key("1", 49, "1"); ok(/Event 1: B3\.2 flare, the largest of these 24 hours\.$/.test(v.value) && said(v, /^B3\.2 flare · Dec 28 06:25/), `the number of a mark goes to it: ${v.value}`); figure(v, "a mark chosen"); v = await P.key("Home", 36); ok(/^Now, /.test(v.value), "Home: the present");
     ok(/^Kp from 0 to 9, and Bz in nanotesla in GSM coordinates, southward below 0\. Measured, the last 24 hours: Kp at most 1 plus; Bz between (minus )?\d and \d nanotesla\. Measured at L1, reaching Earth in the next 6\d minutes: Bz .*NOAA's forecast for the next three days: Kp at most 2 plus, .*No CME is due at Earth, NASA DONKI\. Events: 1, B3\.2 flare/.test(v.about), `the strip in words: ${v.about}`);
     // with the nights of a place under it
     await P.js("const f = document.querySelector('#ng-place'); f.value = 'Edmonton'; f.form.requestSubmit();"); for (const [w, h] of [[1440, 813], [1100, 700], [844, 390], [390, 844], [2560, 1300]]) { await P.size(w, h); v = await P.see(); figure(v, `with a place at ${w}×${h}`); ok(said(v, /^dark$/), `its nights at ${w}×${h}`); }
@@ -88,8 +88,10 @@ const SCENES = {
     // NOAA's yellow and orange take dark letters: the site's own --ink, near white, once made "S1" unreadable
     const pills = await P.js(`return [...document.querySelectorAll(".ng-rows .np-lv.up")].map(e => ({ s: e.textContent, rgb: getComputedStyle(e).color.match(/\\d+/g).slice(0, 3).map(Number) }))`);
     ok(pills.length >= 2 && pills.every(p => /5$/.test(p.s) ? Math.min(...p.rgb) > 200 : Math.max(...p.rgb) < 60), `the levels of the rows are readable on their colors: ${JSON.stringify(pills)}`);
-    await P.size(390, 844); const at = await P.js("const Z = NowStrip.scale(Date.now(), 30 * 6e4, 390), m = window.HSO_NOW; return Z.parts[0].x0 + 8;"); let v = await P.see(); const six = v.texts.find(t => t.s === "6" && t.t < 36); ok(!!six && six.l >= at - 8, "six marks on a phone"); v = await P.at((six.l + six.r) / 2 / v.w, 28, true);
-    ok(said(v, /^6 {2}X3\.9 flare, strong radio blackout \(R3\)$/) && said(v, /^Dec 27 23:13 · Kp 3 · Bz /), `a tap on a mark on a phone: its line and its time: ${texts(v).slice(-12).join(" / ")}`); figure(v, "a mark tapped on a phone"); await P.shot("storm-tapped-390x844"); }),
+    // each of the last day's six events has its mark and, where there is room, its name (what a mark opens: tools/now_events_check.js)
+    { const v = await P.see(); ok([/^X3\.9 flare$/, /^shock at L1$/, /^G4 storm$/, /^S1$/, /^G5 storm$/].every(re => said(v, re)), `the names beside the marks: ${texts(v).slice(-14)}`); }
+    await P.size(390, 844); eq(await P.js("return document.querySelectorAll('.ng-marks button').length"), 6, "six marks on a phone"); await P.js("document.querySelector('.ng-track').focus()"); const v = await P.key("6", 54, "6");
+    ok(said(v, /^X3\.9 flare · Dec 27 23:13/), `a mark's number on a phone: the flag says its name and its time: ${texts(v).slice(-12).join(" / ")}`); figure(v, "a mark chosen on a phone"); await P.shot("storm-tapped-390x844"); }),
   "no Kp": scene("quiet", "14:25", refuse(/k-index\.json|k_index_1m/), (v, what) => ok(said(v, /^(NOAA's Kp does not answer|no Kp)$/), `${what}: said where Kp would stand`), async (P) => ok(/Kp is not known; Bz between/.test((await P.see()).about), "no Kp: in words")),
   "no Bz": scene("quiet", "14:25", mag(r => ({ ...r, bz_gsm: null })), (v, what) => ok(said(v, /^Bz is missing/), `${what}: said where B_z would stand`), async (P) => { const v = await P.at(0.3, 110); ok(said(v, / · no Bz$/), "no Bz under the pointer"); ok(/Bz is not known\./.test(v.value), `nor for a screen reader: ${v.value}`); }),
   "no forecast": scene("quiet", "14:25", refuse(/k-index-forecast/), (v, what) => ok(said(v, /forecast does not answer$|^no forecast$/) && !said(v, /^forecast$/), `${what}: said where the forecast would stand`)),

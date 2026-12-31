@@ -19,6 +19,8 @@ body.ng .stage .hso-head { z-index: 7; }
 /* a data window lies over the words at the left, where it is moved there: its bar and its buttons are never covered */
 body.ng .stage-wins { z-index: 9; }
 body.ng .stage .hso-toast { z-index: 10; }
+/* a menu that is opened lies over the card of a place, wherever that was moved */
+body.ng .stage .hso-view:has(> .hv-btn[aria-expanded="true"]), body.ng .stage .hso-head:has(.hp-pill[aria-expanded="true"]) { z-index: 9; }
 
 /* the state of the day: words over the dark beside the globe, in the Now panel's place */
 .ng-col { position: absolute; z-index: 6; left: 0; top: 78px; width: 348px; box-sizing: border-box; padding: 14px 18px 0 18px; color: #e3e3eb; pointer-events: none;
@@ -86,6 +88,8 @@ ul.ng-ev li { grid-template-columns: minmax(0, 1fr); }
 ul.ng-ev em { grid-column: 1; }
 .ng-det > p { margin-top: 9px; color: #d6d6de; }
 .ng-det .np-n { margin-top: 9px !important; }
+.ng-ck { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: #d6d6de; font-size: 12px; cursor: pointer; } .ng-ck[hidden], body.ng .hv-row[data-ahead][hidden] { display: none; }
+.ng-ck input { margin: 0; accent-color: #ffc44d; }
 .ng-form { display: grid; gap: 6px; margin: 11px 0 0; }
 .ng-form label { color: #aeaeb6; font-size: 12px; }
 .ng-form span { display: flex; gap: 6px; }
@@ -97,19 +101,87 @@ ul.ng-ev em { grid-column: 1; }
 .ng-pl { margin-top: 10px; padding: 8px 10px; border-radius: 7px; background: rgba(240, 240, 250, 0.06); display: grid; gap: 3px; }
 .ng-pl[hidden] { display: none; }
 
-/* the place asked about, beside its mark */
-.ng-place { position: absolute; z-index: 8; width: 268px; box-sizing: border-box; padding: 9px 11px 10px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 9px; background: #131317; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); color: #d6d6de;
-  font: 400 12px/1.38 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; -webkit-user-select: text; user-select: text; }
-.ng-place:not(.low) { overflow-y: auto; overscroll-behavior: contain; }
+/* the last day's events: each with its sign, and what it is when it is opened */
+.ng-list { gap: 1px !important; margin: 7px -6px 9px !important; }
+.ng-ev.ng-list li:not(.ng-was) { display: block; border-radius: 8px; }
+.ng-ev.ng-list .ng-was { padding: 3px 6px; }
+.ng-list li.on { background: rgba(240, 240, 250, 0.07); }
+.ng-list li > button { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 1px 9px; align-items: start; width: 100%; padding: 5px 24px 5px 6px; position: relative; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ng-list li > button::after { content: "›"; content: "›" / ""; position: absolute; right: 9px; top: 4px; color: #85858d; font-size: 15px; line-height: 1.2; transition: rotate 0.12s; }
+.ng-list li.on > button::after { rotate: 90deg; }
+.ng-list li:not(.on) > button:hover { background: rgba(240, 240, 250, 0.07); }
+.ng-list button:focus-visible, .ng-signs .np-fold:focus-visible, .ng-more a:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
+.ng-sign { flex: none; display: block; width: 20px; height: 20px; }
+.ng-list .ng-sign { grid-row: 1 / 3; margin-top: 1px; }
+.ng-list kbd { grid-column: 3; grid-row: 1; min-width: 14px; box-sizing: border-box; margin-top: 1px; padding: 1px 3px; border: 1px solid rgba(240, 240, 250, 0.2); border-radius: 4px; color: #919199; font: 500 10px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; text-align: center; }
+@media (hover: none), (max-width: 699px) { .ng-list kbd { display: none; } }
+.ng-what { padding: 0 10px 9px 35px; color: #cdcdd5; font-size: 12px; line-height: 1.4; }
+.now-panel .ng-what p { margin: 3px 0 0; }
+.now-panel .ng-what .ng-more { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 13px; margin-top: 9px; }
+.ng-more button { height: 25px; padding: 0 10px; border: 0; border-radius: 7px; background: rgba(240, 240, 250, 0.14); color: #f2f2fa; font: 600 11.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+.ng-more button:hover { background: rgba(240, 240, 250, 0.22); }
+.ng-ev.ng-list em { grid-column: 2; }
+
+/* the key of the marks, over the strip where its button stands */
+body.ng .ng-signs, body.ng.ng-leo .ng-signs { top: auto; left: 14px; bottom: calc(var(--ng-strip) + 8px); z-index: 11; max-height: calc(100% - var(--ng-strip) - 24px); background: #0e0e11; scrollbar-width: thin; scrollbar-color: rgba(240, 240, 250, 0.3) transparent; }
+body.ng:not(.ng-leo) .ng-signs { display: none; }
+@media (min-width: 1700px) and (min-height: 900px) { body.ng .ng-signs { width: 396px; } }
+body.ng:has(.ng-signs:not([hidden])) .hso-title { visibility: hidden; }
+.ng-signs ul { list-style: none; margin: 11px 0 0 !important; padding: 0; display: grid; gap: 7px; }
+.ng-signs li { display: flex; gap: 9px; align-items: flex-start; }
+.ng-signs li span { color: #aeaeb6; font-size: 12px; line-height: 1.35; padding-top: 1px; }
+.ng-signs li b { color: #e3e3eb; font-weight: 600; margin-right: 3px; }
+.ng-signs .ng-lvs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 11px; color: #aeaeb6; font-size: 12px; }
+.ng-lvs span { display: inline-flex; gap: 3px; } .ng-lvs .np-lv { min-width: 20px; }
+.ng-signs dl { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 5px 9px; margin: 11px 0 0; padding-top: 10px; border-top: 1px solid rgba(240, 240, 250, 0.1); font-size: 12px; line-height: 1.35; }
+.ng-signs dt { color: #e3e3eb; font-weight: 600; } .ng-signs dd { margin: 0; color: #aeaeb6; }
+
+/* the place asked about, beside its mark or where the reader put it (js/now-seat.js) */
+.ng-place { --ng-card: #131317; position: absolute; z-index: 8; width: 268px; box-sizing: border-box; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 9px; background: var(--ng-card); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); color: #d6d6de;
+  font: 400 12px/1.38 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; -webkit-user-select: text; user-select: text; display: flex; flex-direction: column; overflow: hidden; }
+.ng-in { min-height: 0; padding: 0 11px 10px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(240, 240, 250, 0.3) transparent; }
 .ng-place[hidden] { display: none; }
-.ng-place .ng-sky { position: static; display: block; width: calc(100% + 22px); max-width: none; height: 112px; margin: -9px -11px 8px; border-radius: 8px 8px 0 0; }
+/* its top, the drawn sky and the name: what it is dragged by. It stays while the rest is scrolled */
+.ng-tab { position: sticky; top: 0; z-index: 1; margin: 0 -11px; padding: 0 11px 1px; background: var(--ng-card); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.ng-place.held, .ng-place.held .ng-tab, .ng-place.held .ng-grip { cursor: grabbing; }
+.ng-place.held { box-shadow: 0 20px 44px rgba(0, 0, 0, 0.62); }
+.ng-place .ng-sky { position: static; display: block; width: calc(100% + 22px); max-width: none; height: 100px; margin: 0 -11px 7px; }
+.ng-grip { position: absolute; z-index: 2; left: 50%; top: 0; width: 64px; height: 18px; margin-left: -32px; padding: 0; border: 0; border-radius: 0 0 8px 8px; background: none; cursor: grab; touch-action: none; }
+.ng-grip i { display: block; width: 30px; height: 4px; margin: 0 auto 5px; border-radius: 2px; background: rgba(240, 240, 250, 0.5); box-shadow: 0 0 3px rgba(0, 0, 0, 0.6); }
+.ng-grip:hover i, .ng-tab:hover ~ .ng-grip i { background: rgba(240, 240, 250, 0.85); }
+.ng-place .ng-grip:focus-visible { outline-offset: -2px; }
+/* the way out: over the drawn sky at the card's corner, on a dark ground of its own, wherever the card is scrolled to */
+.ng-off { position: absolute; z-index: 3; right: 6px; top: 6px; width: 32px; height: 32px; padding: 0; border: 1px solid rgba(240, 240, 250, 0.42); border-radius: 9px; background: rgba(8, 8, 11, 0.8); cursor: pointer; }
+.ng-off::after { content: ""; position: absolute; inset: -7px; }   /* a finger's width to press on */
+.ng-off:hover { background: #33333b; border-color: rgba(240, 240, 250, 0.7); }
+.ng-off svg { display: block; width: 14px; height: 14px; margin: 0 auto; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
 .ng-place p { margin: 0 0 3px; }
-.ng-ph { display: flex; align-items: baseline; justify-content: space-between; }
-.ng-ph b { color: #f2f2fa; font-size: 13.5px; font-weight: 600; }
-.ng-ph button { width: 22px; height: 20px; margin: -3px -6px 0 0; padding: 0; border: 0; border-radius: 5px; background: none; color: #a3a7b1; font: 400 17px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
-.ng-ph button:hover { background: rgba(240, 240, 250, 0.14); color: #fff; }
+.ng-ph b { color: #f2f2fa; font-size: 14px; font-weight: 600; }
+/* the weather: the night in a sign and a few words, and its hours in signs */
+.ng-wx { display: block; width: 24px; height: 24px; }
+/* (where the words are long the temperature gives way: it wraps, and is not seen) */
+.ng-place .ng-wl { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; height: 26px; overflow: hidden; margin: 0 0 4px; color: #f2f2fa; font-size: 14px; font-weight: 500; line-height: 26px; } .ng-wl span { white-space: nowrap; }
+.ng-wl i:empty { display: none; } .ng-wl .ng-wx { width: 26px; height: 26px; }
+.ng-wl em { margin-left: auto; color: #aeaeb6; font-size: 11.5px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ng-pv { color: #f2f2fa; font-weight: 600; }
-.ng-ps { margin: 6px 0 0 !important; color: #919199; font-size: 11px; }
+.ng-hrs { min-height: 46px; margin: 7px 0 7px; } .ng-hrs[hidden] { display: none; }
+.ng-hrs ul { position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 46px)); justify-content: start; width: fit-content; min-width: calc(var(--n) * 10px); list-style: none; margin: 0; padding: 0; }
+.ng-hrs li { display: grid; justify-items: center; gap: 3px; padding-bottom: 6px; }
+.ng-hrs li span { color: #cdcdd5; font-size: 11px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.ng-hrs ul > i { position: absolute; bottom: 0; height: 2px; border-radius: 1px; background: rgba(242, 242, 250, 0.85); }
+.ng-hrs.wait { border-radius: 7px; background: rgba(240, 240, 250, 0.05); }   /* (it keeps its room while the forecast is asked for) */
+.ng-look { color: #e3e3eb; }
+.ng-by { margin: 6px 0 0 !important; color: #919199; font-size: 11px; line-height: 1.34; } .ng-by a { color: #cdcdd5; white-space: nowrap; }
+.ng-more-of { margin-top: 5px; }
+.ng-more-of summary { width: fit-content; margin-left: -4px; padding: 1px 5px 1px 4px; border-radius: 5px; color: #aeaeb6; font-size: 11.5px; cursor: pointer; } .ng-more-of summary:hover { color: #f2f2fa; }
+.ng-more-of summary:focus-visible, .ng-by a:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
+.ng-more-of[open] summary { margin-bottom: 4px; }
+.ng-more-of p { color: #cdcdd5; } .ng-more-of .ng-ps, .ng-more-of .ng-ps ~ p { margin-top: 5px; color: #919199; font-size: 11px; }
+/* the line from the place's mark to its card: over the globe, under everything that stands on it */
+.ng-link { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+.ng-link path { fill: none; stroke-linecap: round; } .ng-link .u { stroke: rgba(0, 0, 0, 0.55); stroke-width: 3.6; } .ng-link .l { stroke: rgba(242, 242, 250, 0.92); stroke-width: 1.3; }
+.ng-link circle { fill: #fff; stroke: rgba(0, 0, 0, 0.6); stroke-width: 1; } .ng-link .b { stroke: none; }
+body.ng:not(.ng-leo) .ng-link { visibility: hidden; }
 
 /* what the globe shows */
 .ng-key { position: absolute; z-index: 6; right: 12px; max-width: calc(100% - 410px); box-sizing: border-box; bottom: calc(var(--ng-strip) + 3px); margin: 0; padding: 0; flex-wrap: wrap; justify-content: flex-end; gap: 0 4px; color: #cdcdd5; font: 500 11px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; text-shadow: 0 0 4px #000, 0 0 4px #000, 0 1px 2px #000; pointer-events: none; }
@@ -136,6 +208,13 @@ ul.ng-ev em { grid-column: 1; }
 .ng-play svg { display: block; width: 11px; height: 11px; margin: 0 auto; fill: #e8e9ed; }
 .ng-play .q, .ng-play.on .p { display: none; } .ng-play.on .q { display: inline; }
 .ng-track.held:focus-visible { outline: none; }
+/* the word Events is the button for the key of the marks (its place: js/now-strip.js) */
+.ng-events { position: absolute; translate: -100% -50%; display: flex; align-items: center; gap: 4px; height: 18px; padding: 0 2px 0 5px; border: 0; border-radius: 6px; background: none; color: rgba(212, 212, 220, 0.82); font: 500 10px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+.ng-events i { display: grid; place-items: center; width: 1.25em; height: 1.25em; border: 1px solid rgba(212, 212, 220, 0.55); border-radius: 50%; font-style: normal; font-size: 0.9em; font-weight: 600; }
+.ng-events:hover, .ng-events[aria-expanded="true"] { background: rgba(240, 240, 250, 0.14); color: #f2f2fa; }
+.ng-events::after { content: ""; position: absolute; inset: -3px -2px -21px -8px; }   /* a finger's width, away from Play */
+.ng-marks button { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: none; }
+.ng-marks button:focus-visible { outline: 2px solid #ffc44d; outline-offset: 2px; }
 .ng-back { position: absolute; z-index: 1; right: 14px; top: 4px; display: none; height: 24px; padding: 0 11px; border: 1px solid rgba(95, 208, 138, 0.7); border-radius: 7px; background: #0f1f16; color: #bff0d0; font: 600 11.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
 .ng-strip.off-now .ng-back { display: block; }
 .ng-back:hover { background: #163021; }
@@ -163,7 +242,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 }
 @media (max-width: 1100px) and (min-width: 700px) { .ng-col { width: 312px; } .ng-say { font-size: 19px; } .ng-rows button { grid-template-columns: 96px minmax(0, 1fr); } }
 /* a low screen: the lines close up, and the strip is lower */
-@media (max-height: 759px) and (min-width: 700px) { body.ng { --ng-strip: 156px; } }
+@media (max-height: 759px) and (min-width: 700px) { body.ng { --ng-strip: 156px; } .ng-place .ng-sky { height: 84px; } }
 @media (max-height: 720px) and (min-width: 700px) { .ng-col { padding-top: 4px; } .ng-rows { margin-top: 8px; } .ng-rows button { padding-top: 5px; padding-bottom: 5px; } .ng-rows li:not(.ng-all) small { display: none; } }
 
 /* View's switches for the sky images and the magnetometers: where the small layouts below leave their cards out for lack of room. That is a phone, upright or on its side, and any window
@@ -209,8 +288,8 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   /* a finger's width to press on, wider than what is drawn */
   body.ng .stage .hso-row button, body.ng .stage-hso > .hso-zchip { position: relative; }
   body.ng .stage-hso > .hso-zchip { position: absolute; }
-  body.ng .stage .hso-row button::after, body.ng .stage-hso > .hso-zchip::after, body.ng .ng-play::after, body.ng .ng-ph button::after, body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
-  body.ng .ng-ph button::after, body.ng .ng-play::after { inset: -10px; }
+  body.ng .stage .hso-row button::after, body.ng .stage-hso > .hso-zchip::after, body.ng .ng-play::after, body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
+  body.ng .ng-play::after { inset: -10px; } body.ng .ng-off { width: 36px; height: 36px; }
   body.ng .stage .hso-row { padding-top: 8px; padding-bottom: 8px; margin: -8px 0; }
   body.ng .ng-form input, body.ng .ng-form button { height: 40px; } body.ng .ng-form input { font-size: 16px; }
   body.ng .np-h.np-one .np-wide { display: none; } body.ng .np-h.np-one .np-fold { width: 40px; height: 40px; margin: -8px -10px -8px 0; }
@@ -231,6 +310,8 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng.ng-leo .ng-key { right: 12px; max-width: calc(100% - 24px); bottom: calc(var(--ng-strip) + var(--ng-sheet) + 8px); flex-flow: column-reverse nowrap; align-items: flex-end; gap: 5px; font-size: 11px; }   /* the marks over the row of buttons */
   body.ng .ng-key > span { padding: 1px 5px; } body.ng .ng-key .ng-pc { margin-bottom: 4px; max-width: calc(100vw - 222px); text-align: right; text-wrap: balance; }   /* (beside the three sides, in two lines where one has no room) */
   body.ng .now-panel, body.ng.ng-leo .now-panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 78%; background: #0e0e11; border-radius: 14px 14px 0 0; z-index: 9; padding-bottom: 20px; }
+  body.ng .ng-signs, body.ng.ng-leo .ng-signs { left: 0; bottom: 0; max-height: 78%; z-index: 10; } body.ng .ng-signs .np-h.np-one .np-fold { margin-right: -9px; outline-offset: -5px; }
+  body.ng .ng-list li > button { padding-top: 7px; padding-bottom: 7px; min-height: 44px; } body.ng .ng-more button { height: 40px; padding: 0 14px; font-size: 12.5px; } body.ng .ng-more a { padding: 10px 0; }
   body.ng .hso-side.leo, body.ng .hv-grp[data-for="leo"] .hv-note { display: none; }
   /* the cards of the other views: over the time bar, not behind the lines */
   body.helios-app.ng .stage :is(.hso-side, .hso-far, .hso-jupbox) { right: 12px; bottom: calc(var(--ng-sheet) + 66px); }
@@ -238,8 +319,10 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .stage :is(.hso-far, .hso-jup) { max-width: calc(100vw - 24px); max-height: calc(0.69 * (100vh - 48px) - 240px); overflow-y: auto; overscroll-behavior: contain; }
   body.ng.ng-leo #stage-loading { display: none; }             /* the lines say what is asked for */
   /* the place's card takes the lines' place, so the strip and its nights stay in sight */
-  body.ng .ng-place.low { z-index: 8; left: 0; right: 0; bottom: 0; width: auto; height: var(--ng-sheet); padding: 9px 16px 10px; border-width: 1px 0 0; border-radius: 0; box-shadow: none; overflow-y: auto; overscroll-behavior: contain; font-size: 13px; }
-  body.ng .ng-place.low .ng-sky { width: calc(100% + 32px); height: 80px; margin: -9px -16px 7px; border-radius: 0; }
+  body.ng .ng-place.low { z-index: 8; left: 0; right: 0; bottom: 0; width: auto; height: var(--ng-sheet); border-width: 1px 0 0; border-radius: 0; box-shadow: none; font-size: 13px; }
+  body.ng .ng-place.low .ng-in { padding: 0 16px 10px; } body.ng .ng-place.low .ng-tab { position: static; margin: 0 -16px; padding: 0 16px 1px; cursor: auto; touch-action: auto; } body.ng .ng-grip { display: none; }
+  body.ng .ng-place.low .ng-sky { width: calc(100% + 32px); height: 50px; margin: 0 -16px 4px; }
+  body.ng .ng-place.low :is(.ng-ph, .ng-wl, .ng-pv) { margin-bottom: 1px; } body.ng .ng-place.low .ng-hrs { margin: 4px 0; } body.ng .ng-place.low .ng-by { margin-top: 3px !important; }
   body.ng:not(.ng-leo) .hso-time { bottom: calc(var(--ng-sheet) + 12px); left: 12px; right: 12px; width: auto; translate: none; }
 }
 @media (min-width: 700px) and (max-width: 900px) and (orientation: portrait) {
@@ -271,14 +354,17 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .ng-rows button { grid-template-columns: 100px minmax(0, 1fr); gap: 1px 8px; }
   body.ng .ng-strip { left: 300px; }
   body.ng .now-panel, body.ng.ng-leo .now-panel { left: 0; top: 0; bottom: 0; width: 300px; max-height: none; border-radius: 0; z-index: 9; background: #0e0e11; }
-  body.ng .ng-place .ng-sky { height: 72px; }
+  body.ng .ng-signs, body.ng.ng-leo .ng-signs { left: 0; top: 0; bottom: 0; }
+  body.ng .ng-place .ng-sky { height: 48px; margin-bottom: 4px; } body.ng .ng-tab { position: relative; }
   body.ng:not(.ng-leo) .hso-time { left: 312px; right: 12px; bottom: 10px; translate: none; }
 }
+/* lower still (a phone on its side, a laptop at 200 %): the signs of the weather stand where the drawing would push them out of sight */
+@media (min-width: 700px) and (max-height: 459px) { body.ng .ng-place .ng-sky { display: none; } body.ng .ng-place .ng-tab { padding: 16px 44px 0 11px; } }
 body.ng:not(.ng-leo) .ng-place { display: none; }
 
 /* full screen, and nobody moves (js/now-globe.js, rest): what is not the picture fades. The sentence, the lines, the globe and the strip stay */
-body.ng .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-fs, .hs-card, .ng-key, .ng-hemi, .ng-place, .ng-play, .stage-dock) { transition: opacity 0.6s; }
-body.ng.ng-rest .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-fs, .hs-card, .ng-key, .ng-hemi, .ng-place, .ng-play, .stage-dock) { opacity: 0; pointer-events: none; }
+body.ng .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-fs, .hs-card, .ng-key, .ng-hemi, .ng-place, .ng-link, .ng-play, .stage-dock) { transition: opacity 0.6s; }
+body.ng.ng-rest .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-fs, .hs-card, .ng-key, .ng-hemi, .ng-place, .ng-link, .ng-play, .stage-dock) { opacity: 0; pointer-events: none; }
 body.ng.ng-rest .stage { cursor: none; }
-@media (prefers-reduced-motion: reduce) { body.ng .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-fs, .hs-card, .ng-key, .ng-hemi, .ng-place, .ng-play, .stage-dock) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { body.ng .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-fs, .hs-card, .ng-key, .ng-hemi, .ng-place, .ng-link, .ng-play, .stage-dock) { transition: none; } }
 @media (prefers-reduced-motion: no-preference) { .ng-place { animation: ng-in 0.18s ease-out; } @keyframes ng-in { from { opacity: 0; } } }

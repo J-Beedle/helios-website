@@ -1416,6 +1416,13 @@
       if (!curves.has(R)) curves.set(R, ScenePaths.track(R.t, R.p, ScenePaths.gap(R.t)));
       return curves.get(R);
     }
+    /** A craft's way about the Moon (or, where the Moon has no position, about the Earth) from l.a to l.b as points [time, place], the place null where there is none: in a
+     *  hole of its rows or of the Moon's (#12). */
+    function loopOf(l) {
+      const L = ScenePaths.track(l.t, l.p, ScenePaths.gap(l.t)), n = Math.max(1, Math.ceil((l.b - l.a) / 180)), t = Array.from({ length: n + 1 }, (_, i) => l.a + (l.b - l.a) * i / n);
+      for (let i = 0; i + 1 < L.n; i++) if (L.ends[i] === i) t.push(...[L.t[i], (L.t[i] + L.t[i + 1]) / 2, L.t[i + 1]].filter(x => x >= l.a && x <= l.b));
+      return { L, at: t.sort((x, y) => x - y).map(x => [x, L.has(x) ? L.at(x) : null]) };
+    }
     /** The view as js/scene-paths.js takes it. */
     const eye = () => ({ right: P.basis.right, down: P.basis.down, scale: P.scale, x: P.earth[0], y: P.earth[1] });
     /** A curve from one time to another, dashed. Its dashes stand still while its ends move. */
@@ -1446,7 +1453,7 @@
       return inFlight(S.fleet).map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
         .map(x => Object.assign(x, { q: P.pt(x.p) })).filter(x => onCanvas(x.q));
     }
-    const occluded = (ctx, pts, dash) => path(ctx, pts.map(p => (P.hidden(p) ? null : p)), dash);
+    const occluded = (ctx, pts, dash) => path(ctx, pts.map(p => (p && !P.hidden(p) ? p : null)), dash);
 
     const RING = 7.5;                                       // the clickable ring about a craft; names stand off it
     // MMS1–4, one mark while they are too close to tell apart on the figure, else four, by Helios's rules (js/scene-paths.js, MMS). In a string of pearls the four go
@@ -1538,13 +1545,17 @@
         if (T && f.path && f.path.b > f.path.a && f.cat !== "artemis") { trail(ctx, T, f.path.a, f.path.b, color, 0.9, [3, 3]); continue; }
         // a de-drifted lunar loop rides the Moon while the time machine moves (FleetObject.orbitAnchor)
         let orb = f.orbit;
-        if (f.anchor != null && moon) {
+        if (f.anchor != null) {
+          if (!moon) continue;                              // (the loop is about the Moon: where the Moon has no position it has none either)
           const m1 = posAt(moon, time);
-          if (f.loop && f.loop.t.length > 1) {              // its curve about the Moon, a point every 3 minutes, and its own place now
-            if (!curves.has(f.loop)) { const L = ScenePaths.track(f.loop.t, f.loop.p, ScenePaths.gap(f.loop.t)), n = Math.ceil((f.loop.b - f.loop.a) / 180); curves.set(f.loop, Array.from({ length: n + 1 }, (_, i) => { const t = f.loop.a + (f.loop.b - f.loop.a) * i / n; return [t, L.at(t)]; })); }
-            const at = curves.get(f.loop), own = posAt(f, time), here = [time, [0, 1, 2].map(k => own[k] - m1[k])], k = at.findIndex(x => x[0] >= time);
-            orb = (k > 0 ? [...at.slice(0, k), here, ...at.slice(k)] : at).map(([, p]) => [p[0] + m1[0], p[1] + m1[1], p[2] + m1[2]]);
+          if (f.loop && f.loop.t.length > 1) {              // its curve about the Moon, a point every 3 minutes and at each end of a hole, none in it; and its own place now
+            if (!curves.has(f.loop)) curves.set(f.loop, loopOf(f.loop));
+            const { L, at } = curves.get(f.loop), own = posAt(f, time), here = [time, [0, 1, 2].map(k => own[k] - m1[k])], k = at.findIndex(x => x[0] >= time);
+            orb = (k > 0 && L.has(time) ? [...at.slice(0, k), here, ...at.slice(k)] : at).map(([, p]) => p && [p[0] + m1[0], p[1] + m1[1], p[2] + m1[2]]);
           } else { const m0 = posAt(moon, f.anchor), d = [0, 1, 2].map(k => m1[k] - m0[k]); orb = orb.map(p => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
+        } else if (T && f.path && f.path.b > f.path.a) {    // (ARTEMIS, and the Moon has no position at the moment loaded: its way about the Earth, not across a hole either)
+          if (!curves.has(orb)) curves.set(orb, loopOf(f.path));
+          orb = curves.get(orb).at.map(x => x[1]);
         }
         (lunar(f) ? occluded : path)(ctx, orb, [3, 3]);
         stroke(ctx, color, 0.9, [3, 3]);
@@ -3884,17 +3895,16 @@
       // codes, greedily: the hovered site, then imaging and THEMIS sites claim their places first; a label that would
       // overlap a marker or an earlier label tries the other side, then above and below, and is otherwise left out — the
       // hover card names every site anyway
-      if (leoLayer && leoLayer.hold) leoLayer.hold(ctx, layerView, taken);
       ctx.font = `600 8.5px ${MONO}`;
       const rank = (m) => (m.s.code === hovered ? 0 : 4) + (m.imaging ? 0 : 2) + (m.nets[0] === "themis" ? 0 : 1);
-      const order = stationMarks.slice().sort((a, b) => rank(a) - rank(b) || (a.s.code < b.s.code ? -1 : a.s.code > b.s.code ? 1 : 0));
-      for (const m of order) {
-        if (!named && m.s.code !== hovered) continue;
-        const code = m.s.code.toUpperCase() + (m.tag === "cloudy" || m.tag === "saturated" || m.tag === "bright sky" ? " " + m.tag : ""), w = ctx.measureText(code).width, h = 9, p = m.q, off = (ringed && ringed.get(m.s.code)) || 7;   // (GROUND: clear of its ring)
+      const order = stationMarks.slice().sort((a, b) => rank(a) - rank(b) || (a.s.code < b.s.code ? -1 : a.s.code > b.s.code ? 1 : 0)).filter(m => named || m.s.code === hovered);
+      const codeOf = (m) => m.s.code.toUpperCase() + (m.tag === "cloudy" || m.tag === "saturated" || m.tag === "bright sky" ? " " + m.tag : ""), offOf = (m) => (ringed && ringed.get(m.s.code)) || 7;   // (GROUND: clear of its ring)
+      if (leoLayer) leoLayer.hold(ctx, layerView, taken, order.map(m => ({ code: m.s.code, text: codeOf(m), lat: m.lat, lon: m.lon, lift: markLift, off: offOf(m), font: `600 8.5px ${MONO}`, size: 8.5, bright: m.imaging || m.s.code === hovered, soon: m.s.code === hovered })));   // (there they ride on the globe with the other names: js/globe-names.js)
+      else for (const m of order) {
+        const code = codeOf(m), w = ctx.measureText(code).width, h = 9, p = m.q, off = offOf(m);
         for (const rc of [[p[0] + off, p[1] - h / 2], [p[0] - off - w, p[1] - h / 2], [p[0] - w / 2, p[1] - off - h], [p[0] - w / 2, p[1] + off]]) {
           if (rc[0] < 4 || rc[1] < 4 || rc[0] + w > P.W - 4 || rc[1] + h > P.H - 4) continue;
           if (taken.some(t => rc[0] < t[0] + t[2] && rc[0] + w > t[0] && rc[1] < t[1] + t[3] && rc[1] + h > t[1])) continue;
-          if (leoLayer) { ctx.beginPath(); ctx.roundRect(rc[0] - 2.5, rc[1] - 1.5, w + 5, h + 3, 3); ctx.fillStyle = "rgba(5,5,7,0.62)"; ctx.fill(); }   // over ice in daylight
           ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.95)"; ctx.shadowBlur = 3;
           text(ctx, code, rc[0], rc[1] + h / 2, `600 8.5px ${MONO}`, m.imaging || m.s.code === hovered ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)", "left");
           ctx.restore();
@@ -5110,16 +5120,16 @@
       if (weather && weather.on) { const g = rung === "leo" && !hit(x, y) && groundAt(x, y); if (g) weather.show(g, x, y); else weather.away(); }   // WEATHER: what it is like under the pointer
       if (clicked) { if (Math.hypot(x - clicked[0], y - clicked[1]) < 6) return; clicked = null; }   // its window has opened: no card until the pointer moves on
       hoverAt = [x, y];
-      const h = hit(x, y);
-      cv.style.cursor = h ? "pointer" : "";
+      const pin = onPin(x, y), h = pin ? null : hit(x, y);
+      cv.style.cursor = h || pin ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
-      cv.title = fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : !pastLimit() ? "open line" : fh.c.line.topology === "incomplete" ? "trace stopped at its length limit" : "line past 60 Rₑ"} · ${feetNow ? modelText(feetNow.model) : ""}`
+      cv.title = pin ? "Close this place's card" : fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : !pastLimit() ? "open line" : fh.c.line.topology === "incomplete" ? "trace stopped at its length limit" : "line past 60 Rₑ"} · ${feetNow ? modelText(feetNow.model) : ""}`
         : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "cme" ? h.ring.name
         : h.ring.kind === "mag" ? ""                        // (so does the magnetometer's: GROUND)
         : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images")
-        : h.ring.with && h.ring.with.length ? `Open MMS${h.ring.n} data window. ${h.ring.with.map(n => `MMS${n}`).join(" and ")} ${h.ring.with.length > 1 ? "are" : "is"} too close to it to tell apart at this zoom.` : `Open ${h.ring.name} data window`) : "";
+        : h.ring.with && h.ring.with.length ? `Open MMS${h.ring.n} data window. ${h.ring.with.map(n => `MMS${n}`).join(" and ")} ${h.ring.with.length > 1 ? "are" : "is"} too close to it to tell apart at this zoom.` : `Open ${h.ring.name} data window`) : rung === "leo" && leoLayer && leoLayer.says ? leoLayer.says(x, y) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
       if (rung === "sun" && !h) { const m = through.signUnder(x, y); if (m) cv.title = m.title; }   // [zoom]
@@ -5136,17 +5146,20 @@
       cmeOver = id; request();
       if (tell) window.dispatchEvent(new CustomEvent("hso-cme-over", { detail: id }));
     }
+    /** On the present's globe: whether the pointer is on the mark of the place asked about, which a click takes away. */
+    const onPin = (x, y) => rung === "leo" && !!(leoLayer && leoLayer.onPin && leoLayer.onPin(x, y));
     const end = (e) => {
       if (!drag) return;
       const was = drag;
       drag = null; cv.classList.remove("grabbing");
       if (dragging) { dragging = false; request(); }
       if (was.moved || e.type === "pointercancel") return;
+      if (onPin(was.px, was.py)) { leoLayer.drop(); return; }   // (it stands over what is behind it)
       const h = hit(was.px, was.py);
       if (!h) {
         const g = ((leoLayer && leoLayer.ground) || (weather && weather.on)) && groundAt(was.px, was.py);
         if (weather) { if (g && e.pointerType === "touch") weather.show(g, was.px, was.py, true); else weather.away(); }   // WEATHER: a finger points by touching; a click opens the place's card, and the line makes room for it
-        if (g && leoLayer && leoLayer.ground) leoLayer.ground(g);
+        if (g && leoLayer && leoLayer.ground) leoLayer.ground(g); else if (!g && leoLayer && leoLayer.drop && rung === "leo") leoLayer.drop();
         return;
       }
       if (h.link) { window.open(h.link.url, "_blank", "noopener"); return; }

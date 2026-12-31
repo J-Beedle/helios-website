@@ -361,8 +361,8 @@
     }
     /** The report at a camera for the moment, or null. */
     const at = (code, ms = st.ms) => { const a = AIRPORTS[code]; return a ? reports.at(a.id, ms) : null; };
-    /** The sky over any place, by the nearest of the airports asked for anyway, within 35 km: { sky, limit, station, km, t }, or null (the present's place
-     *  card, js/now-globe.js). Nothing is asked for a place: that would tell where the reader is. */
+    /** The sky over any place, by the nearest of the airports asked for anyway, within 35 km: { sky, state, falls, limit, station, km, t }, or null (the present's place
+     *  card, js/now-globe.js). The Mesonet is asked for nothing because of a place: all these airports are asked for together. */
     const known = root.NOW_GLOBE ? Object.values(AIRPORTS).concat(TOWNS) : Object.values(AIRPORTS);
     const asked = (lat, lon) => known.some(a => apart(lat, lon, a.lat, a.lon) <= 35);
     function near(lat, lon, ms) {
@@ -371,7 +371,7 @@
       if (!best) return null;
       const { a, km, rep: { at: t, r } } = best, us = r.us && r.code === "CLR";
       return { sky: `${us ? "no cloud below about 3,700 m" : r.state === "clear" ? skyWords(r) : STATES[r.state].word}${r.falls ? `, ${r.falls} falling` : ""}`,
-               limit: us ? "The station is automatic and sees no higher." : limitWords(r), station: a.at ? `the ${a.at}` : `airport ${a.id}`, km, t };
+               state: r.state, falls: r.falls, limit: us ? "The station is automatic and sees no higher." : limitWords(r), station: a.at ? `the ${a.at}` : `airport ${a.id}`, km, t };
     }
     /** What is drawn at a camera: { state, falls }, or null for no ring. While the view plays, a ring that has just changed stays for 0.6 s,
      *  so that a sky that is reported anew every few minutes does not flicker at 600×. */
