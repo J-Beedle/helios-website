@@ -13,5 +13,6 @@
 .io-key .wx-scale.key { width: 150px; }
 /* in the View panel of a phone, where the card is left out */
 .hv-grp.io-rows { display: none; }
-@media (max-width: 699px), (max-width: 900px) and (orientation: portrait), (min-width: 700px) and (max-height: 559px) { .hv-grp.io-rows:not([hidden]) { display: block; } .hso-side .hs-card.hs-iono { display: none; } }
+@media (max-width: 900px) and (orientation: portrait) { body.ng .hv-grp.io-rows:not([hidden]) { display: block; } }   /* (an upright tablet has no cards at the present) */
+@media (max-width: 699px), (min-width: 700px) and (max-height: 559px) { .hv-grp.io-rows:not([hidden]) { display: block; } .hso-side .hs-card.hs-iono { display: none; } }
 .io-phone { margin-top: 8px; } .io-phone .ac-skyrow { margin: 0 0 5px; gap: 4px; } .io-phone .ac-lbl { flex: 0 0 48px; letter-spacing: 0.04em; } .io-phone .ac-skyrow .hv-seg button { padding: 0 6px; font-size: 11px; } .io-phone .io-what { margin: 0 0 8px; }

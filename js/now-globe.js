@@ -133,32 +133,42 @@
   const noSky = () => shownMs > now() + 2 * MIN || strip.busy();
 
   /** Where the globe stands on a figure W × H, and `whole`: where it stands zoomed all the way out, all of it in the free part of the screen. */
-  function frame(w, h) {
-    const f = stands(w, h), foot = strip.height || 120, left = lowQ.matches ? 300 : narrow() ? 0 : Math.min(330, w * 0.32), top = lowQ.matches ? 8 : 58, cards = w >= 1100 ? 340 : 0;   // (cards: the column of cards at the right)
+  function frame(w, h, k) {
+    const f = stands(w, h, k), foot = strip.height || 120, left = lowQ.matches ? 300 : narrow() ? 0 : Math.min(330, w * 0.32), top = lowQ.matches ? 8 : 58, cards = w >= 1100 ? 340 : 0;   // (cards: the column of cards at the right)
     const low = h - foot - (narrow() && !lowQ.matches ? $(".ng-rows", col).clientHeight : 0), r = Math.min((low - top) / 2, (w - left) / 2) * 0.94;
     if (r < f.r) f.whole = { x: clamp(f.x, left + r / 0.94, Math.max(left + r / 0.94, w - cards - r / 0.94)), y: (top + low) / 2, r: Math.max(r, f.r * 0.3) };
     return f;
   }
   /** Its own place there: large, its night side in the free part of the screen, behind the strip of time. */
-  function stands(w, h) {
+  function stands(w, h, k = smaller()) {
     const foot = strip.height || 120;
     if (lowQ.matches) { const free = w - 300, r = Math.min(h * 0.47, free * 0.48); return { x: 300 + free / 2, y: (h - foot) * 0.5 + r * 0.16, r }; }
-    if (narrow()) { const free = h - foot - $(".ng-rows", col).clientHeight; return { x: w / 2, y: free * 0.62, r: Math.min(w * 0.68, free * 0.58) }; }
+    if (narrow()) { const free = h - foot - $(".ng-rows", col).clientHeight; return { x: w / 2, y: free * 0.62, r: Math.min(w * 0.68, free * 0.58) * k }; }
     const r = Math.min(h * 0.56, w * 0.40), words = Math.min(330, w * 0.32);
     return { x: Math.max(words + r * 0.86, w * 0.585), y: Math.min(h * 0.565, h - foot * 0.72 - r * 0.62 + 38), r };
   }
   /** Where the camera stands: over the midnight meridian, or over the cameras of North America. (Nearer the pole in the south, where
    *  the oval lies in the lower half of the globe and the strip of time would hide it.) */
   const SIDES = { north: { lat: 52 }, south: { lat: -72 }, cameras: { lat: 57, lon: -102 } };
-  function turnTo(k) { hemi = k; scene.setLeo({ look: k === "cameras" ? { ...SIDES[k], lat: camerasLat() } : { ...SIDES[k] } }); press(true); }
+  function turnTo(k) { hemi = k; const to = k === "cameras" ? camerasFit() : 1; small = { from: smaller(), to, t0: calmQ.matches ? -1e9 : performance.now() }; scene.setLeo({ look: k === "cameras" ? { ...SIDES[k], lat: camerasLat() } : { ...SIDES[k] } }); press(true); }
   /** On a phone the key lies over the globe's lower part, about 120 px high. The camera then stands farther south, so that the southernmost of the cameras
    *  (IOWA, 41.7° N) is above the key, as far as the northernmost (RESU, 74.7° N) stays under the sentence. */
-  function camerasLat() {
+  function camerasLat(k = small.to) {
     const own = SIDES.cameras.lat;
     if (!narrow()) return own;
-    const o = body.getBoundingClientRect(), say = $(".ng-say", col), f = frame(o.width, o.height), above = (y) => Math.asin(clamp((y - f.y) / f.r, -1, 1)) * 180 / Math.PI;
+    const o = body.getBoundingClientRect(), say = $(".ng-say", col), f = stands(o.width, o.height, k), above = (y) => Math.asin(clamp((y - f.y) / f.r, -1, 1)) * 180 / Math.PI;
     const keyTop = o.height - $(".ng-rows", col).clientHeight - strip.height - 8 - Math.max(120, keyEl.offsetHeight), foot = say ? say.getBoundingClientRect().bottom - o.top : 0;
     return clamp(Math.max(74.7 + above(foot + 12), Math.min(own, 41.7 + above(keyTop - 14))), 40, own);
+  }
+  /** On a phone the globe is a little smaller with that side in front, as far as it takes for all of them to stand in the picture (three quarters of its size at least): `small` is
+   *  how it gets there, with the turn. */
+  let small = { from: 1, to: 1, t0: -1e9 };
+  const smaller = () => { const u = clamp((performance.now() - small.t0) / 900, 0, 1); return small.from + (small.to - small.from) * (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2); };
+  function camerasFit() {
+    if (!narrow()) return 1;
+    const o = body.getBoundingClientRect(), keyTop = o.height - $(".ng-rows", col).clientHeight - strip.height - 8 - Math.max(120, keyEl.offsetHeight);
+    for (let k = 1; k > 0.76; k -= 0.02) { const f = stands(o.width, o.height, k), s = (keyTop - 12 - f.y) / f.r; if (41.7 + Math.asin(clamp(s, -1, 1)) * 180 / Math.PI >= camerasLat(k)) return k; }
+    return 1;                                                  // (a screen too low for both keeps its globe)
   }
   /** Where the camera stands over a place. */
   const lookAt = (p) => ({ lat: clamp(p.lat, -80, 80) - Math.sign(p.lat) * 4, lon: p.lon });

@@ -62,21 +62,21 @@ CHECKS["addresses"] = async (open) => {
   eq((await go("magnetometer=thisisnotacodeatall")).says, 'There is no magnetometer with the code "THISISNOTACO…".', "a long one is cut");
 };
 
-// An address without a time is the moment named on <body> (Burch 2016), with any view that it names. The present is ?t=now; that moment stands in for it
-// where js/hso-now.js did not load. NOAA refuses all here: the view opens and says so.
+// An address without a time is the present, with any view that it names. One with a window, whose data the present has not, is the moment named on <body> (Burch 2016),
+// and so is the present itself where js/hso-now.js did not load. NOAA refuses all here: the view opens and says so.
 CHECKS["an address without a time"] = async (open) => {
   const see = async (address, o = {}) => { const P = await open(address, { answer: none, ...D, ...o }); await P.until(`${HAS} && window.HSO_SOURCE && !document.querySelector("#stage-loading:not([hidden])")?.offsetWidth`); if (o.says) await P.until(`return !document.querySelector(".hso-toast").hidden`, 10e3);
     const v = await P.js(`const q = new URL(location.href).searchParams, s = document.querySelector(".hso-toast"); return { t: q.get("t"), now: HSO_SOURCE.now, off: Math.abs(HSO_SOURCE.at - Date.now()) < 300e3, at: new Date(HSO_SOURCE.at).toISOString().slice(0, 16), rung: window.__scene.rung, open: q.get("open"), gate: !document.querySelector("#la-gate").hidden || !!sessionStorage.getItem("helios-live-small"), says: s.hidden ? "" : s.textContent, words: document.body.innerText }`); v.errors = P.errors.slice(); await P.close(); return v; };
   const is = (v, t, now, rung, what) => eq([v.t, v.now, v.off, v.rung, v.errors], [t, now, now, rung, []], what), OLD = "2015-10-16T13:07";
-  { const v = await see("app.html"); is(v, null, false, "mag", "app.html: the magnetosphere"); eq([v.at, v.open], [OLD, null], "at Burch 2016's reconnection event, with no window"); }
-  { const v = await see("app.html?t=now"); is(v, "now", true, "leo", "?t=now: the present, on the globe"); ok(/NOAA (SWPC )?does not answer|not answer/i.test(v.words), "with NOAA refusing all, the page says that it does not answer"); }
-  for (const rung of ["interstellar", "mercury", "sun", "mag"]) is(await see(`app.html#rung=${rung}`), null, false, rung, `#rung=${rung}: that view at that moment`);
-  { const v = await see("app.html?t=now", { w: 390, h: 844 }); is(v, "now", true, "leo", "on a phone too"); eq(v.gate, false, "where nothing holds it back"); }
-  { const v = await see("app.html?t=yesterday", { says: true }); is(v, null, false, "mag", "a time that cannot be read"); eq(v.says, "The time in the address could not be read. This is the default moment.", "is told"); }
+  { const v = await see("app.html?t=now"); is(v, "now", true, "leo", "?t=now: the present, on the globe"); }
+  { const v = await see("app.html"); is(v, "now", true, "leo", "app.html: the present, on the globe"); ok(/NOAA (SWPC )?does not answer|not answer/i.test(v.words), "with NOAA refusing all, the page says that it does not answer"); }
+  for (const rung of ["interstellar", "mercury", "sun", "mag"]) is(await see(`app.html#rung=${rung}`), "now", true, rung, `#rung=${rung}: that view at the present`);
+  { const v = await see("app.html", { w: 390, h: 844 }); is(v, "now", true, "leo", "on a phone too"); eq(v.gate, false, "where nothing holds it back"); }
+  { const v = await see("app.html?t=yesterday", { says: true }); is(v, "now", true, "leo", "a time that cannot be read"); eq(v.says, "The time in the address could not be read. This is the present.", "is told"); }
   { const v = await see("app.html?open=omni"); is(v, null, false, "mag", "a window without a time"); eq([v.at, v.open], [OLD, "omni"], "at the moment named on the page"); }
   { const v = await see("app.html#crescent=mms2"); is(v, null, false, "mag", "#crescent=mms2, which opens MMS2's window"); eq(v.at, OLD, "at the moment of that crescent"); }
   { const v = await see("app.html?t=2024-05-11T06:10:00Z"); eq([v.at, v.now, v.t], ["2024-05-11T06:10", false, "2024-05-11T06:10:00Z"], "an address with a time opens there"); }
-  { const v = await see("app.html?t=now", { says: true, hook: `Object.defineProperty(window, "HSO_NOW", { get: () => undefined, set() {} });` }); is(v, "2015-10-16T13:07:02Z", false, "mag", "without js/hso-now.js"); ok(/^The present could not be opened/.test(v.says), `and says why: ${v.says}`); }
+  { const v = await see("app.html", { says: true, hook: `Object.defineProperty(window, "HSO_NOW", { get: () => undefined, set() {} });` }); is(v, "2015-10-16T13:07:02Z", false, "mag", "without js/hso-now.js"); ok(/^The present could not be opened/.test(v.says), `and says why: ${v.says}`); }
 };
 // The other pages' links into Helios Live: those whose words name what is drawn have a time at which it is
 { const fs = require("fs"), path = require("path"), of = (f) => [...fs.readFileSync(path.join(__dirname, "..", f), "utf8").matchAll(/href="(app\.html[^"]*)"/g)].map(m => m[1]);
@@ -87,7 +87,7 @@ CHECKS["an address without a time"] = async (open) => {
 CHECKS["the globe of the wait"] = async (open) => {
   const hook = `{ let w; Object.defineProperty(window, "StageWait", { configurable: true, get: () => w, set(f) { w = f; let was = f.leave; Object.defineProperty(f, "leave", { set(g) { was = g; }, get: () => (place) => {
     const c = document.getElementById("stage-wait"), b = c.parentElement.getBoundingClientRect(), r = c.getBoundingClientRect(), e = place(); window.__wait = [c.classList.contains("on") ? [r.x + r.width / 2 - b.x, r.y + r.height / 2 - b.y, r.width / 2.4] : null, e && [e.x, e.y, e.r]]; was(place); } }); } }); }`;
-  for (const [at, w, h] of [["", 1440, 900], ["#view=side", 1000, 1240], ["#rung=leo", 1440, 900], ["#rung=moon", 1440, 900], ["#view=3d&rung=l1", 1440, 900], ["#rung=sun", 1440, 900]]) {
+  for (const [at, w, h] of ["", "#view=side", "#rung=leo", "#rung=moon", "#view=3d&rung=l1", "#rung=sun"].map(a => [`?t=${AT}${a}`, ...(/side/.test(a) ? [1000, 1240] : [1440, 900])])) {
     const P = await open(`app.html${at}`, { answer: (u) => (/fonts\./.test(u) ? null : silent()), w, h, hook }); await P.until("return !!window.__wait", 10e3); const [globe, earth] = await P.js("return window.__wait");
     if (/sun/.test(at)) eq([globe, earth], [null, null], "the Sun view waits without the Earth");
     else ok(globe && earth && globe.every((v, i) => Math.abs(v - earth[i]) < 1), `app.html${at}, ${w} by ${h}: the globe of the wait [x, y, radius] ${globe} for the view's Earth ${earth}`);
@@ -208,9 +208,9 @@ CHECKS["the sky images and the magnetometers on a phone at the present"] = async
   for (const [w, h] of [[390, 844], [320, 640], [844, 390]]) {
     const P = await now(w, h), at = `${w} × ${h}`;
     eq(await P.js(`${T} [seen(g), [...g.querySelectorAll(".hv-h, button")].filter(seen).map(e => e.textContent), lit("sky"), lit("ground"), __scene.ground.on]`),
-      [true, ["Sky images", "All", "White light", "Color", "Red line", "Magnetometers", "Off", "On", "Weather", "Off", "Wind", "Clouds", "Both", "Natural events", "Off", "On", "Satellites", "Off", "Named", "Starlink", "Both"], "All", "Off", false], `${at}: View has the switches, the sky at All, the magnetometers, the weather, the natural events and the satellites off`);
+      [true, ["Sky images", "All", "White light", "Color", "Red line", "Magnetometers", "Off", "On"], "All", "Off", false], `${at}: View has the switches of the aurora's lens, the sky at All and the magnetometers off`);
     const cut = `${T} [...g.querySelectorAll("button, p")].filter(seen).filter(e => { const p = document.querySelector(".hv-panel").getBoundingClientRect(), r = e.getBoundingClientRect(); return e.scrollWidth > e.clientWidth || r.left < p.left || r.right > p.right; }).map(e => e.textContent)`; eq(await P.js(cut), [], `${at}: every word fits`);
-    await P.js(`document.querySelector('.hv-phone [data-weather="both"]').click()`); await wait(200); eq(await P.js(cut), [], `${at}: and those of the weather's choices, which show with it`); await P.js(`document.querySelector('.hv-phone [data-weather="off"]').click()`);
+    await P.js(`document.querySelector('.hv-panel [data-layer="weather"]').click()`); await wait(200); eq(await P.js(cut), [], `${at}: and those of the weather's choices, which show with it`); await P.js(`document.querySelector('.hv-phone [data-weather="off"]').click()`);
     await P.js(`document.querySelector('.hv-phone [data-ground="mag"]').scrollIntoView({ block: "center" })`); ok(await P.click('.hv-phone [data-ground="mag"]') && await P.until(`return __scene.ground.on`, 3e3), `${at}: On switches the magnetometers on`);
     ok(await P.until(`return /INTERMAGNET/.test(document.querySelector(".hv-mag-cap").textContent)`, 5e3), `${at}: and names whose data they are`);
     await P.js(`document.querySelector('.hv-phone [data-sky="red"]').scrollIntoView({ block: "center" })`); await P.click('.hv-phone [data-sky="red"]'); eq(await P.js(`${T} [lit("sky"), lit("ground"), JSON.parse(localStorage.getItem("helios-live-view")).sky]`), ["Red line", "On", "red"], `${at}: the red line is picked, and kept for the next visit`);

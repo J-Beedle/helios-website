@@ -299,6 +299,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .stage .hso-row button::after, body.ng .stage-hso > .hso-zchip::after, body.ng .ng-play::after, body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
   body.ng .ng-play::after { inset: -10px; } body.ng .ng-off { width: 36px; height: 36px; }
   body.ng .stage .hso-row { padding-top: 8px; padding-bottom: 8px; margin: -8px 0; }
+  body.ng.ng-leo .stage .hso-row.rungs button::after { bottom: -3px; } body.ng.ng-leo .stage .ng-lens button::after { top: -3px; }   /* two rows, one over the other: each has its own half of the gap */
   body.ng .ng-form input, body.ng .ng-form button { height: 40px; } body.ng .ng-form input { font-size: 16px; }
   body.ng .np-h.np-one .np-wide { display: none; } body.ng .np-h.np-one .np-fold { width: 40px; height: 40px; margin: -8px -10px -8px 0; }
   body.ng:not(.ng-leo) .stage .ng-hemi { display: none; }

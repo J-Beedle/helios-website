@@ -115,7 +115,7 @@ const PARTS = {
   async named(open) {
     const T = await page(open, "t=now"); await wait(2000);
     eq(T.asked(), [], "off: CelesTrak is asked for nothing"); eq(await T.js("return [typeof SGP4, typeof SatellitesData, document.querySelectorAll('.sl-cv, .sat-card').length, HSO_STAGE.scene.satellitesInfo(), location.search, document.querySelector('.sl-row')]"), ["undefined", "undefined", 0, null, "?t=now", null], "nothing is loaded or made, no key, no word in the address");
-    has(await T.js("return document.querySelector('.hs-satellites').innerText.replace(/\\s+/g, ' ')"), /^SATELLITES Off Named Starlink Both/i, "the card's title line");
+    has(await T.js("const c = document.querySelector('.hs-satellites'), was = c.hidden; c.hidden = false; const s = c.innerText.replace(/\\s+/g, ' '); c.hidden = was; return s"), /^SATELLITES Off Named Starlink Both/i, "the card's title line");
     await T.press("[data-satellites=named]"); ok(await T.there(), "Named: they come"); eq([T.asked(), await T.js("return location.search")], [["stations", "weather", "science"], "?t=now&satellites=named"], "three requests, one after another, and the address");
     // each mark stands where the model has it: over its place, at its height, and none is behind the Earth
     const m = await T.js(`${X} const V = S.cameraCheck(), at = S.leoSeat(), B = S.leoCam, D = Math.PI / 180, u = [Math.cos(B.lat * D) * Math.cos(B.lon * D), Math.cos(B.lat * D) * Math.sin(B.lon * D), Math.sin(B.lat * D)]; X.paint();
@@ -167,7 +167,7 @@ const PARTS = {
   },
   async past(open) {
     const T = await page(open, "t=2016-10-16T13:07&satellites=both"); await wait(2500); eq([T.asked(), await T.js("return HSO_STAGE.scene.rung")], [[], "leo"], "a moment of 2016: the globe, and CelesTrak is asked for nothing"); has(await T.js("return document.querySelector('.hs-satellites .sl-say').textContent"), /within seven days of today/, "the card says why there are none"); eq(await T.js("return document.querySelectorAll('.sl-cv').length"), 0, "no canvas is made"); await T.done("past");
-    const U = await page(open, "t=2016-10-16T13:07#rung=leo"); eq(await U.js("return [...document.querySelectorAll('.hs-card')].filter(c => c.offsetParent).map(c => c.dataset.for)"), ["weather", "ground", "aurora"], "and without that in the address there is no card at such a moment"); await U.done("past, without");
+    const U = await page(open, "t=2016-10-16T13:07#rung=leo"); eq(await U.js("return [...document.querySelectorAll('.hs-card')].filter(c => c.offsetParent).map(c => c.dataset.for)"), ["weather", "iono", "ground", "aurora"], "and without that in the address there is no card at such a moment"); await U.done("past, without");
   },
   async phone(open) {
     const T = await page(open, "t=now", { w: 390, h: 844 }); await T.press(".hv-btn"); await wait(200); await T.js("document.querySelector('.hv-phone [data-satellites=both]').click()"); ok(await T.there(), "a phone: by the View panel"); await T.js("document.querySelector('.sl-phone').scrollIntoView({ block: 'center' })"); await T.shot("check-phone-view");
