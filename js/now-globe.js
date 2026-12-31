@@ -513,7 +513,7 @@
     const f = light.forecast(shownMs), info = scene.auroraInfo ? scene.auroraInfo() : null, bits = [];
     if (scene.views && scene.views.oval !== false) {
       const o = f ? null : scene.ovalAt(scene.time), t = W.keyText({ forecast: f }, o && { kp: o.kp, assumed: o.kpFrom === "assumed" });
-      bits.push(t.oval ? `<span>${esc(t.oval)}</span>` : innerWidth < 700 ? `<span class="ng-pc">${esc(t.short)}</span>` : `<span class="ng-pc"><i class="gl"></i>${esc(t.chance)}${esc(t.time)}</span>`);
+      bits.push(t.oval ? `<span class="ng-oval">${esc(t.oval)}</span>` : innerWidth < 700 ? `<span class="ng-pc">${esc(t.short)}</span>` : `<span class="ng-pc"><i class="gl"></i>${esc(t.chance)}${esc(t.time)}</span>`);
     }
     // the networks by the colors of the marks on the part of the globe in front of the reader
     const W0 = body.clientWidth, H0 = body.clientHeight - strip.height, inView = (scene.stationMarks || []).filter(q => q.x > 0 && q.x < W0 && q.y > 0 && q.y < H0), seen = new Set(inView.map(q => q.ink));

@@ -317,6 +317,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .ng-play { left: 7px; top: 3px; height: 22px; }
   body.ng.ng-leo .ng-key { right: 12px; max-width: calc(100% - 24px); bottom: calc(var(--ng-strip) + var(--ng-sheet) + 8px); flex-flow: column-reverse nowrap; align-items: flex-end; gap: 5px; font-size: 11px; }   /* the marks over the row of buttons */
   body.ng .ng-key > span { padding: 1px 5px; } body.ng .ng-key .ng-pc { margin-bottom: 4px; max-width: calc(100vw - 222px); text-align: right; text-wrap: balance; }   /* (beside the three sides, in two lines where one has no room) */
+  body.ng .ng-key > span:first-child:not(.ng-pc):not(.ng-oval) { margin-bottom: 34px; }   /* another key than the aurora's is wider: over them */
   body.ng .now-panel, body.ng.ng-leo .now-panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 78%; background: #0e0e11; border-radius: 14px 14px 0 0; z-index: 9; padding-bottom: 20px; }
   body.ng .ng-signs, body.ng.ng-leo .ng-signs { left: 0; bottom: 0; max-height: 78%; z-index: 10; } body.ng .ng-signs .np-h.np-one .np-fold { margin-right: -9px; outline-offset: -5px; }
   body.ng .ng-list li > button { padding-top: 7px; padding-bottom: 7px; min-height: 44px; } body.ng .ng-more button { height: 40px; padding: 0 14px; font-size: 12.5px; } body.ng .ng-more a { padding: 10px 0; }
