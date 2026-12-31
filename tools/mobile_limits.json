@@ -1,0 +1,74 @@
+{
+  "what": "What tools/mobile_check.js holds app.html's present to on phones and tablets, as proposed on 2026-12-31 for the time when the work on them is done. A size takes the limits of all, then those of its group, then its own. The page before that work fails more than half of them: its numbers are in the message of the commit that brought this file. From run to run the numbers change by about 1.",
+  "all": {
+    "under36": { "most": 0, "says": "buttons a finger has less than 36 points for (44 is the goal)" },
+    "pairs": { "most": 0, "says": "buttons that share ground" },
+    "cut": { "most": 0, "says": "words cut off" },
+    "words": { "most": 0, "says": "words over words" },
+    "clash": { "most": 1, "says": "drawn words over others (one may: a far planet's name can pass a button)" },
+    "safe": { "most": 0, "says": "things under the cutout or the home bar" },
+    "fields": { "most": 0, "says": "fields with type under 16 px (Safari enlarges the page and leaves it so)" },
+    "noend": { "most": 0, "says": "scrollers whose end cannot be seen" },
+    "nohint": { "most": 2, "says": "scrollers that nothing shows to go on (two may: the long text About the data and a list of years)" },
+    "stuck": { "most": 0, "says": "parts of a scroller where a finger does not scroll" },
+    "sideways": { "most": 0, "says": "px the page scrolls sideways" },
+    "down": { "most": 0, "says": "px the page scrolls down" }
+  },
+  "phone": {
+    "bare": { "least": 60, "says": "% of the globe that nothing covers, in the worst lens" },
+    "overAurora": { "most": 25, "says": "% of the globe covered under Aurora" },
+    "over": { "most": 25, "says": "% of the globe covered, in the worst lens" },
+    "barePlace": { "least": 25, "says": "% of the globe bare with a place open" },
+    "card": { "least": 90, "says": "% of a place's card in sight without scrolling" },
+    "small": { "most": 0, "says": "words under 11 px" },
+    "ink": { "least": 9, "says": "px, the smallest type drawn" }
+  },
+  "side": {
+    "bare": { "least": 55, "says": "% of the globe that nothing covers, in the worst lens" },
+    "overAurora": { "most": 20, "says": "% of the globe covered under Aurora" },
+    "over": { "most": 20, "says": "% of the globe covered, in the worst lens" },
+    "barePlace": { "least": 35, "says": "% of the globe bare with a place open" },
+    "card": { "least": 75, "says": "% of a place's card in sight without scrolling" },
+    "small": { "most": 0, "says": "words under 11 px" },
+    "ink": { "least": 9, "says": "px, the smallest type drawn" }
+  },
+  "ipad": {
+    "bare": { "least": 69, "says": "% of the globe that nothing covers, in the worst lens" },
+    "over": { "most": 22, "says": "% of the globe covered, in the worst lens" },
+    "barePlace": { "least": 60, "says": "% of the globe bare with a place open" },
+    "card": { "least": 95, "says": "% of a place's card in sight without scrolling" },
+    "smallest": { "least": 9, "says": "px, the smallest type" },
+    "past": { "is": "opens", "says": "a past date on an iPad" }
+  },
+  "ipadside": {
+    "bare": { "least": 44, "says": "% of the globe that nothing covers, in the worst lens" },
+    "over": { "most": 27, "says": "% of the globe covered, in the worst lens" },
+    "barePlace": { "least": 32, "says": "% of the globe bare with a place open" },
+    "card": { "least": 95, "says": "% of a place's card in sight without scrolling" },
+    "smallest": { "least": 9, "says": "px, the smallest type" },
+    "past": { "is": "opens", "says": "a past date on an iPad" }
+  },
+  "split": {
+    "bare": { "least": 60, "says": "% of the globe that nothing covers, in the worst lens" },
+    "overAurora": { "most": 25, "says": "% of the globe covered under Aurora" },
+    "over": { "most": 25, "says": "% of the globe covered, in the worst lens" },
+    "barePlace": { "least": 40, "says": "% of the globe bare with a place open" },
+    "card": { "least": 90, "says": "% of a place's card in sight without scrolling" },
+    "small": { "most": 0, "says": "words under 11 px" },
+    "ink": { "least": 9, "says": "px, the smallest type drawn" }
+  },
+  "320x568": { "bare": { "least": 50, "says": "% of the globe that nothing covers, in the worst lens" }, "over": { "most": 35, "says": "% of the globe covered, in the worst lens" }, "overAurora": { "most": 35, "says": "% of the globe covered under Aurora" }, "barePlace": { "least": 15, "says": "% of the globe bare with a place open" }, "card": { "least": 75, "says": "% of a place's card in sight without scrolling" }, "globe": { "least": 265, "says": "px, the globe's width" } },
+  "375x553": { "card": { "least": 75, "says": "% of a place's card in sight without scrolling" }, "globe": { "least": 260, "says": "px, the globe's width" } },
+  "393x660": { "globe": { "least": 345, "says": "px, the globe's width" } },
+  "402x714": { "globe": { "least": 375, "says": "px, the globe's width" } },
+  "440x760": { "globe": { "least": 410, "says": "px, the globe's width" } },
+  "852x330": { "globe": { "least": 265, "says": "px, the globe's width" } },
+  "874x292": { "globe": { "least": 230, "says": "px, the globe's width" } },
+  "932x360": { "globe": { "least": 290, "says": "px, the globe's width" } },
+  "744x1050": { "globe": { "least": 620, "says": "px, the globe's width" } },
+  "820x1090": { "globe": { "least": 650, "says": "px, the globe's width" } },
+  "1024x1280": { "globe": { "least": 765, "says": "px, the globe's width" } },
+  "1133x660": { "globe": { "least": 680, "says": "px, the globe's width" } },
+  "1180x740": { "globe": { "least": 765, "says": "px, the globe's width" } },
+  "1366x940": { "globe": { "least": 985, "says": "px, the globe's width" } }
+}
