@@ -1,7 +1,9 @@
-/* How much cloud is forecast at the place the reader asks about, at the present's globe (app.html?t=now, js/now-globe.js).
+/* The weather forecast for the place the reader asks about: how much cloud there is, and what falls, at the present's globe (app.html?t=now, js/now-globe.js).
  *
  * The forecast is Open-Meteo's (api.open-meteo.com/v1/forecast), which puts together those of national weather services: total cloud and
- * low (up to 3 km), middle (3 to 8 km) and high cloud (from 8 km up), percent of the sky, for each full hour (open-meteo.com/en/docs, read 2026-12-30).
+ * low (up to 3 km), middle (3 to 8 km) and high cloud (from 8 km up), percent of the sky, for each full hour (open-meteo.com/en/docs, read 2026-12-30). With them,
+ * in the same request, come the weather's WMO code (snow, rain, fog), the air's temperature at 2 m and the hour's precipitation. Cloud, fog and temperature are
+ * those at the full hour; what falls, and how much, is that of the hour before it.
  * Free for sites that are not commercial and have no advertisements, fewer than 10,000 requests a day, 5,000 an hour and 600 a minute from one address,
  * CC BY 4.0 with a link beside the data (open-meteo.com/en/terms and /en/licence, read 2026-12-30). Its server keeps its log, with coordinates, for 90 days.
  *
@@ -16,7 +18,7 @@
  *
  * How cloud is weighed. For the aurora, low and middle cloud hide what is above them. High cloud is often thin, and bright aurora can show through it, so it
  * counts half: hidden = 1 − (1 − low)(1 − middle)(1 − high / 2). Clear is up to a quarter hidden, cloudy from 70 % on, partly cloudy what lies between.
- * Where little is hidden by low and middle cloud and more than half of the sky has high cloud, that is said by its name.
+ * Where little is hidden by low and middle cloud and more than half of the sky has high cloud, that is said by its name, and so is fog.
  *
  * Pure parts are exported for tools/now_clouds_check.js.
  */
@@ -27,13 +29,19 @@
   /** A place as it is sent: rounded to a quarter of a degree, and never "−0" or 180° W. */
   const round = (x) => Math.round(x / STEP) * STEP + 0;
   const rounded = (lat, lon) => { const lo = round(((lon % 360) + 540) % 360 - 180); return { lat: round(lat), lon: lo === -180 ? 180 : lo }; };
-  const address = (p) => `${URL_}?latitude=${p.lat}&longitude=${p.lon}&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high&past_days=1&forecast_days=4&timeformat=unixtime`;
+  const address = (p) => `${URL_}?latitude=${p.lat}&longitude=${p.lon}&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,weather_code,temperature_2m,precipitation&past_days=1&forecast_days=4&timeformat=unixtime`;
 
-  /** Open-Meteo's answer → [{ t: ms, low, mid, high, hid: the share of the sky that is hidden (above), kind }], a full hour each, oldest first. Hours
-   *  without a number are left out; an answer that is not one is refused. */
+  /** The kind of sky by the share that low and middle cloud cover and that of high cloud. */
+  const kindOf = (near, high, hid = 1 - (1 - near) * (1 - high / 2)) => (near <= 0.25 && high > 0.5 ? "high" : hid <= 0.25 ? "clear" : hid >= 0.7 ? "cloudy" : "partly");
+  /** What falls by a WMO code (drizzle and freezing rain are rain, a thunderstorm too), or null. */
+  const fallsBy = (code) => ((code >= 71 && code <= 77) || code === 85 || code === 86 ? "snow" : (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || (code >= 95 && code <= 99) ? "rain" : null);
+  /** Open-Meteo's answer → [{ t: ms, near: the share of the sky with low and middle cloud, high, hid: the share that is hidden (above), kind: "clear", "partly", "cloudy", "high" or "fog",
+   *  fog, temp: °C or NaN, falls: "snow", "rain" or null and mm of water, both in the hour before t, thunder }], a full hour each, oldest first. Hours without a number for the cloud are left
+   *  out; an answer that is not one is refused. The weather beside the cloud may be missing: then nothing is said of it. */
   function read(j) {
     const h = j && j.hourly, u = j && j.hourly_units, T = h && h.time, keys = ["cloud_cover", "cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"];
     if (!Array.isArray(T) || !T.length || !u || u.time !== "unixtime" || u.cloud_cover !== "%" || keys.some(k => !Array.isArray(h[k]) || h[k].length !== T.length)) throw new Error("not a cloud forecast");
+    const more = (k, unit) => (Array.isArray(h[k]) && h[k].length === T.length && u[k] === unit ? (i) => (typeof h[k][i] === "number" ? h[k][i] : NaN) : () => NaN), code = more("weather_code", "wmo code"), temp = more("temperature_2m", "°C"), rain = more("precipitation", "mm");
     const out = [], share = (v) => (typeof v === "number" && v >= 0 && v <= 100 ? v / 100 : NaN);
     for (let i = 0; i < T.length; i++) {
       const [all, low, mid, high] = keys.map(k => share(h[k][i])), t = T[i] * 1000;
@@ -41,7 +49,8 @@
       const parts = isFinite(low) && isFinite(mid) && isFinite(high);
       if (!parts && !isFinite(all)) continue;                // (only the total: it counts in full)
       const near = parts ? 1 - (1 - low) * (1 - mid) : all, hid = parts ? 1 - (1 - near) * (1 - high / 2) : all;
-      out.push({ t, near, high: parts ? high : 0, hid, kind: parts && near <= 0.25 && high > 0.5 ? "high" : hid <= 0.25 ? "clear" : hid >= 0.7 ? "cloudy" : "partly" });
+      const c = code(i), fog = c === 45 || c === 48, mm = rain(i), falls = mm >= 0.1 || !isFinite(mm) ? fallsBy(c) : null;   // (a trace is not drawn as snow or rain)
+      out.push({ t, near, high: parts ? high : 0, hid: fog ? Math.max(hid, 0.9) : hid, kind: fog ? "fog" : kindOf(near, parts ? high : 0, hid), fog, temp: temp(i), falls, mm: falls ? mm : 0, thunder: !!falls && c >= 95 });
     }
     if (!out.length) throw new Error("a cloud forecast without a number");
     return out;
@@ -50,6 +59,20 @@
   function at(F, ms) { let best = null; for (const q of F) if (Math.abs(q.t - ms) <= H / 2 && (!best || Math.abs(q.t - ms) < Math.abs(best.t - ms))) best = q; return best; }
   /** The hours from one time to another, each that stands for a part of it (from half an hour before it to half an hour after). */
   const between = (F, a, b) => F.filter(q => q.t + H / 2 > a && q.t - H / 2 < b);
+  /** What falls at a time: that of the hour it lies in, { falls, mm, thunder }. */
+  const falling = (F, ms) => { const q = F.find(r => r.t >= ms && r.t - H < ms); return q ? { falls: q.falls, mm: q.mm || 0, thunder: q.thunder } : { falls: null, mm: 0, thunder: false }; };
+  /** The time from one moment to another in at most `most` equal steps of whole hours: [{ from, to, near, high, kind, falls, thunder, temp: [lowest, highest] or null, hours: how many stand for it }].
+   *  A step's sky is the mean of its hours; it has fog, snow or rain where at least half of them have it. */
+  function steps(F, from, to, most = 8) {
+    const a0 = Math.floor(from / H) * H, n = Math.max(1, Math.round((to - a0) / H)), step = [1, 2, 3, 4, 6].find(s => Math.ceil(n / s) <= most) || Math.ceil(n / most), out = [];
+    for (let a = a0; a < a0 + n * H; a += step * H) {
+      const b = Math.min(a + step * H, a0 + Math.ceil(n / step) * step * H), start = Math.max(a, from), Q = F.filter(q => q.t >= a && q.t < b && q.t > from - H / 2), A = Q.length ? Q : [at(F, start)].filter(Boolean), wet = F.filter(q => q.t > start && q.t <= b), some = wet.filter(q => q.falls);
+      if (!A.length) continue;
+      const mean = (k) => A.reduce((v, q) => v + q[k], 0) / A.length, T = A.map(q => q.temp).filter(isFinite), snow = some.filter(q => q.falls === "snow").length, falls = some.length && some.length * 2 >= wet.length ? (snow * 2 >= some.length ? "snow" : "rain") : null;
+      out.push({ from: start, to: b, near: mean("near"), high: mean("high"), kind: A.filter(q => q.fog).length * 2 >= A.length ? "fog" : kindOf(mean("near"), mean("high")), falls, thunder: !!falls && some.some(q => q.thunder), temp: T.length ? [Math.min(...T), Math.max(...T)] : null, hours: A.length });
+    }
+    return out;
+  }
   /** Those hours as stretches of one kind: [{ kind, from: its first hour, n, hid: the mean }]. A single hour after another stretch joins the one before it, for a forecast is not
    *  that sharp; where more than three are left, stretches of two hours between two others do so too. */
   function stretches(Q) {
@@ -116,7 +139,7 @@
       of(lat, lon) { const p = rounded(lat, lon), e = kept.get(key(p)); return e || { state: now() < notBefore ? "failed" : "asked", hours: null, read: NaN, sent: p }; },
     };
   }
-  const api = { create, rounded, address, read, at, between, stretches, told, KEEP, STILL, WAITS };
+  const api = { create, rounded, address, read, kindOf, fallsBy, at, between, falling, steps, stretches, told, KEEP, STILL, WAITS };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowClouds = api;
 })(typeof window !== "undefined" ? window : globalThis);
