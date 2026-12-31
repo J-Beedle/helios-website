@@ -4291,7 +4291,8 @@
     // ── WEATHER (live): wind and clouds of a forecast model (js/weather-layer.js) ──
     const weather = o.ground && o.epochMs && window.WeatherLayer ? WeatherLayer.layer({ request, stage: root, after: cv, moving: () => playing || !!(leoLayer && leoLayer.moving && leoLayer.moving()) }) : null;
     // ── NATURE (live): earthquakes, volcanoes, storms, wildfires and icebergs (js/nature-layer.js) ──
-    const nature = o.ground && o.epochMs && window.NatureLayer ? NatureLayer.layer({ request, stage: root, covers: () => overScene(),
+    const nature = o.ground && o.epochMs && window.NatureLayer ? NatureLayer.layer({ request, stage: root, 
+      covers: () => { const b = [...overScene()], p = document.querySelector(".ng-place"); if (p && !p.hidden) { const r = p.getBoundingClientRect(), s = root.getBoundingClientRect(); b.push([r.left - s.left, r.top - s.top, r.right - s.left, r.bottom - s.top]); } return b; },
       look: (p) => { leoTurnTo({ lat: clamp(p.lat, -80, 80), lon: p.lon }); setZoomOf("leo", 1); zoomSync(); if (leoLayer && leoLayer.turned) leoLayer.turned(false); request(); } }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;
@@ -5170,7 +5171,7 @@
       if (was.moved || e.type === "pointercancel") return;
       if (onPin(was.px, was.py)) { leoLayer.drop(); return; }   // (it stands over what is behind it)
       const h = hit(was.px, was.py, e.pointerType === "touch");
-      if (nature && nature.picked && !(h && h.ring && h.ring.kind === "nature")) nature.close();   // NATURE: a click elsewhere puts its card away
+      if (nature && nature.picked && !(h && h.ring && h.ring.kind === "nature")) { nature.close(); if (!h) return; }   // NATURE: a click elsewhere puts its card away; on bare ground it does no more
       if (!h) {
         const g = ((leoLayer && leoLayer.ground) || (weather && weather.on)) && groundAt(was.px, was.py);
         if (weather) { if (g && e.pointerType === "touch") weather.show(g, was.px, was.py, true); else weather.away(); }   // WEATHER: a finger points by touching; a click opens the place's card, and the line makes room for it

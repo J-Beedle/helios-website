@@ -57,7 +57,7 @@
   function place(c) {
     if (!Array.isArray(c)) return null;
     const lon = num(c[0]), lat = num(c[1]);
-    return lon === null || lat === null || Math.abs(lat) > 90 || Math.abs(lon) > 360 ? null : { lat, lon: ((lon + 540) % 360 + 360) % 360 - 180 };
+    return lon === null || lat === null || Math.abs(lat) > 90 || Math.abs(lon) > 360 ? null : { lat, lon: Math.abs(lon) <= 180 ? lon : ((lon + 540) % 360 + 360) % 360 - 180 };
   }
   /** The middle of an area's outline. */
   function middle(ring) {
@@ -241,7 +241,7 @@
     const find = (id) => { const n = now(); for (const k of ALL) { const x = n[k].list.find(x => x.e.id === id); if (x) return x; } return null; };
 
     // ── drawing ──
-    function begin(ms) { st.ms = ms; if (st.on) { pump(); tell(); } }
+    function begin(ms) { st.ms = ms; if (st.on) pump(); }
     function draw(ctx, V, taken) {
       marks = [];
       if (!st.on) return;
@@ -382,7 +382,7 @@
       const from = new Set(); for (const k of ALL) for (const x of n[k].list) for (const s of x.e.from) from.add(s.id);
       return {
         kinds, picked: st.picked, loading: flying.size > 0,
-        say: T === null ? `These are events of now. At ${stamp(st.ms)}${new Date(st.ms).getUTCFullYear() === new Date().getUTCFullYear() ? "" : ` ${new Date(st.ms).getUTCFullYear()}`} none are drawn.` : ahead ? `The time shown lies ahead. These are the events known now, ${stamp(T)}.` : then ? `Only what had happened by ${stamp(T)}.` : !st.kinds.size ? "No kind is switched on." : "",
+        say: T === null ? `These are events of now. None are drawn for ${day(st.ms, true)}, ${hm(st.ms)} UTC.` : ahead ? `The time shown lies ahead. These are the events known now, ${stamp(T)}.` : then ? `Only what had happened by ${stamp(T)}.` : !st.kinds.size ? "No kind is switched on." : "",
         seen: [...new Set(marks.map(m => m.x.e.kind))], sources: [...from].map(sourceName).sort(),
         list: ALL.flatMap(k => n[k].list.map(x => ({ id: x.e.id, kind: k, text: k === "quakes" ? `M ${x.e.size.toFixed(1)}  ${x.e.name}` : k === "fires" && x.p.size !== null ? `${x.e.name}, ${area(x.p.size)} km²` : x.e.name }))),
       };
