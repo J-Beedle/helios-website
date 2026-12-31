@@ -127,18 +127,20 @@
   }
   /** NOAA's forecast reaches three days; a CME of DONKI's list may be due up to five days ahead (js/cme.js, AHEAD). */
   const aheadName = (m) => (m.cmes.some(x => x.arrival > m.t + 3 * DAY) ? "Next five days" : "Next three days");
+  /** "The forecast has no value for 9 hours"; empty where it has them all. */
+  const forecastLacks = (m) => (m.kpNext && m.kpLacks ? `The forecast has no value for ${m.kpLacks} hours` : "");
   /** NOAA's warning, else its watch, else a storm in its forecast, else a radiation storm it warns of, else the CMEs on their way. */
   function aheadLine(m) {
-    const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), cmes = R.cmesText(m.cmes, m.t), p = m.kpNext, w = m.protonWarning;
+    const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), cmes = R.cmesText(m.cmes, m.t), p = m.kpNext, w = m.protonWarning, lacks = forecastLacks(m);
     const until = (ms) => `until ${when(ms, m.t)}\u00a0UTC`, S = w ? `Radiation storm (S${w.s} or more) expected ${until(w.until)}` : "";
     const small = (...a) => a.filter(Boolean).join(". ");
     if (c) return { value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} ${until(c.until)}`],
       small: small(`${upper(WORD[c.level])} storm${c.more ? " or stronger" : ""}, NOAA's ${c.by.toLowerCase()}`, S, cmes) };
-    if (p && kpG(p.k)) return { value: [{ scale: "G", level: kpG(p.k) }, `forecast ${day(p.t)}`], small: small(`Kp ${kpLabel(p.k)}, NOAA`, S, cmes) };
-    const none = p ? `No geomagnetic storm in NOAA's forecast, Kp at most ${kpLabel(p.k)}` : "";
+    if (p && kpG(p.k)) return { value: [{ scale: "G", level: kpG(p.k) }, `forecast ${day(p.t)}`], small: small(`Kp ${kpLabel(p.k)}, NOAA`, lacks, S, cmes) };
+    const none = p ? small(`No geomagnetic storm in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks) : "";
     if (w) return { value: [{ scale: "S", level: w.s }, `or more ${until(w.until)}`], small: small(`${upper(WORD[w.s])} radiation storm or stronger, NOAA's warning`, none, cmes) };
     if (cmes) return { value: [cmes], small: small(m.cmes.every(x => !x.runs) ? "NASA DONKI, by its speed and drag" : "NASA DONKI, a model's estimate", none) };
-    return p ? { value: ["no geomagnetic storm"], small: `in NOAA's forecast, Kp at most ${kpLabel(p.k)}` } : awaited(m, "kpFc");
+    return p ? { value: [`no geomagnetic storm${lacks ? " in the known hours" : ""}`], small: small(`in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks) } : awaited(m, "kpFc");
   }
   /** looked: when this page was last looked at [ms], NaN where that is not a visit of the last day. */
   function dayLine(m, looked) {
@@ -526,7 +528,7 @@
     const past = range(m.t - DAY, m.t), next = onItsWay(m) ? range(m.t, m.t + m.ahead) : "", k = m.kpMax, p = m.kpNext, by = m.cmes, level = (q) => (kpG(q.k) ? `, ${kpWord(q.k).replace(/ \((G\d)\)/, ", $1")}` : "");
     return ["Kp from 0 to 9, and Bz in nanotesla in GSM coordinates, southward below 0.", `Measured, the last 24 hours: ${k ? `Kp at most ${kpLabel(k.k).replace("−", " minus").replace("+", " plus")}${level(k)}` : "Kp is not known"}; ${past ? `Bz ${past}` : "Bz is not known"}.`,
       next && `Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} minutes: Bz ${next}.`,
-      `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`,
+      `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`, forecastLacks(m) && `${forecastLacks(m)}.`,
       by.length ? `${R.cmesText(by, m.t)}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",
       m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to their moments. The buttons after the strip say what each of them is.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
   }

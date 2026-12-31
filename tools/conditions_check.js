@@ -341,8 +341,8 @@ for (const [w, h] of [[1388, 176], [1048, 148], [390, 146], [492, 138], [2098, 1
 // ───────────────────────── 3  end to end ─────────────────────────
 const SOURCES = ["now-rules", "aurora-now", "cme", "hso-now", "now-state", "now-words", "now-events", "now-strip"].map(f => [f, fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")]);
 const clock = Date.now, sleep = (ms) => new Promise(r => setTimeout(r, ms));
-/** The page's own code at the moment `t` on the answers of a set: { m, view, W, kpAt, hp }. */
-async function page(set, t) {
+/** The page's own code at the moment `t` on the answers of a set: { m, view, W, kpAt, hp }. `change`: an answer, by its address, as it is to be. */
+async function page(set, t, change = (url, a) => a) {
   Date.now = () => t;
   const answer = require("./conditions_sets.js").open(set), quiet = () => {}, none = { matches: false, addEventListener() {} };
   let open = 0;
@@ -351,7 +351,7 @@ async function page(set, t) {
     location: { search: "?t=now", hash: "" }, localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => none, addEventListener() {}, dispatchEvent() {},
     document: { visibilityState: "visible", readyState: "complete", body: { dataset: {} }, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null },
     async fetch(url) {
-      const a = answer(String(url));
+      const a = change(String(url), answer(String(url)));
       if (a === "stall") return new Promise(() => {});
       open++; await null; open--;
       if (a === undefined || a === "fail") throw new TypeError("Failed to fetch");
@@ -407,6 +407,17 @@ const TEXTS = {
     if (set === "storm") { is(plain(w.sentence(m, { ...v, south: true })), "Extreme geomagnetic storm (G5). The aurora may be seen as far north as 48° S.", "storm: from the south");
       ok(m.cmes.length === 1 && m.cmes[0].arrival > NOW, "storm: the CME that has arrived is not on its way any more"); }
     if (set === "refused") is(w.quietDay(m), "NOAA does not answer, so the last day is not known here.", "refused: the empty day is not called quiet");
+  }
+  // Hours for which NOAA's Kp forecast has no value are not told as quiet ones (issue 37).
+  {
+    const lacking = (set, lacks) => page(set, NOW, (url, a) => (/planetary-k-index-forecast/.test(url) ? a.map(r => (r.observed !== "observed" && lacks((at(`${r.time_tag}Z`.replace("ZZ", "Z")) - NOW) / H, r.kp) ? { ...r, kp: null } : r)) : a));
+    const ahead = ({ m, W: w, view: v }) => told(w.lines(m, v, "").find(l => l.key === "ahead"));
+    const whole = await lacking("quiet", () => false), gap = await lacking("quiet", h => h > 8 && h <= 23), first = await lacking("quiet", h => h > 0 && h < 9), end = await lacking("quiet", h => h > 50), storm = await lacking("storm", (h, k) => h > 0 && k >= 8);
+    is(ahead(whole), "no geomagnetic storm | in NOAA's forecast, Kp at most 2+", "a forecast with all its hours"); ok(whole.m.kpLacks === 0 && !/no value/.test(whole.W.stripAbout(whole.m)), "nothing is missing in it");
+    is(ahead(gap), "no geomagnetic storm in the known hours | in NOAA's forecast, Kp at most 2+. The forecast has no value for 15 hours", "15 hours without a value"); ok(/The forecast has no value for 15 hours\./.test(gap.W.stripAbout(gap.m)), "a screen reader hears of them");
+    is(first.m.kpLacks, 9, "the running three hours have the present's Kp: only the ones after them are missing"); is(end.m.kpLacks, 0, "where the forecast ends, the strip says so");
+    ok(storm.m.kpLacks > 0 && /The forecast has no value for \d+ hours\./.test(storm.W.stripAbout(storm.m)), "a storm: a higher value may be missing");
+    is(told(line("ahead", calm({ kpLacks: 9, kpNext: { t: at("2026-12-24T09:00Z"), k: 6 } }))), "[G2] forecast Dec 24 | Kp 6, NOAA. The forecast has no value for 9 hours", "a storm in a forecast with a gap");
   }
   // other presents: the seasons, a block's first minute, the turn of a day and of a year
   for (const t of ["2026-06-21T12:10:05Z", "2026-03-20T00:00:30Z", "2026-09-22T23:59:40Z", "2027-01-01T00:20:00Z", "2026-02-28T18:02:00Z"].map(at)) for (const set of ["quiet", "storm", "southturn", "stale"]) {

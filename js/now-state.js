@@ -126,6 +126,10 @@
 
     // ── what is forecast ──
     m.kpNext = highest((D.kpFc || []).filter(b => b.t + 3 * H > t && b.t < t + 3 * DAY), b => b.k);   // with the hours that run
+    // hours of these three days, before the forecast's end, for which it has no value: they are not quiet hours (the running ones have the present's Kp)
+    m.kpLacks = 0;
+    let known = Math.floor(t / (3 * H)) * 3 * H + 3 * H;
+    for (const b of D.kpFc || []) if (b.t + 3 * H > t && b.t < t + 3 * DAY) { m.kpLacks += Math.max(0, b.t - known) / H; known = Math.max(known, b.t + 3 * H); }
     m.watches = (D.alerts || []).filter(a => a.kind === "watch" && a.gDays).map(a => ({ issued: a.issued, days: a.gDays }));
     m.warnings = (D.alerts || []).filter(a => a.kind === "warning" && a.k >= 5 && isFinite(a.until)).map(a => ({ k: a.k, more: a.kMore, until: a.until }));
     m.protonWarning = highest((D.alerts || []).filter(a => a.kind === "warning" && a.s > 0 && a.until > t), a => a.s);
