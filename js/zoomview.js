@@ -97,7 +97,7 @@
       return a;
     }
     /** The zoom of a near view at which the Earth is as large as the LEO view has it. */
-    const earthEnd = (rung) => V.own("leo").scale / V.own(rung).scale;
+    const earthEnd = (rung) => V.own("leo").scale * Math.min(1, V.range("leo")[0]) / V.own(rung).scale;   // (the present's globe as small as it gets)
     /** The end of a zoom in on an empty place: the nearest thing drawn stays on the figure (js/zoomthrough.js, deepest). r: px of the Earth's disc. */
     function bare(cam, x, y, most, r) {
       const far = (w, less = 0) => { if (!w) return Infinity; const q = cam.pt(w); return Math.max(1, Math.hypot(q[0] - x, q[1] - y) - less); }, c = craftNear(cam, x, y, Infinity);

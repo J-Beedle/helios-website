@@ -17,10 +17,12 @@
   const body = `<div class="wx-if" data-if="wind"><div class="ac-skyrow"><span class="ac-lbl">Height</span>${seg("wxlevel", LEVELS.map(l => l.key), HEIGHT, "The height of the wind")}</div>
     <p class="ac-cap wx-level"></p>
     <div class="ac-skyrow"><span class="ac-lbl">Color</span>${seg("wxcolor", COLORS, COLOR, "What the color shows")}</div>
-    <div class="wx-scale" role="img"><canvas width="256" height="1"></canvas><p></p></div></div>
+    <div class="wx-scale" role="img"><canvas width="256" height="1"></canvas><p></p></div>
+    <div class="wx-range"><span class="ac-lbl">Range</span><input type="number" step="any" data-wxend="0" aria-label="The scale's lower end"><span>to</span><input type="number" step="any" data-wxend="1" aria-label="The scale's upper end"><span class="wx-unit"></span><span class="hv-seg wx-deg" role="group" aria-label="The unit of temperature"><button type="button" data-wxdeg="C">°C</button><button type="button" data-wxdeg="F">°F</button></span><button type="button" class="wx-usual" data-wxusual>Reset</button></div></div>
     <div class="wx-if" data-if="clouds"><div class="ac-skyrow"><span class="ac-lbl">Clouds</span>${seg("wxclouds", ["model", "satellite"], SOURCE, "Where the clouds come from")}</div>
     <p class="ac-cap wx-clouds"></p></div>
-    <label class="hv-row"><input type="checkbox" data-wx="pressure"><span>Lines of equal air pressure, at sea level</span></label>`;
+    <label class="hv-row"><input type="checkbox" data-wx="pressure"><span>Lines of equal air pressure, at sea level</span></label>
+    <label class="hv-row"><input type="checkbox" data-wxtip><span>Values at the pointer</span></label>`;
 
   /** The card. */
   const html = `<section class="hs-card hs-weather" data-for="weather" data-key="weather" aria-label="Weather: wind and clouds">
@@ -58,6 +60,16 @@
       const t = ticksOf(S); if (p.dataset.t !== t) { p.dataset.t = t; p.innerHTML = t; }
       if (box.getAttribute("aria-label") !== words) box.setAttribute("aria-label", words);
     }
+    const own = root.WeatherLayer.own, box = g.querySelector(".wx-range"), color = inked ? "wind" : st.wxColor, T = color === "temperature";
+    box.hidden = !wind || color === "rain";
+    if (!box.hidden) {
+      const r = root.WeatherLayer.rangeOf(color, st.wxLevel), u = root.WeatherLayer.usualRange(color, st.wxLevel);
+      for (const el of box.querySelectorAll("[data-wxend]")) { const v = String(Math.round(10 * (T ? root.WeatherLayer.toDeg(r[+el.dataset.wxend]) : r[+el.dataset.wxend])) / 10); if (el !== document.activeElement && el.value !== v) el.value = v; }
+      box.querySelector(".wx-unit").hidden = T; box.querySelector(".wx-unit").textContent = "m/s";
+      box.querySelector(".wx-deg").hidden = !T; for (const b of box.querySelectorAll("[data-wxdeg]")) b.setAttribute("aria-pressed", String(b.dataset.wxdeg === own.deg));
+      box.querySelector(".wx-usual").disabled = r[0] === u[0] && r[1] === u[1];
+    }
+    const tip = g.querySelector("[data-wxtip]"); if (tip.checked !== own.tip) tip.checked = own.tip;
     put(g.querySelector(".wx-clouds"), clouds && st.wxClouds === "satellite" && i && i.seen ? `${i.picture} It shows high clouds best. The model's temperature tells them from cold ground.` : "");
     const say = g.querySelector(".wx-say"), said = i ? [i.say, i.loading ? "Loading." : ""].filter(Boolean).join(" ") : "";      // (read out by a screen reader when it changes, and so never hidden; the time is not, which changes every minute)
     if (say.textContent !== said) say.textContent = said;
@@ -90,5 +102,20 @@
     return url;
   }
 
-  root.WeatherCard = { html, phone, render, keyHtml, keyPaint, fromLink, toLink };
+  /** A change made in the card's row for the scale: the two ends as typed, the unit, Reset, the line at the pointer. Whether it was one of these. */
+  function change(e, st) {
+    const W = root.WeatherLayer, at = (q) => e.target.closest(q), color = ["wind", "none"].includes(st.wxColor) ? "wind" : st.wxColor;
+    if (e.type === "click") {
+      const deg = at("[data-wxdeg]"); if (deg) { W.setOwn({ deg: deg.dataset.wxdeg }); return true; }
+      if (at("[data-wxusual]")) { W.setRange(color, st.wxLevel, null); return true; }
+      return false;
+    }
+    if (at("[data-wxtip]")) { W.setOwn({ tip: e.target.checked }); return true; }
+    if (!at("[data-wxend]")) return false;
+    const v = [...at(".wx-range").querySelectorAll("[data-wxend]")].map(x => (x.value.trim() === "" ? NaN : +x.value)), ok = W.setRange(color, st.wxLevel, color === "temperature" ? v.map(W.fromDeg) : v);
+    e.target.setAttribute("aria-invalid", String(!ok)); if (ok) for (const x of at(".wx-range").querySelectorAll("[data-wxend]")) x.removeAttribute("aria-invalid");
+    return true;
+  }
+
+  root.WeatherCard = { change, html, phone, render, keyHtml, keyPaint, fromLink, toLink };
 })(typeof window === "undefined" ? globalThis : window);

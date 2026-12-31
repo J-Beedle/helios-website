@@ -78,14 +78,40 @@
   const RAIN_LO = 0.1, RAIN_HI = 30;                         // mm/h, on a logarithm's scale
   /** What the ground's color shows → { lo, hi, log, table, name, unit, ticks: [[place 0 to 1, words]] }; lo and hi are in the model's own units. */
   const scales = new Map();
+  /** A visitor's own choices for the scales and the line at the pointer. deg: "C" or "F", at first by the reader's region, as on a place's card; tip: whether the line
+   *  follows the pointer; ranges: { "wind surface": [m/s, m/s], "temperature surface": [°C, °C] }, only those that were changed. */
+  const own = { deg: /-(US|PR|GU|VI|AS|MP|UM|BS|BZ|KY|PW|FM|MH|LR)\b/i.test(new Intl.NumberFormat().resolvedOptions().locale) ? "F" : "C", tip: false, ranges: {} };
+  const LIMIT = { wind: [0, 150, 1], temperature: [-100, 60, 1] };   // the ends a range may have and the least width of one, in m/s and °C
+  const toDeg = (c) => (own.deg === "F" ? c * 9 / 5 + 32 : c), fromDeg = (d) => (own.deg === "F" ? (d - 32) * 5 / 9 : d);
+  const rangeKey = (color, level) => (color === "rain" ? null : `${color === "temperature" ? "temperature" : "wind"} ${levelOf(level).key}`);
+  const usualRange = (color, level) => (color === "temperature" ? levelOf(level).temp : [0, levelOf(level).top]);
+  /** The ends of a scale, in m/s or °C. */
+  const rangeOf = (color, level) => own.ranges[rangeKey(color, level)] || usualRange(color, level);
+  /** Sets the ends of a scale (m/s or °C), kept in what is possible; null: the usual ones again. false where they make no range. */
+  function setRange(color, level, r) {
+    const k = rangeKey(color, level); if (!k) return false;
+    if (r) {
+      const [a, b, least] = LIMIT[k.split(" ")[0]], lo = clamp(+r[0], a, b), hi = clamp(+r[1], a, b), u = usualRange(color, level);
+      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo < least) return false;
+      if (Math.abs(lo - u[0]) < 1e-6 && Math.abs(hi - u[1]) < 1e-6) delete own.ranges[k]; else own.ranges[k] = [lo, hi];
+    } else delete own.ranges[k];
+    scales.clear(); return true;
+  }
+  /** Takes choices as they were kept ({ deg, tip, ranges }); what is not one is left out. */
+  function setOwn(p) {
+    if (p.deg === "C" || p.deg === "F") own.deg = p.deg;
+    if (typeof p.tip === "boolean") own.tip = p.tip;
+    if (p.ranges && typeof p.ranges === "object") { own.ranges = {}; for (const [k, r] of Object.entries(p.ranges)) { const [c, l] = k.split(" "); if (LIMIT[c] && LEVELS.some(x => x.key === l) && Array.isArray(r)) setRange(c, l, r); } }
+    scales.clear();
+  }
   function scale(color, level) {
     const k = `${color} ${color === "rain" ? "" : level}`, L = levelOf(level);
     if (!scales.has(k)) {
-      const ends = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [i / n, String(Math.round(a + (b - a) * i / n)).replace("-", "−")]);
-      scales.set(k, color === "temperature" ? { lo: L.temp[0] + 273.15, hi: L.temp[1] + 273.15, table: TEMP, name: `Temperature ${L.at}`, unit: "°C", ticks: ends(...L.temp, 2) }
+      const [a, b] = color === "rain" ? [0, 1] : rangeOf(color, level), num = (v) => String(b - a < 6 ? Math.round(10 * v) / 10 : Math.round(v)).replace(/^-0$/, "0").replace("-", "−");
+      const ends = (to = (v) => v) => [0, 0.5, 1].map(x => [x, num(to(a + (b - a) * x))]);
+      scales.set(k, color === "temperature" ? { lo: a + 273.15, hi: b + 273.15, table: TEMP, name: `Temperature ${L.at}`, unit: `°${own.deg}`, ticks: ends(toDeg) }
         : color === "rain" ? { lo: RAIN_LO / 3600, hi: RAIN_HI / 3600, log: true, table: RAIN, name: "Rain and snow", unit: "mm/h", ticks: [[0, "0.1"], [Math.log(10) / Math.log(300), "1"], [Math.log(100) / Math.log(300), "10"]] }
-        : color === "none" ? { lo: 0, hi: L.top, table: TRAIL, name: `Wind ${L.at}`, unit: "m/s", ticks: ends(0, L.top, 2) }
-        : { lo: 0, hi: L.top, table: WIND, name: `Wind ${L.at}`, unit: "m/s", ticks: ends(0, L.top, 2) });
+        : { lo: a, hi: b, table: color === "none" ? TRAIL : WIND, name: `Wind ${L.at}`, unit: "m/s", ticks: ends() });
     }
     return scales.get(k);
   }
@@ -350,7 +376,7 @@
     function words(lat, lon) {
       const p = point(lat, lon), out = [];
       if (p.speed !== undefined) out.push(p.speed < 0.5 ? "Calm" : `${Math.round(p.speed)} m/s (${Math.round(3.6 * p.speed)} km/h) from the ${COMPASS[D.pointOf(p.from)]}`);
-      if (p.temp !== undefined) out.push(`${String(Math.round(p.temp)).replace("-", "−").replace("−0", "0")} °C`);
+      if (p.temp !== undefined) out.push(`${String(Math.round(toDeg(p.temp))).replace(/^-0$/, "0").replace("-", "−")} °${own.deg}`);
       if (p.cloud !== undefined) out.push(`${Math.round(p.cloud)} % cloud`);
       if (p.pressure !== undefined) out.push(`${Math.round(p.pressure).toLocaleString("en-US")} hPa`);
       return out.join(" · ");
@@ -358,7 +384,7 @@
     let tipAt = null, tipTimer = 0;
     /** The line at the pointer, at (x, y) of the figure. stay: it goes away by itself (a finger leaves no pointer behind). */
     function show(g, x, y, stay) {
-      if (!on() || !D || st.paused || !g) return away();
+      if (!own.tip || !on() || !D || st.paused || !g) return away();
       clearTimeout(tipTimer);
       if (!st.asked) { st.asked = true; pump(); }
       tipAt = { g, x, y };
@@ -377,6 +403,7 @@
       const before = st.mode;
       for (const [k, list] of [["mode", MODES], ["level", LEVELS.map(l => l.key)], ["color", COLORS], ["clouds", ["model", "satellite"]]]) if (list.includes(p[k])) st[k] = p[k];
       if (p.pressure !== undefined) st.pressure = !!p.pressure;
+      if (p.own) { setOwn(p.own); if (!own.tip) { away(); st.asked = false; } }
       for (const w of lit.keys()) if (!on() || !wants().all.includes(w)) lit.delete(w);
       if (!on()) { for (const f of flying.values()) f.ac.abort(); flying.clear(); stopPicture(); clearTimeout(st.timer); hide(); away(); }
       if (before !== st.mode && W && !hasWind()) hide();
@@ -397,5 +424,5 @@
     };
   }
 
-  root.WeatherLayer = { layer, LEVELS, COLORS, MODES, scale, scaleOf, toRGB, when, day, hm };
+  root.WeatherLayer = { layer, LEVELS, COLORS, MODES, scale, own, setOwn, setRange, rangeOf, usualRange, toDeg, fromDeg, scaleOf, toRGB, when, day, hm };
 })(typeof window === "undefined" ? globalThis : window);

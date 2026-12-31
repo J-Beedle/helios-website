@@ -132,8 +132,15 @@
   /** No camera picture is asked for the future, or while the time is being moved. */
   const noSky = () => shownMs > now() + 2 * MIN || strip.busy();
 
-  /** Where the globe stands on a figure W × H: large, its night side in the free part of the screen, behind the strip of time. */
+  /** Where the globe stands on a figure W × H, and `whole`: where it stands zoomed all the way out, all of it in the free part of the screen. */
   function frame(w, h) {
+    const f = stands(w, h), foot = strip.height || 120, left = lowQ.matches ? 300 : narrow() ? 0 : Math.min(330, w * 0.32), top = lowQ.matches ? 8 : 58, cards = w >= 1100 ? 340 : 0;   // (cards: the column of cards at the right)
+    const low = h - foot - (narrow() && !lowQ.matches ? $(".ng-rows", col).clientHeight : 0), r = Math.min((low - top) / 2, (w - left) / 2) * 0.94;
+    if (r < f.r) f.whole = { x: clamp(f.x, left + r / 0.94, Math.max(left + r / 0.94, w - cards - r / 0.94)), y: (top + low) / 2, r: Math.max(r, f.r * 0.3) };
+    return f;
+  }
+  /** Its own place there: large, its night side in the free part of the screen, behind the strip of time. */
+  function stands(w, h) {
     const foot = strip.height || 120;
     if (lowQ.matches) { const free = w - 300, r = Math.min(h * 0.47, free * 0.48); return { x: 300 + free / 2, y: (h - foot) * 0.5 + r * 0.16, r }; }
     if (narrow()) { const free = h - foot - $(".ng-rows", col).clientHeight; return { x: w / 2, y: free * 0.62, r: Math.min(w * 0.68, free * 0.58) }; }
@@ -431,10 +438,10 @@
     $("[aria-live]", card).setAttribute("aria-live", strip.held ? "off" : "polite");
     say(".ng-ph b", town ? town.name : where); say(".ng-pv", p.head);
     // the weather: in a sign and a few words, by the hour, and over the drawn sky
-    const drawn = NowWeather.sky(sky.sky.hours, rep, W.reads(rep), t), g = W.glance(sky, { t, clock, rep, present }), T = W.cold(sky, inF), wl = $(".ng-wl", card), hrs = $(".ng-hrs", card), day = (ms) => A.sunHeight(place.lat, place.lon, ms) > A.SET;
+    const drawn = NowWeather.sky(sky.sky.hours, rep, W.reads(rep), t), g = W.glance(sky, { t, clock, rep, present }), T = W.cold(sky, window.WeatherLayer ? WeatherLayer.own.deg === "F" : inF), wl = $(".ng-wl", card), hrs = $(".ng-hrs", card), day = (ms) => A.sunHeight(place.lat, place.lon, ms) > A.SET;
     put($("i", wl), g.sign ? NowWeather.svg(g.sign, sky.night ? !sky.night.dark && day(t) : day(t)) : ""); say(".ng-wl span", g.say); say(".ng-wl em", T ? T.say : "");
     title($("span", wl), g.title); title($("em", wl), T ? T.title : "");
-    const row = W.row(sky, { t, now: now(), clock, sun: day, us: inF, rep });
+    const row = W.row(sky, { t, now: now(), clock, sun: day, us: window.WeatherLayer ? WeatherLayer.own.deg === "F" : inF, rep });
     hrs.hidden = !row && !sky.asked; hrs.classList.toggle("wait", !row);
     if (row) {
       const C = row.cells, x = (ms) => { const i = C.findIndex(c => ms < c.to); return i < 0 ? C.length : i + clamp((ms - C[i].from) / (C[i].to - C[i].from), 0, 1); }, b = p.best;

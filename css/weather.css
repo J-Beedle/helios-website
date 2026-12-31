@@ -25,3 +25,14 @@
 .ng-key .wx-scale.key canvas { height: 5px; }
 .ng-key .wx-scale.key > span { color: inherit; font-size: inherit; }
 @media (max-width: 699px) { .ng-key .wx-key { display: grid; grid-template-columns: 1fr auto; align-items: center; justify-items: end; } .ng-key .wx-key > span:last-child:not(:only-child) { grid-column: 1 / -1; } }
+
+/* the row for the ends of the scale, the unit and Reset */
+.wx-range { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0 0 9px; color: #aeaeb6; font-size: 11px; }
+.wx-range .ac-lbl { flex: none; }
+.wx-range[hidden], .wx-range [hidden] { display: none !important; }
+.wx-range input { width: 40px; height: 22px; padding: 0 4px; text-align: center; border: 1px solid rgba(240, 240, 250, 0.18); border-radius: 6px; background: rgba(14, 14, 17, 0.6); color: #e3e3eb; font: 500 11.5px/1 inherit; font-family: inherit; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.wx-range input::-webkit-inner-spin-button { display: none; }
+.wx-range input[aria-invalid=true] { border-color: #ff7a6b; }
+.wx-range .wx-deg button { padding-left: 6px; padding-right: 6px; }
+.wx-usual { margin-left: auto; padding: 3px 2px; border: 0; border-radius: 6px; background: none; color: #c9c9d2; font: inherit; cursor: pointer; }
+.wx-usual:disabled { opacity: 0.35; cursor: default; }

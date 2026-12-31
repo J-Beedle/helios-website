@@ -718,7 +718,9 @@
     const ZOOM_RANGE = { leo: [1, 8], interstellar: [0.5, 40], jupiter: [0.1, 28], mars: [0.4, 6], mercury: [0.3, 6] };   // Mercury: MESSENGER's apoapsis to its periapsis
     // [zoom] (with the views linked the Sun view goes out to 0.35: Jupiter's whole orbit is on it there, so that one can zoom in on Jupiter,
     // and its scale is the Interstellar view's at 40)
-    const zoomRange = (r) => (r === "sun" && show.zoomThrough ? [0.35, 60] : ZOOM_RANGE[r] || [0.5, 60]);
+    // The present's globe is larger than its screen at 1: it goes out until all of it is seen (the page's `whole`).
+    const leoLow = () => { const f = leoFrame && P && leoFrame(P.W, P.H); return f && f.whole ? Math.min(1, f.whole.r / f.r) : 1; };
+    const zoomRange = (r) => (r === "leo" ? [leoLow(), ZOOM_RANGE.leo[1]] : r === "sun" && show.zoomThrough ? [0.35, 60] : ZOOM_RANGE[r] || [0.5, 60]);
     const zoomOf = (r) => (r === "leo" ? leoCam.zoom : r === "interstellar" ? farZoom : r === "jupiter" ? jupZoom : r === "mars" ? marsZoom : r === "mercury" ? mercuryZoom : sceneF[r] ?? 1);
     function setZoomOf(r, f) {
       if (r === "leo") { leoCam.zoom = f; leoCache = null; } else if (r === "interstellar") farZoom = f;
@@ -750,7 +752,10 @@
     /** Where view `k` stands on a figure W × H under a bar of `top` px: the part it fits in (w × h), its middle (ox, oy), and for the present's
      *  globe (leoFrame) its radius r. The zoom from view to view asks it of both views (js/zoomview.js). */
     function seatOf(k, W, H, top) {
-      if (k === "leo" && leoFrame) { const f = leoFrame(W, H); return { w: W, h: Math.max(100, H - top), ox: f.x, oy: f.y, r: f.r }; }
+      if (k === "leo" && leoFrame) {
+        const f = leoFrame(W, H), g = f.whole, u = g && leoCam.zoom < 1 ? clamp((1 - leoCam.zoom) / Math.max(1e-6, 1 - g.r / f.r), 0, 1) : 0;   // zoomed out below 1 it moves to where all of it has room
+        return { w: W, h: Math.max(100, H - top), ox: u ? f.x + (g.x - f.x) * u : f.x, oy: u ? f.y + (g.y - f.y) * u : f.y, r: f.r };
+      }
       const h = Math.max(100, H - top - (H < 420 ? 48 : 0));   // a phone on its side: the scene stands above the time bar
       const left = k === "l1" ? cardLeft(W) : 0;             // L1's monitors would lie under the present's open panel: the view fits beside it
       return { w: W - left, h, ox: (W + left) / 2, oy: h / 2 + top };
@@ -5508,6 +5513,8 @@
       get weather() { return weather; },
       setWeather(p) { if (weather) weather.set(p); },
       weatherInfo() { return weather ? weather.info() : null; },
+      /** Where the globe of the LEO view stands on the figure [px], and its zoom (for the checks). */
+      leoSeat() { return P && rung === "leo" ? { x: P.ox, y: P.oy, r: P.scale, zoom: leoCam.zoom } : null; },
       openMagnetometer(code) { if (ground && o.onMagnetometer) o.onMagnetometer(code); },
       /** GROUND: whether the sky at each camera is marked from the airport reports (js/airsky.js). */
       setAirSky(on) { if (air) air.set(on); },

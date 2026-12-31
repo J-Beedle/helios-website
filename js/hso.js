@@ -4833,6 +4833,7 @@
       for (const k of ["cmeMin", "coronaMin", "auroraMin", "groundMin", "weatherMin", "wxPressure"]) if (typeof saved[k] === "boolean") st[k] = saved[k];
       if (saved.ground === "mag") st.ground = "mag";       // GROUND
       if (saved.arrows === "current") st.arrows = "current";
+      if (window.WeatherLayer && saved.wxOwn && typeof saved.wxOwn === "object") { WeatherLayer.setOwn(saved.wxOwn); st.wxOwn = saved.wxOwn; }   // WEATHER
       if (window.WeatherLayer) for (const [k, list] of [["wxLevel", WeatherLayer.LEVELS.map(l => l.key)], ["wxColor", WeatherLayer.COLORS], ["wxClouds", ["model", "satellite"]]]) if (list.includes(saved[k])) st[k] = saved[k];   // WEATHER
     } catch (e) { /* the defaults */ }
     if (scene.weather) Object.assign(st, WeatherCard.fromLink(location.search));
@@ -5218,7 +5219,7 @@
     window.addEventListener("hso-weather", renderWeather);
     const syncWeather = () => {
       if (!scene.weather) return;
-      scene.setWeather({ mode: st.weather, level: st.wxLevel, color: st.wxColor, clouds: st.wxClouds, pressure: st.wxPressure });
+      scene.setWeather({ mode: st.weather, level: st.wxLevel, color: st.wxColor, clouds: st.wxClouds, pressure: st.wxPressure, own: st.wxOwn });
       for (const [k, v] of [["weather", st.weather], ["wxlevel", st.wxLevel], ["wxcolor", st.weather === "both" && st.wxColor === "none" ? "wind" : st.wxColor], ["wxclouds", st.wxClouds]]) each(`[data-${k}]`, b => b.setAttribute("aria-pressed", String(b.dataset[k] === v)));
       each("[data-wx]", c => { c.checked = st.wxPressure; });
       each(".wx-phone", el => { el.hidden = st.weather === "off"; });
@@ -5299,6 +5300,7 @@
       const au = e.target.closest("[data-aurora]"); if (au && AURORAS.includes(au.dataset.aurora)) { st.aurora = au.dataset.aurora; sync(); }
       const gr = e.target.closest("[data-ground]"); if (gr) { st.ground = gr.dataset.ground; sync(); }              // GROUND
       const ar = e.target.closest("[data-arrows]"); if (ar) { st.arrows = ar.dataset.arrows; sync(); }
+      if (window.WeatherCard && WeatherCard.change(e, st)) { st.wxOwn = { deg: WeatherLayer.own.deg, tip: WeatherLayer.own.tip, ranges: WeatherLayer.own.ranges }; sync(); return; }   // WEATHER
       const wx = e.target.closest("[data-weather], [data-wxlevel], [data-wxcolor], [data-wxclouds]"); if (wx) { for (const [k, to] of [["weather", "weather"], ["wxlevel", "wxLevel"], ["wxcolor", "wxColor"], ["wxclouds", "wxClouds"]]) if (wx.dataset[k]) st[to] = wx.dataset[k]; sync(); }   // WEATHER
       const mt = e.target.closest("[data-magnet]"); if (mt) scene.openMagnetometer(mt.dataset.magnet);
       const fl = e.target.closest("[data-flip]"); if (fl && SIDE_FLIP.includes(fl.dataset.flip)) { st[fl.dataset.flip] = !st[fl.dataset.flip]; sync(); }
@@ -5330,6 +5332,7 @@
     if (side) side.addEventListener("click", onClick);
     const onChange = (e) => {
       const c = e.target.closest("[data-view]"); if (c) { st[c.dataset.view] = c.checked; sync(); }
+      if (window.WeatherCard && WeatherCard.change(e, st)) { st.wxOwn = { deg: WeatherLayer.own.deg, tip: WeatherLayer.own.tip, ranges: WeatherLayer.own.ranges }; sync(); return; }   // WEATHER
       if (e.target.closest("[data-wx]")) { st.wxPressure = e.target.checked; sync(); }   // WEATHER
 
       const m = e.target.closest("[data-mission]");
