@@ -218,7 +218,7 @@
         color: color ? { pairs: color[0].pairs, part: partOf(color[0]), scale: scale(st.color, st.level), strength: 0.88 * (color === wind ? s : strength(id, color[0])) } : null,
         clouds: seen ? { seen, strength: rise(seen.born) } : clouds ? { pairs: clouds.map(e => e.pairs[0]), part: partOf(clouds[0]), strength: c } : null,
         shore: wind && coast() ? { data: shore, strength: clamp(V.r / 1700, 0.13, 0.28) * s } : null,   // (fainter on a small globe, where its bays crowd together)
-        lines: lines ? { pairs: [hecto(lines[0])], part: partOf(lines[0]), strength: 0.42 * strength("pressure", lines[0]) } : null,
+        lines: lines ? { pairs: [hecto(lines[0])], part: partOf(lines[0]), strength: 0.36 * strength("pressure", lines[0]) } : null,
       });
       if (!cv) { if (G.dead) { noCard = true; tell(); } return; }
       ctx.drawImage(cv, 0, 0, Math.ceil(w * res), Math.ceil(h * res), x0, y0, Math.ceil(w * res) / res, Math.ceil(h * res) / res);
@@ -227,7 +227,7 @@
      *  shift is a multiple of 4.) */
     const hecto = (e) => e.hPa || (e.hPa = e.pairs[0].map(v => v && Float32Array.from(v, x => x / 100 - 1012)));
 
-    let V = null, scaleNow = null, frame = 0, was = 0, drawn = 0, dprNow = 1;
+    let V = null, scaleNow = null, frame = 0, was = 0, drawn = 0, dprNow = 1, page = 0, pageGap = 1e9;
     const hide = () => { cancelAnimationFrame(frame); frame = 0; V = null; if (windCv && windCv.style.display !== "none") { windCv.style.display = topCv.style.display = "none"; W.clear(); } };
     function windy(view, dpr) {
       const e = D && hasWind() && !st.paused && !view.passing && !noCard && take(`wind@${st.level}`), s = e ? strength(`wind@${st.level}`, e) : 0;
@@ -240,6 +240,7 @@
       if (W.dead) { noCard = true; hide(); tell(); return null; }
       V = view; dprNow = dpr; V.wind = e; V.strength = s;
       if (windCv.style.display === "none") { windCv.style.display = topCv.style.display = "block"; was = performance.now(); }
+      const now = performance.now(); pageGap = now - page; page = now;
       if (!root.document.hidden) paint();
       if (!frame && !calm()) frame = requestAnimationFrame(tick);
       if (topCv.width !== o.after.width || topCv.height !== o.after.height) { topCv.width = o.after.width; topCv.height = o.after.height; }
@@ -260,7 +261,9 @@
       frame = 0;
       if (!V || st.paused || !hasWind() || calm() || root.document.hidden) return;
       frame = requestAnimationFrame(tick);
-      if (performance.now() - drawn > (V.moving ? 24 : 9)) paint();                    // (while the globe is turned its own drawing draws the wind too)
+      const now = performance.now();
+      if (pageGap < 24 && now - page < 24) return;                                     // (while the globe turns or the time runs, its own drawing draws the wind too)
+      if (now - drawn > 9) paint();
     }
     if (calmQ && calmQ.addEventListener) calmQ.addEventListener("change", () => { if (W) W.clear(); o.request(); });
     root.document.addEventListener("visibilitychange", () => { if (!root.document.hidden && on() && !st.paused) o.request(); });

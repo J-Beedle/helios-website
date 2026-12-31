@@ -160,7 +160,7 @@
       gl = cv.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
       if (!gl) { dead = true; return false; }
       P = program(gl, FULL, GROUND(), GROUND_NAMES, { at: 0 });
-      if (!P) { dead = !gl.isContextLost(); return false; }
+      if (!P) { if (gl.isContextLost()) gl = null; else dead = true; return false; }   // (a lost context comes back, and it is started again then)
       C = program(gl, COAST, COAST_INK, ["disc", "right", "down", "toward", "size", "px", "strength"], { a: 0, b: 1 }); coast = null;
       gl.useProgram(P.p);
       disc = gl.createVertexArray(); gl.bindVertexArray(disc);
@@ -188,7 +188,7 @@
     const two = (u, v, nx, ny) => () => { [u, v] = evenly([u, v], nx, ny); const o = new Float32Array(2 * u.length); for (let i = 0; i < u.length; i++) { o[2 * i] = u[i]; o[2 * i + 1] = v[i]; } return texture(gl, nx, ny, gl.RG16F, gl.RG, gl.FLOAT, o); };
     const three = (a, b, c, nx, ny) => () => { [a, b, c] = [a, b, c].map(f => evenly([f], nx, ny)[0]); const o = new Uint8Array(4 * a.length); for (let i = 0; i < a.length; i++) { o[4 * i] = clamp(2.55 * a[i], 0, 255); o[4 * i + 1] = clamp(2.55 * b[i], 0, 255); o[4 * i + 2] = clamp(2.55 * c[i], 0, 255); } return texture(gl, nx, ny, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, o); };
     return {
-      get dead() { return dead; },
+      get canvas() { return cv; }, get dead() { return dead; },
       /** w × h px of the canvas, the globe's middle at (x, y) and r in radius there, px of it to one of the page; V: the view's axes and the Sun, fixed to the Earth.
        *  nx, ny: the model's grid; dim: how much darker the ground is made.
        *  color: { pairs: [[u0, u1], [v0, v1]] or [[a0, a1]], part, scale: { lo, hi, log, table: 256 × RGBA }, strength } or null.
@@ -287,7 +287,7 @@
       gl = cv.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
       if (!gl) { dead = true; return false; }
       P = program(gl, RIBBON, INK, WIND_NAMES, { now: 0, its: 1 });
-      if (!P) { dead = !gl.isContextLost(); return false; }
+      if (!P) { if (gl.isContextLost()) gl = null; else dead = true; return false; }   // (a lost context comes back, and it is started again then)
       gl.useProgram(P.p); gl.uniform1i(P.at.past, 0); gl.uniform1i(P.at.ramp, 1);
       buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, each.byteLength, gl.DYNAMIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribDivisor(0, 1);

@@ -5,7 +5,7 @@
  */
 (function (root) {
   "use strict";
-  const { LEVELS, COLORS, MODES, scale } = root.WeatherLayer;
+  const { LEVELS, COLORS, MODES, scale, when, day, hm } = root.WeatherLayer;
   const MODE = { off: ["Off", "Nothing is read or drawn."], wind: ["Wind", "The wind at one height, as moving trails"], clouds: ["Clouds", "The cloud cover"], both: ["Both", "The wind and the clouds"] };
   const COLOR = { wind: ["Wind", "The wind's speed"], temperature: ["Temperature", "The temperature of the air at that height"], rain: ["Rain", "How much rain and snow falls"], none: ["None", "No color on the ground. The trails have the color of their speed."] };
   const SOURCE = { model: ["Model", "The model's low, middle and high clouds, for every hour it has"], satellite: ["Satellite", "The infrared picture of five weather satellites, one an hour, of the last five hours"] };
@@ -59,10 +59,10 @@
     put(g.querySelector(".wx-say"), i ? [i.say, i.loading ? "Loading." : "", i.model, i.time].filter(Boolean).join(" ") : "");
     put(g.querySelector(".wx-credit"), i ? `${CREDIT}${clouds && st.wxClouds === "satellite" ? ` ${CREDIT_SEEN}` : ""}` : "");
   }
-  /** The weather's part of the present's key: the scale with its quantity and unit, the model's start and the time it is for. "" while it is off. */
-  function keyHtml(i) {
+  /** The weather's part of the present's key: the scale with its quantity and unit, the model's start and the time it is for. "" while it is off. short: for a phone. */
+  function keyHtml(i, short) {
     if (!i) return "";
-    const S = i.scale, about = i.bad || (i.say && !i.run) ? i.say : i.loading && !i.run ? "weather: loading" : `${i.seen && !i.wind ? "" : `NOAA's GFS model of ${i.run ? root.WeatherLayer.when(i.run, i.ms) : ""}, for ${root.WeatherLayer.hm(i.ms)} UTC`}${i.seen ? `${i.wind ? "; clouds" : "Clouds"} in the satellites' infrared picture of ${root.WeatherLayer.hm(i.seen)} UTC` : ""}${i.loading ? " (loading)" : ""}`;
+    const S = i.scale, about = i.bad || (i.say && !i.run) ? i.say : i.loading && !i.run ? "weather: loading" : `${i.seen && !i.wind ? "" : `${short ? "" : "NOAA's "}GFS model of ${i.run ? `${day(i.run)}, ${hm(i.run)}, for ${when(i.ms, i.run)}` : ""} UTC`}${i.seen ? `${i.wind ? "; clouds" : "Clouds"} in the satellites' infrared picture of ${when(i.seen, i.run || i.ms)} UTC` : ""}${i.loading ? " (loading)" : ""}`;
     return `<span class="ng-wx">${S && !i.bad ? `<span>${S.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf(S)}</span></span>` : !i.wind && !i.bad && !i.seen ? "<span>Clouds</span>" : ""}<span>${about}</span></span>`;
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".ng-wx canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
