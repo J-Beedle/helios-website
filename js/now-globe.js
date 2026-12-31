@@ -101,7 +101,7 @@
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
-      for (const el of body.querySelectorAll(".hso-title, .hso-chips, .ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place")) {
+      for (const el of body.querySelectorAll(".hso-title, .hso-chips, .ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card")) {
         if (!el.offsetWidth) continue;
         const r = el.getBoundingClientRect();
         if (el.matches(".hso-title")) { out.push([0, 0, $(".ng-top", body).getBoundingClientRect().right - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
@@ -501,6 +501,7 @@
     const mag = scene.ground && scene.ground.keyWords();
     if (mag) bits.push(`<span class="ng-mags">${mag.any ? arrow(mag) : ""}<span>${esc(mag.any ? `${mag.says[0].toLowerCase()}${mag.says.slice(1)} ${mag.from}` : `magnetometers: ${mag.from[0].toLowerCase()}${mag.from.slice(1)}`)}</span>${mag.any && mag.none ? `<span><i class="gc-mk off"></i>without a value</span>` : ""}</span>`);
     const wx = scene.weatherInfo && scene.weatherInfo(); if (wx) bits[innerWidth < 700 ? "push" : "unshift"](WeatherCard.keyHtml(wx, innerWidth));   // (js/weather-card.js)
+    const nat = scene.natureInfo && scene.natureInfo() ? NatureCard.keyHtml(scene.natureInfo()) : ""; if (nat) bits.push(nat);   // NATURE (js/nature-card.js)
     const html = bits.join("");
     if (keyEl.dataset.html === html) return;
     put(keyEl, html);
@@ -527,7 +528,7 @@
     clearTimeout(resting);
     document.body.classList.remove("ng-rest");
     if (!document.fullscreenElement) return;
-    resting = setTimeout(() => { if (opened || body.querySelector(".hso-side:hover, .hso-view:hover, .ng-place:hover")) rest(); else document.body.classList.add("ng-rest"); }, 6000);
+    resting = setTimeout(() => { if (opened || body.querySelector(".hso-side:hover, .hso-view:hover, .ng-place:hover, .nat-card:hover")) rest(); else document.body.classList.add("ng-rest"); }, 6000);
   }
   document.addEventListener("fullscreenchange", rest);
   for (const e of ["pointermove", "pointerdown", "keydown", "wheel"]) document.addEventListener(e, () => { if (document.fullscreenElement) rest(); }, { capture: true, passive: true });
@@ -675,7 +676,7 @@
   window.addEventListener("hso-now", soon);                    // an answer of NOAA's, or a feed's state
   window.addEventListener("hso-time", (e) => { shownMs = e.detail.t * 1000 + (stage ? stage.epoch : N.at - 2 * H); moved = e.detail.scrub; strip.draw(); render(); });
   window.addEventListener("hso-aurora", () => key());
-  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key());
+  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => key());
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {

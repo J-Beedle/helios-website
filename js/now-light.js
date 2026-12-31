@@ -362,7 +362,7 @@
     }
     /** The codes of the cameras. codes (js/hsoview.js): [{ code, text, lat, lon, lift, off: how far it stands from the mark, font, size, bright, soon }], the first the strongest. */
     const codeWants = (codes) => codes.map((c) => {
-      const q = { key: `camera ${c.code}`, text: c.text, font: c.font, size: c.size, color: c.bright ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)", plate: [2.5, 6, 3, "rgba(5,5,7,0.62)"], shadow: 3, at: [c.lat, c.lon, c.lift], least: 0.02, room: 0.5, high: 10, rides: true, soon: c.soon };
+      const q = { key: c.key || `camera ${c.code}`, text: c.text, font: c.font, size: c.size, color: c.color || (c.bright ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)"), plate: [2.5, 6, 3, "rgba(5,5,7,0.62)"], shadow: 3, at: [c.lat, c.lon, c.lift], least: 0.02, room: 0.5, high: 10, rides: true, soon: c.soon };
       q.seats = () => { const w = names.width(q) / 2; return [[c.off + w, 0], [-c.off - w, 0], [0, -c.off - 4.5], [0, c.off + 4.5]].map(([dx, dy], i) => ({ id: i, at: q.at, dx, dy, cost: i * 0.1 })); };
       return q;
     });
@@ -405,12 +405,14 @@
       if (seen) { taken.push([at[0] - 8, at[1] - PIN - 2, 16, PIN + 4]); names.seat([placeWant(V, p, host.placeName())], taken); }
       names.seat(codeWants(codes), taken);
     }
-    function over(ctx, V, taken, on) {
+    /** later: names of other layers, in the form of the cameras' codes, for the room that is left once the lines and the towns have theirs. */
+    function over(ctx, V, taken, on, later = []) {
       const shown = host.shown(), f = forecast(shown), dark = A.darkAt(f ? [shown, f.at] : [shown]), sight = on && drawn ? drawn.sight[V.lat < 0 ? -1 : 1] : null, { p, at, seen } = asked(V);
       const list = linesNow(V, on, dark, `${Math.round(shown / 2e4)}|${f ? f.at : 0}`);
       lay(V, list);
       names.seat(lineWants(V, list, `${covered.map(b => b.map(v => Math.round(v / 8)).join()).join(";")}|${drawn ? drawn.id : ""}|${!!p}`), taken);
       names.seat(townWants(V, sight, dark), taken);
+      if (later.length) names.seat(codeWants(later), taken);
       names.end();
       taken.push(...covered);
       draw(ctx, V, list);

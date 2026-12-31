@@ -6,7 +6,7 @@
   <title>Helios Live</title>
   <!-- This page runs its own scripts only and talks to the archives it names, nothing else (a relay named in
        assets/data/live/config.json has to be added to connect-src here too). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://data.phys.ucalgary.ca https://services.swpc.noaa.gov https://api.helioviewer.org https://sdo.gsfc.nasa.gov https://mars.nasa.gov https://hirise.lpl.arizona.edu; connect-src 'self' https://cdaweb.gsfc.nasa.gov https://sscweb.gsfc.nasa.gov https://csa.esac.esa.int https://lasp.colorado.edu https://www.ncei.noaa.gov https://api.phys.ucalgary.ca https://data.phys.ucalgary.ca https://services.swpc.noaa.gov https://noaa-gfs-bdp-pds.s3.amazonaws.com https://nowcoast.noaa.gov https://iswa.ccmc.gsfc.nasa.gov https://ccmc.gsfc.nasa.gov https://amda.irap.omp.eu https://api.aurorax.space https://mars.nasa.gov https://oderest.rsl.wustl.edu https://imag-data.bgs.ac.uk https://geomag.usgs.gov https://wdc.kugi.kyoto-u.ac.jp https://mesonet.agron.iastate.edu https://api.open-meteo.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://data.phys.ucalgary.ca https://services.swpc.noaa.gov https://api.helioviewer.org https://sdo.gsfc.nasa.gov https://mars.nasa.gov https://hirise.lpl.arizona.edu; connect-src 'self' https://cdaweb.gsfc.nasa.gov https://sscweb.gsfc.nasa.gov https://csa.esac.esa.int https://lasp.colorado.edu https://www.ncei.noaa.gov https://api.phys.ucalgary.ca https://data.phys.ucalgary.ca https://services.swpc.noaa.gov https://noaa-gfs-bdp-pds.s3.amazonaws.com https://nowcoast.noaa.gov https://iswa.ccmc.gsfc.nasa.gov https://ccmc.gsfc.nasa.gov https://amda.irap.omp.eu https://api.aurorax.space https://mars.nasa.gov https://oderest.rsl.wustl.edu https://imag-data.bgs.ac.uk https://geomag.usgs.gov https://wdc.kugi.kyoto-u.ac.jp https://mesonet.agron.iastate.edu https://api.open-meteo.com https://earthquake.usgs.gov https://eonet.gsfc.nasa.gov; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="description" content="Helios Live: the Heliophysics System Observatory at any moment since 2001, in your browser. Spacecraft orbits, the magnetopause and bow shock, and each mission's data, fetched live from the public archives.">
   <meta name="theme-color" content="#000000">
@@ -41,10 +41,10 @@
   <link rel="preload" as="script" href="js/now-weather.js?v=1">
   <link rel="preload" as="script" href="js/now-seat.js?v=1">
   <link rel="preload" as="script" href="js/globe-names.js?v=1">
-  <link rel="preload" as="script" href="js/now-light.js?v=10">
+  <link rel="preload" as="script" href="js/now-light.js?v=11">
   <link rel="preload" as="script" href="js/now-events.js?v=1">
   <link rel="preload" as="script" href="js/now-strip.js?v=8">
-  <link rel="preload" as="script" href="js/now-globe.js?v=21">
+  <link rel="preload" as="script" href="js/now-globe.js?v=22">
   <link rel="preload" as="script" fetchpriority="low" href="js/igrf14.js?v=40">
   <link rel="preload" as="script" fetchpriority="low" href="js/fieldlines.js?v=41">
   <link rel="preload" as="script" fetchpriority="low" href="js/heliosphere.js?v=2">
@@ -63,6 +63,8 @@
   <link rel="preload" as="script" fetchpriority="low" href="js/ground-card.js?v=1">
   <link rel="preload" as="script" fetchpriority="low" href="js/weather-layer.js?v=2">
   <link rel="preload" as="script" fetchpriority="low" href="js/weather-card.js?v=2">
+  <link rel="preload" as="script" fetchpriority="low" href="js/nature-layer.js?v=1">
+  <link rel="preload" as="script" fetchpriority="low" href="js/nature-card.js?v=1">
   <link rel="preload" as="script" fetchpriority="low" href="js/cme.js?v=9">
   <link rel="preload" as="script" fetchpriority="low" href="js/corona.js?v=8">
   <link rel="preload" as="script" fetchpriority="low" href="js/scene-names.js?v=4">
@@ -73,17 +75,18 @@
   <link rel="preload" as="script" fetchpriority="low" href="js/zoomthrough.js?v=3">
   <link rel="preload" as="script" fetchpriority="low" href="js/zoomview.js?v=8">
   <link rel="preload" as="script" fetchpriority="low" href="js/omni.js?v=4">
-  <link rel="preload" as="script" fetchpriority="low" href="js/hsoview.js?v=183">
+  <link rel="preload" as="script" fetchpriority="low" href="js/hsoview.js?v=184">
   <link rel="preload" as="script" fetchpriority="low" href="js/hso-live.js?v=215">
   <link rel="preload" as="script" fetchpriority="low" href="js/lmn.js?v=2">
   <link rel="preload" as="script" fetchpriority="low" href="js/lmn-panel.js?v=5">
   <link rel="preload" as="script" fetchpriority="low" href="js/recon.js?v=9">
   <link rel="preload" as="script" fetchpriority="low" href="js/formation.js?v=13">
-  <link rel="preload" as="script" fetchpriority="low" href="js/hso.js?v=212">
+  <link rel="preload" as="script" fetchpriority="low" href="js/hso.js?v=213">
   <link rel="stylesheet" href="css/site.css?v=102">
   <link rel="stylesheet" href="css/app.css?v=58">
   <link rel="stylesheet" href="css/now-globe.css?v=19">
   <link rel="stylesheet" href="css/weather.css?v=2">
+  <link rel="stylesheet" href="css/nature.css?v=1">
   <link rel="stylesheet" href="css/lmn.css?v=3">
 </head>
 <body class="helios-app" data-default-t="2015-10-16T13:07:02Z">
@@ -190,6 +193,7 @@
     <p><b>Weather.</b> The Weather card of the LEO view adds wind and clouds. Both come from the Global Forecast System (GFS), the weather model of NOAA's National Centers for Environmental Prediction. It is a calculation, not a measurement. NOAA starts it four times a day from the observations of that hour. It reaches 16 days ahead. For a past time each hour is taken from the last start before it, at most three hours ahead. The page has the model from January 1, 2021, and its clouds from March 22, 2021. It reads every third hour and draws a straight line between two of them. While the time runs fast it reads every sixth or twelfth hour, to keep up. It reads the model on a grid of 1° (111 km). Smaller storms and sea breezes are not in it, and the strongest winds of a hurricane are weaker in it than in the storm. The trails follow the wind at the height the card names. On the whole globe they move about 30,000 times as fast as the wind, and faster wind makes faster trails. Each height has a color scale of its own that does not change with time. Wind beyond the end of a scale has its last color. With clouds on, the ground shows the clouds and the trails have the color of the wind's speed. In high mountains 1.5 km is below the ground, as in Tibet and on Greenland's ice. The model fills in numbers there that are no real wind. Rain is the model's rate of rain and snow at that hour. The lines of equal pressure are 4 hPa apart. They give the pressure reduced to sea level, which means little over high mountains.</p>
     <p><b>Clouds.</b> The model has low, middle and high clouds. Low clouds are drawn the densest and high clouds the thinnest, for much light passes through high ice clouds. "Satellite" draws NOAA's mosaic of the weather satellites instead: GOES-18 and GOES-19, Himawari-9, Meteosat-9 and Meteosat-10, in the infrared at 12 µm. It has one picture an hour from 72° south to 72° north. NOAA's map service holds the last five hours of them. In the infrared bright means cold, so cold ground is as bright as cloud. The page takes as cloud only what is brighter than clear ground would be at the model's temperature. Low clouds are about as warm as the ground and are often missing. Neither the model nor the picture shows whether a camera has a clear sky. The rings at the cameras do.</p>
     <p><b>Credits for the weather.</b> The model's data are from NOAA's Open Data Dissemination (<a href="https://registry.opendata.aws/noaa-gfs-bdp-pds/" target="_blank" rel="noopener">noaa-gfs-bdp-pds</a>). The satellites' mosaic, GMGSI, is by NOAA/NESDIS (<a href="https://registry.opendata.aws/noaa-gmgsi/" target="_blank" rel="noopener">noaa-gmgsi</a>) and comes from <a href="https://nowcoast.noaa.gov/" target="_blank" rel="noopener">NOAA nowCOAST</a>. Its pictures from Himawari are JMA's and those from Meteosat EUMETSAT's. NOAA's data are open to the public. NOAA does not endorse this page, and what is drawn here is made from its data. The coastline is Natural Earth's, which is in the public domain. Wind drawn as moving trails on a globe is the idea of Cameron Beccario's <a href="https://earth.nullschool.net/about.html" target="_blank" rel="noopener">earth</a>.</p>
+    <p><b>Natural events.</b> The Natural events card of the LEO view marks recent events. It asks for nothing until it is switched on. Earthquakes come from the <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php" target="_blank" rel="noopener">USGS Earthquake Hazards Program</a>: magnitude 4.5 and up, of the past day. The mark grows with the magnitude. USGS revises magnitudes, places and depths, and a new earthquake can be missing for some minutes. The other events come from NASA's <a href="https://eonet.gsfc.nasa.gov/" target="_blank" rel="noopener">Earth Observatory Natural Event Tracker</a> (EONET). EONET gathers them from other agencies, and each card names and links the one that reported the event. It keeps events open for a long time, so the page looks at the date of the last position: 5 days at most for storms, 14 for wildfires, 30 for icebergs and 60 for volcanoes. That date stands on the card. A mark is where the event last was, not where it is at this minute. Storms have a line for the way they came. Their sign is filled from a sustained wind of 64 kt (119 km/h) on, and is fainter when the last position is more than a day and a half old. Of the wildfires the ten largest are drawn, and the card says how many are left out. Prescribed fires are not counted. EONET does not have every event, and none of this is a warning. For those, follow your national services. When the time shown lies in the last day, only what had happened by then is drawn. When it lies ahead, the events known now are drawn, and the card says so. For an earlier time nothing is drawn. USGS and NASA do not endorse this page.</p>
     <p><b>Magnetometers.</b> The Ground card of the LEO view adds stations that measure the magnetic field. A station's arrow is the change in the horizontal field from the median of one quiet day near that date, which the card names. Arrows are drawn along the ground, and the figure has a key for their length. Near the edge of the globe an arrow looks shorter. The data are INTERMAGNET's one-minute means along geographic north, east and down. Some institutes publish a day or more later. Beside the cameras stand the ground magnetometers of CARISMA, THEMIS and GIMA, from NASA CDAWeb. They come some days late. Their data have axes of their own, called magnetic north and east. The page turns them so that the quiet day's field points to the magnetic north of IGRF-14. Directions are good to a few degrees at most of them, and to 10° or 15° at some. A station's window says how good. Their zero can be off by some tens of nT. A minute whose samples jump by thousands of nT is left out. So is a day of preliminary data whose north and east values do not fit the Earth's field at the station. "Rotated 90°" turns the same arrow 90° clockwise. An overhead current in that direction would cause the change. It is not a measured current. Click a station for its record.</p>
     <p><b>Credits for the magnetometers.</b> INTERMAGNET's data were collected at magnetic observatories. We thank the national institutes that support them and INTERMAGNET for promoting high standards of magnetic observatory practice (<a href="https://intermagnet.org" target="_blank" rel="noopener">www.intermagnet.org</a>). They are used under <a href="https://intermagnet.org/data_conditions.html" target="_blank" rel="noopener">INTERMAGNET's conditions</a>, <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a> unless noted. Each station's window names the institute that runs it and the license of its data. INTERMAGNET's definitive data of 1991 to 2020 are published as its Reference Data Set 2020 (<a href="https://doi.org/10.5880/INTERMAGNET.1991.2020" target="_blank" rel="noopener">doi:10.5880/INTERMAGNET.1991.2020</a>). As of December 2026 INTERMAGNET lists no DOI for later years. Preliminary data have none. CARISMA: we thank I.R. Mann, D.K. Milling and the rest of the CARISMA team for data. CARISMA is operated by the University of Alberta, funded by the Canadian Space Agency (Mann et al. 2008, <a href="https://doi.org/10.1007/s11214-008-9457-6" target="_blank" rel="noopener">doi:10.1007/s11214-008-9457-6</a>). THEMIS ground magnetometers: we thank S. Mende and C. T. Russell for use of the GMAG data and NSF for support through grant AGS-1004814. GIMA: data provided by the Geophysical Institute Magnetometer Array operated by the Geophysical Institute, University of Alaska. More information about this dataset is available at <a href="https://www.gi.alaska.edu/monitors/magnetometer" target="_blank" rel="noopener">www.gi.alaska.edu/monitors/magnetometer</a>. Quiet days: GFZ (Matzka et al. 2021, <a href="https://doi.org/10.5880/Kp.0001" target="_blank" rel="noopener">doi:10.5880/Kp.0001</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), served by the WDC for Geomagnetism, Kyoto.</p>
     <p><b>The Interstellar view.</b> The Sun out to the Voyagers, in a frame fixed to the ecliptic of J2000 with the interstellar wind coming from the left. Voyager 1 and 2, New Horizons and Pioneer 10 and 11 are drawn where JPL Horizons puts them at the moment on screen, with the path each has flown. JPL Horizons extrapolates the Voyagers' trajectories from tracking data that ends in 1992. Both Voyagers are still in contact with Earth. The dashed circle is a sphere around Earth one light-day in radius: 173.14 AU, the distance light covers in 24 hours. The heliopause is a model, Parker's (1961) Rankine shape, set to pass through Voyager 1's crossing in 2012 (121.6 AU); Voyager 2 crossed 12 AU inside it in 2018. The termination shock is drawn as a sphere of 88.8 AU, the mean of the two Voyager crossings (94.0 and 83.7 AU). Both surfaces are schematic away from those four points, and the tail is left open. The wind's direction is IBEX's (Bzowski et al. 2015). Pluto, Eris, Makemake, Haumea, Sedna, Arrokoth and the interstellar objects 1I, 2I and 3I are from JPL Horizons too; the giant planets are JPL's approximate elements. The View menu switches the marker, the model and the bodies. Scroll to zoom.</p>
@@ -225,10 +229,10 @@
   <script src="js/now-weather.js?v=1"></script>
   <script src="js/now-seat.js?v=1"></script>
   <script src="js/globe-names.js?v=1"></script>
-  <script src="js/now-light.js?v=10"></script>
+  <script src="js/now-light.js?v=11"></script>
   <script src="js/now-events.js?v=1"></script>
   <script src="js/now-strip.js?v=8"></script>
-  <script src="js/now-globe.js?v=21"></script>
+  <script src="js/now-globe.js?v=22"></script>
   <script src="js/igrf14.js?v=40"></script>
   <script src="js/fieldlines.js?v=41"></script>
   <script src="js/heliosphere.js?v=2"></script>
@@ -247,6 +251,8 @@
   <script src="js/ground-card.js?v=1"></script>
   <script src="js/weather-layer.js?v=2" data-with="js/weather-data.js?v=1 js/weather-gl.js?v=1"></script>
   <script src="js/weather-card.js?v=2"></script>
+  <script src="js/nature-layer.js?v=1"></script>
+  <script src="js/nature-card.js?v=1"></script>
   <script src="js/cme.js?v=9"></script>
   <script src="js/corona.js?v=8"></script>
   <script src="js/scene-names.js?v=4"></script>
@@ -257,12 +263,12 @@
   <script src="js/zoomthrough.js?v=3"></script>
   <script src="js/zoomview.js?v=8"></script>
   <script src="js/omni.js?v=4"></script>
-  <script src="js/hsoview.js?v=183"></script>
+  <script src="js/hsoview.js?v=184"></script>
   <script src="js/hso-live.js?v=215"></script>
   <script src="js/lmn.js?v=2"></script>
   <script src="js/lmn-panel.js?v=5"></script>
   <script src="js/recon.js?v=9"></script>
   <script src="js/formation.js?v=13"></script>
-  <script src="js/hso.js?v=212"></script>
+  <script src="js/hso.js?v=213"></script>
 </body>
 </html>
