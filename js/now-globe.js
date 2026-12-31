@@ -724,7 +724,7 @@
     skip.addEventListener("click", () => { const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
     sheetMoves();
-    settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); });
+    settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); requestAnimationFrame(() => lensInView()); });
     new ResizeObserver(() => { if (narrow() && !card.hidden) { lay(); if (scene) scene.redraw(); } }).observe(card);
     window.addEventListener("pointerdown", (e) => { if (document.body.classList.contains("ng-keyed") && !e.target.closest(".ng-key, .ng-cap")) openKey(false); }, true);
     new ResizeObserver(() => render()).observe(body);           // (the lines fit the screen)
