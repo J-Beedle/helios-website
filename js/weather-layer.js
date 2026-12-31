@@ -364,7 +364,7 @@
       };
     }
     /** Why the model has nothing for the moment, in a sentence. */
-    const whyNot = ({ why, edge }) => (why === "before" ? `The model's hours begin on ${day(edge || D.FIRST)}, ${new Date(edge || D.FIRST).getUTCFullYear()}.` : why === "after" ? `The forecast ends on ${day(edge)}, ${hm(edge)} UTC.`
+    const whyNot = ({ why, edge }) => (why === "before" ? `The model's ${edge === D.CLOUDS ? "clouds" : "hours"} begin on ${day(edge || D.FIRST)}, ${new Date(edge || D.FIRST).getUTCFullYear()}.` : why === "after" ? `The forecast ends on ${day(edge)}, ${hm(edge)} UTC.`
       : why === "none" || why === "absent" ? "The model's file for this hour is missing." : why === "refused" ? "NOAA's archive refused the request." : why === "bad" ? "What came from NOAA's archive could not be read." : "NOAA's archive does not answer.");
     /** Says so to the page where something of it changed. */
     function tell() {
