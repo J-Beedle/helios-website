@@ -39,6 +39,15 @@ const { WeatherGL: GL, WeatherLayer: L, WeatherCard: K } = global;
   ok(worst < 0.25, `a wind across the pole is kept: off by ${worst.toFixed(3)} m/s at most`); ok(d.every(x => Math.abs(x - 40) < 1e-3), "an even field stays even");
   near(e.slice(2 * nx, 3 * nx).reduce((s, x) => s + x, 0) / nx, 10, 1e-3, "the mean of a row stays"); ok(Math.max(...e.slice(2 * nx, 3 * nx)) < 14, "a spike at 88° is gone"); eq([...e.slice(60 * nx, 60 * nx + 12)], [...spike.slice(60 * nx, 60 * nx + 12)], "at 30° nothing is changed");
 }
+{ // no step where that averaging begins, and no storm lowered there; the drawn curve goes through every number of the model
+  const nx = 360, ny = 181, f = new Float32Array(nx * ny), rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })(); for (let i = 0; i < f.length; i++) f[i] = 30 * rnd();
+  const [g] = GL.evenly([f], nx, ny), off = (j) => { let m = 0; for (let i = 0; i < nx; i++) m = Math.max(m, Math.abs(g[j * nx + i] - f[j * nx + i])); return m; };
+  eq([30, 31, 45, 90, 150].map(off), [0, 0, 0, 0, 0], "as far as 60° nothing is averaged"); 
+  const storm = Float32Array.from(f, (_, k) => 30 * Math.exp(-(((k % nx) - 100) ** 2) / 8 - ((Math.floor(k / nx) - 29) ** 2) / 4)), [h] = GL.evenly([storm], nx, ny); ok(h[29 * nx + 100] > 29, `a storm at 61° keeps its strength: ${h[29 * nx + 100].toFixed(1)} of 30`);
+  const c = GL.through(f, nx, ny), at = (i, j) => c[Math.max(0, Math.min(ny - 1, j)) * nx + (i + nx) % nx], W3 = [1 / 6, 4 / 6, 1 / 6]; let worst = 0;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { let v = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) v += W3[a + 1] * W3[b + 1] * at(i + a, j + b); worst = Math.max(worst, Math.abs(v - f[j * nx + i])); }
+  ok(worst < 1e-3, `the curve meets the model's value at every point, off by ${worst.toExponential(1)} of 30 at most`);
+}
 { // the coastline
   const b = fs.readFileSync(path.join(TOP, "assets/data/coastline.bin")), c = GL.coastOf(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), n = c.length / 6; ok(n > 15000 && n < 40000, `${n} pieces`);
   let long = 0, unit = 0; for (let i = 0; i < n; i++) { const p = c.subarray(6 * i, 6 * i + 3), q = c.subarray(6 * i + 3, 6 * i + 6); unit = Math.max(unit, Math.abs(Math.hypot(...p) - 1)); long = Math.max(long, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])); } ok(unit < 1e-5 && long < 0.2, `directions of length one, no piece across the globe (${(long * 6371).toFixed(0)} km)`);
@@ -51,6 +60,9 @@ const { WeatherGL: GL, WeatherLayer: L, WeatherCard: K } = global;
   const all = { weather: "both", wxLevel: "250", wxColor: "temperature", wxClouds: "satellite", wxPressure: true }, link = (st, from = "http://x/app.html?t=now&open=1#rung=leo") => K.toLink(new URL(from), st);
   eq(link(all).search, "?t=now&open=1&weather=both&level=250&color=temperature&clouds=satellite&pressure=1", "every choice"); eq(K.fromLink(link(all).search), all, "and back"); eq(link(all).hash, "#rung=leo", "the view stays");
   eq(link({ ...all, weather: "off" }, link(all).href).search, "?t=now&open=1", "off: nothing of it stays"); eq(link({ weather: "wind", wxLevel: "surface", wxColor: "wind", wxClouds: "satellite", wxPressure: false }).search, "?t=now&open=1&weather=wind", "the usual choices are not named, nor the clouds' where none are drawn");
+  for (const a of ["http://x/app.html?t=2018-06-01T12:00:00Z&open", "http://x/app.html?q=a+b&t=2018-06-01T12:00#rung=leo", "http://x/app.html"]) eq(K.toLink(new URL(a), { ...all, weather: "off" }).href, a, "off: an address stays as it was written");
+  eq(link(all, "http://x/app.html?t=2018-06-01T12:00:00Z").search, "?t=2018-06-01T12:00:00Z&weather=both&level=250&color=temperature&clouds=satellite&pressure=1", "the time in it stays readable");
+  eq([link({ ...all, wxColor: "none" }).search.includes("color"), link({ ...all, weather: "wind", wxColor: "none" }).search.includes("color=none")], [false, true], "with clouds the ground has no color in any case, and the address does not say it");
   eq([K.fromLink(""), K.fromLink("?weather=off"), K.fromLink("?weather=<b>&level=250")], [null, null, null], "no weather"); eq(K.fromLink("?weather=wind&level=700&color=__proto__&clouds=1&pressure=yes"), { weather: "wind", wxLevel: "surface", wxColor: "wind", wxClouds: "model", wxPressure: false }, "what it does not know is left out");
 }
 { // the page's words and its policy
@@ -110,6 +122,18 @@ const PARTS = {
     await T.js("HSO_STAGE.scene.setRung('mag'); __glide()"); await wait(1500); const o = await T.js(`${WIND} return [getComputedStyle(X.windCv).display, W.stats.frames]`); await wait(500); eq([o[0], await T.js(`${WIND} return W.stats.frames`), T.asked()], ["none", o[1], []], "on another view it is gone, stands still and asks for nothing"); await T.js("HSO_STAGE.scene.setRung('leo'); __glide()"); await wait(1500); eq(await T.js(`${WIND} return getComputedStyle(X.windCv).display`), "block", "back on the globe it is there");
     // the graphics card takes its memory back (a laptop's sleep, a driver's restart): it starts again by itself
     const back = await T.js(`${WIND} const out = []; for (const c of [X.windCv, X.G.canvas]) { const e = c.getContext("webgl2").getExtension("WEBGL_lose_context"); e.loseContext(); S.redraw(); await new Promise(r => setTimeout(r, 300)); const f = W.stats.frames; e.restoreContext(); await new Promise(r => setTimeout(r, 900)); out.push(W.stats.frames > f + 5 && !W.dead && !X.G.dead && !c.getContext("webgl2").isContextLost()); } return out;`); eq(back, [true, true], "a lost drawing context comes back");
+    // the color of the ground, read back from the drawing, against the model's number at the same point; and the coastline is one even line
+    const c = await T.js(`${WIND} const V = X.view, e = X.held.get("wind@surface").slice(-1)[0], sc = WeatherLayer.scale("wind", "surface"), r = 420, N = 860, U = { ...V }; const read = (o) => { const cv = X.G.draw({ w: N, h: N, x: 430, y: 430, r, px: 1, V: U, nx: e.nx, ny: e.ny, dim: 0, ...o });
+        const c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(cv, 0, 0, N, N, 0, 0, N, N); return g.getImageData(0, 0, N, N).data; };
+      const full = { ...sc, table: sc.table.map((x, i) => (i % 4 === 3 ? 255 : x)) }, d = read({ color: { pairs: e.pairs, part: 0.4, scale: full, strength: 1 } }), out = [];
+      for (let y = 40; y < N - 40; y += 7) for (let x = 40; x < N - 40; x += 7) { const u = (x + 0.5 - 430) / r, v = (y + 0.5 - 430) / r, q = 1 - u * u - v * v; if (q < 0.3) continue; const w = Math.sqrt(q), m = [0, 1, 2].map(k => u * U.right[k] + v * U.down[k] + w * U.toward[k]), la = Math.asin(m[2]) * 180 / Math.PI, lo = Math.atan2(m[1], m[0]) * 180 / Math.PI;
+        const o = 4 * (y * N + x), val = Math.hypot(...e.pairs.map(([a, b]) => { const p = WeatherData.at(a, e.nx, e.ny, la, lo); return p + (WeatherData.at(b, e.nx, e.ny, la, lo) - p) * 0.4; })); let best = 1e9, k = 0; for (let i = 0; i < 256; i++) { const t = Math.hypot(...[0, 1, 2].map(j => sc.table[4 * i + j] - d[o + j])); if (t < best) { best = t; k = i; } } out.push([val, sc.hi * k / 255 - val]); }
+      const line = read({ shore: { data: WeatherGL.coastOf(await __real("assets/data/coastline.bin").then(r => r.arrayBuffer())), strength: 0.3 } }), a = []; for (let i = 3; i < line.length; i += 4) if (line[i]) a.push(line[i]); return { out, top: Math.max(...a), n: a.length };`);
+    const by = c.out.slice().sort((a, b) => b[0] - a[0]).slice(0, 40), all = c.out.map(o => Math.abs(o[1])).sort((a, b) => a - b), high = by.map(o => o[1]).sort((a, b) => a - b)[20];
+    ok(c.out.length > 3000 && all[Math.floor(0.98 * all.length)] < 1.5, `the ground's color is the model's speed: 98 of 100 of ${c.out.length} points within ${all[Math.floor(0.98 * all.length)].toFixed(2)} m/s`); ok(Math.abs(high) < 0.5, `where it blows hardest (${by[0][0].toFixed(1)} m/s) too: ${high.toFixed(2)} m/s`);
+    ok(c.n > 3000 && c.top <= 78, `the coast is nowhere brighter than its line: ${c.top} of 255 for 0.3 (${c.n} pixels)`);
+    // a screen reader hears that something is loading or missing, not each new minute
+    eq(await T.js("const q = document.querySelector('.hs-weather'), t = q.querySelector('.wx-time'); return [q.querySelector('.wx-say').getAttribute('role'), q.querySelector('.wx-say').textContent, !!t.closest('[aria-live], [role=status], [role=alert]'), /^NOAA's GFS model, started Dec 30, 18:00 UTC\\. For Dec 31, 00:2\\d UTC\\.$/.test(t.textContent)]"), ["status", "", false, true], "the time is not in the part that is read out");
     await T.done("wind");
   },
   async time(open) {
@@ -120,7 +144,7 @@ const PARTS = {
     for (const [h, name] of [[0.7, "between two hours"], [30.4, "tomorrow"], [-20, "yesterday"]]) {
       const ms = Math.round((START + h * H) / 1000) * 1000; await at(ms); await T.until("const s = HSO_STAGE.scene, p = s.weather.point(10, 10); return p.cloud !== undefined && p.temp !== undefined && p.speed !== undefined", 15e3); const v = await one(ms);
       for (const [la, lo] of [[60.2, -30.7], [-45.5, 179.6], [0.3, 0.2], [89.7, 40]]) { const p = await T.js(`const p = HSO_STAGE.scene.weather.point(${la}, ${lo}); return [p.speed, p.from, p.temp, p.cloud]`), q = v(la, lo); ok(Math.abs(p[0] - q[0]) < 0.08 && Math.abs(((p[1] - q[1]) + 540) % 360 - 180) < 2 && Math.abs(p[2] - q[2]) < 0.05 && Math.abs(p[3] - q[3]) < 0.5, `${name}, ${la}° ${lo}°: ${p.map(x => x.toFixed(1))} is what the data say: ${q.map(x => x.toFixed(1))}`); }
-      has(await T.js("return HSO_STAGE.scene.weatherInfo().model + HSO_STAGE.scene.weatherInfo().time"), new RegExp(`For ${L.day(ms)}, ${L.hm(ms)} UTC`), `${name}: the time it says`);
+      has(await T.js("return HSO_STAGE.scene.weatherInfo().time"), new RegExp(`For ${L.day(ms)}, ${L.hm(ms)} UTC`), `${name}: the time it says`);
     }
     await at(START + 3.2 * H); await T.there(); T.asked(); await at(START + 3.4 * H); await wait(500); eq(T.asked(), [], "within the same two hours nothing is asked for again");
     await T.done("time");
@@ -128,7 +152,9 @@ const PARTS = {
   async beyond(open) {
     const T = await page(open, "t=2018-06-01T12:00:00Z&weather=wind"); await T.until("return HSO_STAGE.scene.rung === 'leo'"); await T.there(); await wait(300);
     has(await T.js("return document.querySelector('.hs-weather .wx-say').innerText"), /^The model's hours begin on Jan 1, 2021\.$/, "before the model's first day the card says so, in one sentence"); eq([await T.js("return HSO_STAGE.scene.weather.inside.windCv"), T.asked().length], [null, 0], "nothing is drawn and no server is asked"); await T.done("beyond");
-    const Q = await page(open, "t=2024-05-11T06:00:00Z&weather=both"); await Q.there(); await wait(900); ok(files(Q.asked()).every(f => /gfs\.20240511\/06\+[03]$/.test(f)), "a past moment opens on the globe, from the last start before it"); has(await Q.js("return document.querySelector('.hs-weather .wx-say').innerText"), /^NOAA's GFS model, started May 11, 06:00\. For May 11, 06:00 UTC\.$/, "its card"); await Q.shot("check-past"); await Q.done("a past moment");
+    const Q = await page(open, "t=2024-05-11T06:00:00Z&weather=both"); await Q.there(); await wait(900); ok(files(Q.asked()).every(f => /gfs\.20240511\/06\+[03]$/.test(f)), "a past moment opens on the globe, from the last start before it"); has(await Q.js("return document.querySelector('.hs-weather .wx-time').innerText"), /^NOAA's GFS model, started May 11, 06:00 UTC\. For May 11, 06:00 UTC\.$/, "its card");
+    const O = await page(open, "t=2024-05-11T05:00:00Z&weather=wind"); await O.there(); await wait(500); has(await O.js("return document.querySelector('.hs-weather .wx-time').innerText"), /^NOAA's GFS model, started May 11, 00:00 and 06:00 UTC\. For May 11, 05:00 UTC\.$/, "between the hours of two starts both are named"); await O.close();
+    await Q.shot("check-past"); await Q.done("a past moment");
   },
   async refused(open) {
     const T = await page(open, "t=now&weather=wind", { before: (B) => B.refuse.add("f006") }); await T.there(); await wait(300);
@@ -137,8 +163,13 @@ const PARTS = {
   },
   async clouds(open) {
     const T = await page(open, "t=now&weather=clouds"); await T.there(); await wait(900); has(await T.key(), /^Clouds NOAA's GFS model of Dec 30, 18:00, for Dec 31, 00:2\d UTC$/, "the model's clouds in the key"); await T.shot("check-clouds"); eq(await T.js("return HSO_STAGE.scene.weather.inside.windCv"), null, "clouds alone need no canvas of their own");
+    // the aurora is added up with a dark ground, and covers a colored one
+    const ink = () => T.js("const f = CanvasRenderingContext2D.prototype.drawImage, S = HSO_STAGE.scene, ops = new Set(); CanvasRenderingContext2D.prototype.drawImage = function (q) { if (this.canvas === document.querySelector('#stage-body canvas') && q !== S.weather.inside.G.canvas && this.globalAlpha > 0 && q !== S.weather.inside.windCv) ops.add(this.globalCompositeOperation); return f.apply(this, arguments); }; S.redraw(); await new Promise(r => setTimeout(r, 400)); CanvasRenderingContext2D.prototype.drawImage = f; return [S.weather.colored, ops.has('screen')];");
+    const inks = []; for (const [m, c] of [["clouds", "wind"], ["wind", "wind"], ["both", "wind"], ["both", "temperature"], ["wind", "none"]]) { await T.js(`document.querySelector('.hs-weather [data-weather=${m}]').click(); const b = document.querySelector('.hs-weather [data-wxcolor=${c}]'); b.hidden = false; b.click()`); await T.there(); inks.push(await ink()); }
+    eq(inks, [[false, true], [true, false], [false, true], [true, false], [false, true]], "the aurora over clouds, wind, both, temperature and trails alone");
+    await T.press(".hs-weather [data-wxcolor=wind]"); await T.press(".hs-weather [data-weather=clouds]"); await T.there();
     await T.press("[data-wxclouds=satellite]"); ok(await T.until("return HSO_STAGE.scene.weatherInfo().seen"), "the satellites' picture comes"); await wait(600); has(await T.key(), /^Clouds in the satellites' infrared picture of Dec 30, 23:00 UTC$/, "with its own time"); has(await T.js("return document.querySelector('.hs-weather .wx-clouds').textContent"), /satellite picture of Dec 30, 23:00 UTC\. It shows high clouds best\. The model's temperature tells them from cold ground\./, "and the card says what it is"); await T.shot("check-satellite");
-    await T.js(`HSO_STAGE.scene.setTime(HSO_STAGE.scene.time + 86400)`); await T.there(); await wait(500); has(await T.js("return document.querySelector('.hs-weather .wx-say').textContent"), /The satellite picture shows no coming hour\. The model's clouds stand in\./, "tomorrow has no picture: the model's clouds, and it says so");
+    await T.js(`HSO_STAGE.setTime(HSO_STAGE.scene.time + 86400)`); await T.there(); await wait(500); has(await T.js("return document.querySelector('.hs-weather .wx-say').textContent"), /The satellite picture shows no coming hour\. The model's clouds stand in\./, "tomorrow has no picture: the model's clouds, and it says so");
     await T.done("clouds");
   },
   async still(open) {

@@ -17,7 +17,8 @@
  *     of it: the last one stays, fainter, and the key says that the new one is loading.
  *   - The clouds are the model's cover of low, middle and high clouds, each less dense the higher it is: high ice clouds let light through. Or the satellites' infrared picture,
  *     with the places left out where the ground is as cold as it is bright there, by the model's temperature.
- *   - The colors of a quantity keep to one scale for a height.
+ *   - The colors of a quantity keep to one scale for a height. Of wind and clouds together the ground shows the clouds, and the trails have the color of their speed: two fields over
+ *     each other on the same ground could not be told apart.
  */
 (function (root) {
   "use strict";
@@ -55,8 +56,8 @@
     }
     return out;
   }
-  // (none of them passes through green: that is the aurora's)
-  const WIND = scaleOf([[0.26, 0.09, 272], [0.40, 0.16, 285], [0.52, 0.19, 318], [0.65, 0.18, 4], [0.79, 0.12, 48], [0.94, 0.06, 88]], (x) => 0.30 + 0.62 * smooth(x / 0.55));
+  // (none of them passes through green: that is the aurora's. In light wind the ground keeps its own look, and the storms stand out)
+  const WIND = scaleOf([[0.26, 0.09, 272], [0.40, 0.16, 285], [0.52, 0.19, 318], [0.65, 0.18, 4], [0.79, 0.12, 48], [0.94, 0.06, 88]], (x) => 0.06 + 0.86 * smooth(x / 0.62));
   const TEMP = scaleOf([[0.28, 0.11, 292], [0.40, 0.13, 264], [0.49, 0.09, 244], [0.52, 0.015, 40], [0.55, 0.10, 42], [0.65, 0.12, 60], [0.82, 0.10, 88]], () => 0.78);
   const RAIN = scaleOf([[0.38, 0.12, 262], [0.55, 0.14, 252], [0.74, 0.11, 236], [0.95, 0.03, 220]], (x) => 0.90 * smooth(x / 0.22));
   /** The trails' own colors, where the ground has none: the wind's scale with a brighter foot, so that light wind is seen on a dark ground. */
@@ -68,7 +69,7 @@
     { key: "surface", name: "Ground", at: "at the ground", say: "10 m above the ground.", temp: [-40, 40], top: 30, tempSay: "2 m above the ground" },
     { key: "850", name: "1.5 km", at: "at 1.5 km", say: "About 1.5 km up, among the low clouds. The pressure there is 850 hPa.", temp: [-35, 35], top: 40 },
     { key: "500", name: "5.5 km", at: "at 5.5 km", say: "About 5.5 km up. Half of the air lies below it, at 500 hPa.", temp: [-50, 0], top: 60 },
-    { key: "250", name: "10 km", at: "at 10 km", say: "About 10 km up, the height of the jet stream, at 250 hPa.", temp: [-70, -30], top: 90 },
+    { key: "250", name: "10 km", at: "at 10 km", say: "About 10 km up, the height of the jet stream, at 250 hPa.", temp: [-70, -30], top: 100 },
   ];
   const levelOf = (k) => LEVELS.find(l => l.key === k) || LEVELS[0];
   const COLORS = ["wind", "temperature", "rain", "none"], MODES = ["off", "wind", "clouds", "both"];
@@ -99,6 +100,8 @@
     let picture = { busy: null, why: null, hour: NaN, until: 0 };
     const calmQ = root.matchMedia ? root.matchMedia("(prefers-reduced-motion: reduce)") : null, calm = () => !!calmQ && calmQ.matches;
     const on = () => st.mode !== "off", hasWind = () => st.mode === "wind" || st.mode === "both", hasClouds = () => st.mode === "clouds" || st.mode === "both";
+    /** Whether the trails have the color of the wind's speed, and the ground none. */
+    const inked = () => st.color === "none" || (st.color === "wind" && hasClouds());
     const running = () => !!(o.moving && o.moving()), bracket = (ms) => Math.floor(ms / STEP) * STEP;
     const lib = () => data || (data = D.create());
     let shore = null, shoreAt = 0;
@@ -206,7 +209,7 @@
     function ground(ctx, V, dpr) {
       if (!on() || !D) return;
       if (!G) { G = root.WeatherGL && root.WeatherGL.ground(() => o.request()); if (!G) { noCard = true; return tell(); } }
-      const wind = hasWind() && part([`wind@${st.level}`]), color = wind && st.color !== "none" && (st.color === "wind" ? wind : part([st.color === "rain" ? "rain" : `temp@${st.level}`]));
+      const wind = hasWind() && part([`wind@${st.level}`]), color = wind && !inked() && (st.color === "wind" ? wind : part([st.color === "rain" ? "rain" : `temp@${st.level}`]));
       const seen = hasClouds() && seenNow(), clouds = !seen && fromModel() && part(LAYERS), lines = st.pressure && part(["pressure"]);
       const s = wind ? strength(`wind@${st.level}`, wind[0]) : 0, grid = (wind || clouds || lines || [null])[0], id = st.color === "rain" ? "rain" : `${st.color === "wind" ? "wind" : "temp"}@${st.level}`;
       if (!wind && !clouds && !seen && !lines) return;
@@ -217,7 +220,7 @@
         w: Math.ceil(w * res), h: Math.ceil(h * res), x: (ex - x0) * res, y: (ey - y0) * res, r: V.r * res, px: res, V, nx: grid ? grid.nx : 360, ny: grid ? grid.ny : 181, dim: 0.52 * s,
         color: color ? { pairs: color[0].pairs, part: partOf(color[0]), scale: scale(st.color, st.level), strength: 0.88 * (color === wind ? s : strength(id, color[0])) } : null,
         clouds: seen ? { seen, strength: rise(seen.born) } : clouds ? { pairs: clouds.map(e => e.pairs[0]), part: partOf(clouds[0]), strength: c } : null,
-        shore: wind && coast() ? { data: shore, strength: clamp(V.r / 1700, 0.13, 0.28) * s } : null,   // (fainter on a small globe, where its bays crowd together)
+        shore: wind && coast() ? { data: shore, strength: clamp(V.r / 1500, 0.16, 0.31) * s } : null,   // (fainter on a small globe, where its bays crowd together)
         lines: lines ? { pairs: [hecto(lines[0])], part: partOf(lines[0]), strength: 0.36 * strength("pressure", lines[0]) } : null,
       });
       if (!cv) { if (G.dead) { noCard = true; tell(); } return; }
@@ -249,10 +252,10 @@
       return g;
     }
     function paint() {
-      const t = performance.now(), e = V.wind, [u, v] = e.pairs, none = st.color === "none";
+      const t = performance.now(), e = V.wind, [u, v] = e.pairs, none = inked();
       scaleNow = none ? scale("none", st.level) : null;
       // (white trails are fainter where the ground below them is bright: over temperature)
-      const p = { V, dpr: Math.min(dprNow, 2), dt: (t - was) / 1000, wind: { nx: e.nx, ny: e.ny, u, v, part: partOf(e) }, per: V.W < 700 ? 130 : 88, ink: none ? [0.55 * V.strength, V.strength, 0.5 * levelOf(st.level).top] : [0.30 * V.strength, 0.76 * V.strength, 0.6 * levelOf(st.level).top], colored: none, scale: scaleNow, gap: V.W < 700 ? 13 : 15, turning: V.moving };
+      const p = { V, dpr: Math.min(dprNow, 2), dt: (t - was) / 1000, wind: { nx: e.nx, ny: e.ny, u, v, part: partOf(e) }, per: V.W < 700 ? 130 : 88, ink: none ? [0.55 * V.strength, V.strength, 0.5 * levelOf(st.level).top] : [0.30 * V.strength, 0.64 * V.strength, 0.6 * levelOf(st.level).top], colored: none, scale: scaleNow, gap: V.W < 700 ? 13 : 15, turning: V.moving };
       if (calm()) W.still(p); else W.frame(p);
       was = drawn = t;
     }
@@ -269,22 +272,24 @@
     root.document.addEventListener("visibilitychange", () => { if (!root.document.hidden && on() && !st.paused) o.request(); });
 
     // ── words ──
-    const modelTime = (e) => ({ from: Math.max(...e.runs.map(r => r.run)), hours: [e.a, e.b] });
+    /** The model's starts that the moment is drawn from, the earlier first: a past time can lie between an hour of one start and the first hour of the next. */
+    const startsOf = (e) => [...new Set((st.ms <= e.a ? e.runs.slice(0, 1) : st.ms >= e.b ? e.runs.slice(1) : e.runs).map(r => r.run))].sort((a, b) => a - b);
+    const startWords = (l) => `${day(l[0])}, ${hm(l[0])}${l.length > 1 ? ` and ${when(l[1], l[0])}` : ""}`;
     /** What the present state is, for the card and the key; null while the weather is off. */
     function info() {
       if (!on()) return null;
       const { all, drawn: list } = wants(), at = bracket(st.ms), L = levelOf(st.level), bad = list.map(w => (find(w, st.ms) ? null : failed.get(`${w} ${at}`))).find(Boolean) || null, first = list.map(w => find(w, st.ms)).find(Boolean) || null;
       const seen = hasClouds() ? seenNow() : null, loading = !bad && (list.some(w => !find(w, st.ms)) || (hasClouds() && st.clouds === "satellite" && !running() && !seen && !picture.why));
-      const T = first ? modelTime(first) : null, says = [];
+      const from = first ? startsOf(first) : null, says = [];
       if (st.lacks) says.push("This part of the page did not load.");
       else if (noCard) says.push("The weather needs WebGL 2, which this browser does not give.");
       else if (bad) says.push(whyNot(bad));
       if (hasClouds() && st.clouds === "satellite" && !seen && !loading) says.push(running() ? "The model's clouds stand in while the time moves." : `${{ before: "The satellite picture is there for the last five hours only.", after: "The satellite picture shows no coming hour." }[picture.why] || "The satellite picture did not come."} The model's clouds stand in.`);
       return {
         mode: st.mode, level: L, color: st.color, pressure: st.pressure, clouds: st.clouds, seen: seen ? seen.valid : null, loading, say: says.join(" "), bad: bad ? bad.why : null,
-        scale: hasWind() && !(bad && !first) ? scale(st.color, st.level) : null, wind: hasWind(), cloudy: hasClouds(), still: calm(), ms: st.ms,
-        run: T ? T.from : null, forecast: T ? st.ms > T.from : null, valid: st.ms, lines: st.pressure, all,
-        model: T ? `NOAA's GFS model, started ${day(T.from)}, ${hm(T.from)}.` : "", time: T ? `For ${day(st.ms)}, ${hm(st.ms)} UTC.` : "",
+        scale: hasWind() && !(bad && !first) ? scale(inked() ? "none" : st.color, st.level) : null, wind: hasWind(), cloudy: hasClouds(), still: calm(), ms: st.ms,
+        run: from ? from[from.length - 1] : null, from: from ? startWords(from) : "", lines: st.pressure, all,
+        model: from ? `NOAA's GFS model, started ${startWords(from)} UTC.` : "", time: from ? `For ${day(st.ms)}, ${hm(st.ms)} UTC.` : "",
         picture: seen ? `Clouds: satellite picture of ${when(seen.valid, st.ms)} UTC.` : "",
       };
     }
@@ -293,7 +298,7 @@
       : why === "none" || why === "absent" ? "The model's file for this hour is missing." : why === "refused" ? "NOAA's archive refused the request." : why === "bad" ? "What came from NOAA's archive could not be read." : "NOAA's archive does not answer.");
     /** Says so to the page where something of it changed. */
     function tell() {
-      const i = info(), k = i ? JSON.stringify([i.mode, i.level.key, i.color, i.pressure, i.clouds, i.seen, i.loading, i.say, i.run, Math.floor(i.ms / MIN), i.still]) : "";
+      const i = info(), k = i ? JSON.stringify([i.mode, i.level.key, i.color, i.pressure, i.clouds, i.seen, i.loading, i.say, i.from, Math.floor(i.ms / MIN), i.still]) : "";
       if (k !== st.told) { st.told = k; root.dispatchEvent(new CustomEvent("hso-weather")); }
     }
 
@@ -348,7 +353,10 @@
     function pause(p) { if (st.paused === p) return; st.paused = p; if (p) { for (const f of flying.values()) f.ac.abort(); flying.clear(); stopPicture(); clearTimeout(st.timer); hide(); away(); } else if (on()) o.request(); }
 
     return {
-      get on() { return on(); }, get state() { return st; }, set, pause, begin, ground, wind: (view, dpr) => { const g = on() ? windy(view, dpr) : (hide(), null); if (tipAt) { const { g: at, x, y } = tipAt; if (tip && !tip.hidden) { const s = words(at.lat, at.lon); if (s) tip.textContent = s; else tip.hidden = true; } } return g; },
+      get on() { return on(); }, get state() { return st; },
+      /** Whether the ground has the colors of a quantity now: the aurora over it then covers them (js/now-light.js). */
+      get colored() { return on() && !st.paused && hasWind() && !inked(); },
+      set, pause, begin, ground, wind: (view, dpr) => { const g = on() ? windy(view, dpr) : (hide(), null); if (tipAt) { const { g: at, x, y } = tipAt; if (tip && !tip.hidden) { const s = words(at.lat, at.lon); if (s) tip.textContent = s; else tip.hidden = true; } } return g; },
       point, words, show, away, info,
       /** For the checks and the measurements. */
       get inside() { return { data, held, flying, failed, pics, G, W, windCv, topCv, view: V }; },

@@ -7,12 +7,12 @@
   "use strict";
   const { LEVELS, COLORS, MODES, scale, when, day, hm } = root.WeatherLayer;
   const MODE = { off: ["Off", "Nothing is read or drawn."], wind: ["Wind", "The wind at one height, as moving trails"], clouds: ["Clouds", "The cloud cover"], both: ["Both", "The wind and the clouds"] };
-  const COLOR = { wind: ["Wind", "The wind's speed"], temperature: ["Temperature", "The temperature of the air at that height"], rain: ["Rain", "How much rain and snow falls"], none: ["None", "No color on the ground. The trails have the color of their speed."] };
-  const SOURCE = { model: ["Model", "The model's low, middle and high clouds, for every hour it has"], satellite: ["Satellite", "The infrared picture of five weather satellites, one an hour, of the last five hours"] };
+  const COLOR = { wind: ["Wind", "The wind's speed"], temperature: ["Temperature", "The temperature of the air at that height"], rain: ["Rain", "How much rain and snow falls"], none: ["None", "The ground keeps its own look. The trails have the color of their speed."] };
+  const SOURCE = { model: ["Model", "The model's clouds, for every hour it has. Low clouds are drawn the densest, high clouds the thinnest."], satellite: ["Satellite", "The infrared picture of five weather satellites, one an hour, of the last five hours"] };
   const seg = (name, of, words, label, more = "") => `<span class="hv-seg hs-four${more}" role="group" aria-label="${label}">${of.map(k => `<button type="button" data-${name}="${k}" title="${words[k][1]}">${words[k][0]}</button>`).join("")}</span>`;
   const HEIGHT = Object.fromEntries(LEVELS.map(l => [l.key, [l.name, l.say]]));
   const OFF = "Wind, clouds, temperature and rain, from a forecast model.";
-  const CREDIT = "Weather model: NOAA/NCEP GFS, on a 1° grid.", CREDIT_SEEN = "Satellite picture: NOAA/NESDIS GMGSI, by nowCOAST.";
+  const CREDIT_SEEN = "Satellite picture: NOAA/NESDIS GMGSI, by nowCOAST.";
 
   const body = `<div class="wx-if" data-if="wind"><div class="ac-skyrow"><span class="ac-lbl">Height</span>${seg("wxlevel", LEVELS.map(l => l.key), HEIGHT, "The height of the wind")}</div>
     <p class="ac-cap wx-level"></p>
@@ -28,10 +28,11 @@
     <p class="hs-off">${OFF}</p>
     <div class="hs-body">${body}
     <p class="ac-cap wx-say" role="status"></p>
+    <p class="ac-cap wx-time"></p>
     <p class="ac-credit gc-credit wx-credit"></p>
     </div></section>`;
   /** The same in the View panel, where the cards are left out for lack of room. */
-  const phone = `<p class="hv-h">Weather</p><div class="hv-seg four" role="group" aria-label="What is drawn of the weather">${MODES.map(k => `<button type="button" data-weather="${k}">${MODE[k][0]}</button>`).join("")}</div><div class="wx-phone">${body}<p class="hv-cap wx-credit"></p></div>`;
+  const phone = `<p class="hv-h">Weather</p><div class="hv-seg four" role="group" aria-label="What is drawn of the weather">${MODES.map(k => `<button type="button" data-weather="${k}">${MODE[k][0]}</button>`).join("")}</div><div class="wx-phone">${body}<p class="hv-cap wx-say" role="status"></p><p class="hv-cap wx-credit"></p></div>`;
 
   const put = (el, s) => { if (!el) return; if (el.textContent !== (s || "")) el.textContent = s || ""; if (el.hidden !== !s) el.hidden = !s; };
   /** The scale as it looks over the darkened ground. */
@@ -49,21 +50,25 @@
     const wind = st.weather === "wind" || st.weather === "both", clouds = st.weather === "clouds" || st.weather === "both", L = LEVELS.find(l => l.key === st.wxLevel);
     for (const el of g.querySelectorAll(".wx-if")) el.hidden = !(el.dataset.if === "wind" ? wind : clouds);
     put(g.querySelector(".wx-level"), wind ? L.say : "");
+    const bare = g.querySelector("[data-wxcolor=none]"), inked = clouds && ["wind", "none"].includes(st.wxColor);   // (with clouds the wind's color is the trails', and None would be the same)
+    if (bare.hidden !== clouds) bare.hidden = clouds;
     if (wind) {
-      const S = scale(st.wxColor, st.wxLevel), box = g.querySelector(".wx-scale"), p = box.querySelector("p"), words = `${S.name}: ${S.ticks[0][1]} to ${S.ticks[S.ticks.length - 1][1]} ${S.unit}, from dark to light`;
+      const S = scale(inked ? "none" : st.wxColor, st.wxLevel), box = g.querySelector(".wx-scale"), p = box.querySelector("p"), words = `${S.name}: ${S.ticks[0][1]} to ${S.ticks[S.ticks.length - 1][1]} ${S.unit}, from dark to light`;
       paint(box.querySelector("canvas"), S);
       const t = ticksOf(S); if (p.dataset.t !== t) { p.dataset.t = t; p.innerHTML = t; }
       if (box.getAttribute("aria-label") !== words) box.setAttribute("aria-label", words);
     }
-    put(g.querySelector(".wx-clouds"), !clouds ? "" : st.wxClouds === "satellite" && i && i.seen ? `${i.picture} It shows high clouds best. The model's temperature tells them from cold ground.` : "Low clouds are drawn the densest, high clouds the thinnest.");
-    put(g.querySelector(".wx-say"), i ? [i.say, i.loading ? "Loading." : "", i.model, i.time].filter(Boolean).join(" ") : "");
-    put(g.querySelector(".wx-credit"), i ? `${CREDIT}${clouds && st.wxClouds === "satellite" ? ` ${CREDIT_SEEN}` : ""}` : "");
+    put(g.querySelector(".wx-clouds"), clouds && st.wxClouds === "satellite" && i && i.seen ? `${i.picture} It shows high clouds best. The model's temperature tells them from cold ground.` : "");
+    const say = g.querySelector(".wx-say"), said = i ? [i.say, i.loading ? "Loading." : ""].filter(Boolean).join(" ") : "";      // (read out by a screen reader when it changes, and so never hidden; the time is not, which changes every minute)
+    if (say.textContent !== said) say.textContent = said;
+    put(g.querySelector(".wx-time"), i ? [i.model, i.time].filter(Boolean).join(" ") : "");
+    put(g.querySelector(".wx-credit"), clouds && st.wxClouds === "satellite" ? CREDIT_SEEN : "");
   }
   /** The weather's part of the present's key: the scale with its quantity and unit, the model's start and the time it is for. "" while it is off. width: of the window [px]; a phone gets fewer words. */
   function keyHtml(i, width = 1440) {
     if (!i) return "";
     const short = width < 700;
-    const S = i.scale, about = i.bad || (i.say && !i.run) ? i.say : i.loading && !i.run ? "weather: loading" : `${i.seen && !i.wind ? "" : `${short ? "" : "NOAA's "}GFS model of ${i.run ? `${day(i.run)}, ${hm(i.run)}, for ${when(i.ms, i.run)}` : ""} UTC`}${i.seen ? `${i.wind ? "; clouds" : "Clouds"} in the satellites' infrared picture of ${when(i.seen, i.run || i.ms)} UTC` : i.wind && i.cloudy && width >= 1280 ? "; white: its clouds" : ""}${i.loading ? " (loading)" : ""}`;
+    const S = i.scale, about = i.bad || (i.say && !i.run) ? i.say : i.loading && !i.run ? "weather: loading" : `${i.seen && !i.wind ? "" : `${short ? "" : "NOAA's "}GFS model of ${i.run ? `${i.from}, for ${when(i.ms, i.run)}` : ""} UTC`}${i.seen ? `${i.wind ? "; clouds" : "Clouds"} in the satellites' infrared picture of ${when(i.seen, i.run || i.ms)} UTC` : i.wind && i.cloudy && width >= 1280 ? "; white: its clouds" : ""}${i.loading ? " (loading)" : ""}`;
     return `<span class="ng-wx">${S && !i.bad ? `<span>${S.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf(S)}</span></span>` : !i.wind && !i.bad && !i.seen ? "<span>Clouds</span>" : ""}<span>${about}</span></span>`;
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".ng-wx canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
@@ -78,9 +83,10 @@
   }
   /** Writes the choices into an address (a URL); while the weather is off none of them is there. */
   function toLink(url, st) {
-    const q = url.searchParams, on = st.weather !== "off", wind = st.weather === "wind" || st.weather === "both", put = (k, v, usual) => { if (on && v !== usual) q.set(k, v); else q.delete(k); };
-    put("weather", st.weather, "off"); put("level", wind ? st.wxLevel : "surface", "surface"); put("color", wind ? st.wxColor : "wind", "wind");
+    const q = url.searchParams, on = st.weather !== "off", wind = st.weather === "wind" || st.weather === "both", both = st.weather === "both", put = (k, v, usual) => { if (on && v !== usual) { if (q.get(k) !== v) q.set(k, v); } else if (q.has(k)) q.delete(k); };   // (an address without weather in it is left as it was written: a change of any part writes all of it anew)
+    put("weather", st.weather, "off"); put("level", wind ? st.wxLevel : "surface", "surface"); put("color", wind && !(both && st.wxColor === "none") ? st.wxColor : "wind", "wind");
     put("clouds", st.weather === "wind" ? "model" : st.wxClouds, "model"); put("pressure", st.wxPressure ? "1" : "", "");
+    if (url.search.includes("%3A")) url.search = url.search.replaceAll("%3A", ":");
     return url;
   }
 

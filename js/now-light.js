@@ -132,7 +132,9 @@
       if (alpha <= 0) return;
       const g = paint[slot](V, X.F, X.id);
       ctx.save();
-      ctx.globalAlpha = alpha; ctx.globalCompositeOperation = "screen"; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      // (light on a dark ground. Over the colors of the weather it covers them instead: added up, green and the color of a storm's wind make a yellowish white that the scale has only for a surer aurora)
+      const wx = host.scene().weather;
+      ctx.globalAlpha = alpha; ctx.globalCompositeOperation = wx && wx.colored ? "source-over" : "screen"; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
       ctx.drawImage(g.cv, g.x, g.y, g.w, g.h);
       ctx.restore();
     }

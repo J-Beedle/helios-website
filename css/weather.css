@@ -6,7 +6,9 @@
 .hs-weather [hidden], .wx-phone [hidden] { display: none !important; }
 .hs-weather .wx-level, .hs-weather .wx-clouds { margin: 0 0 8px; color: #919199; }
 .hs-weather .hv-row { padding: 2px 0; color: #aeaeb6; font-size: 11px; line-height: 1.35; }
-.hs-weather .wx-say { color: #919199; }
+.hs-weather .wx-say { color: #aeaeb6; }
+.wx-say:empty { margin: 0; }
+.hs-weather .wx-time { color: #919199; }
 .wx-scale { margin: 1px 0 9px; }
 .scene-body .wx-scale canvas { display: block; width: 100%; height: 7px; border-radius: 1.5px; cursor: inherit; box-shadow: inset 0 0 0 0.5px rgba(240, 240, 250, 0.25); }
 .wx-scale p, .wx-scale.key > span { position: relative; display: block; height: 13px; margin: 2px 0 0; color: #aeaeb6; font-size: 10px; line-height: 13px; font-variant-numeric: tabular-nums; }

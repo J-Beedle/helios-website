@@ -5219,7 +5219,7 @@
     const syncWeather = () => {
       if (!scene.weather) return;
       scene.setWeather({ mode: st.weather, level: st.wxLevel, color: st.wxColor, clouds: st.wxClouds, pressure: st.wxPressure });
-      for (const [k, v] of [["weather", st.weather], ["wxlevel", st.wxLevel], ["wxcolor", st.wxColor], ["wxclouds", st.wxClouds]]) each(`[data-${k}]`, b => b.setAttribute("aria-pressed", String(b.dataset[k] === v)));
+      for (const [k, v] of [["weather", st.weather], ["wxlevel", st.wxLevel], ["wxcolor", st.weather === "both" && st.wxColor === "none" ? "wind" : st.wxColor], ["wxclouds", st.wxClouds]]) each(`[data-${k}]`, b => b.setAttribute("aria-pressed", String(b.dataset[k] === v)));
       each("[data-wx]", c => { c.checked = st.wxPressure; });
       each(".wx-phone", el => { el.hidden = st.weather === "off"; });
       const u = WeatherCard.toLink(new URL(location.href), st);
