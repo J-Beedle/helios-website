@@ -104,6 +104,7 @@
       for (const el of body.querySelectorAll(".hso-title, .hso-chips, .ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place")) {
         if (!el.offsetWidth) continue;
         const r = el.getBoundingClientRect();
+        if (el.matches(".hso-title")) { out.push([0, 0, $(".ng-top", body).getBoundingClientRect().right - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
         out.push([r.left - o.left - 4, r.top - o.top - 5, r.width + 8, r.height + 10]);
       }
       return out;

@@ -150,6 +150,13 @@ const PARTS = {
       ok(at.length > 10 && !off.length, `at rest every name stands on whole pixels, ${dpr} to the point: ${off.length} of ${at.length} do not, ${JSON.stringify(off.slice(0, 2))}`); await P.close();
     }
   },
+  async title(open) {                                        // no name beside the title, on the dark ground of the words
+    const P = await present(open, { set: "quiet", fix: (p, v) => (/k-index-forecast/.test(p) ? v.map((r, i) => ({ 16: { ...r, kp: 4.67 }, 17: { ...r, kp: 4.33 } })[i] || r) : v), w: 1440, h: 860, hm: "03:24" }), there = []; let n = 0;
+    await P.js("const f = document.querySelector('#ng-place'); f.value = '51.8, -120.5'; f.form.requestSubmit()"); await wait(1500);
+    await P.js("HSO_STAGE.scene.setLeo({ look: { lat: 57, lon: -102 }, still: true })"); await wait(500);
+    for (let i = 0; i < 9; i++) { await P.wheel(-20, 3, 1900, [792, 387]); const q = await P.js("const t = document.querySelector('.ng-top').getBoundingClientRect(), b = document.querySelector('.stage-hso > canvas').getBoundingClientRect(); return __light.named().map(n => [n.text, n.box[0] + b.x < t.right && n.box[1] + b.y < t.top])"); n += q.length; there.push(...q.filter(v => v[1]).map(v => v[0])); }
+    ok(n > 5 && !there.length, `no name of a line stands beside the title: ${n} names, there: ${there}`); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+  },
   async words(open) {                                        // a line's name is short, pointing at the line says it all; and no name stands on the solid line but its own
     for (const [w, h] of [[1440, 813], [390, 844]]) {
       const P = await present(open, { set: "quiet", w, h, fix: w > 800 ? rough : (p, v) => (/ovation/.test(p) ? sets.ovation(Date.parse(v["Observation Time"]) + 18e4, 52, 45, 9) : ahead(p, v)) }); await wait(700);
