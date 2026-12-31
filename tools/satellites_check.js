@@ -91,6 +91,7 @@ async function asking() {
 {
   const html = read("app.html"), csp = /Content-Security-Policy" content="([^"]+)"/.exec(html)[1], about = html.slice(html.indexOf("The Satellites card of the LEO view"), html.indexOf("The Ground card of the LEO view")), own = ["sgp4", "satellites-data", "satellites-layer", "satellites-card"].map(f => read(`js/${f}.js`)).join("\n");
   ok(/connect-src [^;]*https:\/\/celestrak\.org[ ;]/.test(csp), "celestrak.org may be asked"); for (const w of ["approximate", "CelesTrak", "Kelso", "SGP4", "Vallado", "computed, not measured", "seven days", "2,000 km", "once in six hours"]) ok(about.includes(w), `"About the data" says ${w}`);
+  ok(/CelesTrak<\/a> \(T\. S\. Kelso\) and the U\.S\. Space Force \(the orbits/.test(html), "and the list of sources names it");
   const tag = /<script src="js\/satellites-layer\.js\?v=\d+" data-with="([^"]+)"/.exec(html); ok(tag && /^js\/satellites-data\.js\?v=\d+ js\/sgp4\.js\?v=\d+$/.test(tag[1]), "the parts that are loaded later are named with their stamps"); ok(!/<script src="js\/(satellites-data|sgp4)/.test(html), "and are not loaded with the page");
   eq((own.match(/https?:\/\/[^\s"'`)]+/g) || []).filter(u => !u.startsWith("https://celestrak.org/")), [], "no other host is named"); ok(!/eval\(|new Function/.test(own), "nothing is run that comes from outside");
 }
