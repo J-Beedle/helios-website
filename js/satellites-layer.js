@@ -22,6 +22,7 @@
  */
 (function (root) {
   "use strict";
+  const HAND = !!(root.HsoDevice && root.HsoDevice.hand);   // (a phone or an iPad: js/device.js)
   const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR, DEG = Math.PI / 180, TAU = 2 * Math.PI, REACH = 7 * DAY, OLD = 2 * DAY, HIGH = 10;   // HIGH: how far above a place's horizon [°] a pass counts: lower, houses and haze are in the way
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -267,8 +268,20 @@
     function next() {
       clearTimeout(st.tick); st.tick = 0;
       if (!V || !live() || root.document.hidden || (!(hasNamed() && list.length) && !(hasMany() && many.state))) return;
-      st.tick = setTimeout(() => { st.tick = 0; paintSoon(); }, calm() ? 5000 : clamp(0.35 / (0.0012 * V.r) * 1000, 40, 1500));
+      st.tick = setTimeout(() => { st.tick = 0; if (HAND && unseen()) next(); else paintSoon(); }, calm() ? 5000 : clamp(0.35 / (0.0012 * V.r) * 1000, 40, 1500));
     }
+    /** On a phone and an iPad nothing is drawn while the globe is scrolled away or something lies over all of it. */
+    const unseen = () => { const [x, y] = V.e, r = V.r * 1.1; return root.HsoDevice.covered(o.after, [Math.max(0, x - r), Math.max(0, y - r), Math.min(V.W, x + r), Math.min(V.H, y + r)]); };
+    /** There its canvases go a while after the layer was left. */
+    let leave = 0;
+    const rest = () => {
+      clearTimeout(leave);
+      if (HAND && (topCv || manyCv)) leave = setTimeout(() => {
+        const off = !on() || st.paused, X = root.HsoDevice;
+        if (manyCv && (off || !hasMany())) { X.letGo(manyCv); manyCv = G = null; }
+        if (topCv && off) { X.letGo(topCv); topCv = null; }
+      }, 20e3);
+    };
     if (root.document) root.document.addEventListener("visibilitychange", () => { if (!root.document.hidden && on() && !st.paused) o.request(); });
 
     // ── the one that is clicked ──
@@ -355,10 +368,10 @@
       if (!on()) { quiet(); hide(); }
       if (!hasMany() && manyCv) { show(manyCv, false); many.end(); delete got.starlink; }           // (its answer stays in the browser: on again, it is there without a request)
       if (on() || before !== "off") o.request();
-      tell();
+      rest(); tell();
     }
     /** Another view is on, or views are only being passed: nothing is asked for and nothing moves. */
-    function pause(p) { if (st.paused === p) return; st.paused = p; if (p) { quiet(); hide(); if (picked) pick(null); over = null; } else if (on()) o.request(); }
+    function pause(p) { if (st.paused === p) return; st.paused = p; rest(); if (p) { quiet(); hide(); if (picked) pick(null); over = null; } else if (on()) o.request(); }
 
     return {
       get on() { return on(); }, get state() { return st; }, set, pause, begin, draw, hit, title, point, pick, info,

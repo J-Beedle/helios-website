@@ -439,7 +439,8 @@
     return {
       get dead() { return dead; }, stats,
       /** One frame of the moving wind. o: { V: the view (its middle e, radius r, W, H and axes fixed to the Earth; top, foot: px of the figure that other things cover), dpr, dt: seconds since the
-       *  last, wind: { nx, ny, u, v, part }, per: px² a particle, ink: [slow, fast, the speed that is fast], colored, scale }. */
+       *  last, wind: { nx, ny, u, v, part }, per: px² a particle, ink: [slow, fast, the speed that is fast], colored, scale, late: the seconds from one
+       *  frame to the next from which the card is too slow }. */
       frame(o) {
         if (!ready(o)) return false;
         const t = performance.now(), { V } = o, box = seen(V), want = clamp(Math.round(area / o.per * thin), 0, MOST), dt = clamp(o.dt, 0, 0.05);
@@ -457,7 +458,7 @@
         }
         paint(o, n, false);
         // a card that cannot keep up draws fewer of them
-        if (o.dt > 0 && o.dt < 0.2) { slow = o.dt > 0.0225 ? slow + 1 : Math.max(0, slow - 2); if (slow > 90 && thin > 0.3) { thin *= 0.75; slow = 0; } }
+        if (o.dt > 0 && o.dt < 0.2) { slow = o.dt > (o.late || 0.0225) ? slow + 1 : Math.max(0, slow - 2); if (slow > 90 && thin > 0.3) { thin *= 0.75; slow = 0; } }
         stats.frames++; stats.n = n; stats.lines = 0; stats.thin = thin; stats.cpu += (performance.now() - t - stats.cpu) * 0.05;
         return true;
       },

@@ -338,8 +338,9 @@
   }
 
   const frames = new Map(), misses = new Map(), missUntil = new Map();
-  /** At most 240 frames and 96 MB of their counts (a REGO frame is 0.5 MB, THEMIS 128 KB), the oldest out first. */
-  const MAX_FRAMES = 240, MAX_FRAME_BYTES = 96 << 20;
+  /** At most 240 frames and 96 MB of their counts (a REGO frame is 0.5 MB, THEMIS 128 KB), the oldest out first; on a phone and an iPad 24 MB. (js/leo-sky.js holds
+   *  the ones that it draws itself, these and the montages: what goes here is read again from the browser's own copy.) */
+  const HAND = !!(root.HsoDevice && root.HsoDevice.hand), MAX_FRAMES = 240, MAX_FRAME_BYTES = (HAND ? 24 : 96) << 20;
   const frameSize = new Map();
   let frameBytes = 0;
   function dropFrame(key) { frames.delete(key); frameBytes -= frameSize.get(key) || 0; frameSize.delete(key); }
@@ -521,8 +522,8 @@
   }
 
   const montages = new Map(), montageMisses = new Map(), unreadable = new Set();
-  /** At most 160 montages and 64 MB of their pixels (THEMIS ~1 MB, TREx RGB ~1.4 MB each), the oldest hours out first. */
-  const MAX_MONTAGES = 160, MAX_MONTAGE_BYTES = 64 << 20;
+  /** At most 160 montages and 64 MB of their pixels (THEMIS ~1 MB, TREx RGB ~1.4 MB each), the oldest hours out first; on a phone and an iPad 6 MB. */
+  const MAX_MONTAGES = 160, MAX_MONTAGE_BYTES = (HAND ? 6 : 64) << 20;
   const montageSize = new Map();
   let montageBytes = 0;
   /** A request waiting in a later lane goes to the first: its montage is wanted now. */
@@ -561,12 +562,13 @@
     return out;
   }
   /** An hour's montage asked for again: UCalgary writes the running hour's anew as it fills. The browser asks whether the file has
-   *  changed. The new one, the one in hand when it has not, or null when it did not come (the one in hand stays). */
-  async function montageAgain(url, signal, lane = 2) {
+   *  changed. The new one, the one in hand when it has not, or null when it did not come (the one in hand stays). `tag`: of the version that the caller
+   *  has. Where it is still that one and is not in hand here, the answer has no pixels: { tag, at }. */
+  async function montageAgain(url, signal, lane = 2, tag = null) {
     if (!/^https:\/\/data\.phys\.ucalgary\.ca\//.test(url)) return null;
     const had = await (montages.get(url) || null);
     let m = null;
-    try { const got = await montageFile(url, { signal, lane, cache: "no-cache" }); m = had && had.tag === got.tag ? had : await decoded(got); m.at = got.at; } catch (e) { return null; }
+    try { const got = await montageFile(url, { signal, lane, cache: "no-cache" }); if (!had && tag && tag === got.tag) return { tag, at: got.at }; m = had && had.tag === got.tag ? had : await decoded(got); m.at = got.at; } catch (e) { return null; }
     if (m !== had) {
       dropMontage(url);
       montages.set(url, Promise.resolve(m)); montageSize.set(url, m.rgba.byteLength); montageBytes += m.rgba.byteLength;

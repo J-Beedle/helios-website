@@ -22,6 +22,7 @@
  */
 (function (root) {
   "use strict";
+  const HAND = !!(root.HsoDevice && root.HsoDevice.hand);   // (a phone or an iPad: js/device.js)
   const MIN = 60e3, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
   const { load, seat, own: shared, when, day, hm } = root.WeatherLayer;
   const COAST = "assets/data/coastline.bin";
@@ -225,6 +226,9 @@
     function away() { clearTimeout(tipTimer); tipAt = null; if (tip) tip.hidden = true; }
 
     const quiet = () => { stop(); clearTimeout(st.timer); clearTimeout(st.soon); away(); };
+    /** What the layer has on the graphics card goes a while after it was left, on a phone and an iPad. */
+    let leave = 0;
+    const rest = () => { clearTimeout(leave); if (HAND && G) leave = setTimeout(() => { if (G && (!on() || st.paused)) { root.HsoDevice.letGo(G.canvas); G = null; } }, 20e3); };
     function set(p) {
       const before = st.mode;
       if (MODES.includes(p.mode)) st.mode = p.mode;
@@ -233,10 +237,10 @@
       if (!on()) { quiet(); lit = 0; } else if (before !== st.mode && (before === "off" || (before === "radio") !== (st.mode === "radio"))) { lit = 0; for (const S of Object.values(has)) S.was = null; H().born = performance.now(); }
       if (!shared.tip) away();
       if (on() || before !== "off") o.request();
-      tell();
+      rest(); tell();
     }
     /** Another view is on, or views are only being passed: nothing is asked for. */
-    function pause(p) { if (st.paused === p) return; st.paused = p; if (p) quiet(); else if (on()) o.request(); }
+    function pause(p) { if (st.paused === p) return; st.paused = p; rest(); if (p) quiet(); else if (on()) o.request(); }
     root.document.addEventListener("visibilitychange", () => { if (!root.document.hidden && on() && !st.paused) o.request(); });
 
     return {

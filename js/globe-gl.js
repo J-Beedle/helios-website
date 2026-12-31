@@ -5,7 +5,8 @@
  * In the LEO view that is the whole picture; the Magnetosphere, Moon and L1 views have a small globe with the plain light of hsoview.js globeImage(), and it
  * takes on the other as it grows (`near`), so that the two are one globe at the change.
  *
- * Without WebGL 2, or until the map is on the card, draw() gives null and the caller draws it itself.
+ * Without WebGL 2, or until the map is on the card, draw() gives null and the caller draws it itself. Where the browser takes the card away (an iPhone does so to a page that was not
+ * seen for a while) all that was on it is gone: create({ onLost, onRestored }) hears of it, and of the moment from which prepare() may be asked again.
  */
 (function (root) {
   "use strict";
@@ -45,12 +46,13 @@
   }`; };
   const NAMES = ["map", "lamps", "disc", "height", "near", "lampsOn", "haloOn", "right", "down", "toward", "axis", "prime", "east", "size", "lampSize"];
 
-  function create() {
+  function create({ onLost, onRestored } = {}) {
     const cv = document.createElement("canvas");
     let gl = null, at = null, map = null, lampMap = null, tex = [null, null], dead = !root.GlobeLight;   // tex: the map's texture and the lights'
     function start() {
       gl = cv.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
       if (!gl) { dead = true; return false; }
+      if (gl.isContextLost()) { gl = null; return false; }
       const p = gl.createProgram();
       for (const [kind, src] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT()]]) { const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
       gl.bindAttribLocation(p, 0, "at");
@@ -65,7 +67,8 @@
       put(1, { w: 1, h: 1 }, gl.R8, gl.RED, new Uint8Array(1));   // (dark until the lights are in)
       return true;
     }
-    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = map = lampMap = null; tex = [null, null]; });   // (the next prepare() starts again)
+    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = map = lampMap = null; tex = [null, null]; if (onLost) onLost(); });   // (the next prepare() starts again)
+    cv.addEventListener("webglcontextrestored", () => { if (onRestored) onRestored(); });
     /** A map on the card as texture `k`, with smaller copies of it. */
     function put(k, T, inside, format, px) {
       if (tex[k]) gl.deleteTexture(tex[k]);
@@ -91,6 +94,7 @@
       },
       /** Whether prepare() has nothing to do: the maps are on the card, or cannot be. */
       has: (T, L) => dead || !T || (map === T && (!L || lampMap === L)),
+      get canvas() { return cv; },
       get ready() { return !!(gl && map && !gl.isContextLost()); },
       /** The globe on a canvas of w × h px (as large as asked for or larger: the part asked for is at its top left), its middle at (x, y), r px in radius.
        *  b: the camera's axes, F: the Earth's (hsoview.js earthFrame); near: how much of the LEO view's light it has (0 to 1); lamps: with city lights;

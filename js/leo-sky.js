@@ -170,7 +170,8 @@
 
     // ── montages (decoded, by camera-hour) ──
     const montages = new Map(), montageMiss = new Map(), montageAsk = new Map(), colorFailed = new Set();   // colorFailed: `candidates`
-    const MAX_MONTAGES = 80;
+    // (80 of them are 160 MB. A phone and an iPad keep 56: the hour's and the hour before's of all the cameras that are drawn)
+    const HAND = !!(root.HsoDevice && root.HsoDevice.hand), MAX_MONTAGES = HAND ? 56 : 80, MAX_FULL = HAND ? 64 : 160;
     // ── lookups (once per installation), frames, REGO calibrations, cloud hours ──
     const lookups = new Map(), lookupMiss = new Map(), lookupAsk = new Set(), lookupNone = new Set();       // lookupNone: no skymap covers it
     /** Camera c's lookup on the day holding `ms`, or null. */
@@ -798,7 +799,7 @@
             if (now - againAsked >= 2e3) { againAsked = now; later(60); }
             const ac = new AbortController();
             have.asked = now; have.again = 0; montageAsk.set(w.key, ac);
-            D.montageAgain(url, ac.signal, 3).then((px) => {
+            D.montageAgain(url, ac.signal, 3, have.tag).then((px) => {
               if (montageAsk.get(w.key) === ac) montageAsk.delete(w.key);
               // one that did not come is asked for again after a minute, as at its first time, and one dropped on the way when it is wanted again
               // (both waited 5 minutes until 2026-12-22)
@@ -898,7 +899,7 @@
           const why = f ? null : D.frameMiss(c.net, c.site, minuteStart);
           // REGO: the camera's calibration, once per serial and day (kept even if the minute moved on)
           if (f && c.net === "rego" && f.serial != null) await askCal(f.serial, dayMs, minuteStart);
-          if (f) { f.cameAt = Date.now(); rawFrames.set(key, f); while (rawFrames.size > 160) rawFrames.delete(rawFrames.keys().next().value); }
+          if (f) { f.cameAt = Date.now(); rawFrames.set(key, f); while (rawFrames.size > MAX_FULL) rawFrames.delete(rawFrames.keys().next().value); }
           else if (!ac.signal.aborted && why !== "cancelled") rawMiss.set(key, Date.now() + (why === "notFound" ? RAW_NOT_FOUND : RAW_RETRY));
           if (f || !ac.signal.aborted) later(80);           // frames that land within a moment of each other make one mosaic
         });

@@ -455,15 +455,18 @@
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return canvas;
     }
-    /** Lets the GPU memory go (the app releases its slots 10 s after the last mosaic). */
+    /** Lets the GPU memory go (the app releases its slots 10 s after the last mosaic). On a phone and an iPad the canvas goes with it, and all of it at once when the page is left. */
+    const HAND = root.HsoDevice && root.HsoDevice.hand;
     function release() {
       if (!lost) {
         if (imgSlots.tex) gl.deleteTexture(imgSlots.tex);
         if (lutSlots.tex) gl.deleteTexture(lutSlots.tex);
       }
       imgSlots.tex = null; lutSlots.tex = null; imgScale.clear();
+      if (HAND) canvas.width = canvas.height = 1;
     }
-    setInterval(() => { if (imgSlots.tex && Date.now() - lastUsed > 10000) release(); }, 5000);
+    setInterval(() => { if ((imgSlots.tex || (HAND && canvas.width > 1)) && Date.now() - lastUsed > 10000) release(); }, 5000);
+    if (HAND) document.addEventListener("visibilitychange", () => { if (document.hidden && imgSlots.tex) release(); });
     return { draw, release, canvas, gl, MAX_CAMS, lost: () => lost || gl.isContextLost() };
   }
 

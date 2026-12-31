@@ -826,8 +826,8 @@
    * KeogramPixels.init(imageData:greenChannel:): a decoded montage's RGBA (a canvas's ImageData.data: Uint8Array or
    * Uint8ClampedArray, 4 per pixel, top row first) → the montage {width, height, gray, peak, rgb} the montage
    * functions take.
-   * - For a network read by its green channel (TREx RGB, SMILE): gray is the green channel, peak the brightest
-   *   channel and rgb the R, G, B (3 per pixel).
+   * - For a network read by its green channel (TREx RGB, SMILE): gray is the green channel and rgb the R, G, B
+   *   (3 per pixel). peak, the app's brightest channel, is null: nothing here reads it, and it was 0.4 MB a montage.
    * - Otherwise (THEMIS, REGO): gray is the luminance, and peak and rgb are null. Their montages are gray JPEGs, so
    *   R = G = B and gray is exact. The app draws into a CoreGraphics gray context; for a color image this uses
    *   Rec. 601 luma, which may differ from CoreGraphics by a level.
@@ -838,13 +838,13 @@
     const n = w * h, gray = new Uint8Array(n);
     const spec = cameraSpec(network);
     if (spec && spec.greenChannel) {
-      const peak = new Uint8Array(n), rgb = new Uint8Array(3 * n);
+      const rgb = new Uint8Array(3 * n);
       for (let i = 0; i < n; i++) {
         const r = rgba[4 * i], g = rgba[4 * i + 1], b = rgba[4 * i + 2];
-        gray[i] = g; peak[i] = Math.max(r, g, b);
+        gray[i] = g;
         rgb[3 * i] = r; rgb[3 * i + 1] = g; rgb[3 * i + 2] = b;
       }
-      return { width: w, height: h, gray, peak, rgb };
+      return { width: w, height: h, gray, peak: null, rgb };
     }
     for (let i = 0; i < n; i++) {
       const r = rgba[4 * i], g = rgba[4 * i + 1], b = rgba[4 * i + 2];
