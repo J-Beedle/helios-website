@@ -23,7 +23,7 @@
 (function (root) {
   "use strict";
   const MIN = 60e3, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-  const { load, own: shared, when, day, hm } = root.WeatherLayer;
+  const { load, seat, own: shared, when, day, hm } = root.WeatherLayer;
   const COAST = "assets/data/coastline.bin";
   let D = root.IonoData || null, parts = null;
   const tag = root.document && root.document.currentScript, PARTS = tag && tag.dataset.with ? tag.dataset.with.split(" ") : [];
@@ -219,8 +219,7 @@
       if (!tip) { tip = document.createElement("p"); tip.className = "wx-tip io-tip"; tip.setAttribute("aria-hidden", "true"); o.stage.appendChild(tip); }
       const s = words(g.lat, g.lon); tip.hidden = !s; if (!s) return;
       if (tip.textContent !== s) tip.textContent = s;
-      const w = tip.offsetWidth, h = tip.offsetHeight, W0 = o.stage.clientWidth;
-      tip.style.transform = `translate(${Math.round(clamp(x + 16 + w > W0 - 6 ? x - 14 - w : x + 16, 6, Math.max(6, W0 - w - 6)))}px, ${Math.round(Math.max(6, y - h - 8))}px)`;
+      seat(tip, x, y, o);
       if (stay) tipTimer = setTimeout(away, 6000);
     }
     function away() { clearTimeout(tipTimer); tipAt = null; if (tip) tip.hidden = true; }

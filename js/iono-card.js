@@ -5,7 +5,7 @@
  */
 (function (root) {
   "use strict";
-  const { Q, MODES, ELECTRONS, scale, own, setOwn, setRange, rangeOf } = root.IonoLayer, { paint, ticksOf } = root.WeatherCard;
+  const { Q, MODES, ELECTRONS, scale, own, setOwn, setRange, rangeOf } = root.IonoLayer, { paint, ticksOf, fields, took } = root.WeatherCard;
   const KIND = { off: ["Off", "Nothing is read or drawn."], electrons: ["Electrons", "The electrons of the ionosphere, from NOAA's GloTEC. A map is 2.5 MB."], radio: ["Radio", "Which radio waves the lower ionosphere absorbs, from NOAA's D-RAP"] };
   const kindOf = (mode) => (mode === "off" || mode === "radio" ? mode : "electrons");
   const seg = (name, of, words, label) => `<span class="hv-seg hs-four" role="group" aria-label="${label}">${of.map(k => `<button type="button" data-${name}="${k}" title="${words[k][1]}">${words[k][0]}</button>`).join("")}</span>`;
@@ -14,7 +14,7 @@
   const body = `<div class="ac-skyrow io-if"><span class="ac-lbl">Map</span>${seg("ioq", ELECTRONS, QUANTITY, "Which quantity of the ionosphere")}</div>
     <p class="ac-cap io-what"></p>
     <div class="wx-scale" role="img"><canvas width="256" height="1"></canvas><p></p></div>
-    <div class="wx-range"><span class="ac-lbl">Range</span><span class="io-pm">±</span><input type="number" step="any" data-ioend="0" aria-label="The scale's lower end"><span class="io-to">to</span><input type="number" step="any" data-ioend="1" aria-label="The scale's upper end"><span class="wx-unit"></span><button type="button" class="wx-usual" data-iousual>Reset</button></div>
+    <div class="wx-range"><span class="ac-lbl">Range</span><span class="io-pm">±</span><input type="number" step="any" data-ioend="0" aria-label="The scale's lower end"><span class="io-to">to</span><input type="number" step="any" data-ioend="1" aria-label="The scale's upper end"><span class="wx-unit"></span><button type="button" class="wx-usual" data-iousual>Reset</button></div><p class="ac-cap wx-no" role="status"></p>
     <label class="hv-row io-if"><input type="checkbox" data-iodim><span>Dim cells without GNSS data</span></label>
     <label class="hv-row"><input type="checkbox" data-iotip><span>Values at the pointer</span></label>`;
 
@@ -30,6 +30,8 @@
    *  magnetometers' key. */
   const phone = `<div class="hv-grp io-rows" data-for="leo"><p class="hv-h">Ionosphere</p><div class="hv-seg" role="group" aria-label="What is drawn of the ionosphere">${["off", "electrons", "radio"].map(k => `<button type="button" data-iokind="${k}">${KIND[k][0]}</button>`).join("")}</div><div class="io-phone">${body}<p class="hv-cap io-say" role="status"></p><p class="hv-cap io-time"></p></div></div>`;
 
+  /** An end of a quantity's scale as its field shows it. */
+  const endOf = (k) => (el) => String(+(rangeOf(k)[+el.dataset.ioend] / (Q[k].per || 1)).toPrecision(4));
   const put = (el, s) => { if (!el) return; if (el.textContent !== (s || "")) el.textContent = s || ""; if (el.hidden !== !s) el.hidden = !s; };
   /** g: the card or the panel's rows; i: the layer's info(), null while it is off; st: the choices { iono, ionoDim }. */
   function render(g, i, st) {
@@ -38,10 +40,11 @@
     for (const el of g.querySelectorAll(".io-if")) el.hidden = !electrons;
     put(g.querySelector(".io-what"), q ? q.say : "");
     const box = g.querySelector(".wx-scale"), row = g.querySelector(".wx-range"); box.hidden = row.hidden = !some;
+    put(g.querySelector(".hs-h b"), k === "radio" ? "Radio" : "Ionosphere");   // (as the lens that shows it)
     if (some) {
-      const S = scale(k), p = box.querySelector("p"), words = `${S.name}: ${S.ticks[0][1]} to ${S.ticks[S.ticks.length - 1][1]} ${S.unit}, ${q.both ? "from blue to red" : "from dark to light"}`, t = ticksOf(S), r = rangeOf(k), per = q.per || 1;
+      const S = scale(k), p = box.querySelector("p"), words = `${S.name}: ${S.ticks[0][1]} to ${S.ticks[S.ticks.length - 1][1]} ${S.unit}, ${q.both ? "from blue to red" : "from dark to light"}`, t = ticksOf(S), r = rangeOf(k);
       paint(box.querySelector("canvas"), S); if (p.dataset.t !== t) { p.dataset.t = t; p.innerHTML = t; } if (box.getAttribute("aria-label") !== words) box.setAttribute("aria-label", words);
-      for (const el of row.querySelectorAll("[data-ioend]")) { const v = String(+(r[+el.dataset.ioend] / per).toPrecision(4)); if (el !== document.activeElement && el.value !== v) el.value = v; }
+      fields(row, k, endOf(k));
       row.querySelector("[data-ioend='0']").hidden = row.querySelector(".io-to").hidden = !!q.both; row.querySelector(".io-pm").hidden = !q.both;
       put(row.querySelector(".wx-unit"), q.field || q.unit);
       row.querySelector(".wx-usual").disabled = r[0] === q.usual[0] && r[1] === q.usual[1];
@@ -75,13 +78,15 @@
       const kind = at("[data-iokind]"), q = at("[data-ioq]");
       if (kind) st.iono = kind.dataset.iokind === "electrons" ? st.ionoPick : kind.dataset.iokind;
       else if (q) st.iono = st.ionoPick = q.dataset.ioq;
-      else if (at("[data-iousual]")) setRange(st.iono, null);
+      else if (at("[data-iousual]")) { setRange(st.iono, null); took(at(".wx-range"), null, true, "", endOf(st.iono)); }
       else return false;
     } else if (at("[data-iodim]")) st.ionoDim = e.target.checked;
     else if (at("[data-iotip]")) root.WeatherLayer.setOwn({ tip: e.target.checked });
     else if (at("[data-ioend]")) {
-      const all = [...at(".wx-range").querySelectorAll("[data-ioend]")], per = Q[st.iono].per || 1, ok = setRange(st.iono, all.map(x => (x.hidden ? 0 : x.value.trim() === "" ? NaN : +x.value * per)));
-      e.target.setAttribute("aria-invalid", String(!ok)); if (ok) for (const x of all) x.removeAttribute("aria-invalid");
+      const row = at(".wx-range"), q = Q[st.iono], per = q.per || 1, v = [...row.querySelectorAll("[data-ioend]")].map(x => (x.hidden ? 0 : x.value.trim() === "" ? NaN : +x.value * per)), ok = setRange(st.iono, v);
+      const [least, most, width] = q.limit, unit = ` ${q.field || q.unit}`, num = (x) => String(+(x / per).toPrecision(4)), used = q.both ? [v[1]] : v;
+      const said = !ok ? `${q.both ? `The end has to be ${num(width / 2)}${unit} or more.` : `The upper end has to be at least ${q.log ? `${width} times the lower one` : `${num(width)}${unit} above the lower one`}.`} The scale stays as it was.` : used.some(x => x < least * (1 - 1e-9) || x > most * (1 + 1e-9)) ? `The scale can go ${q.both ? "" : `from ${num(least)} `}to ${num(most)}${unit}.` : "";
+      took(row, e.target, ok, said, endOf(st.iono));
     } else return false;
     st.ionoOwn = { ranges: own.ranges };
     return true;

@@ -22,7 +22,7 @@
  */
 (function (root) {
   "use strict";
-  const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR, DEG = Math.PI / 180, TAU = 2 * Math.PI, REACH = 7 * DAY, OLD = 2 * DAY;
+  const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR, DEG = Math.PI / 180, TAU = 2 * Math.PI, REACH = 7 * DAY, OLD = 2 * DAY, HIGH = 10;   // HIGH: how far above a place's horizon [°] a pass counts: lower, houses and haze are in the way
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const hm = (ms) => new Date(ms).toISOString().slice(11, 16), day = (ms) => { const d = new Date(ms); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
@@ -288,7 +288,10 @@
       const w = card.offsetWidth, h = card.offsetHeight, W = o.stage.clientWidth, H = o.stage.clientHeight; if (x === undefined) { x = s.seen ? s.x : W / 2; y = s.seen ? s.y : H / 2; }
       // beside it, where it hides the least of the page's own parts, and never over the satellite
       const in1 = (v, a, b) => clamp(v, 6, Math.max(6, a - b - 6)), hides = ([l, t]) => coversNow().reduce((n, b) => n + Math.max(0, Math.min(l + w, b[2]) - Math.max(l, b[0])) * Math.max(0, Math.min(t + h, b[3]) - Math.max(t, b[1])), x > l - 12 && x < l + w + 12 && y > t - 12 && y < t + h + 12 ? 1e6 : 0);
-      const [l, t] = [[x + 20, y - 24], [x - 20 - w, y - 24], [x + 20, y - h + 24], [x - 20 - w, y - h + 24], [x - w / 2, y - h - 20], [x - w / 2, y + 20]].map(([l, t]) => [in1(l, W, w), in1(t, H, h)]).map(p => [p, hides(p)]).sort((a, b) => a[1] - b[1])[0][0];
+      const at = [[x + 20, y - 24], [x - 20 - w, y - 24], [x + 20, y - h + 24], [x - 20 - w, y - h + 24], [x - w / 2, y - h - 20], [x - w / 2, y + 20]];
+      // where none of these is free, as on a phone: right under or over one of those parts, at either side or at the figure's edges
+      const next = coversNow().flatMap(b => [b[3] + 4, b[1] - h - 4]).filter(t => t > 6 && t < H - h - 6).flatMap(t => [x + 20, x - 20 - w, 6, W - w - 6].map(l => [l, t]));
+      const [l, t] = [...at, ...next].map(([l, t]) => [in1(l, W, w), in1(t, H, h)]).map((p, k) => [p, hides(p), k < at.length ? k / 10 : 1 + Math.abs(p[1] + h / 2 - y)]).sort((a, b) => a[1] - b[1] || a[2] - b[2])[0][0];
       card.style.left = `${Math.round(l)}px`; card.style.top = `${Math.round(t)}px`;
     }
     root.document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picked && !root.document.querySelector("dialog[open]")) { e.stopPropagation(); pick(null); } }, true);   // (before the page's own Esc: one key closes one thing)
@@ -302,16 +305,16 @@
       const html = `<div class="cc-h">${svg(s.kind)}<b>${esc(s.full)}</b><span></span><button type="button" class="cc-x" aria-label="Close">×</button></div>
         <p class="sc-w">${esc(s.says || `A ${WORD[s.kind]}.`)}${s.launched && s.id !== 25544 && s.id !== 48274 ? ` Launched in ${s.launched}.` : ""}</p>
         ${q ? row("Height", `${Math.round(q.h).toLocaleString("en-US")} km`) + row("Speed", `${q.v.toFixed(2)} km/s`) + row("Over", `${Math.abs(q.lat).toFixed(1)}°${q.lat >= 0 ? "N" : "S"} ${Math.abs(q.lon).toFixed(1)}°${q.lon >= 0 ? "E" : "W"}`) : ""}${row("One orbit", `${s.start.minutes.toFixed(0)} min`)}${row("Orbit data", `${day(el.epoch)}, ${hm(el.epoch)} UTC`)}
-        ${s.with.length ? `<p class="cc-n">At the station: ${esc(s.with.join(", "))}.</p>` : ""}${spot ? `<p class="cc-n">${pass.max === undefined ? "It does not come over your place in the next day." : `Next over ${esc(spot.name || "your place")}: ${hm(pass.start)} to ${hm(pass.end)} UTC, up to ${Math.round(pass.max)}° high, ${pass.dark ? pass.lit ? "in sunlight, against a dark sky" : "in the Earth's shadow" : "in a bright sky"}.`}</p>` : ""}
+        ${s.with.length ? `<p class="cc-n">At the station: ${esc(s.with.join(", "))}.</p>` : ""}${spot ? `<p class="cc-n">${pass.max === undefined ? `In the next day it does not rise higher than ${HIGH}° above the horizon at ${esc(spot.name || "your place")}.` : `Next over ${esc(spot.name || "your place")}: ${hm(pass.start)} to ${hm(pass.end)} UTC, ${pass.max < HIGH + 0.5 ? `${HIGH}°` : `${HIGH}° to ${Math.round(pass.max)}°`} above the horizon, ${pass.dark ? pass.lit ? "in sunlight, against a dark sky" : "in the Earth's shadow" : "in a bright sky"}.`}</p>` : ""}
         <p class="cc-n">The place is approximate. It is computed from that orbit data${off > OLD / DAY ? `, which is ${Math.round(off)} days from this moment, so it can be far off` : ""}.</p>`;
       if (card.html !== html) { const had = card.contains(document.activeElement); card.html = html; card.innerHTML = html; if (had) card.querySelector(".cc-x").focus(); }
       const x = s.x - card.offsetLeft, y = s.y - card.offsetTop; if (s.seen && x > -6 && y > -6 && x < card.offsetWidth + 6 && y < card.offsetHeight + 6 && performance.now() - st.seated > 900) seat(s);   // (it went on below its own card)
     }
-    /** The next time in a day that it stands 10° or more over a place's horizon → { start, end, max (°), dark: the Sun 6° or more below the horizon there, lit: the satellite in sunlight } */
+    /** The next time in a day that it stands HIGH degrees or more over a place's horizon → { start, end, max (°), dark: the Sun 6° or more below the horizon there, lit: the satellite in sunlight } */
     function nextPass(s, { lat, lon }, ms) {
       const a = lat * DEG, b = lon * DEG, up = [Math.cos(a) * Math.cos(b), Math.cos(a) * Math.sin(b), Math.sin(a)], p = new Float64Array(6), high = (t) => { if (!whereIs(s, t, p)) return -90; const d = [p[0] - up[0], p[1] - up[1], p[2] - up[2]]; return Math.asin(dot(d, up) / Math.hypot(d[0], d[1], d[2])) / DEG; };
       let start = 0, max = -90, best = 0;
-      for (let t = ms; t < ms + DAY; t += 20e3) { const h = high(t); if (h >= 10) { if (!start) start = t; if (h > max) { max = h; best = t; } } else if (start) { for (let q = best - 20e3, to = best + 20e3; q <= to; q += 1e3) { const h = high(q); if (h > max) { max = h; best = q; } } high(best); const sun = sunAt(best), l = dot(p, sun); return { start, end: t, max, dark: dot(up, sun) < -0.1045, lit: !(l < 0 && dot(p, p) - l * l < 1) }; } }
+      for (let t = ms; t < ms + DAY || start; t += 20e3) { const h = high(t); if (h >= HIGH) { if (!start) start = t; if (h > max) { max = h; best = t; } } else if (start) { for (let q = best - 20e3, to = best + 20e3; q <= to; q += 1e3) { const h = high(q); if (h > max) { max = h; best = q; } } high(best); const sun = sunAt(best), l = dot(p, sun); return { start, end: t, max, dark: dot(up, sun) < -0.1045, lit: !(l < 0 && dot(p, p) - l * l < 1) }; } }
       return null;
     }
     /** The Sun's direction, Earth-fixed (the Astronomical Almanac's low-precision formula, right to 0.01°). */
@@ -331,7 +334,7 @@
       if (st.lacks) says.push("This part of the page did not load.");
       else if (far) says.push("Satellites are drawn within seven days of today. For another time CelesTrak has no orbits.");
       else if (bad) says.push(WHY[bad] || WHY.bad);
-      else if (ages > OLD) says.push(`This moment is ${Math.round(ages / DAY)} days from the orbits' date. A low satellite, like a space station, can be some hundred kilometers from its mark.`);
+      else if (ages > OLD) says.push(`This moment is ${Math.round(ages / DAY)} days from the orbits' date. The lowest, such as Tiangong, can be some hundred kilometers from their marks.`);
       return { mode: st.mode, names: st.names, named: there.length, older: hasNamed() && !far ? list.length - there.length : 0, starlink: hasMany() && !far ? many.n - (many.state ? many.state.lost : 0) : 0, high: out.high, small: out.small, loading, far, bad, say: says.join(" "), ms: st.ms,
         from: mid ? `CelesTrak's orbits, about ${agoWords(Date.now() - mid)} old.` : "", kinds: KINDS.filter(k => hasNamed() && list.some(s => s.kind === k)), list: there.map(s => ({ id: s.id, name: s.name, full: s.full, kind: s.kind })), picked };
     }

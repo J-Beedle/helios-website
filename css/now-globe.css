@@ -254,7 +254,8 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 /* View's switches for the sky images and the magnetometers: where the small layouts below leave their cards out for lack of room. That is a phone, upright or on its side, and any window
    as narrow or as low (1000 x 540, for one). An upright tablet has no cards at the present either. */
 .hv-grp.hv-phone, .hv-part[hidden] { display: none; }
-.hv-grp.hv-phone .hv-part > .hv-h:first-child { margin-top: 12px; padding-top: 11px; border-top: 1px solid rgba(240, 240, 250, 0.1); }
+.hv-first :is(.hv-part, .io-rows) { margin-bottom: 11px; padding-bottom: 10px; border-bottom: 1px solid rgba(240, 240, 250, 0.1); }   /* the panel's first lines there: the settings of what is drawn */
+.hv-first .hv-part > .hv-h:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 @media (max-width: 699px), (max-width: 900px) and (orientation: portrait), (min-width: 700px) and (max-height: 559px) { body.ng .hv-grp.hv-phone:not([hidden]) { display: block; } }
 
 /* ── a phone: the sentence over the globe, the strip under it, the lines in a sheet ── */
@@ -357,7 +358,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .stage .hso-chips { left: 306px; right: 6px; translate: none; display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
   body.ng .stage .hso-row, body.ng .stage .hso-row.rungs { display: flex; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   body.ng.ng-leo .stage .hso-chips > .hso-row:not(.rungs):not(.ng-hemi):not(.ng-lens), body.ng:not(.ng-leo) .stage .ng-hemi { display: none; }
-  .ng-line { gap: 14px; margin-right: 130px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; } .ng-line::-webkit-scrollbar { display: none; }
+  .ng-line { gap: 14px; margin-right: 134px; padding-right: 18px; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; pointer-events: auto; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); } .ng-line::-webkit-scrollbar { display: none; }   /* (it goes on at the right: its end fades) */
   body.ng .stage .ng-line .hso-row { flex: none; margin-right: 0; overflow: visible; }
   body.ng .stage .hso-row button { flex: none; }
   body.ng .ng-col { top: 0; bottom: 0; width: 300px; padding: 10px 12px 10px 14px; overflow-y: auto; pointer-events: auto; background: #08080a; border-right: 1px solid rgba(240, 240, 250, 0.1); }

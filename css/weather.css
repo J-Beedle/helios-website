@@ -33,6 +33,7 @@
 .wx-range input { width: 40px; height: 22px; padding: 0 4px; text-align: center; border: 1px solid rgba(240, 240, 250, 0.18); border-radius: 6px; background: rgba(14, 14, 17, 0.6); color: #e3e3eb; font: 500 11.5px/1 inherit; font-family: inherit; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
 .wx-range input::-webkit-inner-spin-button { display: none; }
 .wx-range input[aria-invalid=true] { border-color: #ff7a6b; }
-.wx-range .wx-deg button { padding-left: 6px; padding-right: 6px; }
+.wx-range .wx-deg { grid-template-columns: 1fr 1fr; } .wx-range .wx-deg button { padding-left: 6px; padding-right: 6px; }
 .wx-usual { margin-left: auto; padding: 3px 2px; border: 0; border-radius: 6px; background: none; color: #c9c9d2; font: inherit; cursor: pointer; }
+.wx-no { margin: -3px 0 8px; color: #d6d6de; } .wx-no:empty { margin: 0; } .wx-range[hidden] + .wx-no { display: none; }   /* what became of an entry */
 .wx-usual:disabled { opacity: 0.35; cursor: default; }

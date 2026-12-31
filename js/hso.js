@@ -14,6 +14,7 @@
   const INK = "#1d1d22", INK2 = "rgba(29,29,34,0.6)", RULE = "rgba(29,29,34,0.16)", ORANGE = "#f39a1e";
   // live.html sets HSO_SOURCE (hso-live.js): the same screens on data fetched from the archives for any moment
   const SRC = window.HSO_SOURCE || null, LIVE = !!SRC;
+  const LENS_ASKED = window.Lens ? Lens.fromLink(location.search) : null;   // the lens that the address names, before the page writes there itself (js/lens.js)
   // live: a window opened in a tab of its own (?solo=mms1 …, the green button), or the HSO screen alone (?solo=hso)
   const SOLO = LIVE ? new URLSearchParams(location.search).get("solo") : null;
   // app.html: the HSO screen as the whole page (no workspace below it, no page to scroll)
@@ -4848,7 +4849,7 @@
     // LENS: the one the address names first, then the layers' own words over it. The row, the cards by lens and the View panel's Layers are the present's (js/now-globe.js)
     const lensed = !!window.Lens && LIVE && !!SRC.now && !!window.NOW_GLOBE && !!scene.weather, asked = window.Lens && scene.weather ? Lens.fromLink(location.search) : null, SEARCH = asked ? Lens.search(location.search) : location.search;
     if (window.Lens) Lens.keep(st);
-    if (asked) Object.assign(st, Lens.set(asked, st));
+    if (asked) Object.assign(st, lensed ? Lens.set(asked, st) : Lens.beside(asked, st));   // (a moment of the past has no row to bring the aurora back with: there a lens is its layer, beside the aurora)
     if (scene.weather) Object.assign(st, WeatherCard.fromLink(SEARCH));
     if (scene.nature) Object.assign(st, NatureCard.fromLink(SEARCH));   // NATURE
     const natHere = !!scene.nature && (st.nature !== "off" || T0 > Date.now() - 36 * 3600e3);   // (they are events of now: a moment opened from the past has no switch for them, but for an address that names them)
@@ -4856,10 +4857,13 @@
     if (scene.satellites) Object.assign(st, SatellitesCard.fromLink(SEARCH));   // SATELLITES
     const satsHere = !!scene.satellites && (st.satellites !== "off" || Math.abs(T0 - Date.now()) < SatellitesLayer.REACH);   // (a moment more than a week from today has none to draw: no card then, but for an address that names them)
     const skySeg = `<span class="hv-seg four" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ all: "All", white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span>`;
+    // the switches of the layers in the panel of a phone, where the cards have no room (css/now-globe.css). At the present they come first: the settings of what is drawn, before all else in View
+    const phoneRows = `${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><div class="hv-part" data-part="aurora"><p class="hv-h">Sky images</p>${skySeg}</div>
+        <div class="hv-part" data-part="ground"><p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p></div>${[["weather", scene.weather && WeatherCard.phone], ["nature", natHere && NatureCard.phone], ["satellites", scene.satellites && SatellitesCard.phone]].map(([k, rows]) => (rows ? `<div class="hv-part" data-part="${k}">${rows}</div>` : "")).join("")}</div>` : ""}${scene.iono ? IonoCard.phone : ""}`;
     const box = document.createElement("div");
     box.className = "hso-view";
     box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: missions, field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>View<span class="hv-dots" aria-hidden="true"></span><svg class="hv-ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg></button>
-      <div class="hv-panel" hidden>
+      <div class="hv-panel" hidden>${LIVE && window.NOW_GLOBE ? `<div class="hv-first">${phoneRows}</div>` : ""}
         <div class="hv-miss">
         <button class="hv-mh" type="button" aria-expanded="false" title="Choose which missions' orbits and icons are drawn"><span class="hv-h">Missions</span><span class="hv-ms"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button>
         <div class="hv-ml" hidden>
@@ -4885,8 +4889,7 @@
         </div>
         ${lensed ? `<div class="hv-grp" data-for="leo">${Lens.chips}</div>` : ""}
         ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Globe</p><label class="hv-row"><input type="checkbox" data-view="cityLights"><span>City lights<small>NASA's Black Marble 2016, a composite. Not of this moment.</small></span></label><p class="hv-note">${lensed ? "Each layer that is on has its own panel at the lower right of this view." : `The oval and the sky images have their own panel, Aurora, at the lower right of this view.${scene.ground ? " So do the magnetometers, under Ground." : ""}`}</p></div>` : ""}
-        ${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><div class="hv-part" data-part="aurora"><p class="hv-h">Sky images</p>${skySeg}</div>
-        <div class="hv-part" data-part="ground"><p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p></div>${[["weather", scene.weather && WeatherCard.phone], ["nature", natHere && NatureCard.phone], ["satellites", scene.satellites && SatellitesCard.phone]].map(([k, rows]) => (rows ? `<div class="hv-part" data-part="${k}">${rows}</div>` : "")).join("")}</div>` : ""}${scene.iono ? IonoCard.phone : ""}
+        ${LIVE && window.NOW_GLOBE ? "" : phoneRows}
         ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
@@ -5018,7 +5021,10 @@
     // tucked: the cards are folded to their titles; shown: the ones opened since, each by its own +
     let tucked = false, tuckedOn = null, shown = new Set();
     const shownOnLEO = new Set();
-    const openCard = (key) => { if (tucked) shown.add(key); st[`${key}Min`] = false; };
+    const openCard = (key) => { if (tucked || rungNow === "leo") shown.add(key); st[`${key}Min`] = false; };
+    /** Whether a card is folded to its title. On the globe of a past moment, which lists every layer, one that is off is too, until its + is pressed: six open cards had no room there. */
+    const isFolded = (key, on) => (tucked ? !shown.has(key) : !!st[`${key}Min`] || (rungNow === "leo" && !on && !shown.has(key)));
+    const isOn = (key) => key === "aurora" || (["ground", "weather", "nature", "iono", "satellites"].includes(key) ? st[key] !== "off" : !!st[key]);   // (the Aurora card is never "off": with Off it keeps the stations' key, which the view still draws)
     // LENS: at the present the column holds the cards of the lens last picked, and of each layer that is or was on since, so that no card goes away under the pointer. Elsewhere it holds them all
     const there = new Set(), fits = (k) => !lensed || there.has(k);
     const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo" && fits("aurora"), ground: r === "leo" && !!scene.ground && fits("ground"), weather: r === "leo" && !!scene.weather && fits("weather"), nature: r === "leo" && natHere && fits("nature"), iono: r === "leo" && !!scene.iono && fits("iono"), satellites: r === "leo" && satsHere && fits("satellites") });
@@ -5338,8 +5344,7 @@
       each("[data-on]", b => b.setAttribute("aria-pressed", String((st[b.dataset.on] ? "1" : "0") === b.dataset.val)));
       each("[data-flip]", b => b.setAttribute("aria-pressed", String(!!st[b.dataset.flip])));
       each(".hs-card", c => {
-        // (the Aurora card is never "off": with Off it keeps the stations' key, which the view still draws)
-        const on = c.dataset.key === "aurora" || (["ground", "weather", "nature", "iono", "satellites"].includes(c.dataset.key) ? st[c.dataset.key] !== "off" : !!st[c.dataset.key]), min = tucked ? !shown.has(c.dataset.key) : !!st[`${c.dataset.key}Min`], m = c.querySelector(".hs-min");
+        const on = isOn(c.dataset.key), min = isFolded(c.dataset.key, on), m = c.querySelector(".hs-min");
         c.classList.toggle("off", !on); c.classList.toggle("min", min);
         m.textContent = min ? "+" : "−"; m.title = min ? "Show" : "Minimize"; m.setAttribute("aria-label", `${min ? "Show" : "Minimize"} this panel`);
       });
@@ -5394,7 +5399,7 @@
       const mn = e.target.closest("[data-min]");
       if (mn && SIDE_MIN.includes(mn.dataset.min)) {
         const k = mn.dataset.min, key = k.slice(0, -3);
-        if (tucked ? !shown.has(key) : st[k]) openCard(key); else { shown.delete(key); st[k] = true; }
+        if (isFolded(key, isOn(key))) openCard(key); else { shown.delete(key); if (isOn(key) || rungNow !== "leo" || tucked) st[k] = true; }   // (one that is off is folded by itself: nothing to remember)
         sync();
       }
       const cr = e.target.closest(".cme-row"); if (cr) pickCME(cr.dataset.cme, false);
@@ -5960,10 +5965,10 @@
     if (APP) {                                             // the screen its address describes: #rung=…, ?open=1,thd
       const RUNG = /rung=(leo|mag|moon|l1|sun|mercury|mars|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
       if (rg && rg[1] !== "mag") scene.setRung(rg[1]);
-      else if (!rg && ((NOWM && window.NOW_GLOBE) || (window.Lens && scene.weather && Lens.fromLink(location.search)) || (scene.weather && WeatherCard.fromLink(location.search)) || (scene.nature && NatureCard.fromLink(location.search)) || (scene.iono && IonoCard.fromLink(location.search)) || (scene.satellites && SatellitesCard.fromLink(location.search)))) scene.setRung("leo");        // the present opens on the globe (js/now-globe.js), and so does an address that names the weather or the ionosphere
+      else if (!rg && ((NOWM && window.NOW_GLOBE) || (LENS_ASKED && LENS_ASKED !== "none" && scene.weather) || (scene.weather && WeatherCard.fromLink(location.search)) || (scene.nature && NatureCard.fromLink(location.search)) || (scene.iono && IonoCard.fromLink(location.search)) || (scene.satellites && SatellitesCard.fromLink(location.search)))) scene.setRung("leo");        // the present opens on the globe (js/now-globe.js), and so does an address that names the weather or the ionosphere
       // what the picture shows, for a screen reader (app.html's own words are the magnetosphere's)
       const picture = root.querySelector("canvas[aria-label]"), first = picture && picture.getAttribute("aria-label"), SHOWS = {
-        leo: "Helios's HSO view near Earth: the globe by day and night, the model aurora oval, the light in the ground cameras' pictures, and the spacecraft in low orbits",
+        leo: () => `Helios's HSO view near Earth: the globe by day and night, ${scene.views.oval ? "the model aurora oval, " : ""}${scene.views.cams !== false ? "the light in the ground cameras' pictures, " : ""}and the spacecraft in low orbits`,   // (a lens puts the aurora and the cameras away)
         moon: "Helios's HSO view out to the Moon: the Moon's orbit, the modeled magnetotail, and the spacecraft there",
         l1: "Helios's HSO view out to L1: the solar wind monitors between the Sun and Earth",
         sun: "Helios's HSO view of the inner solar system: the Sun, the planets and the missions among them",
@@ -5971,8 +5976,8 @@
         mars: "Helios's HSO view at Mars: the planet, its modeled boundaries and the spacecraft there",
         jupiter: "Helios's HSO view at Jupiter: the planet, its modeled magnetosphere, the large moons and Juno",
         interstellar: "Helios's HSO view of the outer heliosphere: the modeled boundaries, the Voyagers and New Horizons" };
-      const tell = () => { const w = scene.rung === "leo" && scene.weatherInfo(), n = scene.rung === "leo" && scene.ionoInfo(), s = scene.rung === "leo" && scene.satellitesInfo(); if (picture) picture.setAttribute("aria-label", (SHOWS[scene.rung] || first) + (w ? `. Over it ${{ wind: `the wind ${w.level.at}`, clouds: "the clouds", both: `the wind ${w.level.at} and the clouds` }[w.mode]} of a forecast model` : "") + (scene.rung === "leo" && scene.nature ? NatureCard.spoken(scene.natureInfo()) : "") + (n ? `. Over it a model's map: ${n.scale ? n.scale.name : "the ionosphere"}` : "") + (s && !s.far ? `. Above it ${{ named: "satellites in low orbit", starlink: "Starlink's satellites", both: "satellites in low orbit and Starlink's" }[s.mode]}` : "")); };
-      for (const e of ["hso-rung", "hso-weather", "hso-nature", "hso-iono", "hso-satellites"]) window.addEventListener(e, tell); tell();
+      const tell = () => { const w = scene.rung === "leo" && scene.weatherInfo(), n = scene.rung === "leo" && scene.ionoInfo(), s = scene.rung === "leo" && scene.satellitesInfo(); if (picture) picture.setAttribute("aria-label", (scene.rung === "leo" ? SHOWS.leo() : SHOWS[scene.rung] || first) + (w ? `. Over it ${{ wind: `the wind ${w.level.at}`, clouds: "the clouds", both: `the wind ${w.level.at} and the clouds` }[w.mode]} of a forecast model` : "") + (scene.rung === "leo" && scene.nature ? NatureCard.spoken(scene.natureInfo()) : "") + (n ? `. Over it a model's map: ${n.scale ? n.scale.name : "the ionosphere"}` : "") + (s && !s.far ? `. Above it ${{ named: "satellites in low orbit", starlink: "Starlink's satellites", both: "satellites in low orbit and Starlink's" }[s.mode]}` : "")); };
+      for (const e of ["hso-rung", "hso-weather", "hso-nature", "hso-iono", "hso-satellites", "hso-layers"]) window.addEventListener(e, tell); tell();
       // an address edited or pasted with another #rung= changes the view (it only changed on a full reload before)
       window.addEventListener("hashchange", () => { const h = RUNG.exec(location.hash); if (h && h[1] !== scene.rung) scene.setRung(h[1]); });
       for (const k of (new URLSearchParams(location.search).get("open") || "").split(",").filter(Boolean).slice(0, 6)) {

@@ -71,7 +71,7 @@
   // ───────────────────────── the heights, the quantities ─────────────────────────
   /** hPa heights as the model has them; km: about, in the middle latitudes. top: the wind scale's upper end [m/s]; temp: the temperature scale's ends [°C]. */
   const LEVELS = [
-    { key: "surface", name: "Ground", at: "at the ground", say: "10 m above the ground.", temp: [-40, 40], top: 30, tempSay: "2 m above the ground" },
+    { key: "surface", name: "Ground", at: "at the ground", say: "10 m above the ground.", temp: [-40, 40], top: 30, tempSay: "The temperature 2 m above the ground, the wind 10 m above it." },
     { key: "850", name: "1.5 km", at: "at 1.5 km", say: "About 1.5 km up, among the low clouds. The pressure there is 850 hPa.", temp: [-35, 35], top: 40 },
     { key: "500", name: "5.5 km", at: "at 5.5 km", say: "About 5.5 km up. Half of the air lies below it, at 500 hPa.", temp: [-50, 0], top: 60 },
     { key: "250", name: "10 km", at: "at 10 km", say: "About 10 km up, the height of the jet stream, at 250 hPa.", temp: [-70, -30], top: 100 },
@@ -117,6 +117,14 @@
         : { lo: a, hi: b, table: color === "none" ? TRAIL : WIND, name: `Wind ${L.at}`, unit: "m/s", ticks: ends() });
     }
     return scales.get(k);
+  }
+
+  /** The line at the pointer beside it: at its right, or at its left where the page ends there or a card stands. covers: the boxes [x0, y0, x1, y1] of the page over the figure. */
+  function seat(tip, x, y, { stage, covers }) {
+    const w = tip.offsetWidth, h = tip.offsetHeight, W = stage.clientWidth, top = Math.max(6, y - h - 8), held = (l) => clamp(l, 6, Math.max(6, W - w - 6)), over = covers ? covers() : [];
+    const hides = (l) => over.reduce((n, b) => n + Math.max(0, Math.min(l + w, b[2]) - Math.max(l, b[0])) * Math.max(0, Math.min(top + h, b[3]) - Math.max(top, b[1])), 0);
+    const [r, l] = [x + 16, x - 14 - w].map(held), left = r < x + 16 || (hides(r) > 0 && hides(l) < hides(r) && l === x - 14 - w);
+    tip.style.transform = `translate(${Math.round(left ? l : r)}px, ${Math.round(top)}px)`;
   }
 
   // ───────────────────────── the layer ─────────────────────────
@@ -396,8 +404,7 @@
       tip.hidden = !s;
       if (!s) return;
       if (tip.textContent !== s) tip.textContent = s;
-      const w = tip.offsetWidth, h = tip.offsetHeight, W0 = o.stage.clientWidth;
-      tip.style.transform = `translate(${Math.round(clamp(x + 16 + w > W0 - 6 ? x - 14 - w : x + 16, 6, Math.max(6, W0 - w - 6)))}px, ${Math.round(Math.max(6, y - h - 8))}px)`;
+      seat(tip, x, y, o);
       if (stay) tipTimer = setTimeout(away, 6000);
     }
     function away() { clearTimeout(tipTimer); tipAt = null; if (tip) tip.hidden = true; }
@@ -429,5 +436,5 @@
     };
   }
 
-  root.WeatherLayer = { load, layer, LEVELS, COLORS, MODES, scale, own, setOwn, setRange, rangeOf, usualRange, toDeg, fromDeg, scaleOf, toRGB, when, day, hm };
+  root.WeatherLayer = { load, layer, seat, LIMIT, LEVELS, COLORS, MODES, scale, own, setOwn, setRange, rangeOf, usualRange, toDeg, fromDeg, scaleOf, toRGB, when, day, hm };
 })(typeof window === "undefined" ? globalThis : window);

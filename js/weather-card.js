@@ -18,7 +18,7 @@
     <p class="ac-cap wx-level"></p>
     <div class="ac-skyrow"><span class="ac-lbl">Color</span>${seg("wxcolor", COLORS, COLOR, "What the color shows")}</div>
     <div class="wx-scale" role="img"><canvas width="256" height="1"></canvas><p></p></div>
-    <div class="wx-range"><span class="ac-lbl">Range</span><input type="number" step="any" data-wxend="0" aria-label="The scale's lower end"><span>to</span><input type="number" step="any" data-wxend="1" aria-label="The scale's upper end"><span class="wx-unit"></span><span class="hv-seg wx-deg" role="group" aria-label="The unit of temperature"><button type="button" data-wxdeg="C">°C</button><button type="button" data-wxdeg="F">°F</button></span><button type="button" class="wx-usual" data-wxusual>Reset</button></div></div>
+    <div class="wx-range"><span class="ac-lbl">Range</span><input type="number" step="any" data-wxend="0" aria-label="The scale's lower end"><span>to</span><input type="number" step="any" data-wxend="1" aria-label="The scale's upper end"><span class="wx-unit"></span><span class="hv-seg wx-deg" role="group" aria-label="The unit of temperature"><button type="button" data-wxdeg="C">°C</button><button type="button" data-wxdeg="F">°F</button></span><button type="button" class="wx-usual" data-wxusual>Reset</button></div><p class="ac-cap wx-no" role="status"></p></div>
     <div class="wx-if" data-if="clouds"><div class="ac-skyrow"><span class="ac-lbl">Clouds</span>${seg("wxclouds", ["model", "satellite"], SOURCE, "Where the clouds come from")}</div>
     <p class="ac-cap wx-clouds"></p></div>
     <label class="hv-row"><input type="checkbox" data-wx="pressure"><span>Lines of equal air pressure, at sea level</span></label>
@@ -45,13 +45,27 @@
     for (let i = 0; i < 256; i++) { const a = S.table[4 * i + 3] / 255; for (let c = 0; c < 3; c++) img.data[4 * i + c] = S.table[4 * i + c] * a + base[c] * (1 - a); img.data[4 * i + 3] = 255; }
     g.putImageData(img, 0, 0);
   }
+  /** The two fields of a scale's ends, and the words under them. which: the scale they are of: with another one, nothing that was typed before counts any more. value(field): the end as it
+   *  is now. A field that is being typed in, and one whose entry was refused, keep what was typed: the two ends of a new range come one after the other. */
+  const ends = (row) => [...row.querySelectorAll("input[type=number]")];
+  function fields(row, which, value) {
+    if (row.dataset.which !== which) { row.dataset.which = which; took(row, null, true, ""); }
+    for (const el of ends(row)) { const v = value(el); if (el !== document.activeElement && !el.hasAttribute("aria-invalid") && el.value !== v) el.value = v; }
+  }
+  /** What became of an entry in the field at: taken, and then the fields show the ends as they are; or refused. said: why, or what was taken instead. */
+  function took(row, at, ok, said, value) {
+    if (ok) for (const el of ends(row)) { el.removeAttribute("aria-invalid"); if (value) el.value = value(el); } else at.setAttribute("aria-invalid", "true");
+    const p = row.nextElementSibling; if (p.textContent !== said) p.textContent = said;
+  }
+  /** An end of a scale as its field shows it. */
+  const endOf = (color, level, k) => { const W = root.WeatherLayer, v = W.rangeOf(color, level)[k]; return String(Math.round(10 * (color === "temperature" ? W.toDeg(v) : v)) / 10); };
   const ticksOf = (S) => S.ticks.map(([x, s], i) => `<span style="left:${(100 * x).toFixed(1)}%"${x === 0 ? ` class="a"` : x === 1 ? ` class="z"` : ""}>${s}${i === S.ticks.length - 1 ? ` ${S.unit}` : ""}</span>`).join("");
   /** g: the card or the panel's rows; i: the layer's info(), null while it is off; st: the choices. */
   function render(g, i, st) {
     if (!g) return;
     const wind = st.weather === "wind" || st.weather === "both", clouds = st.weather === "clouds" || st.weather === "both", L = LEVELS.find(l => l.key === st.wxLevel);
     for (const el of g.querySelectorAll(".wx-if")) el.hidden = !(el.dataset.if === "wind" ? wind : clouds);
-    put(g.querySelector(".wx-level"), wind ? L.say : "");
+    put(g.querySelector(".wx-level"), wind ? (st.wxColor === "temperature" && L.tempSay) || L.say : "");
     const bare = g.querySelector("[data-wxcolor=none]"), inked = clouds && ["wind", "none"].includes(st.wxColor);   // (with clouds the wind's color is the trails', and None would be the same)
     if (bare.hidden !== clouds) bare.hidden = clouds;
     if (wind) {
@@ -64,7 +78,7 @@
     box.hidden = !wind || color === "rain";
     if (!box.hidden) {
       const r = root.WeatherLayer.rangeOf(color, st.wxLevel), u = root.WeatherLayer.usualRange(color, st.wxLevel);
-      for (const el of box.querySelectorAll("[data-wxend]")) { const v = String(Math.round(10 * (T ? root.WeatherLayer.toDeg(r[+el.dataset.wxend]) : r[+el.dataset.wxend])) / 10); if (el !== document.activeElement && el.value !== v) el.value = v; }
+      fields(box, `${color} ${st.wxLevel} ${T ? own.deg : ""}`, (el) => endOf(color, st.wxLevel, +el.dataset.wxend));
       box.querySelector(".wx-unit").hidden = T; box.querySelector(".wx-unit").textContent = "m/s";
       box.querySelector(".wx-deg").hidden = !T; for (const b of box.querySelectorAll("[data-wxdeg]")) b.setAttribute("aria-pressed", String(b.dataset.wxdeg === own.deg));
       box.querySelector(".wx-usual").disabled = r[0] === u[0] && r[1] === u[1];
@@ -107,15 +121,17 @@
     const W = root.WeatherLayer, at = (q) => e.target.closest(q), color = ["wind", "none"].includes(st.wxColor) ? "wind" : st.wxColor;
     if (e.type === "click") {
       const deg = at("[data-wxdeg]"); if (deg) { W.setOwn({ deg: deg.dataset.wxdeg }); return true; }
-      if (at("[data-wxusual]")) { W.setRange(color, st.wxLevel, null); return true; }
+      if (at("[data-wxusual]")) { W.setRange(color, st.wxLevel, null); took(at(".wx-range"), null, true, "", (el) => endOf(color, st.wxLevel, +el.dataset.wxend)); return true; }
       return false;
     }
     if (at("[data-wxtip]")) { W.setOwn({ tip: e.target.checked }); return true; }
     if (!at("[data-wxend]")) return false;
-    const v = [...at(".wx-range").querySelectorAll("[data-wxend]")].map(x => (x.value.trim() === "" ? NaN : +x.value)), ok = W.setRange(color, st.wxLevel, color === "temperature" ? v.map(W.fromDeg) : v);
-    e.target.setAttribute("aria-invalid", String(!ok)); if (ok) for (const x of at(".wx-range").querySelectorAll("[data-wxend]")) x.removeAttribute("aria-invalid");
+    const row = at(".wx-range"), T = color === "temperature", v = ends(row).map(x => (x.value.trim() === "" ? NaN : +x.value)).map(x => (T ? W.fromDeg(x) : x)), ok = W.setRange(color, st.wxLevel, v);
+    const [least, most, width] = W.LIMIT[T ? "temperature" : "wind"], unit = T ? ` °${W.own.deg}` : " m/s", num = (x) => String(Math.round(10 * x) / 10).replace("-", "−"), deg = (x) => num(T ? W.toDeg(x) : x);
+    const said = !ok ? `The upper end has to be at least ${num(T && W.own.deg === "F" ? width * 9 / 5 : width)}${unit} above the lower one. The scale stays as it was.` : v.some(x => x < least - 1e-6 || x > most + 1e-6) ? `The scale can go from ${deg(least)} to ${deg(most)}${unit}.` : "";
+    took(row, e.target, ok, said, (el) => endOf(color, st.wxLevel, +el.dataset.wxend));
     return true;
   }
 
-  root.WeatherCard = { paint, ticksOf, change, html, phone, render, keyHtml, keyPaint, fromLink, toLink };
+  root.WeatherCard = { paint, ticksOf, fields, took, change, html, phone, render, keyHtml, keyPaint, fromLink, toLink };
 })(typeof window === "undefined" ? globalThis : window);

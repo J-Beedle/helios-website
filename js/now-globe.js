@@ -691,11 +691,18 @@
       const r = row.getBoundingClientRect(), q = b.getBoundingClientRect();
       if (q.left < r.left + 8 || q.right > r.right - 8) row.scrollBy({ left: q.left - r.left - (r.width - q.width) / 2, behavior: calmQ.matches ? "auto" : "smooth" });
     };
+    /** What can be clicked, as the lens has it: it puts the cameras away, and brings marks of its own. */
+    const hinted = () => {
+      if (!hint) return;
+      const v = scene.views, w = [v.cams !== false && "a camera", scene.nature && scene.nature.on && "an event", scene.satellites && scene.satellites.on && "a satellite"].filter(Boolean);
+      hint.textContent = onGlobe() ? `Click a place${w.length ? `${w.length > 1 ? `, ${w.slice(0, -1).join(", ")}` : ""} or ${w[w.length - 1]}` : ""}` : said;
+    };
+    window.addEventListener("hso-layers", hinted);
     const rung = () => {
       const on = onGlobe();
       own(on);
       inView();
-      if (hint) hint.textContent = on ? "Click a place or a camera" : said;
+      hinted();
       if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); seats.away(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
       soon();
     };
@@ -714,6 +721,7 @@
   window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => { key(); toEvents(); }); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
   window.addEventListener("hso-lens", (e) => face(e.detail));   // (js/hso.js: a lens was picked)
   window.addEventListener("hso-layers", () => key());         // (a layer went on or off)
+  window.addEventListener("hso-to-now", () => { if (moved) strip.home(); });   // (the bar's button Now: js/app-page.js)
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {

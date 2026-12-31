@@ -11,6 +11,8 @@
  *   Lens.CARDS[key]        the cards in the column that belong to it
  *   Lens.html, Lens.chips  the row, and the View panel's buttons for several layers at a time
  *   Lens.search(search)    an address's search part with the lens it names written out as its layer; Lens.fromLink(search), Lens.toLink(url, st)
+ *   Lens.beside(key, st)   the changes for a moment of the past, which has no row: the lens's layer beside the aurora, for there only the Aurora card could bring the aurora back
+ *   Lens.leave(url, ms)    the address of another moment, from the present's: the layers go along that have something of that moment; none of them with { bare: true }
  *
  * In the address: ?lens=weather | radio | ionosphere | events | satellites (aurora is the one without a name there; "none" is a globe without any), beside the layers' own words where
  * they are not the lens's usual ones: ?t=now&lens=weather&weather=wind&level=850.
@@ -40,6 +42,7 @@
     return of1.length === 1 && (!on.magnetometers || of1[0] === "aurora") ? of1[0] : null;   // (the magnetometers are the aurora's second reading)
   }
   const set = (key, st) => ({ ...AWAY, ...(BY[key] ? BY[key].set(st) : {}) });
+  const beside = (key, st) => (key !== "aurora" && BY[key] ? { ...BY[key].set(st), lensed: false } : {});
   /** One of them more or less. The weather and the ionosphere each color the whole globe: one of the two puts the other away. */
   function flip(key, st) {
     const on = layers(st)[key];
@@ -73,7 +76,17 @@
     return url;
   }
 
-  const Lens = { LENSES, CARDS, of, set, keep, layers, flip, html, chips, fromLink, search: written, toLink };
+  /** The words of each layer in an address, and the first moment [ms] that it has something of: GFS's hours in NOAA's archive, GloTEC's list of 31 days, D-RAP's newest map alone, the
+   *  events of now, orbits seven days old. */
+  const HOUR = 3600e3, DAY = 24 * HOUR, WORDS = { weather: ["weather", "level", "color", "clouds", "pressure"], ionosphere: ["ionosphere"], nature: ["nature"], satellites: ["satellites"] };
+  const SINCE = { weather: () => Date.UTC(2021, 0, 1), ionosphere: (now, v) => now - (v === "radio" ? HOUR / 2 : 31 * DAY), nature: (now) => now - 36 * HOUR, satellites: (now) => now - 7 * DAY };
+  function leave(url, ms, { bare = false, now = Date.now() } = {}) {
+    const to = new URL(written(url.search) || "?", url), q = to.searchParams; to.hash = url.hash; q.delete("lens");
+    for (const [k, words] of Object.entries(WORDS)) if (q.has(k) && (bare || !(ms >= SINCE[k](now, q.get(k))))) for (const w of words) q.delete(w);
+    return to;
+  }
+
+  const Lens = { LENSES, CARDS, of, set, beside, keep, layers, flip, html, chips, fromLink, search: written, toLink, leave };
   if (typeof module !== "undefined" && module.exports) module.exports = Lens;
   root.Lens = Lens;
 })(typeof window === "undefined" ? globalThis : window);

@@ -158,9 +158,10 @@
   const form = $("#live-pick"), date = $("#live-date"), time = $("#live-time"), pick = $("#live-event"), ref = $("#live-ref");
   const yearSel = $("#live-year"), monSel = $("#live-month"), day = $("#live-day"), cal = $("#live-cal");
   const shown = new Date(isFinite(at) ? at : Date.UTC(2015, 9, 16, 13, 7));
-  /** Another moment: the same screen (its view, scale and open windows) at the new time. */
+  /** Another moment: the same screen (its view, scale and open windows) at the new time. The present's lens is not one of a past moment: js/lens.js says what of it goes along, and for an event nothing does. */
   const go = (t, view = true) => {
-    const u = new URL(location.href), h = new URLSearchParams(u.hash.slice(1));
+    const h = new URLSearchParams(location.hash.slice(1)); let u = new URL(location.href);
+    if (NOW && window.Lens) u = Lens.leave(u, Date.parse(/Z$/.test(t) ? t : `${t}Z`), { bare: !view });
     u.searchParams.set("t", t); if (!view) { h.delete("rung"); u.hash = h.toString(); }
     location.assign(u);
   };
@@ -285,7 +286,7 @@
     nowBtn.title = NOW ? "Real time: the view follows the clock. Load a date and time, or pick an event, to leave it."
                        : "Real time: the present, following the clock, with NOAA's real-time solar wind";
     nowBtn.addEventListener("click", () => {                 // (no data windows in real time: ?open= is dropped)
-      if (NOW) return;
+      if (NOW) { window.dispatchEvent(new CustomEvent("hso-to-now")); return; }   // (the strip of time may have been moved: js/now-globe.js)
       const u = new URL(location.href); u.searchParams.set("t", "now"); u.searchParams.delete("open"); location.assign(u);
     });
   }
@@ -377,7 +378,7 @@
     if (cur) { pick.value = cur.t; ref.hidden = false; ref.textContent = `${cur.name} · ${cur.ref}`; ref.title = ref.textContent; }
   });
   // the listed events are MMS's. The present opens on the globe by itself, and MMS is not in that view: from there an event opens on the magnetosphere
-  pick.addEventListener("change", () => { if (pick.value) go(pick.value, !(NOW && /rung=leo/.test(location.hash))); });
+  pick.addEventListener("change", () => { if (pick.value) go(pick.value, !(NOW && !/rung=(?!leo)/.test(location.hash))); });
 
   // ── what is loading: a pill in the bar, its list behind it ──
   const pill = $("#la-status"), pillText = $("span", pill), tasksEl = $("#la-tasks");
