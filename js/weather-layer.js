@@ -403,7 +403,9 @@
       const before = st.mode;
       for (const [k, list] of [["mode", MODES], ["level", LEVELS.map(l => l.key)], ["color", COLORS], ["clouds", ["model", "satellite"]]]) if (list.includes(p[k])) st[k] = p[k];
       if (p.pressure !== undefined) st.pressure = !!p.pressure;
-      if (p.own) { setOwn(p.own); if (!own.tip) { away(); st.asked = false; } }
+      if (p.own) setOwn(p.own);
+      if (st.tipped && !own.tip) { away(); st.asked = false; }   // switched off: what only the line needed is not loaded any more
+      st.tipped = own.tip;
       for (const w of lit.keys()) if (!on() || !wants().all.includes(w)) lit.delete(w);
       if (!on()) { for (const f of flying.values()) f.ac.abort(); flying.clear(); stopPicture(); clearTimeout(st.timer); hide(); away(); }
       if (before !== st.mode && W && !hasWind()) hide();
