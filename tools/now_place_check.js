@@ -44,7 +44,8 @@ const PARTS = {
     await P.place("Winnipeg"); await P.js("document.querySelector('.ng-off').focus()"); for (const type of ["keyDown", "keyUp"]) await P.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await wait(200); ok(!(await P.card()).open, "so does Esc");
     await P.place("Winnipeg"); const pin = await P.pin(); ok(!!pin, "the place's mark is on the figure"); if (pin) { await P.mouse(...pin); await wait(400); ok(!(await P.card()).open, "so does a click on the place's mark"); }
     await P.place("Winnipeg"); await P.mouse(405, 640 - 60); await wait(400); ok(!(await P.card()).open, "so does a click beside the globe");
-    await P.place("Winnipeg"); await P.mouse(800, 500); await wait(900); c = await P.card(); ok(c.open && c.name !== "Winnipeg", `a click on another place moves the card there: ${c.name}`);
+    await P.place("Winnipeg"); { const [x, y, w, h] = (await P.card()).card, on = 800 > x - 10 && 800 < x + w + 10 && 500 > y - 10 && 500 < y + h + 10; await P.mouse(...(on ? [x + w + 60, 560] : [800, 500])); } await wait(900); c = await P.card();   // (the card may hang at either side of its mark)
+    ok(c.open && c.name !== "Winnipeg", `a click on another place moves the card there: ${c.name}`);
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
   async phone(open) {
@@ -75,13 +76,14 @@ const PARTS = {
   },
   async moving(open) {
     const P = await present(open, {}), look = (lat, lon) => P.js(`HSO_STAGE.scene.setLeo({ look: { lat: ${lat}, lon: ${lon} }, still: true })`), edge = ({ at: [x, y, w, h], d }) => Math.max(x - d[0], d[0] - x - w, y - d[1], d[1] - y - h), same = (a, b) => Math.abs(a.at[0] - b.at[0]) < 1.5 && Math.abs(a.at[1] - b.at[1]) < 1.5;
-    await P.place("Winnipeg"); await wait(700); const a = await P.seat(), X = a.at[0], Y = a.at[1]; ok(a.see === 1 && a.on && !a.moved, `beside its mark, with a short line to it: ${JSON.stringify(a)}`);
-    await P.drag(X + 60, Y + 60, X + 230, Y + 40, { held: async () => { const h = await P.seat(); ok(h.see === 1 && h.on && edge(h) > -1 && edge(h) < 5, `the line stretches while the card is held: ${JSON.stringify(h)}`); } });
-    let b = await P.seat(); ok(Math.abs(b.at[0] - X - 170) < 2 && Math.abs(b.at[1] - Y + 20) < 2 && b.moved, `dragged by its sky it goes with the mouse: ${a.at} to ${b.at}`); ok(b.catches === "none", "the line takes no click");
+    await P.place("Winnipeg"); await wait(700); const a = await P.seat(), X = a.at[0], Y = a.at[1], D = X > a.d[2] ? 170 : -170; ok(a.see === 1 && a.on && !a.moved, `beside its mark, with a short line to it: ${JSON.stringify(a)}`);
+    await P.drag(X + 60, Y + 60, X + 60 + D, Y + 40,   // (away from its mark)
+      { held: async () => { const h = await P.seat(); ok(h.see === 1 && h.on && edge(h) > -1 && edge(h) < 5, `the line stretches while the card is held: ${JSON.stringify(h)}`); } });
+    let b = await P.seat(); ok(Math.abs(b.at[0] - X - D) < 2 && Math.abs(b.at[1] - Y + 20) < 2 && b.moved, `dragged by its sky it goes with the mouse: ${a.at} to ${b.at}`); ok(b.catches === "none", "the line takes no click");
     let ends = [], still = true, tied = true; for (let i = 1; i <= 6; i++) { await look(57, -102 + 7 * i); await wait(120); const c = await P.seat(); still = still && same(b, c); tied = tied && c.see === 1 && c.on && edge(c) > -1 && edge(c) < 5; ends.push(Math.round(c.d[2])); }
     ok(still, "it stays where it was put while the globe turns"); ok(tied && new Set(ends).size === 6, `and the line holds on to the mark: ${ends}`);
     let fades = []; for (const lon of [130, 115, 95]) { await look(20, lon); await wait(150); const c = await P.seat(); fades.push(c.see); still = still && same(b, c); } ok(fades[0] < 1 && fades[2] < 0.05 && fades[0] >= fades[1] && fades[1] >= fades[2] && still && (await P.card()).open, `behind the Earth the line fades, and the card stays: ${fades}`);
-    await P.place("Edmonton"); await wait(900); b = await P.seat(); ok(b.moved && Math.abs(b.at[0] - X - 170) < 2 && b.on && b.see === 1, `the next place's card stands where the reader put it: ${b.at}`);
+    await P.place("Edmonton"); await wait(900); b = await P.seat(); ok(b.moved && Math.abs(b.at[0] - X - D) < 2 && b.on && b.see === 1, `the next place's card stands where the reader put it: ${b.at}`);
     await P.send("Emulation.setDeviceMetricsOverride", { width: 1000, height: 640, deviceScaleFactor: 1, mobile: false, screenWidth: 1000, screenHeight: 640 }); await wait(700); let c = await P.card(); ok(c.card[0] >= 0 && c.card[0] + c.card[2] <= 1000 && c.card[1] + c.card[3] <= 640 && c.hit, `in a smaller window it is moved in, with its Close button: ${c.card}`);
     await P.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 813, deviceScaleFactor: 1, mobile: false, screenWidth: 1440, screenHeight: 813 }); await wait(700); ok(same(b, await P.seat()), "and goes back out with the window");
     for (const [x, y] of [[3000, -2000], [-3000, 3000], [1435, 60]]) { b = await P.seat(); await P.drag(b.at[0] + 60, b.at[1] + 60, x, y); c = await P.card(); ok(c.hit && c.card[0] >= 0 && c.card[1] >= 0 && c.card[0] + c.card[2] <= 1440 && c.card[1] + c.card[3] <= 813, `dragged to ${x}, ${y} it stays in the window, and nothing lies over its Close button: ${c.card}`); }
