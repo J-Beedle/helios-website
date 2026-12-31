@@ -69,9 +69,9 @@
     if (!i) return "";
     const short = width < 700;
     const S = i.scale, about = i.bad || (i.say && !i.run) ? i.say : i.loading && !i.run ? "weather: loading" : `${i.seen && !i.wind ? "" : `${short ? "" : "NOAA's "}GFS model of ${i.run ? `${i.from}, for ${when(i.ms, i.run)}` : ""} UTC`}${i.seen ? `${i.wind ? "; clouds" : "Clouds"} in the satellites' infrared picture of ${when(i.seen, i.run || i.ms)} UTC` : i.wind && i.cloudy && width >= 1280 ? "; white: its clouds" : ""}${i.loading ? " (loading)" : ""}`;
-    return `<span class="ng-wx">${S && !i.bad ? `<span>${S.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf(S)}</span></span>` : !i.wind && !i.bad && !i.seen ? "<span>Clouds</span>" : ""}<span>${about}</span></span>`;
+    return `<span class="wx-key">${S && !i.bad ? `<span>${S.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf(S)}</span></span>` : !i.wind && !i.bad && !i.seen ? "<span>Clouds</span>" : ""}<span>${about}</span></span>`;
   }
-  const keyPaint = (el, i) => { const cv = el.querySelector(".ng-wx canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
+  const keyPaint = (el, i) => { const cv = el.querySelector(".wx-key canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
 
   // ── the address ──
   /** The choices an address names, or null where it names no weather. Anything it does not know is left out. */
