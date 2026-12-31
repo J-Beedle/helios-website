@@ -918,6 +918,8 @@
      *  the first row's), as long as it stays in its half of the view. */
     function sceneNote(ctx, s, y, { right = P.W - 14, again = false, low = false, move = 0 } = {}) {
       if (P.H < 420 && !low) return;
+      const foot = roomOf(P.H).foot;
+      if (foot && move < 1) y = Math.min(y, P.H - foot - 34);   // a phone or a tablet: over the ruler's numbers
       const font = `9px ${MONO}`, x = 56, rows = inLines(ctx, font, s, right - x), wide = (r) => names.width(ctx, font, r);
       const link = again && !asked ? askLink() : 0, end = x + wide(rows[rows.length - 1]), own = link > 0 && end + link > right, tall = 13 * (rows.length - 1) + (own ? 14 : 0);
       const far = Math.max(...rows.map(r => x + wide(r)), link ? (own ? x - 5 : end + 3) + link : 0), under = (b) => b[0] < far && b[2] > x && b[1] < y + 6 && b[3] > y - tall - 6;
@@ -4827,8 +4829,8 @@
       if (rung === "sun") {
         drawHelio(ctx, dpr);
         // (clear of the cards at the lower right: over them on a phone, where they are as wide as the view)
-        const say = through.passing ? "" : sunCraftLine(), phone = P.W < 700;
-        if (say) sceneNote(ctx, say, phone ? 118 : Math.min(P.H - 106, noteTop - 16), { right: P.W - (phone ? 14 : 312), again: /did not /.test(say), low: true, move: phone ? 1 : -1 });
+        const say = through.passing ? "" : sunCraftLine(), slim = P.W < 700, phone = slim && !roomOf(P.H).foot;   // (the present's phone has its cards in View: the line lies at the foot there)
+        if (say) sceneNote(ctx, say, phone ? 118 : Math.min(P.H - 106, noteTop - 16), { right: P.W - (slim ? 14 : 312), again: /did not /.test(say), low: true, move: phone ? 1 : -1 });
         namesEnd(ctx); return;
       }
       const sun = skySun();

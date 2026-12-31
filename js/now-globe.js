@@ -195,6 +195,12 @@
     else if (key === "events") { seek = performance.now(); toEvents(to); setTimeout(() => toEvents(to), 2600); toEvents.to = to; }
     else if (byLens) turnTo(hemi);
   }
+  /** A phone's row of lenses is wider than its screen: the one picked comes to its middle. */
+  function lensInView(glide = false) {
+    const b = $(".ng-lens [aria-pressed=true]", body), row = b && b.parentElement;
+    if (row && row.scrollWidth > row.clientWidth + 2) row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2, behavior: glide && !calmQ.matches ? "smooth" : "auto" });
+    else if (b && !glide) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   /** Once its events have come: they are asked for when the lens is picked. */
   function toEvents(to = toEvents.to) {
     if (!seek || !scene) return;
@@ -830,7 +836,7 @@
     window.addEventListener("hso-rung", rung); rung();
     takeUp();
     if (window.Lens) face(Lens.fromLink(location.search), true);
-    { const b = $(".ng-lens [aria-pressed=true]", body), row = b && b.parentElement; if (row && row.scrollWidth > row.clientWidth + 2) row.scrollLeft = b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2; else if (b) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }   // (a phone's row is wider than its screen)
+    lensInView();
     if (window.CME) {
       sun = CME.model(soon); sun.want(now());
       setInterval(() => { if (!document.hidden) sun.want(now()); }, 10 * MIN);   // (that file asks DONKI again only when it is due)
@@ -840,7 +846,7 @@
   window.addEventListener("hso-time", (e) => { shownMs = e.detail.t * 1000 + (stage ? stage.epoch : N.at - 2 * H); moved = e.detail.scrub; strip.draw(); render(); });
   window.addEventListener("hso-aurora", () => key());
   window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => { key(); toEvents(); }); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
-  window.addEventListener("hso-lens", (e) => face(e.detail));   // (js/hso.js: a lens was picked)
+  window.addEventListener("hso-lens", (e) => { face(e.detail); requestAnimationFrame(() => lensInView(true)); });   // (js/hso.js: a lens was picked)
   window.addEventListener("hso-layers", () => key());         // (a layer went on or off)
   window.addEventListener("hso-to-now", () => { if (moved) strip.home(); });   // (the bar's button Now: js/app-page.js)
   window.addEventListener("hso-ready", start);

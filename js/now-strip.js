@@ -279,7 +279,7 @@
     // the names of the rows, and the two sides of B_z
     const name = P.x0 - (phone ? 27 : 30), o = { align: "right", color: INK, size: 11 };
     text("Kp", name, (kp0 + kp1) / 2, o);
-    { const far = Math.min(bzH / 2 - 6, 20), two = !phone && far >= 18, unit = two ? "GSM" : "(nT)", y = two ? zero - 6 : zero;   // (its frame, GSM, stands in the title where two lines have room; else in the strip's words and in About the data)
+    { const far = Math.max(phone ? 13 : 0, Math.min(bzH / 2 - 6, 20)), two = !phone && far >= 18, unit = two ? "GSM" : "(nT)", y = two ? zero - 6 : zero;   // (its frame, GSM, stands in the title where two lines have room; else in the strip's words and in About the data)
       const w = width(unit, phone ? 10 : 11) + (phone ? 2 : 4);
       text(unit, name, y, phone ? { ...o, size: 10 } : o); text("z", name - w, y + 3.5, { ...o, size: 10 }); text("B", name - w - width("z", 10) - 0.5, y, o); if (two) text("(nT)", name, zero + 7, o);
       text("north", name, zero - far - (two ? 1 : 0), { align: "right", size: 10 }); text("south", name, zero + far + (two ? 1 : 0), { align: "right", size: 10 }); }

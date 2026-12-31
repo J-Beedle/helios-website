@@ -378,13 +378,18 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 @media (max-width: 699px), (max-width: 900px) and (orientation: portrait), (min-width: 700px) and (max-height: 559px) and (pointer: coarse) {
   body.ng .hv-panel { box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; background: #0e0e11; box-shadow: none; font-size: 13px; }
   body.ng .hv-top { display: flex; margin: 0 -16px 10px; padding-left: 16px; }
+  /* the card of a mark on the scene (a satellite, an earthquake, a spacecraft) lies at the foot of the sheet, not half over it */
+  body.ng .stage :is(.craft-card, .nat-card) { left: 0 !important; right: 0; top: auto !important; bottom: 0; z-index: 10; transform: none !important; box-sizing: border-box; width: auto; max-width: none; max-height: 62%; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px calc(14px + var(--ng-end)); border: 0; border-radius: 14px 14px 0 0; background: #0e0e11; box-shadow: 0 -1px 0 rgba(240, 240, 250, 0.16); font-size: 13px; }
+  body.ng .stage :is(.craft-card p, .craft-card .cc-n, .craft-card .sc-w, .nat-card .nat-c) { font-size: 12px; } body.ng .stage .cc-h b { font-size: 14px; }
+  .craft-card .cc-x { position: relative; font-size: 20px; } .craft-card .cc-x::after { content: ""; position: absolute; inset: -11px; } .nat-card .nat-x { top: 10px; right: 12px; }
+  body.ng .ng-hrs.wait ul { visibility: hidden; }                              /* (the hours of the place before, until those of this one have come) */
   /* what scrolls fades at its foot as long as it goes on */
   body.ng :is(.ng-rows, .now-panel, .hv-panel, .ng-place.low .ng-in, .ng-signs)::after { content: ""; position: sticky; z-index: 2; bottom: calc(-1 * var(--ng-end, 0px)); display: block; height: 22px; background: linear-gradient(transparent, var(--ng-card, #0e0e11)); pointer-events: none; }
   /* a finger's width about what is small */
   .la-bar .wordmark { position: relative; } .la-bar .wordmark::after { content: ""; position: absolute; inset: -14px -3px; } .la-x { position: relative; } .la-x::after { content: ""; position: absolute; inset: -7px; }
   .hso-time .ht-play { position: relative; } .hso-time .ht-play::after { content: ""; position: absolute; inset: -11px -8px; } .hso-time .ht-speed::after { inset: -13px -5px; } .hso-time .ht-event::after { inset: -13px -7px; } .hso-again { font-size: 11px; } .hso-again::after { content: ""; position: absolute; inset: -9px -4px; }
   body.ng .np-sec > summary { min-height: 40px; align-items: center; } body.ng .ng-place .ng-grip::after { content: ""; position: absolute; inset: 0 -20px -22px; }
-  body.ng .ng-events { padding-left: 0; font-size: 11px !important; } body.ng .ng-events i { font-size: 1em; } body.ng .ng-events::after { inset: 0 -2px -20px -8px; }
+  body.ng .ng-events { padding-left: 0; font-size: 11px !important; } body.ng .ng-events i { font-size: 1em; } body.ng .ng-events::after { inset: 0 -2px -26px -8px; }
   body.ng .wx-scale p { font-size: 11px; } body.ng .wx-range { min-height: 40px; } body.ng .wx-range input { width: 52px; height: 36px; } body.ng .wx-range .wx-usual { min-width: 44px; height: 36px; } body.ng .hs-onoff button::after { inset: -9px -2px; }
   /* the planets stand in the row itself: a list that drops from it would be cut off where the row scrolls */
   body.ng .hso-row.rungs .hp-pill { display: none; } body.ng .hso-planets, body.ng .hso-row.rungs .hp-menu, body.ng .hso-row.rungs .hp-menu[hidden] { display: contents; }
@@ -442,6 +447,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng.ng-timed .stage :is(.ng-hemi, .ng-lens), body.ng.ng-timed .hso-zchip { visibility: hidden; }   /* (the strip lies where they stand: its button closes it) */
   /* what is opened lies over the column: a reading, the key of the events, a place, View. Never over the globe's middle */
   body.ng .now-panel, body.ng.ng-leo .now-panel, body.ng .ng-signs, body.ng.ng-leo .ng-signs, body.ng .ng-place.low { left: 0; top: 0; bottom: 0; width: var(--ng-colw); max-height: none; border-width: 0 1px 0 0; border-radius: 0; box-shadow: none; z-index: 9; --ng-card: #0e0e11; background: #0e0e11; }
+  body.ng .stage :is(.craft-card, .nat-card) { right: auto; width: var(--ng-colw); max-height: 100%; padding: 12px 12px 12px calc(14px + var(--ng-l)); border-radius: 0; }
   body.ng .now-panel { padding-left: calc(12px + var(--ng-l)); padding-bottom: 0; } body.ng .np-h.np-one { height: 40px; margin-left: calc(-12px - var(--ng-l)); padding-left: calc(12px + var(--ng-l)); } body.ng .np-h.np-one .np-wide { display: none; } body.ng .np-h.np-one .np-fold { width: 44px; height: 40px; margin-right: -9px; font-size: 22px; outline-offset: -5px; }
   body.ng .ng-form :is(input, button) { height: 38px; } body.ng .ng-list li > button { min-height: 44px; } body.ng .ng-more button { height: 38px; }
   body.ng .ng-place.low .ng-in { padding: 0 12px 0 calc(14px + var(--ng-l)); } body.ng .ng-place.low .ng-tab { position: static; margin: 0 -12px 0 calc(-14px - var(--ng-l)); padding: 0 12px 1px calc(14px + var(--ng-l)); touch-action: auto; } body.ng .ng-place.low .ng-sky { width: calc(100% + 26px); height: 48px; margin: 0 -12px 4px -14px; } body.ng .ng-place.low .ng-grip { display: none; }
