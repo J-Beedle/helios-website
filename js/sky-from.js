@@ -56,7 +56,7 @@
     const DARK = [mix(48, 128, day), mix(53, 138, day), mix(63, 152, day)], PALE = [mix(138, 232, day), mix(145, 236, day), mix(158, 242, day)], MIST = [mix(138, 214, day), mix(144, 219, day), mix(155, 226, day)];
     for (let i = 0; i < w * h; i++) {
       const y = Math.floor(i / w) / h, body = near < 0.03 ? 0 : whole ? 1 : smooth(edge - 0.012, edge + 0.05, low[i]);
-      const tone = clamp((whole ? 0.34 + (low[i] - 0.5) * 1.5 : 0.42 + (low[i] - edge) * 0.5) + lit[i] * 2.1 - y * 0.12, 0, 1), streak = high > 0.03 ? smooth(veil - 0.06, veil + 0.2, thin[i]) * 0.5 : 0;
+      const tone = clamp((whole ? 0.34 + (low[i] - 0.5) * 1.5 : 0.42 + (low[i] - edge) * 0.5) + lit[i] * 2.1 - y * 0.12, 0, 1), streak = high > 0.03 ? smooth(veil - 0.1, veil + 0.3, thin[i]) * 0.4 : 0;
       const m = fog ? clamp(0.62 + 0.55 * y + (mist[i] - 0.5) * 0.6, 0.45, 1) : 0, A1 = body * 0.97, A2 = streak * (1 - A1), a = A1 + A2, all = a + m * (1 - a), k = 4 * i;
       for (let c = 0; c < 3; c++) {
         const cloud = a ? (mix(DARK[c], PALE[c], tone) * A1 + PALE[c] * 0.94 * A2) / a : 0, fogged = MIST[c] * (0.7 + 0.3 * y + (mist[i] - 0.5) * 0.45);

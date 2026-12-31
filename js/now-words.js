@@ -327,7 +327,7 @@
    *  drawn: whose cloud stands in the sky above, "report", "forecast" or null; w: clouds(); own: the row is on the reader's own clock. (That the sky is a drawing stands on it, js/sky-from.js.) */
   function smallLine(drawn, w, { own = false } = {}) {
     const by = drawn === "report" ? "Sky by the airport's report. " : drawn ? "" : "The sky is drawn without cloud. ";
-    return w && w.night ? [`${by}Weather by `, "Open-Meteo.com", own ? ", on your clock." : ", in UTC."] : [by.trim()];
+    return w && w.night ? [`${by}${by ? "Forecast by" : "By"} `, "Open-Meteo.com", own ? ". Hours on your clock." : ". Hours in UTC."] : [by.trim()];
   }
   /** The time that stands on the drawn sky: "now" where the signs under it are those of a night to come, the hour where another time than the present is shown, else nothing. */
   const drawnAt = (w, { t, now }) => (Math.abs(t - now) > H ? utc(t) : w && w.night && w.night.from > t + 20 * MIN ? "now" : "");
