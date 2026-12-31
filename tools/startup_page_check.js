@@ -245,7 +245,7 @@ checks["late: NOAA's wind of the present"] = async (open) => {
 checks["late: Kp and AL"] = async (open) => {
   const g = gate(), P = await look(open, { rule: (k) => (["KP", "AL"].includes(k) ? g.p : k === "MEC1" ? "silent" : null), hash: "#rung=leo" }); await P.ready(); await P.js(`document.querySelector("[data-model=t89]").click();`); await wait(900);
   has(await P.words(), /The Kp and AL of this time have not come yet\. (\| )?The oval is drawn for an assumed Kp of 2\./, "the LEO view says what the oval is drawn for");
-  const see = () => P.js(`const a = __SC.auroraInfo(); return { oval: a.oval, feet: a.feet, cap: document.querySelector(".hv-cap").textContent, kp: __SC.kp };`), a = await see(); g.go(); await wait(1200); const b = await see();
+  const see = () => P.js(`const a = __SC.auroraInfo(); return { oval: a.oval, feet: a.feet, cap: document.querySelector(".hv-model-cap").textContent, kp: __SC.kp };`), a = await see(); g.go(); await wait(1200); const b = await see();
   has(a.oval, /assumed Kp 2\.0/, "the oval's caption before"); has(a.feet, /T89, assumed Kp 2\.0/, "the feet's"); has(a.cap, /at an assumed Kp of 2\.0\. The Kp of this time has not come yet\.$/, "the View panel's"); has(b.cap, /for Kp 5\.7 at 13:07 UTC\.$/, "the View panel's after"); has(b.oval, /AL −600 nT/, "the oval's after"); has(b.feet, /T89, Kp 5\.7 at 13:07 UTC/, "the feet's"); ok(b.kp === 5.67, `one Kp for all: ${b.kp}`);
   lacks(await P.words(), /oval is drawn for/, "the line goes"); ok(!P.errors.length, `late Kp: no script error: ${P.errors[0]}`); await P.close();
 };
@@ -364,7 +364,7 @@ checks["again: what is missing, and no more"] = async (open) => {
 };
 checks["again: on the LEO view"] = async (open) => {
   let well = false; const own = { "asi-sites.json": 404 }, P = await look(open, { own, rule: (k) => (!well && /^(KP|AL|MEC1)$/.test(k) ? 503 : null), hash: "#rung=leo", fast: 10 }); await P.ready(); await P.until("return HSO_SOURCE.tasks().some(x => /^Kp/.test(x[0]) && x[1] === 'error')", 20e3);
-  has(await P.words(), /No Kp or AL: OMNI did not send them\. (\| )?The oval is drawn for an assumed Kp of 2\./, "the LEO view says that OMNI did not send them"); await P.js(`document.querySelector("[data-model=t89]").click();`); has(await P.js(`return document.querySelector(".hv-cap").textContent;`), /at an assumed Kp of 2\.0\. OMNI did not send it\.$/, "and so does the View panel"); const l = await P.link(); ok(l && l.seen, `with the link: ${JSON.stringify(l)}`); well = true; await P.js("window.__own({});"); await P.click(".hso-again");
+  has(await P.words(), /No Kp or AL: OMNI did not send them\. (\| )?The oval is drawn for an assumed Kp of 2\./, "the LEO view says that OMNI did not send them"); await P.js(`document.querySelector("[data-model=t89]").click();`); has(await P.js(`return document.querySelector(".hv-model-cap").textContent;`), /at an assumed Kp of 2\.0\. OMNI did not send it\.$/, "and so does the View panel"); const l = await P.link(); ok(l && l.seen, `with the link: ${JSON.stringify(l)}`); well = true; await P.js("window.__own({});"); await P.click(".hso-again");
   ok(await P.until(`return __O.S.kp === 5.67 && __O.S.al === -600 && __O.S.lacks().cameras === "";`, 8e3), "asked again: Kp, AL and the list of cameras are there"); await wait(300); lacks(await P.words(), /did not/, "and both lines go"); ok(await P.link() === null, "with the link"); await P.close();
 };
 checks["again: a click drops what hangs"] = async (open) => {

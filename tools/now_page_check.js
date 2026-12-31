@@ -73,7 +73,7 @@ function stage(START, RATE, PLAN, HOLD) {
     const S = window.HSO_STAGE, sc = S.scene, t = (s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, " ").trim() : null; }, b = sc.boundaryAt(sc.time), p = document.querySelector(".now-panel");
     const task = (k) => { const r = [...document.querySelectorAll("#la-tasks li")].find(l => l.textContent.startsWith(k)); return r ? `${r.className} ${r.querySelector("b").textContent}` : null; }, a = sc.auroraInfo && sc.auroraInfo();
     return { clock: new Date().toISOString().slice(11, 19), view: new Date(START_OF_VIEW() + sc.time * 1000).toISOString().slice(11, 16), kp: S.S.kp, src: S.S.kpSrc, head: [...document.querySelectorAll(".np-kph p")].map(e => e.textContent.trim()).join(" | "), wind: t('.now-panel [data-k="wind"]'), mp: t('.now-panel [data-k="mp"] .np-r0'), warn: [...p.querySelectorAll(".np-warn")].map(e => e.textContent),
-      note: (/Field lines and the oval use [^<]+/.exec(p.innerHTML) || [""])[0], cap: t(".hv-cap"), oval: a && a.oval, feet: a && a.feet, from: a && a.ovalFrom.replace(/\s/g, " "), dp: b.dpAssumed ? "assumed" : +b.dp.toFixed(2), bz: +b.bz.toFixed(1),
+      note: (/Field lines and the oval use [^<]+/.exec(p.innerHTML) || [""])[0], cap: t(".hv-model-cap"), oval: a && a.oval, feet: a && a.feet, from: a && a.ovalFrom.replace(/\s/g, " "), dp: b.dpAssumed ? "assumed" : +b.dp.toFixed(2), bz: +b.bz.toFixed(1),
       nose: +b.mpR0.toFixed(1), windTask: task("Real-time solar wind"), kpTask: task("Kp (NOAA"), model: sc.fieldModel, rung: sc.rung, scrubbed: S.scrubbed, asked: Object.assign({}, asked), feed: t(".np-f li") };
   };
   const START_OF_VIEW = () => window.HSO_NOW.at - 7200e3;
@@ -251,9 +251,9 @@ const PARTS = {
   },
   async past(open) {                                         // a past date goes by its archives and asks NOAA nothing
     const T = await open("app.html?t=2015-10-16T13:00", { hook: hook("13:30", 1, "est: (now) => minutes(now, () => 7),"), answer: () => null, w: 1440, h: 900 });
-    ok(await T.until("return document.querySelector('.hv-cap') && !document.querySelector('.la-card.on') && [...document.querySelectorAll('#la-tasks li')].some(l => /^OMNI solar wind/.test(l.textContent) && l.className === 'ok') && document.querySelector('.ht-stamp').textContent;"), "the past date opens");
+    ok(await T.until("return document.querySelector('.hv-model-cap') && !document.querySelector('.la-card.on') && [...document.querySelectorAll('#la-tasks li')].some(l => /^OMNI solar wind/.test(l.textContent) && l.className === 'ok') && document.querySelector('.ht-stamp').textContent;"), "the past date opens");
     await T.js("document.querySelector('[data-model=t89]').click(); document.querySelector('[data-rung=leo]').click();"); await wait(2500);
-    const s = await T.js("const t = (q) => { const e = document.querySelector(q); return e && e.textContent.replace(/\\s+/g, ' ').trim(); }; return { cap: t('.hv-cap'), all: document.querySelector('#stage-body').textContent, tasks: t('#la-tasks'), panel: !!document.querySelector('.now-panel'), asked: Object.assign({}, window.__asked), stamp: t('.ht-stamp') };");
+    const s = await T.js("const t = (q) => { const e = document.querySelector(q); return e && e.textContent.replace(/\\s+/g, ' ').trim(); }; return { cap: t('.hv-model-cap'), all: document.querySelector('#stage-body').textContent, tasks: t('#la-tasks'), panel: !!document.querySelector('.now-panel'), asked: Object.assign({}, window.__asked), stamp: t('.ht-stamp') };");
     eq([s.cap, s.panel, s.asked], ["IGRF-14 with T89 (Tsyganenko 1989) for Kp 5.7 at 13:00 UTC.", false, {}], "OMNI2's Kp, no Now panel, and none of NOAA's files asked for"); has(s.tasks, /Kp \(OMNI2\) and AL \(OMNI\)✓/, "the list"); has(s.stamp, /Oct 16, 2015 · 13:00 UTC/, "the time"); await shot(T, "past");
   },
 };

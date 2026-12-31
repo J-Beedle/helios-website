@@ -4875,7 +4875,7 @@
         <div class="hv-grp" data-for="earth">
         <p class="hv-h">Field lines</p>
         <div class="hv-seg" role="group" aria-label="The field the lines are traced through"><button data-model="off">Off</button><button data-model="igrf">IGRF</button><button data-model="t89">T89</button></div>
-        <p class="hv-cap"></p>
+        <p class="hv-cap hv-model-cap"></p>
         <label class="hv-row"><input type="checkbox" data-view="lines"><span>Through each spacecraft<small>Craft inside the magnetopause, on the Magnetosphere view; their footpoints on the LEO globe</small></span></label>
         <div class="hv-noleo"><label class="hv-row"><input type="checkbox" data-view="ref"><span>Noon–midnight reference lines<small>62–82° magnetic latitude</small></span></label>
         <p class="hv-key"><i class="k ln"></i>closed<i class="k ln dash"></i><span class="hv-past">open</span><i class="k ln dot"></i>past Shue's (1998) magnetopause</p>
@@ -5376,7 +5376,7 @@
     };
     /** What the lines are traced through, and at which Kp: a past moment's own, with its time; the present's changes, and is said with whose it is (js/hsoview.js). */
     const modelCap = () => {
-      const kp = scene.kp.toFixed(1), words = scene.kpWords, said = scene.kpSaid, el = box.querySelector(".hv-cap");
+      const kp = scene.kp.toFixed(1), words = scene.kpWords, said = scene.kpSaid, el = box.querySelector(".hv-model-cap");
       const at = scene.kpTime !== null ? (scene.kpAssumed ? `at an assumed Kp of ${kp}. ${scene.kpWhy}` : `for Kp ${kp} at ${scene.kpTime}.`)
         : !said ? `at the moment's Kp, ${kp}.` : /^assumed/.test(words) ? `at an ${words}. ${said}` : `at ${words.replace(/^forecast /, "")}. That is ${said}.`;
       const t = st.model === "off" ? "Nothing is traced." : st.model === "igrf" ? "IGRF-14 alone: the internal field, with no open flux. The trace stops at 60 Rₑ. A line that goes past it is dashed." : `IGRF-14 with T89 (Tsyganenko 1989) ${at}`;
