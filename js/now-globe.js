@@ -368,7 +368,7 @@
     if (signs.length) bits.push(`<span class="ng-air"><span>${W.RINGS.what}</span>${signs.map(k => `<span>${AirSky.svg(k)}${W.RINGS[k]}</span>`).join("")}</span>`);
     const mag = scene.ground && scene.ground.keyWords();
     if (mag) bits.push(`<span class="ng-mags">${mag.any ? arrow(mag) : ""}<span>${esc(mag.any ? `${mag.says[0].toLowerCase()}${mag.says.slice(1)} ${mag.from}` : `magnetometers: ${mag.from[0].toLowerCase()}${mag.from.slice(1)}`)}</span>${mag.any && mag.none ? `<span><i class="gc-mk off"></i>without a value</span>` : ""}</span>`);
-    const wx = scene.weatherInfo && scene.weatherInfo(); if (wx) bits[innerWidth < 700 ? "push" : "unshift"](WeatherCard.keyHtml(wx, innerWidth < 700));   // (js/weather-card.js)
+    const wx = scene.weatherInfo && scene.weatherInfo(); if (wx) bits[innerWidth < 700 ? "push" : "unshift"](WeatherCard.keyHtml(wx, innerWidth));   // (js/weather-card.js)
     const html = bits.join("");
     if (keyEl.dataset.html === html) return;
     put(keyEl, html);
