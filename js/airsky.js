@@ -326,7 +326,7 @@
         const day = want.find(d => { if (d > t) return false; const D = of(d); return !D || (D.to < d + DAY && (D.cut || t - D.at >= FRESH) && (live || (d === dayStart(ms) && ms > D.to))); });
         const early = day == null ? want.find(d => { const D = of(d); return D && D.from > d - REPORT_AGE; }) : null;
         if (day == null && early == null) return live ? FRESH : Infinity;
-        const wait = Math.max(st.rest - t, named(), st.asked + GAP - t);
+        const wait = Math.max(restLeft(st.rest, t), named(), st.asked > t ? 0 : st.asked + GAP - t);   // (asked later than now: the clock was set back)
         if (wait > 0) return wait;
         load(day ?? early, day == null);
         return Infinity;
