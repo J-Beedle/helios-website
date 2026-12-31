@@ -8,7 +8,8 @@
  *   - no formation where one of the four has no position, and no MMS where MMS has none, from the first second of a hole on, before the first row and after the last;
  *   - the data list: refused or short is "error", nothing for the moment is "none";
  *   - the other craft stand where SSCWeb's rows have them, at every row;
- *   - and nowhere before their first row, after their last one, and in a hole between two;
+ *   - and nowhere before their first row, after their last one, and in a hole between two, nor between two rows too far around the Earth for a curve;
+ *   - ARTEMIS's loop about the Moon is drawn in pieces: not across a hole of its rows or of the Moon's, and not at all where the Moon has no position (#12);
  *   - THEMIS and ARTEMIS from the definitive file, or from the predicted one where that does not span the window or has a hole over the moment. The card of a
  *     right click says so;
  *   - MEC refused and SSCWeb without any: that is no word on whether there was an MMS. The view says that its positions are missing.
@@ -72,10 +73,11 @@ const MMS = (id, ms) => (/^mms/.test(id) ? place(+id[3], ms, FAR) : null);
 // ───────────────────────── the page ─────────────────────────
 /** A page element. Its canvas keeps the words written, and refuses a gradient that a browser refuses. */
 function element() {
-  const heard = {}, texts = [], grad = (...v) => { if (!v.every(Number.isFinite)) throw new TypeError("The provided double value is non-finite."); return { addColorStop() {} }; };
-  const ctx = new Proxy({ measureText: (s) => ({ width: 5 * String(s).length }), fillText: (s) => { texts.push(String(s)); }, createRadialGradient: grad, createLinearGradient: grad,
+  const heard = {}, texts = [], lines = []; let subs = [];   // (lines: each stroke as [its color, its pieces: lists of points])
+  const grad = (...v) => { if (!v.every(Number.isFinite)) throw new TypeError("The provided double value is non-finite."); return { addColorStop() {} }; };
+  const ctx = new Proxy({ measureText: (s) => ({ width: 5 * String(s).length }), fillText: (s) => { texts.push(String(s)); }, beginPath: () => { subs = []; }, moveTo: (x, y) => { subs.push([[x, y]]); }, lineTo: (x, y) => { if (subs.length) subs[subs.length - 1].push([x, y]); }, stroke() { lines.push([this.strokeStyle, subs]); }, createRadialGradient: grad, createLinearGradient: grad,
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }), getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }) }, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
-  return { style: {}, dataset: {}, clientWidth: 900, clientHeight: 700, offsetWidth: 200, offsetHeight: 100, texts, classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, heard, addEventListener: (k, f) => { (heard[k] = heard[k] || []).push(f); }, getContext: () => ctx,
+  return { style: {}, dataset: {}, clientWidth: 900, clientHeight: 700, offsetWidth: 200, offsetHeight: 100, texts, lines, classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, heard, addEventListener: (k, f) => { (heard[k] = heard[k] || []).push(f); }, getContext: () => ctx,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 700 }), querySelector: () => null, querySelectorAll: () => [], appendChild() {}, append() {}, after() {}, setAttribute() {}, setPointerCapture() {}, contains: () => false };
 }
 /** OMNI's wind as its HRO has it: every minute of the span asked for, |B| 5, Bz −3 nT, 400 km/s, 5 cm⁻³. */
@@ -134,7 +136,7 @@ async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, wind2 = ()
     try {
       v = v || win.HSOView({ root, S, stars, orbit: D.ctx.orbit, omni: D.ctx.omni, sun: null, epochMs: (s) => T0 + s * 1000, clock: () => "", stamp: () => "", onStation() {}, ...more });
       if (rung !== v.rung) v.setRung(rung);
-      cv.texts.length = 0; v.setTime(t); v.redraw();
+      cv.texts.length = cv.lines.length = 0; v.setTime(t); v.redraw();
       for (let k = 0; k < 3 && frames.length; k++) for (const f of frames.splice(0)) f(0);
       return cv.texts.slice();
     } catch (e) { errors.push(String(e.message)); return [`error: ${e.message}`]; }
@@ -147,7 +149,7 @@ async function open({ mec = {}, ssc = MMS, piece = null, wind = WIND, wind2 = ()
     for (let y = 4; y < 700; y += 6) for (let x = 4; x < 900; x += 6) { const c = box(); if (c) c.innerHTML = ""; for (const f of cv.heard[kind] || []) f({ clientX: x, clientY: y, pointerType: "mouse", preventDefault() {} }); const h = box() && box().innerHTML; if (h && has.test(h)) return h.replace(/<\/p>/g, "\n").replace(/<[^>]+>/g, "").split("\n").map(l => l.trim()).filter(Boolean); }
     return null;
   };
-  return { S, D, source: win.HSO_SOURCE, words, cardOf, get view() { return v; }, errors, list, asks, mec1: list["MMS ephemeris (MEC)"], rest: list["MMS2–4 positions (MEC)"], ssc: list["MMS positions (SSCWeb) and computed frames"] };
+  return { S, D, source: win.HSO_SOURCE, words, cardOf, lines: () => cv.lines, get view() { return v; }, errors, list, asks, mec1: list["MMS ephemeris (MEC)"], rest: list["MMS2–4 positions (MEC)"], ssc: list["MMS positions (SSCWeb) and computed frames"] };
 }
 /** The frames there are (121: every five minutes), and how far (deg) the nearest one's Earth is from the Earth's own turn, at its worst. */
 function earth(S) {
@@ -325,6 +327,25 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const l = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR, m = moonAt(h); return id === "moon" ? m : id === "artemisp1" && h <= 12 ? m.map((x, k) => x + round(h)[k]) : null; } });
     const P1 = l.S.fleet.find(f => f.id === "ARTEMIS-P1"), T = l.S.fleet.find(f => f.cat === "moon").timeline, i = T.t.findIndex(t => t >= P1.anchor), m0 = i > 0 && T.p[i];   // (a row is a minute at most from it: 0.01 R_E)
     ok(P1.orbit.length > 100 && m0 && P1.orbit.every(p => Math.abs(Math.hypot(...p.map((x, k) => x - m0[k])) - 2) < 0.04), `ARTEMIS's loop is about the Moon where its file ends 12 h on: ${P1.orbit.length} points, anchor ${P1.anchor}`);
+    // the loop as it is drawn (#12): `gone(id, h)`: no row at h hours from the moment
+    const loops = async (gone) => { const p = await open({ at, mec: { all: { rows: () => false } }, ssc: (id, t) => { const h = (t - at) / HOUR, m = moonAt(h); return gone(id, h) ? null : id === "moon" ? m : id === "artemisp1" ? m.map((x, k) => x + round(h)[k]) : null; } }); return p; };
+    const line = (p, h) => { const w = p.words(7200 + h * 3600, "moon"), s = p.lines().filter(([c]) => c === "rgba(197,156,255,0.45)").flatMap(x => x[1]).filter(q => q.length > 1); return [s.length, p.view.regionsAt(7200 + h * 3600).some(k => k.name === "ARTEMIS-P1"), w.some(x => /^error/.test(x)), s.flatMap(q => q.slice(1).map((b, i) => Math.hypot(b[0] - q[i][0], b[1] - q[i][1])))]; };
+    const whole1 = await loops(() => false), base = line(whole1, 0), step = Math.max(...base[3]), at3 = (p, h) => { const [n, mark, error, d] = line(p, h); return [n, mark, error, Math.max(0, ...d) < 1.5 * step]; };
+    eq([base.slice(0, 3), base[3].length > 400], [[1, true, false], true], "whole: one line");
+    const own = await loops((id, h) => id === "artemisp1" && h > 6 && h < 9), moons = await loops((id, h) => id === "moon" && h > 6 && h < 9);
+    eq([at3(own, 0), at3(moons, 0), at3(moons, 1.9)], [[2, true, false, true], [2, true, false, true], [2, true, false, true]], "a hole of three hours in its rows, or in the Moon's: two pieces, and no straight line between them");
+    const none = await loops((id, h) => id === "moon" && h > 1 && h < 1.7), F = none.S.fleet.find(f => f.cat === "artemis").loop;
+    eq([at3(none, 0)[0], at3(none, 0.99)[0], line(none, 1.4).slice(0, 3), at3(none, 1.8)[0]], [2, 2, [0, true, false], 2], "at a moment in the Moon's hole: the mark of ARTEMIS, and no loop about a Moon that is nowhere");
+    ok(!F.t.some(t => t > 7200 + 1.01 * 3600 && t < 7200 + 1.69 * 3600) && F.p.every(q => Math.abs(Math.hypot(...q) - 2) < 1e-3), "the way about the Moon has rows only where the Moon has a position");
+    const two = await loops((id, h) => id === "artemisp1" && ((h > 6 && h < 9 && Math.abs(h - 7.508) > 0.008) || (h > 14 && h < 18))), L2 = two.S.fleet.find(f => f.cat === "artemis").loop;
+    eq([at3(two, 0), L2.t.filter(t => t > 7200 + 6.01 * 3600 && t < 7200 + 8.99 * 3600).length], [[4, true, false, true], 1], "two holes, and a single row within one of them: four pieces, of which one is that row");
+    for (const [gone, what] of [[(h) => true, "no row of the Moon"], [(h) => Math.abs(h) < 0.5, "a hole of the Moon's over the moment loaded"]]) {
+      const p = await loops((id, h) => (id === "moon" && gone(h)) || (id === "artemisp1" && h > 6 && h < 9)), [n, mark, error, d] = line(p, 0);
+      eq([n, mark, error, d.length > 300, Math.max(...d) < 0.5], [2, true, false, true, true], `${what}: ARTEMIS's way about the Earth, not across a hole of its rows (the longest step ${Math.max(...d).toFixed(2)} px)`);
+    }
+    // a low craft with a few rows, too far around the Earth for a curve: no mark between them (js/scene-paths.js, wide)
+    const day = Date.UTC(2026, 10, 9, 12), pass = kepler(6671, 6671, day), few = async (d) => { const p = await open({ at: day, mec: { all: { rows: () => false } }, ssc: (id, t) => (id === "tracers1" && Math.abs(Math.abs(t - day) - d * MIN) < MIN / 2 ? pass(t) : null) }); return p.S.fleet.map(f => f.id); };
+    eq([await few(3.5), await few(5.5)], [["TRACERS-1"], []], "two rows 300 km up: seven minutes apart it stands between them, eleven minutes apart it does not");
   });
   console.log(`${passes} checks passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

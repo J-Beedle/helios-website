@@ -91,12 +91,17 @@
   }
 
   // ───────────────────────── tracks ─────────────────────────
-  /** Rows of positions as a curve in time. t: s, in order; p: [[x, y, z], …] or a flat array; hole: two rows further apart than this [s] have a hole between
-   *  them, where there is no curve. The velocity at a row is that of the polynomial through the five rows about it, none from beyond a hole. */
+  /** Whether two places are too far around the center (the Earth's; for a loop about the Moon the Moon's) for a curve from one to the other: more than TURN. Of two rows alone
+   *  the curve is the straight line, and at a low perigee, with rows ten minutes apart, that ran up to 99 km below the ground (#12). At 30° it is at most 3.4 % of the
+   *  distance too near, 225 km at the ground: under every orbit here it stays above. Rows a minute apart are 6° at the most, over two missing ones 17°. */
+  const TURN = Math.PI / 6, NEAR = Math.cos(TURN);
+  const wide = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < NEAR * Math.hypot(a[0], a[1], a[2]) * Math.hypot(b[0], b[1], b[2]);
+  /** Rows of positions as a curve in time. t: s, in order; p: [[x, y, z], …] or a flat array; hole: two rows further apart than this [s], or too far around the center
+   *  (wide), have a hole between them, where there is no curve. The velocity at a row is that of the polynomial through the five rows about it, none from beyond a hole. */
   function track(t, p, hole = Infinity) {
-    const n = t.length, flat = n > 0 && typeof p[0] === "number", X = [0, 1, 2].map(k => Float64Array.from({ length: n }, (_, i) => (flat ? p[3 * i + k] : p[i][k]))), V = X.map(() => new Float64Array(n));
+    const n = t.length, flat = n > 0 && typeof p[0] === "number", X = [0, 1, 2].map(k => Float64Array.from({ length: n }, (_, i) => (flat ? p[3 * i + k] : p[i][k]))), V = X.map(() => new Float64Array(n)), row = (i) => [X[0][i], X[1][i], X[2][i]];
     const ends = new Int32Array(n);                         // for each row the last row of its run
-    for (let i = n - 1; i >= 0; i--) ends[i] = i === n - 1 || t[i + 1] - t[i] > hole ? i : ends[i + 1];
+    for (let i = n - 1; i >= 0; i--) ends[i] = i === n - 1 || t[i + 1] - t[i] > hole || wide(row(i), row(i + 1)) ? i : ends[i + 1];
     for (let a = 0; a < n; a = ends[a] + 1) {
       const b = ends[a], m = Math.min(5, b - a + 1);
       if (m < 2) continue;
@@ -272,7 +277,7 @@
     },
   };
 
-  const api = { MARGIN, boxOf, pen, area, track, put, nearest, fractions, gap, quadLength, MMS };
+  const api = { MARGIN, boxOf, pen, area, track, wide, put, nearest, fractions, gap, quadLength, MMS };
   if (typeof window !== "undefined") window.ScenePaths = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

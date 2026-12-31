@@ -3724,14 +3724,17 @@
   /** Whether an ephemeris holds the moment loaded. */
   const covers = (o) => !!o && o.t.length > 0 && o.t[0] <= HALF && o.t[o.t.length - 1] >= HALF;
   /** The holes in an ephemeris: [the last row before, the first one after], where more than two rows running are missing. SSCWeb's rows are 1 to 12 minutes
-   *  apart, even for each craft; with too few of them to tell, 12 is taken. */
+   *  apart, even for each craft; with too few of them to tell, 12 is taken. Also where two rows are too far around the Earth for a curve (js/scene-paths.js, wide): there no
+   *  orbit is drawn, and no mark. */
   function holes(o) {
     const d = o.t.slice(1).map((x, i) => x - o.t[i]), usual = d.length < 8 ? 720 : d.slice().sort((x, y) => x - y)[d.length >> 1], out = [];
-    d.forEach((x, i) => { if (x > 3 * usual) out.push([o.t[i], o.t[i + 1]]); });
+    d.forEach((x, i) => { if (x > 3 * usual || window.ScenePaths.wide(o.p[i], o.p[i + 1])) out.push([o.t[i], o.t[i + 1]]); });
     return out;
   }
   /** Whether it has the moment loaded between two rows that stand next to each other: in a hole a craft has no position. */
   const stands = (o) => covers(o) && !holes(o).some(([a, b]) => a < HALF && b > HALF);
+  /** The same for any time: → a function of it. */
+  const support = (o) => { const n = o.t.length, H = holes(o); return (t) => n > 0 && t >= o.t[0] && t <= o.t[n - 1] && !H.some(([a, b]) => t > a && t < b); };
   /** Every k-th sample, at most m of them, over [a, b] seconds. */
   function thin(o, a, b, m) {
     const idx = []; for (let i = 0; i < o.t.length; i++) if (o.t[i] >= a && o.t[i] <= b) idx.push(i);
@@ -3746,10 +3749,10 @@
     return { t, p, holes: holes(o) };
   }
   /** Every row SSCWeb sent over [a, b] and over KEEP, unrounded: the view draws the orbit from a to b and the craft's mark from the one curve through them
-   *  (js/scene-paths.js). `moon`: the rows about the Moon, each at its own time. */
+   *  (js/scene-paths.js). `moon`: the rows about the Moon, each at its own time, and none where the Moon has no position. */
   function pathOf(o, a, b, moon = null) {
-    const t = [], p = [], from = Math.min(a, KEEP[0] - 900), to = Math.max(b, KEEP[1] + 900);
-    for (let i = 0; i < o.t.length; i++) if (o.t[i] >= from && o.t[i] <= to) { const m = moon ? posAt(moon, o.t[i]) : [0, 0, 0]; t.push(o.t[i]); p.push([0, 1, 2].map(k => o.p[i][k] - m[k])); }
+    const t = [], p = [], from = Math.min(a, KEEP[0] - 900), to = Math.max(b, KEEP[1] + 900), known = moon ? support(moon) : () => true;
+    for (let i = 0; i < o.t.length; i++) if (o.t[i] >= from && o.t[i] <= to && known(o.t[i])) { const m = moon ? posAt(moon, o.t[i]) : [0, 0, 0]; t.push(o.t[i]); p.push([0, 1, 2].map(k => o.p[i][k] - m[k])); }
     return { t, p, a, b };
   }
   function lunarRing(q, a, b) {                               // Helios's lunarRing: the circle through the Moon in the arc's plane
@@ -4350,12 +4353,12 @@
       if (cat === "moon") orbit = lunarRing(pos, posAt(o, HALF - 12 * 3600), posAt(o, HALF + 12 * 3600));
       let anchor = null;
       const mo = fleetData.moon;
-      if (cat === "artemis" && mo && mo.t.length) {
+      if (cat === "artemis" && mo && stands(mo)) {
         // FleetClient.deDrift: 30 h from the moment (slid back where the ephemeris ends), each sample taken about the
         // Moon at its own time and set on the Moon at the moment loaded, so ~30 h at 60 R_E reads as a lunar orbit. (Not at the loop's start: slid back,
         // that can lie before the Moon's own timeline, and the view moves the loop on with the Moon from there)
         const end = Math.min(HALF + 30 * 3600, o.t[o.t.length - 1]), st = Math.max(o.t[0], end - 30 * 3600);
-        const idx = []; for (let i = 0; i < o.t.length; i++) if (o.t[i] >= st && o.t[i] <= end) idx.push(i);
+        const known = support(mo), idx = []; for (let i = 0; i < o.t.length; i++) if (o.t[i] >= st && o.t[i] <= end && known(o.t[i])) idx.push(i);
         const k = Math.max(1, Math.ceil(idx.length / m)), use = idx.filter((_, j) => j % k === 0);
         if (use.length > 1) {
           anchor = HALF;
