@@ -20,6 +20,9 @@
  * counts half: hidden = 1 − (1 − low)(1 − middle)(1 − high / 2). Clear is up to a quarter hidden, cloudy from 70 % on, partly cloudy what lies between.
  * Where little is hidden by low and middle cloud and more than half of the sky has high cloud, that is said by its name, and so is fog.
  *
+ * What an hour stands for: half an hour before it and half an hour after, and no more. An hour can come without a number. The time it stands for is then a gap (gaps): nothing is said
+ * of the sky in it, and no stretch of one kind runs across it. The words and the signs of the card all go by this.
+ *
  * Pure parts are exported for tools/now_clouds_check.js.
  */
 (function (root) {
@@ -37,15 +40,16 @@
   const fallsBy = (code) => ((code >= 71 && code <= 77) || code === 85 || code === 86 ? "snow" : (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || (code >= 95 && code <= 99) ? "rain" : null);
   /** Open-Meteo's answer → [{ t: ms, near: the share of the sky with low and middle cloud, high, hid: the share that is hidden (above), kind: "clear", "partly", "cloudy", "high" or "fog",
    *  fog, temp: °C or NaN, falls: "snow", "rain" or null and mm of water, both in the hour before t, thunder }], a full hour each, oldest first. Hours without a number for the cloud are left
-   *  out; an answer that is not one is refused. The weather beside the cloud may be missing: then nothing is said of it. */
+   *  out, and the list's `span` has the first and the last hour of the answer, with a number or without; an answer that is not one is refused. The weather beside the cloud may be missing: then nothing is said of it. */
   function read(j) {
     const h = j && j.hourly, u = j && j.hourly_units, T = h && h.time, keys = ["cloud_cover", "cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"];
     if (!Array.isArray(T) || !T.length || !u || u.time !== "unixtime" || u.cloud_cover !== "%" || keys.some(k => !Array.isArray(h[k]) || h[k].length !== T.length)) throw new Error("not a cloud forecast");
     const more = (k, unit) => (Array.isArray(h[k]) && h[k].length === T.length && u[k] === unit ? (i) => (typeof h[k][i] === "number" ? h[k][i] : NaN) : () => NaN), code = more("weather_code", "wmo code"), temp = more("temperature_2m", "°C"), rain = more("precipitation", "mm");
-    const out = [], share = (v) => (typeof v === "number" && v >= 0 && v <= 100 ? v / 100 : NaN);
+    const out = [], span = [Infinity, -Infinity], share = (v) => (typeof v === "number" && v >= 0 && v <= 100 ? v / 100 : NaN);
     for (let i = 0; i < T.length; i++) {
       const [all, low, mid, high] = keys.map(k => share(h[k][i])), t = T[i] * 1000;
       if (!Number.isInteger(T[i]) || (out.length && t <= out[out.length - 1].t)) continue;
+      span[0] = Math.min(span[0], t); span[1] = Math.max(span[1], t);
       const parts = isFinite(low) && isFinite(mid) && isFinite(high);
       if (!parts && !isFinite(all)) continue;                // (only the total: it counts in full)
       const near = parts ? 1 - (1 - low) * (1 - mid) : all, hid = parts ? 1 - (1 - near) * (1 - high / 2) : all;
@@ -53,34 +57,60 @@
       out.push({ t, near, high: parts ? high : 0, hid: fog ? Math.max(hid, 0.9) : hid, kind: fog ? "fog" : kindOf(near, parts ? high : 0, hid), fog, temp: Math.abs(temp(i)) < 95 ? temp(i) : NaN, falls, mm: falls ? mm : 0, thunder: !!falls && c >= 95 });
     }
     if (!out.length) throw new Error("a cloud forecast without a number");
-    return out;
+    return Object.assign(out, { span });
   }
   /** The hour nearest a time, half an hour away at most, or null. */
   function at(F, ms) { let best = null; for (const q of F) if (Math.abs(q.t - ms) <= H / 2 && (!best || Math.abs(q.t - ms) < Math.abs(best.t - ms))) best = q; return best; }
   /** The hours from one time to another, each that stands for a part of it (from half an hour before it to half an hour after). */
   const between = (F, a, b) => F.filter(q => q.t + H / 2 > a && q.t - H / 2 < b);
+  /** The first and the last hour that the answer has, with a number or without. */
+  const spanOf = (F) => F.span || [F[0].t, F[F.length - 1].t];
+  /** The parts of the time from a to b for which the answer has hours without a number: [{ from, to }]. The time before its first hour and after its last is not among them: the forecast does not reach there. */
+  function gaps(F, a, b) {
+    if (!F.length) return [];
+    const [first, last] = spanOf(F), out = [];
+    a = Math.max(a, first - H / 2); b = Math.min(b, last + H / 2);
+    for (const t of [...between(F, a, b).map(q => q.t), b + H / 2]) { if (t - H / 2 - a >= MIN) out.push({ from: a, to: t - H / 2 }); a = Math.max(a, t + H / 2); }
+    return out;
+  }
   /** What falls at a time: that of the hour it lies in, { falls, mm, thunder, near: the cloud at that hour's end }. */
   const falling = (F, ms) => { const q = F.find(r => r.t >= ms && r.t - H < ms); return q ? { falls: q.falls, mm: q.mm || 0, thunder: q.thunder, near: q.near } : { falls: null, mm: 0, thunder: false, near: NaN }; };
   /** The time from one moment to another in at most `most` equal steps of whole hours: [{ from, to, near, high, kind, falls, thunder, temp: [lowest, highest] or null, hours: how many stand for it }].
-   *  A step's sky is that of most of its hours, else their mean; it has fog, snow or rain where at least half of them have it. */
-  function steps(F, from, to, most = 8) {
-    const a0 = Math.floor(from / H) * H, n = Math.max(1, Math.round((to - a0) / H)), step = [1, 2, 3, 4, 6].find(s => Math.ceil(n / s) <= most) || Math.ceil(n / most), out = [];
-    for (let a = a0; a < a0 + n * H; a += step * H) {
-      const b = Math.min(a + step * H, a0 + Math.ceil(n / step) * step * H), start = Math.max(a, from), Q = F.filter(q => q.t >= a && q.t < b && q.t > from - H / 2), A = Q.length ? Q : [at(F, start)].filter(Boolean), wet = F.filter(q => q.t > start && q.t <= b), some = wet.filter(q => q.falls);
-      if (!A.length) continue;
-      const mean = (k) => A.reduce((v, q) => v + q[k], 0) / A.length, T = A.map(q => q.temp).filter(isFinite), snow = some.filter(q => q.falls === "snow").length, falls = some.length && some.length * 2 >= wet.length ? (snow * 2 >= some.length ? "snow" : "rain") : null;
-      out.push({ from: start, to: b, near: mean("near"), high: mean("high"), kind: A.filter(q => q.fog).length * 2 >= A.length ? "fog" : (A.find(q => A.filter(r => r.kind === q.kind).length * 2 > A.length) || { kind: kindOf(mean("near"), mean("high")) }).kind, falls, thunder: !!falls && some.some(q => q.thunder), temp: T.length ? [Math.min(...T), Math.max(...T)] : null, hours: A.length });
+   *  A step's sky is that of most of its hours, else their mean; it has fog, snow or rain where at least half of them have it.
+   *  A gap has steps of its own, from its first minute to its last, of the kind "unknown", without a number; a line between two steps that lies near its end gives way. Where that makes more than `few`, the
+   *  steps are longer, the last one as short as it has to be; where even that is too many, a step with any part of a gap in it is unknown, and `part` says that it has numbers for some of its hours. */
+  function steps(F, from, to, most = 8, few = most) {
+    const a0 = Math.floor(from / H) * H, n = Math.max(1, Math.round((to - a0) / H)), SIZES = [1, 2, 3, 4, 6], size = SIZES.find(s => Math.ceil(n / s) <= most) || Math.ceil(n / most), G = gaps(F, from, to).map(g => (g.to < to ? g : { from: g.from, to: Infinity }));
+    let out = lay(size, G);
+    if (G.length) for (const s of SIZES) if (s > size && out.length > few) out = lay(s, G);
+    const whole = (x, round) => a0 + round((x - a0) / (size * H)) * size * H;
+    return G.length && out.length > few ? lay(size, G.map(g => ({ from: whole(g.from, Math.floor), to: whole(g.to, Math.ceil) }))) : out;
+    function lay(step, holes) {
+      const end = a0 + (holes.length ? n : Math.ceil(n / step) * step) * H, edges = holes.flatMap(g => [g.from, g.to]).filter(x => x > from && x < end), lines = [];
+      for (let a = a0 + step * H; a < end; a += step * H) if (!edges.some(x => Math.abs(a - x) <= step * H / 2)) lines.push(a);
+      const L = [from, ...new Set([...lines, ...edges].sort((a, b) => a - b)), end];
+      return L.slice(0, -1).map((start, i) => sky(i ? start : a0, start, L[i + 1], holes)).filter(Boolean);
     }
-    return out;
+    /** The step from start to b, with the hours from a on; null where the forecast does not reach. */
+    function sky(a, start, b, holes) {
+      if (holes.some(g => g.from < b && g.to > start)) return { from: start, to: b, near: NaN, high: NaN, kind: "unknown", falls: null, thunder: false, temp: null, hours: 0, part: !G.some(g => g.from <= start && g.to >= b) };
+      const Q = F.filter(q => q.t >= a && q.t < b && q.t > from - H / 2), A = Q.length ? Q : [at(F, start)].filter(Boolean), wet = F.filter(q => q.t > start && q.t <= b), some = wet.filter(q => q.falls);
+      if (!A.length) return null;
+      const mean = (k) => A.reduce((v, q) => v + q[k], 0) / A.length, T = A.map(q => q.temp).filter(isFinite), snow = some.filter(q => q.falls === "snow").length, falls = some.length && some.length * 2 >= wet.length ? (snow * 2 >= some.length ? "snow" : "rain") : null;
+      return { from: start, to: b, near: mean("near"), high: mean("high"), kind: A.filter(q => q.fog).length * 2 >= A.length ? "fog" : (A.find(q => A.filter(r => r.kind === q.kind).length * 2 > A.length) || { kind: kindOf(mean("near"), mean("high")) }).kind, falls, thunder: !!falls && some.some(q => q.thunder), temp: T.length ? [Math.min(...T), Math.max(...T)] : null, hours: A.length };
+    }
   }
+  /** Whether a stretch goes on where the one before it ends, with no gap between them. */
+  const meet = (a, b) => b.from < a.from + (a.n + 0.5) * H;
   /** Those hours as stretches of one kind: [{ kind, from: its first hour, n, hid: the mean }]. A single hour after another stretch joins the one before it, for a forecast is not
-   *  that sharp; where more than three are left, stretches of two hours between two others do so too. */
+   *  that sharp; where more than three are left, stretches of two hours between two others do so too.
+   *  None goes on over a gap. */
   function stretches(Q) {
-    const join = (R) => { const out = []; for (const r of R) { const last = out[out.length - 1]; if (last && last.kind === r.kind) { last.hid = (last.hid * last.n + r.hid * r.n) / (last.n + r.n); last.n += r.n; } else out.push({ ...r }); } return out; };
+    const join = (R) => { const out = []; for (const r of R) { const last = out[out.length - 1]; if (last && last.kind === r.kind && meet(last, r)) { last.hid = (last.hid * last.n + r.hid * r.n) / (last.n + r.n); last.n += r.n; } else out.push({ ...r }); } return out; };
     let R = join(Q.map(q => ({ kind: q.kind, from: q.t, n: 1, hid: q.hid })));
     for (const short of [1, 2]) {
       if (short === 2 && R.length <= 3) break;
-      for (let i = 1; i < R.length - (short - 1);) { if (R[i].n <= short) { R[i].kind = R[i - 1].kind; R = join(R); } else i++; }
+      for (let i = 1; i < R.length - (short - 1);) { if (R[i].n <= short && meet(R[i - 1], R[i]) && (short === 1 || meet(R[i], R[i + 1]))) { R[i].kind = R[i - 1].kind; R = join(R); } else i++; }
     }
     return R;
   }
@@ -139,7 +169,7 @@
       of(lat, lon) { const p = rounded(lat, lon), e = kept.get(key(p)); return e || { state: now() < notBefore ? "failed" : "asked", hours: null, read: NaN, sent: p }; },
     };
   }
-  const api = { create, rounded, address, read, kindOf, fallsBy, at, between, falling, steps, stretches, told, KEEP, STILL, WAITS };
+  const api = { create, rounded, address, read, kindOf, fallsBy, at, between, spanOf, gaps, falling, steps, meet, stretches, told, KEEP, STILL, WAITS };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowClouds = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -74,6 +74,15 @@ const PARTS = {
     await P.place("50.02, -96.95"); ok(P.asked.length === 1, "a neighboring place asks nothing more"); await P.place("Edmonton"); ok(P.asked.length === 2, "another place asks once");
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
+  async gaps(open) {   // hours without a number (helios-website issue 37): the card says so, and the row has a sign of their own for them
+    const clear = [2, 2, 0, 0, 0, -9, 0], P = await present(open, { meteo: () => ({ body: JSON.stringify(cloudy(Date.parse("2026-12-28T03:10:20Z"), (h) => (h > 0 && h < 7 ? Array(7).fill(null) : clear))), type: "application/json" }) }); await P.place("Winnipeg"); const c = await P.card();
+    const s = await P.js(`const v = document.querySelector('.ng-hrs'), box = document.createElement('i'), r = (e) => e.getBoundingClientRect(); box.innerHTML = NowWeather.svg('unknown'); document.querySelector('.ng-more-of').open = true; const w = document.querySelector('.ng-wl'), t = document.querySelector('.ng-wl span');
+      return { about: v.getAttribute('aria-label'), cells: [...v.querySelectorAll('li')].map(e => ({ gap: e.querySelector('svg').outerHTML === box.innerHTML, title: e.title, a: r(e.querySelector('span')).left, b: r(e.querySelector('span')).right })), say: document.querySelector('[data-t="sky"]').textContent, more: document.querySelector('.ng-more-of').innerText, seen: r(t).bottom <= r(w).bottom + 1 && r(t).right <= r(w).right + 1 }`), n = s.cells.filter(x => x.gap).length;
+    ok(/Clear, part unknown|Most hours unknown/.test(c.text) && s.seen && !/Clear tonight|Clear until dawn|until dawn/.test(c.text), `the short words do not call the night clear: ${c.text}`);
+    ok(/^Forecast clear, as far as it has numbers\. The cloud forecast has no numbers from 03:30 to 10:30\sUTC/.test(s.say) && s.more.includes("The cloud forecast has no numbers"), `the sentence has the hours that are missing: ${s.say}`);
+    ok(n >= 2 && !s.cells[0].gap && s.cells.every(x => x.gap === /cloud not known/.test(x.title)) && s.cells.length <= 8, `they stand in the row with their own sign and words: ${s.cells.map(x => (x.gap ? "?" : "·")).join("")}, ${s.cells.map(x => x.title)}`); ok(/cloud not known from 03:30\sUTC/.test(s.about), `and in its words for a screen reader: ${s.about}`);
+    ok(s.cells.every((x, i) => !i || x.a >= s.cells[i - 1].b + 2), `their times do not lie on each other: ${s.cells.map(x => [Math.round(x.a), Math.round(x.b)].join("–"))}`); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+  },
   async moving(open) {
     const P = await present(open, {}), look = (lat, lon) => P.js(`HSO_STAGE.scene.setLeo({ look: { lat: ${lat}, lon: ${lon} }, still: true })`), edge = ({ at: [x, y, w, h], d }) => Math.max(x - d[0], d[0] - x - w, y - d[1], d[1] - y - h), same = (a, b) => Math.abs(a.at[0] - b.at[0]) < 1.5 && Math.abs(a.at[1] - b.at[1]) < 1.5;
     await P.place("Winnipeg"); await wait(700); const a = await P.seat(), X = a.at[0], Y = a.at[1], by = X < a.d[2] ? -170 : 170; ok(a.see === 1 && a.on && !a.moved, `beside its mark, with a short line to it: ${JSON.stringify(a)}`);
