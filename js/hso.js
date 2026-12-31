@@ -1531,7 +1531,8 @@
         const isLog = (r) => r.log && ((cfg.edits || {})[r.key] || {}).logY !== false;   // (the editor can make the axis linear)
         const kept = rows.filter(r => (r.spec ? inWin(r.spec, null) : r.lines.some(line => inWin(line.ds, accessor(line, null), isLog(r)))));
         const zeros = rows.filter(r => isLog(r) && !kept.includes(r) && r.lines.some(line => inWin(line.ds, accessor(line, null), false)));
-        if (kept.length) { rows = kept; unseen = zeros; }
+        if (kept.length) rows = kept;
+        if (kept.length) unseen = zeros;
         else rows = rows.map(r => (zeros.includes(r) ? Object.assign({}, r, { zeros: true }) : r));   // (nothing else is chosen: the frame stays, and stands empty)
       }
       rows = rows.concat(unseen.map(r => Object.assign({}, r, { unseen: true })));   // (they take the editor's changes with the others)

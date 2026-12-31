@@ -196,7 +196,7 @@
 
   /** A line as it is drawn. NOAA's grid has cells of 1°: the line 8° from them is made of arcs about single cells, which meet in corners, and corners is what a reader saw of it.
    *  Here it is bent as little as it can be (the least sum of its second differences squared) while no point of it moves by more than `most` degrees on the ground, less than half a cell.
-   *  What is said of a place, the number in a name and the towns in sight go by the line as it was. */
+   *  What is said of a place, the number in a name and the towns in sight do not go by it. */
   function smooth(L, most = 0.45) {
     const n = 360, at = (v, i) => v[(i + n) % n], room = new Float64Array(n);
     for (let i = 0; i < n; i++) {
