@@ -816,8 +816,9 @@
       const row = $(".hso-row.rungs", document), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
       if (!b || row.scrollWidth <= row.clientWidth) return;
       const r = row.getBoundingClientRect(), q = b.getBoundingClientRect();
-      if (q.left < r.left + 8 || q.right > r.right - 8) row.scrollBy({ left: q.left - r.left - (r.width - q.width) / 2, behavior: calmQ.matches ? "auto" : "smooth" });
+      if (q.left < r.left + 8 || q.right > r.right - 20) row.scrollBy({ left: q.left - r.left - (r.width - q.width) / 2, behavior: calmQ.matches ? "auto" : "smooth" });
     };
+    for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => requestAnimationFrame(inView));   // (the phone was turned)
     /** What can be clicked, as the lens has it: it puts the cameras away, and brings marks of its own. */
     const hinted = () => {
       if (!hint) return;
