@@ -3768,9 +3768,10 @@
       if (ground) ground.begin({ ctx, dpr, W: P.W, H: P.H, ms: at, e, r, basis: P.basis, geo: frameAt("geo", time), zoom: leoCam.zoom, hovered: hover && hover.mag });   // GROUND
       if (air) air.begin(at);                              // GROUND
       if (weather) weather.begin(at);                      // WEATHER
+      if (nature) nature.begin(at);                        // NATURE
       // live: the all-sky mosaic over the map, under the oval and the marks (Helios lays it in the globe's own pass)
       // (the present: OVATION's forecast or the statistical oval as light, under the cameras' pictures)
-      const layerView = (leoLayer || (weather && weather.on)) && leoView(e, r);
+      const layerView = (leoLayer || (weather && weather.on) || (nature && nature.on)) && leoView(e, r);
       if (weather && weather.on) weather.ground(ctx, layerView, dpr);   // WEATHER
       if (leoLayer) leoLayer.under(ctx, layerView, show.oval !== false);
       const mosaicOn = leoLayer && leoLayer.noSky() ? skyRest() : drawMosaic(ctx, dpr);
@@ -3897,6 +3898,7 @@
         else { ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fill(); stroke(ctx, rgba(m.color, m.dark ? 0.9 : 0.45), 1.2); }
         taken.push([m.q[0] - small - 0.8, m.q[1] - small - 0.8, 2 * small + 1.6, 2 * small + 1.6]);
       }
+      if (nature && nature.on) nature.draw(ctx, layerView, taken);   // NATURE: marks at recent events; the names keep off them
       // codes, greedily: the hovered site, then imaging and THEMIS sites claim their places first; a label that would
       // overlap a marker or an earlier label tries the other side, then above and below, and is otherwise left out — the
       // hover card names every site anyway
@@ -3922,9 +3924,11 @@
       if (ground) ground.drawMarks(taken, small, named, stationMarks.map(m => m.q));   // GROUND
       if (leoLayer) {                                          // the present's line, towns and place; the spacecraft's names keep off them
         const n = taken.length;
-        leoLayer.over(ctx, layerView, taken, show.oval !== false);
+        leoLayer.over(ctx, layerView, taken, show.oval !== false, nature && nature.on ? nature.wants(layerView) : []);   // (NATURE: their names take the room that is left)
         for (const t of taken.slice(n)) names.block([t[0], t[1], t[0] + t[2], t[1] + t[3]]);
       }
+      else if (nature && nature.on) nature.names(ctx, layerView, taken);   // NATURE
+      if (nature && nature.picked) nature.seat(layerView);
       stationCard();
       // the way to the Sun, at the limb
       const sq = P.pt([1, 0, 0]), dx = sq[0] - e[0], dy = sq[1] - e[1], ln = Math.hypot(dx, dy);
@@ -4286,6 +4290,11 @@
     const air = o.ground && o.epochMs && window.AirSky ? AirSky.layer({ request, span: o.ground.span, playing: () => playing || !!(leoLayer && leoLayer.moving()), verdict: (at) => (skyShown && window.LeoSkyData ? LeoSkyData.cloudHour(at) : null) }) : null;
     // ── WEATHER (live): wind and clouds of a forecast model (js/weather-layer.js) ──
     const weather = o.ground && o.epochMs && window.WeatherLayer ? WeatherLayer.layer({ request, stage: root, after: cv, moving: () => playing || !!(leoLayer && leoLayer.moving && leoLayer.moving()) }) : null;
+    // ── NATURE (live): earthquakes, volcanoes, storms, wildfires and icebergs (js/nature-layer.js) ──
+    const onStage = (which) => { const s = root.getBoundingClientRect(); return [...document.querySelectorAll(which)].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return [r.left - s.left, r.top - s.top, r.right - s.left, r.bottom - s.top]; }); };
+    const nature = o.ground && o.epochMs && window.NatureLayer ? NatureLayer.layer({ request, stage: root, 
+      covers: () => [...overScene(), ...onStage(".ng-place, .ng-key")], floor: (W) => Math.min(...onStage(W < 700 ? ".ng-strip" : ".ng-strip, .ng-key, .hso-time").map(b => b[1])),
+      look: (p) => { leoTurnTo({ lat: clamp(p.lat, -80, 80), lon: p.lon }); if (leoLayer && leoLayer.turned) leoLayer.turned(false); request(); } }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;
     const skyNetFor = (s) => (skyDrawn === "all" ? ((skyNow && skyNow.cams.find(c => c.site === s.code)) || { net: ["trexRGB", "smile", "themis"].find(n => s.nets.includes(n)) || "themis" }).net : skyDrawn === "red" ? "rego" : skyDrawn === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");
@@ -4939,7 +4948,7 @@
     }
 
     // ── pointing: drag to turn the view (azimuth, tilt), click a spacecraft, hover the orbit ──
-    const hit = (x, y) => {
+    const hit = (x, y, touch) => {
       if (through.glide) return null;                       // [zoom] (nothing to point at on the way)
       if (rung === "interstellar") return null;             // nothing opens from this rung; its markers name themselves on hover
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") {
@@ -4952,7 +4961,8 @@
         // the nearer of a camera and a magnetometer; at one place the camera, whose window shows both (GROUND)
         let cam = null;
         for (const m of stationMarks) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < 8 && (!cam || d < cam.d)) cam = { m, d }; }
-        const g = ground && ground.on ? ground.hit(x, y) : null;
+        const g = ground && ground.on ? ground.hit(x, y) : null, n = nature && nature.on ? nature.hit(x, y, touch) : null;
+        if (n && !(cam && cam.d <= n.d) && !(g && !g.shaft && g.d <= n.d)) return { ring: { kind: "nature", name: n.name, event: n.id } };   // NATURE
         if (cam && !(g && !g.shaft && g.d < cam.d - 1)) return { ring: { kind: "station", name: cam.m.s.name, code: cam.m.s.code, m: cam.m } };
         return g ? { ring: { kind: "mag", name: g.code, mag: g.code } } : null;
       }
@@ -5043,7 +5053,7 @@
       card.style.top = `${clamp(m.q[1] - h / 2, 8, Math.max(8, P.H - h - 8))}px`;
     }
     /** GROUND: nothing is asked for while another view is on, nor while views are only being passed. */
-    function restGround(on) { if (ground) ground.pause(on); if (air) air.pause(on); if (weather) weather.pause(on); }
+    function restGround(on) { if (ground) ground.pause(on); if (air) air.pause(on); if (weather) weather.pause(on); if (nature) nature.pause(on); }
     /** GROUND: the hover card of a magnetometer (js/ground.js), in the camera card's style and place. */
     function groundCard(code) {
       const m = ground.drawn.find(m => m.code === code), s = ground.stationOf(code);
@@ -5126,13 +5136,14 @@
       if (clicked) { if (Math.hypot(x - clicked[0], y - clicked[1]) < 6) return; clicked = null; }   // its window has opened: no card until the pointer moves on
       hoverAt = [x, y];
       const pin = onPin(x, y), h = pin ? null : hit(x, y);
+      if (nature) nature.over(h && h.ring && h.ring.kind === "nature" ? h.ring.event : null);   // NATURE: its name comes, where it had none
       cv.style.cursor = h || pin ? "pointer" : "";
       const fh = !h && rung === "leo" ? feetHits.find(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 6) : null;
       cv.title = pin ? "Close this place's card" : fh ? `${fh.c.label} · ${fh.hemi === "north" ? "northern" : "southern"} foot at 110 km: ${Math.abs(fh.f.lat).toFixed(1)}°${fh.f.lat >= 0 ? "N" : "S"} ${Math.abs(fh.f.lon).toFixed(1)}°${fh.f.lon >= 0 ? "E" : "W"} · ${fh.c.line.topology === "closed" ? "closed line" : !pastLimit() ? "open line" : fh.c.line.topology === "incomplete" ? "trace stopped at its length limit" : "line past 60 Rₑ"} · ${feetNow ? modelText(feetNow.model) : ""}`
         : h ? (h.link ? h.link.url : h.earth ? "Earth · open the Geomagnetic indices window" : h.dot ? `Open MMS${h.dot.n} data window` : h.ring.kind === "station"
         ? (window.Keogram ? "" : `${h.ring.name} · Sun ${h.ring.m.elev.toFixed(0)}°`)      // the station card says it all
         : h.ring.kind === "cme" ? h.ring.name
-        : h.ring.kind === "mag" ? ""                        // (so does the magnetometer's: GROUND)
+        : h.ring.kind === "mag" || h.ring.kind === "nature" ? ""   // (so does the magnetometer's: GROUND; an event's card opens at a click: NATURE)
         : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images")
         : h.ring.with && h.ring.with.length ? `Open MMS${h.ring.n} data window. ${h.ring.with.map(n => `MMS${n}`).join(" and ")} ${h.ring.with.length > 1 ? "are" : "is"} too close to it to tell apart at this zoom.` : `Open ${h.ring.name} data window`) : rung === "leo" && leoLayer && leoLayer.says ? leoLayer.says(x, y) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
@@ -5160,7 +5171,8 @@
       if (dragging) { dragging = false; request(); }
       if (was.moved || e.type === "pointercancel") return;
       if (onPin(was.px, was.py)) { leoLayer.drop(); return; }   // (it stands over what is behind it)
-      const h = hit(was.px, was.py);
+      const h = hit(was.px, was.py, e.pointerType === "touch");
+      if (nature && nature.picked && !(h && h.ring && h.ring.kind === "nature")) { nature.close(); if (!h) return; }   // NATURE: a click elsewhere puts its card away; on bare ground it does no more
       if (!h) {
         const g = ((leoLayer && leoLayer.ground) || (weather && weather.on)) && groundAt(was.px, was.py);
         if (weather) { if (g && e.pointerType === "touch") weather.show(g, was.px, was.py, true); else weather.away(); }   // WEATHER: a finger points by touching; a click opens the place's card, and the line makes room for it
@@ -5175,6 +5187,7 @@
       else if (h.ring.kind === "mms") o.onMMS(h.ring.n, time);
       else if (h.ring.kind === "station") { if (o.onStation) { cardAway(was.px, was.py); o.onStation(h.ring.m.s, time, skyShown ? skyShown.get(h.ring.m.s.code) : undefined); } else say(`In Helios, this opens ${h.ring.name}'s keogram for the day.`); }
       else if (h.ring.kind === "mag") { if (o.onMagnetometer) { cardAway(was.px, was.py); o.onMagnetometer(h.ring.mag); } }   // GROUND
+      else if (h.ring.kind === "nature") { if (nature.picked === h.ring.event) nature.close(); else nature.open(h.ring.event); }   // NATURE
       else if (!(o.onOther && o.onOther(h.ring.name, time))) say(`In Helios, this opens ${h.ring.name}'s data. The demo carries MMS1–4, THEMIS-A and Cluster 4.`);
     };
     cv.addEventListener("pointerup", end);
@@ -5240,7 +5253,7 @@
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") craftCard.hidden = true; });
       cv.addEventListener("pointerdown", () => { craftCard.hidden = true; });
     }
-    cv.addEventListener("pointerleave", (e) => { if (weather && e.pointerType !== "touch") weather.away(); if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
+    cv.addEventListener("pointerleave", (e) => { if (weather && e.pointerType !== "touch") weather.away(); if (nature) nature.over(null); if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
 
     // ── the view presets (Top · XY, Side · XZ, Front · YZ, 3D), eased like the app's ──
     const PRESETS = { top: [0, 0], side: [0, Math.PI / 2], front: [Math.PI / 2, Math.PI / 2], "3d": [-0.5, 0.95] };
@@ -5513,6 +5526,10 @@
       get weather() { return weather; },
       setWeather(p) { if (weather) weather.set(p); },
       weatherInfo() { return weather ? weather.info() : null; },
+      /** NATURE: recent natural events (js/nature-layer.js), or null where the page has none; what is drawn ({ on, kinds }); and what the card and the key say. */
+      get nature() { return nature; },
+      setNature(p) { if (nature) nature.set(p); },
+      natureInfo() { return nature ? nature.info() : null; },
       /** Where the globe of the LEO view stands on the figure [px], and its zoom (for the checks). */
       leoSeat() { return P && rung === "leo" ? { x: P.ox, y: P.oy, r: P.scale, zoom: leoCam.zoom } : null; },
       openMagnetometer(code) { if (ground && o.onMagnetometer) o.onMagnetometer(code); },
