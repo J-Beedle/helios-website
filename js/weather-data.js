@@ -255,13 +255,13 @@
     return { valid, run, hour: Math.round((valid - run) / HOUR) };
   }
   /** The two hours of the model around a time, and how far the time is from the first to the second (0 to 1). One hour alone where the time is one of the model's.
-   *  Throws a Miss "before" or "after" outside its reach, with the end it has: { edge }. */
-  function around(ms, newest) {
+   *  Throws a Miss "before" or "after" outside its reach, with the end it has: { edge }. step: how far apart the two hours are, three hours or a multiple of it. */
+  function around(ms, newest, step = STEP) {
     if (!Number.isFinite(ms)) throw miss("bad", "no time");
     if (ms < FIRST) throw miss("before", `the model's hours begin here on ${stamp(FIRST)}`, { edge: FIRST });
-    const a = floorTo(ms, STEP), end = newest + REACH * HOUR;
+    const a = floorTo(ms, step), end = newest + REACH * HOUR;
     if (ms > end) throw miss("after", `the forecast ends on ${stamp(end)}`, { edge: end });
-    return a === ms ? { a: hourOf(a, newest), b: null, weight: 0 } : { a: hourOf(a, newest), b: hourOf(a + STEP, newest), weight: (ms - a) / STEP };
+    return a === ms ? { a: hourOf(a, newest), b: null, weight: 0 } : { a: hourOf(a, newest), b: hourOf(a + step, newest), weight: (ms - a) / step };
   }
 
   /** An index: one line a field, "585:34417015:d=2026123018:UGRD:10 m above ground:anl:". → [{ from, to (the first byte after it; null for the last), name, where, when }].
@@ -286,8 +286,9 @@
     const F = FIELDS[id], when = hour ? `${hour} hour fcst` : "anl";
     return rows.find(r => r.name === F.name && r.where === F.where && r.when === when) || null;
   }
-  /** The bytes to ask for: fields that follow each other in the file in one request. parts: [{ id, from, to }] → [{ from, to, parts }]. */
-  function ranges(parts, gap = 4096) {
+  /** The bytes to ask for: fields that lie close to each other in the file in one request, with what is between them. (At three requests a second one more takes longer than 80 kB
+   *  do; the low, middle and high clouds lie 60 to 71 kB apart.) parts: [{ id, from, to }] → [{ from, to, parts }]. */
+  function ranges(parts, gap = 8e4) {
     const out = [];
     for (const p of [...parts].sort((x, y) => x.from - y.from)) {
       const last = out[out.length - 1];
@@ -605,17 +606,17 @@
       return { ...g, got: await share(`${fileOf(g.run, g.hour, grid)} ${ids.join()}`, signal, (sig) => hourFields(g.run, g.hour, grid, ids, sig)) };
     }
 
-    /** The weather of a moment. want: names of WANTS, such as ["wind@250", "cloud"].
+    /** The weather of a moment. want: names of WANTS, such as ["wind@250", "cloud"]. apart: between which hours of the model, around().
      *  → { ms, hours: the model's hours around it, [{ valid, run, hour }] (one or two), weight: from the first to the second, 0 to 1, run: the later start of the two,
      *      forecast: whether an hour of it lies after the newest start, nx, ny, step (°), grid,
      *      has(want), missing: { want: the reason }, pair(id) → [first, second or null], values(id) → the grid of the moment (made once), at(lat, lon) → what is known there }.
      *  Throws where nothing of it is there. */
-    async function load(ms, want, { signal, grid = "1p00" } = {}) {
+    async function load(ms, want, { signal, grid = "1p00", apart = STEP } = {}) {
       const list = [...new Set([].concat(want))], ids = [...new Set(list.flatMap(w => { if (!WANTS[w]) throw miss("bad", `no field is called ${w}`); return WANTS[w]; }))].sort();
       if (grid !== "1p00" && grid !== "0p25") throw miss("bad", `no grid is called ${grid}`);
       if (!Number.isFinite(ms)) throw miss("bad", "no time");
       if (ms < FIRST) around(ms, FIRST);                                 // (says so without asking the server)
-      const past = now() - ms > 36 * HOUR, last = past ? floorTo(now() - 30 * HOUR, CYCLE) : await newest(signal), A = around(ms, last), missing = {};   // (for a day that is over the newest run does not matter)
+      const past = now() - ms > 36 * HOUR, last = past ? floorTo(now() - 30 * HOUR, CYCLE) : await newest(signal), A = around(ms, last, apart), missing = {};   // (for a day that is over the newest run does not matter)
       const early = ms < CLOUDS && ids.filter(id => id.startsWith("cloud")), rest = early ? ids.filter(id => !early.includes(id)) : ids;
       const hs = rest.length ? await Promise.all([A.a, A.b].filter(Boolean).map(h => hourly(h, last, grid, rest, signal))) : [];
       const why = (id) => (early && early.includes(id) ? miss("before", `cloud cover begins on ${stamp(CLOUDS)}`, { edge: CLOUDS }) : (hs.map(h => h.got.get(id)).find(v => v instanceof Error)) || null);

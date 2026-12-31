@@ -214,8 +214,10 @@
       gl.bindTexture(gl.TEXTURE_2D, e.t);
     }
     const logOf = (v, lo) => Float32Array.from(v, x => Math.log2(Math.max(x, lo / 2)));
-    const one = (v, nx, ny, lo) => () => texture(gl, nx, ny, gl.R16F, gl.RED, gl.FLOAT, through(evenly([lo ? logOf(v, lo) : v], nx, ny)[0], nx, ny));
-    const two = (u, v, nx, ny) => () => { [u, v] = evenly([u, v], nx, ny).map(f => through(f, nx, ny)); const o = new Float32Array(2 * u.length); for (let i = 0; i < u.length; i++) { o[2 * i] = u[i]; o[2 * i + 1] = v[i]; } return texture(gl, nx, ny, gl.RG16F, gl.RG, gl.FLOAT, o); };
+    /** Made ready for the curve; a field with holes in it stays as it is, for one hole would spread over all of it. */
+    const ready = (fs, nx, ny) => (fs.every(f => !f.includes(NaN)) ? evenly(fs, nx, ny).map(f => through(f, nx, ny)) : fs);
+    const one = (v, nx, ny, lo) => () => texture(gl, nx, ny, gl.R16F, gl.RED, gl.FLOAT, ready([lo ? logOf(v, lo) : v], nx, ny)[0]);
+    const two = (u, v, nx, ny) => () => { [u, v] = ready([u, v], nx, ny); const o = new Float32Array(2 * u.length); for (let i = 0; i < u.length; i++) { o[2 * i] = u[i]; o[2 * i + 1] = v[i]; } return texture(gl, nx, ny, gl.RG16F, gl.RG, gl.FLOAT, o); };
     const three = (a, b, c, nx, ny) => () => { [a, b, c] = [a, b, c].map(f => evenly([f], nx, ny)[0]); const o = new Uint8Array(4 * a.length); for (let i = 0; i < a.length; i++) { o[4 * i] = clamp(2.55 * a[i], 0, 255); o[4 * i + 1] = clamp(2.55 * b[i], 0, 255); o[4 * i + 2] = clamp(2.55 * c[i], 0, 255); } return texture(gl, nx, ny, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, o); };
     return {
       get canvas() { return cv; }, get dead() { return dead; },

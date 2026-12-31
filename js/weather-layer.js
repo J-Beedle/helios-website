@@ -15,6 +15,8 @@
  * What is drawn
  *   - The moment on screen: between two of the model's hours, three apart, the straight line between them. A field that has not come yet for the moment is not drawn as if it were
  *     of it: the last one stays, fainter, and the key says that the new one is loading.
+ *   - While the time runs fast (the strip plays three days in seven seconds) the model's hours are taken 6 or 12 apart, as far as three requests a second need it, and the nearest ones
+ *     there stay on the globe meanwhile. Once the time stands, the three hours around it come.
  *   - The clouds are the model's cover of low, middle and high clouds, each less dense the higher it is: high ice clouds let light through. Or the satellites' infrared picture,
  *     with the places left out where the ground is as cold as it is bright there, by the model's temperature.
  *   - The colors of a quantity keep to one scale for a height. Of wind and clouds together the ground shows the clouds, and the trails have the color of their speed: two fields over
@@ -94,9 +96,9 @@
   const FRESH = 40 * MIN;                                    // fields of today's hours are asked for again after this time: a newer run may be there
 
   function layer(o) {
-    const st = { mode: "off", level: "surface", color: "wind", pressure: false, clouds: "model", paused: false, ms: 0, asked: false, told: "", timer: 0, late: 0, lacks: 0 };
+    const st = { mode: "off", level: "surface", color: "wind", pressure: false, clouds: "model", paused: false, ms: 0, asked: false, told: "", timer: 0, late: 0, lacks: 0, pace: 0, beat: 0, way: 0.4 };   // pace: hours of the model a second; way: how long one request takes [s]
     let data = null, G = null, W = null, noCard = false, windCv = null, topCv = null, tip = null;
-    const held = new Map(), flying = new Map(), failed = new Map(), pics = [];   // want → its last brackets of hours; want → { a, ac }; "want a" → { why, edge, until }
+    const held = new Map(), flying = new Map(), failed = new Map(), pics = [];   // want → its last brackets of hours; "want a" → { want, a, ac }; "want a" → { why, edge, until }
     let picture = { busy: null, why: null, hour: NaN, until: 0 };
     const calmQ = root.matchMedia ? root.matchMedia("(prefers-reduced-motion: reduce)") : null, calm = () => !!calmQ && calmQ.matches;
     const on = () => st.mode !== "off", hasWind = () => st.mode === "wind" || st.mode === "both", hasClouds = () => st.mode === "clouds" || st.mode === "both";
@@ -128,42 +130,63 @@
       if (st.asked && !running()) for (const x of [`wind@${st.level}`, `temp@${st.level}`, "cloud"]) if (!w.includes(x)) w.push(x);   // (for the line at the pointer)
       return { all: w, drawn: w.slice(0, drawn) };
     }
-    /** The held hours of a field that a moment lies between, or null. */
-    const find = (want, ms) => (held.get(want) || []).find(e => ms >= e.a && ms <= e.b) || null;
-    /** For drawing: those of the moment, or else the ones drawn last. */
-    const take = (want) => { const e = find(want, st.ms); if (e) { e.used = performance.now(); return e; } return (held.get(want) || []).slice().sort((a, b) => b.used - a.used)[0] || null; };
+    /** The held hours of a field that a moment lies between, the closest two, or null. */
+    const find = (want, ms) => (held.get(want) || []).filter(e => ms >= e.a && ms <= e.b).sort((x, y) => (x.b - x.a) - (y.b - y.a))[0] || null;
+    /** Whether that is as good as it gets: the two hours next to the moment, or while the time runs any two around it. */
+    const good = (e) => !!e && (e.b - e.a <= STEP || running());
+    const off = (e) => Math.max(e.a - st.ms, st.ms - e.b, 0);
+    /** For drawing: those of the moment, or else the ones drawn last; while the time runs, the nearest. */
+    const take = (want) => { const e = find(want, st.ms) || (held.get(want) || []).slice().sort((a, b) => (running() ? off(a) - off(b) : b.used - a.used))[0] || null; if (e && find(want, st.ms) === e) e.used = performance.now(); return e; };
+    const requests = (list) => 1 + list.filter(w => w !== LAYERS[1] && w !== LAYERS[2]).length;        // of one hour: its index, and one for each field
+    /** While the time runs → [from which hour, how many hours on]: so many of them that the fields can keep up with its pace, and the first ones that come before the time has passed them. */
+    function ahead(list) {
+      const pace = Math.abs(st.pace), way = st.pace < 0 ? -1 : 1, n = requests(list), step = [STEP, 2 * STEP, 4 * STEP].find(s => s / HOUR >= pace * 0.42 * n) || 4 * STEP, a = Math.floor(st.ms / step) * step;
+      const has = (w, at) => { const e = find(w, at + step / 2); return !!e && e.b - e.a <= step; };
+      for (let k = 0; k < 5; k++) {
+        const at = a + k * way * step, lacks = list.filter(w => !has(w, at)); if (!lacks.length) continue;
+        const comes = st.ms + st.pace * HOUR * (0.2 + st.way * requests(lacks) * (has(lacks[0], at - way * step) ? 1 : 2)), late = way > 0 ? comes - at : at + step - comes;
+        if (late < 0.75 * step || pace < 0.01) return [at, step];
+      }
+      return [a, step];
+    }
     const partOf = (e) => clamp((st.ms - e.a) / (e.b - e.a), 0, 1);
 
     function pump() {
       if (st.paused || !on() || root.document.hidden || !st.ms) return;
       if (!D) { if (Date.now() - st.lacks > 20e3) { st.lacks = 0; need().then(() => { st.lacks = 0; o.request(); }, () => { st.lacks = Date.now(); setTimeout(() => o.request(), 21e3); tell(); }); } return; }
-      const now = Date.now(), a = bracket(st.ms), list = wants().all, moving = running();
-      for (const [want, f] of flying) if (!list.includes(want) || (f.a !== a && f.a !== a + STEP && !moving)) { f.ac.abort(); flying.delete(want); }
-      for (const at of moving ? [a, a + STEP] : [a]) for (const want of list) {
-        const had = find(want, at + 1), bad = failed.get(`${want} ${at}`);
-        if (flying.has(want) || (bad && now < bad.until) || (had && (now - had.at < FRESH || at + STEP < now - 12 * HOUR))) continue;
-        fly(want, at);
+      const now = Date.now(), list = wants().all, moving = running(), [a, step] = moving ? ahead(list) : [bracket(st.ms), STEP];
+      for (const [k, f] of flying) if (!list.includes(f.want) || (!moving && k !== `${f.want} ${a} ${STEP}`)) { f.ac.abort(); flying.delete(k); }
+      if (!moving || !flying.size) for (const want of list) {                          // (while the time runs, the next hours are asked for when these are there)
+        const had = find(want, a + 1), bad = failed.get(`${want} ${a}`);
+        if (flying.has(`${want} ${a} ${step}`) || (bad && now < bad.until) || (had && had.b - had.a <= step && (now - had.at < FRESH || a + step < now - 12 * HOUR))) continue;
+        fly(want === LAYERS[0] ? LAYERS : [want], a, step);
       }
       if (hasClouds() && st.clouds === "satellite" && !moving) askPicture();
       clearTimeout(st.timer);
       st.timer = setTimeout(() => { if (!st.paused && on()) o.request(); }, 60e3);     // (a page left alone looks for the next hour and the next run)
     }
-    function fly(want, a) {
-      const ac = new AbortController(), f = { a, ac };
-      flying.set(want, f);
-      lib().load(a + STEP / 2, [want], { signal: ac.signal }).then((m) => {
-        const ids = D.WANTS[want], [h0, h1] = m.hours, list = (held.get(want) || []).filter(e => e.a !== h0.valid);
-        list.push({ a: h0.valid, b: h1 ? h1.valid : h0.valid + 1, pairs: ids.map(id => m.pair(id)), runs: [h0, h1 || h0], nx: m.nx, ny: m.ny, at: Date.now(), used: 0, born: performance.now() });
-        while (list.length > 6) { let k = 0; list.forEach((e, i) => { if (e.used < list[k].used) k = i; }); list.splice(k, 1); }
-        held.set(want, list); failed.delete(`${want} ${a}`);
-      }).catch((e) => {
-        if (e.name === "AbortError") return;
+    /** Asks for the fields `together` (the clouds of three heights are one request) between the hours a and a + step. */
+    function fly(together, a, step) {
+      const ac = new AbortController(), t0 = performance.now(), mine = together.map(want => [`${want} ${a} ${step}`, { want, a, ac }]);
+      for (const [k, f] of mine) flying.set(k, f);
+      const lost = (want, e) => {
         const why = e.why || "bad";
         failed.set(`${want} ${a}`, { why, edge: e.edge, until: Date.now() + (PAUSE[why] || MIN) });
         if (failed.size > 60) failed.delete(failed.keys().next().value);
         if (PAUSE[why] < MIN) setTimeout(() => o.request(), PAUSE[why] + 500);
         if (why === "bad") console.warn("[weather]", want, e.message);
-      }).finally(() => { if (flying.get(want) === f) flying.delete(want); if (!ac.signal.aborted) o.request(); });
+      };
+      lib().load(a + step / 2, together, { signal: ac.signal, apart: step }).then((m) => {
+        const [h0, h1] = m.hours;
+        for (const want of together) {
+          if (m.missing[want]) { lost(want, m.missing[want]); continue; }
+          const b = h1 ? h1.valid : h0.valid + 1, list = (held.get(want) || []).filter(e => e.a !== h0.valid || e.b !== b);
+          list.push({ a: h0.valid, b, pairs: D.WANTS[want].map(id => m.pair(id)), runs: [h0, h1 || h0], nx: m.nx, ny: m.ny, at: Date.now(), used: performance.now() });
+          while (list.length > 16) { let k = 0; list.forEach((e, i) => { if (e.used < list[k].used) k = i; }); list.splice(k, 1); }
+          held.set(want, list); failed.delete(`${want} ${a}`);
+        }
+      }).catch((e) => { if (e.name !== "AbortError") for (const want of together) lost(want, e); })
+        .finally(() => { for (const [k, f] of mine) if (flying.get(k) === f) flying.delete(k); if (!flying.size) st.way = clamp(st.way + 0.3 * ((performance.now() - t0) / 1000 / (2 * requests(together)) - st.way), 0.35, 2); if (!ac.signal.aborted) o.request(); });
     }
     async function askPicture() {
       const now = Date.now(), hour = Math.floor(st.ms / HOUR);
@@ -198,14 +221,24 @@
     const part = (list) => { const e = list.map(take); return e.every(Boolean) ? e : null; };
     function begin(ms) {
       if (!on()) return;
-      st.ms = ms;
+      const t = performance.now(), dt = t - st.beat;                                   // the time's pace, from what it did in the last half second or so
+      if (!running() || dt > 600) st.pace = 0; else if (dt > 0) st.pace += ((ms - st.ms) / HOUR / dt * 1000 - st.pace) * (1 - Math.exp(-dt / 160));
+      st.beat = t; st.ms = ms;
       pump();
       const w = wants().drawn, missing = w.some(x => !find(x, ms) && !(failed.get(`${x} ${bracket(ms)}`)));
       if (!missing) st.late = 0; else if (!st.late) st.late = performance.now();
       tell();
     }
-    /** How strongly a field is drawn: full where it is of the moment, faint a while after the time has moved on without it, not at all where the model does not reach. */
-    const strength = (want, e) => (find(want, st.ms) ? rise(e.born) : failed.has(`${want} ${bracket(st.ms)}`) ? 0 : performance.now() - st.late > 260 ? 0.45 : 1);
+    /** How strongly a field is drawn: full where it is of the moment, faint a while after the time has moved on without it, not at all where the model does not reach. It never jumps:
+     *  it goes there within a third of a second. */
+    const lit = new Map();
+    function strength(want, e) {
+      const to = find(want, st.ms) ? 1 : failed.has(`${want} ${bracket(st.ms)}`) ? 0 : running() && off(e) <= 6 * HOUR ? 0.85 : performance.now() - st.late > 260 ? 0.45 : 1;
+      const now = performance.now(), l = lit.get(want) || { v: 0, t: now };
+      l.v = calm() ? to : l.v + (to - l.v) * (1 - Math.exp(-Math.min(now - l.t, 100) / 110)); if (Math.abs(to - l.v) < 0.015) l.v = to; else o.request();
+      l.t = now; lit.set(want, l);
+      return l.v;
+    }
     function ground(ctx, V, dpr) {
       if (!on() || !D) return;
       if (!G) { G = root.WeatherGL && root.WeatherGL.ground(() => o.request()); if (!G) { noCard = true; return tell(); } }
@@ -279,7 +312,7 @@
     function info() {
       if (!on()) return null;
       const { all, drawn: list } = wants(), at = bracket(st.ms), L = levelOf(st.level), bad = list.map(w => (find(w, st.ms) ? null : failed.get(`${w} ${at}`))).find(Boolean) || null, first = list.map(w => find(w, st.ms)).find(Boolean) || null;
-      const seen = hasClouds() ? seenNow() : null, loading = !bad && (list.some(w => !find(w, st.ms)) || (hasClouds() && st.clouds === "satellite" && !running() && !seen && !picture.why));
+      const seen = hasClouds() ? seenNow() : null, loading = !bad && (list.some(w => !good(find(w, st.ms))) || (hasClouds() && st.clouds === "satellite" && !running() && !seen && !picture.why));
       const from = first ? startsOf(first) : null, says = [];
       if (st.lacks) says.push("This part of the page did not load.");
       else if (noCard) says.push("The weather needs WebGL 2, which this browser does not give.");
@@ -344,6 +377,7 @@
       const before = st.mode;
       for (const [k, list] of [["mode", MODES], ["level", LEVELS.map(l => l.key)], ["color", COLORS], ["clouds", ["model", "satellite"]]]) if (list.includes(p[k])) st[k] = p[k];
       if (p.pressure !== undefined) st.pressure = !!p.pressure;
+      for (const w of lit.keys()) if (!on() || !wants().all.includes(w)) lit.delete(w);
       if (!on()) { for (const f of flying.values()) f.ac.abort(); flying.clear(); stopPicture(); clearTimeout(st.timer); hide(); away(); }
       if (before !== st.mode && W && !hasWind()) hide();
       if (on() || before !== "off") o.request();

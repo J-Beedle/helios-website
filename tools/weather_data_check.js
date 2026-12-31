@@ -104,12 +104,15 @@ const NX = 360, NY = 181, G = {};
   const two = W.readIndex("1:0:d=2026123018:UGRD:850 mb:anl:\n1.1:0:d=2026123018:VGRD:850 mb:anl:\n2:700:d=2026123018:TMP:850 mb:anl:\n", X.RUN);
   eq(two.map(r => [r.from, r.to]), [[0, 700], [0, 700], [700, null]], "two fields in one message, and the last one of a file");
   eq(W.ranges([{ id: "b", from: 200, to: 300 }, { id: "a", from: 100, to: 200 }, { id: "c", from: 90000, to: 90100 }]).map(g => [g.from, g.to, g.parts.map(p => p.id).join("")]), [[100, 300, "ab"], [90000, 90100, "c"]], "neighbors in one request");
+  { const rows = W.readIndex(["630:36466145:d=2026123018:LCDC:low cloud layer:6 hour fcst:", "631:36536441:d=2026123018:LCDC:low cloud layer:0-6 hour ave fcst:", "632:36607594:d=2026123018:MCDC:middle cloud layer:6 hour fcst:", "633:36667267:d=2026123018:MCDC:middle cloud layer:0-6 hour ave fcst:", "634:36729399:d=2026123018:HCDC:high cloud layer:6 hour fcst:", "635:36797799:d=2026123018:HCDC:high cloud layer:0-6 hour ave fcst:"].join("\n"), U("2026-12-30T18:00Z"));
+    eq(W.ranges(["cloud-low", "cloud-middle", "cloud-high"].map(w => ({ id: w, ...W.lineOf(rows, W.WANTS[w][0], 6) }))).map(g => [g.from, g.to, g.parts.length]), [[36466145, 36797799, 3]], "the three layers of clouds of a real file in one request"); }
 }
 // ── which run and which hour ──
 {
   const N = U("2026-12-30T18:00Z"), of = (t) => { const A = W.around(U(t), N); return [A.a, A.b].filter(Boolean).map(h => `${say(h.run)}+${h.hour}`).concat(+A.weight.toFixed(3)); };
   eq(of("2026-12-31T00:20Z"), ["2026-12-30T18+6", "2026-12-30T18+9", 0.111], "the present: the newest run"); eq(of("2027-01-03T00:00Z"), ["2026-12-30T18+78", 0], "three days on, on one of its hours");
   eq(of("2026-12-30T17:00Z"), ["2026-12-30T12+3", "2026-12-30T18+0", 0.667], "a past time: from the start before it, and the start after it"); eq(of("2024-05-11T04:20Z"), ["2024-05-11T00+3", "2024-05-11T06+0", 0.444], "a storm of 2024");
+  { const A = W.around(U("2026-12-31T15:00Z"), N, 12 * 3600e3); eq([say(A.a.valid), say(A.b.valid), A.weight], [say(U("2026-12-31T12:00Z")), say(U("2027-01-01T00:00Z")), 0.25], "twelve hours apart, for a time that runs fast"); }
   eq([why(() => W.around(U("2020-12-31T23:59Z"), N)), why(() => W.around(U("2027-01-15T18:01Z"), N)), why(() => W.around(NaN, N)), of("2027-01-15T18:00Z")[0]], ["before", "after", "bad", "2026-12-30T18+384"], "outside its reach");
   eq([W.fileOf(N, 6), W.fileOf(U("2021-01-01T12:00Z"), 0), W.fileOf(U("2021-03-22T06:00Z"), 3), W.fileOf(U("2021-03-22T12:00Z"), 102), W.fileOf(N, 6, "0p25")], ["gfs.20261230/18/atmos/gfs.t18z.pgrb2.1p00.f006", "gfs.20210101/12/gfs.t12z.pgrb2.1p00.f000", "gfs.20210322/06/gfs.t06z.pgrb2.1p00.f003", "gfs.20210322/12/atmos/gfs.t12z.pgrb2.1p00.f102", "gfs.20261230/18/atmos/gfs.t18z.pgrb2.0p25.f006"], "the names of the files, as the bucket has them");
   eq(Object.values(W.WANTS).flat().filter(id => !W.FIELDS[id]), [], "every want has its fields");

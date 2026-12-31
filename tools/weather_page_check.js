@@ -149,6 +149,12 @@ const PARTS = {
     await at(START + 3.2 * H); await T.there(); T.asked(); await at(START + 3.4 * H); await wait(500); eq(T.asked(), [], "within the same two hours nothing is asked for again");
     await T.done("time");
   },
+  async play(open) {                                           // the strip plays a day in eleven seconds; an answer takes a seventh of a second
+    const T = await page(open, "t=now&weather=both", { before: (B) => { const f = B.answer; B.answer = async (...a) => { await wait(140); return f(...a); }; } }); await T.there(); const first = T.asked(); eq(first.filter(a => /f0\d\d \d/.test(a)).length, 4, `wind and clouds of two hours are four requests: ${first.length} in all`);
+    const l = await T.js(`document.querySelector('.ng-play').click(); const w = HSO_STAGE.scene.weather, out = []; for (let k = 0; k < 95; k++) { await new Promise(r => setTimeout(r, 80)); const i = w.inside, m = w.state.ms, got = (n) => (i.held.get(n) || []).some(e => m >= e.a && m <= e.b); out.push([got("wind@surface") && got("cloud-high") ? 1 : 0, i.view ? i.view.strength : 0]); } document.querySelector('.ng-play').click(); return out;`);
+    const share = l.filter(o => o[0]).length / l.length, jump = Math.max(...l.slice(1).map((o, i) => Math.abs(o[1] - l[i][1]))); ok(share > 0.5, `the weather keeps up with the playing strip: of the moment ${(100 * share).toFixed(0)} % of the time`); ok(jump < 0.6, `its strength does not jump: ${jump.toFixed(2)} in 80 ms at most`); ok(Math.min(...l.slice(15).map(o => o[1])) > 0.4, "and it never goes out");
+    ok(T.B.asked.length < 60, `${T.asked().length} requests in eight seconds`); await T.done("play");
+  },
   async beyond(open) {
     const T = await page(open, "t=2018-06-01T12:00:00Z&weather=wind"); await T.until("return HSO_STAGE.scene.rung === 'leo'"); await T.there(); await wait(300);
     has(await T.js("return document.querySelector('.hs-weather .wx-say').innerText"), /^The model's hours begin on Jan 1, 2021\.$/, "before the model's first day the card says so, in one sentence"); eq([await T.js("return HSO_STAGE.scene.weather.inside.windCv"), T.asked().length], [null, 0], "nothing is drawn and no server is asked"); await T.done("beyond");
