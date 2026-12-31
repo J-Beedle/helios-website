@@ -203,7 +203,7 @@
         time: S.map && ok ? `Map of ${at} UTC${radio && !none ? `, ${format("radio", S.map.most)} at most` : ""}.` : "", flagged: !!(S.map && S.map.flag),
       };
     }
-    function tell() { const i = info(), k = i ? JSON.stringify([i.mode, i.ok, i.none, i.bad, i.map, i.at, i.loading, i.say]) : ""; if (k !== st.told) { st.told = k; root.dispatchEvent(new CustomEvent("hso-iono")); } }
+    function tell() { const i = info(), k = i ? JSON.stringify([i.mode, i.ok, i.none, i.bad, i.map, i.at, i.loading, i.say, rangeOf(i.mode)]) : ""; if (k !== st.told) { st.told = k; root.dispatchEvent(new CustomEvent("hso-iono")); } }
 
     // ── the pointer ──
     /** What the map has at a place, or null: { value, flag: how much data went in (0 to 5), or null }. */
