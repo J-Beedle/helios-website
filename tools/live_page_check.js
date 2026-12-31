@@ -6,6 +6,7 @@
  *   - A window that waits lists what it asked for, says which archive has not answered yet, and stops waiting for a silent one.
  *   - A new window leaves the play button and the time slider in reach. A long name gives way to its bar's buttons.
  *   - At the present a small screen has View, a phone the date too, and the larger ones full screen.
+ *   - An iPad opens the past and its data windows without a question, held either way. A phone held upright has the past's views, and is asked before a data window opens.
  *   - The loading pill in the bar never lies over a field or a button of the bar, whatever it says. Its list opens on the screen.
  *   - On a phone a camera's window with four networks can be closed. The + of a folded card opens that card alone, and the cards cover none of the view
  *     buttons. At the present a phone, and a window as small, has no such cards, so View has a switch for the sky images and one for the magnetometers. The keyboard's ring on that window comes with the keyboard alone. The oval's note stands clear of the
@@ -71,7 +72,7 @@ CHECKS["an address without a time"] = async (open) => {
   { const v = await see("app.html?t=now"); is(v, "now", true, "leo", "?t=now: the present, on the globe"); }
   { const v = await see("app.html"); is(v, "now", true, "leo", "app.html: the present, on the globe"); ok(/NOAA (SWPC )?does not answer|not answer/i.test(v.words), "with NOAA refusing all, the page says that it does not answer"); }
   for (const rung of ["interstellar", "mercury", "sun", "mag"]) is(await see(`app.html#rung=${rung}`), "now", true, rung, `#rung=${rung}: that view at the present`);
-  { const v = await see("app.html", { w: 390, h: 844 }); is(v, "now", true, "leo", "on a phone too"); eq(v.gate, false, "where nothing holds it back"); }
+  { const v = await see("app.html", { w: 390, h: 844, asks: true }); is(v, "now", true, "leo", "on a phone too"); eq(v.gate, false, "where nothing holds it back"); }
   { const v = await see("app.html?t=yesterday", { says: true }); is(v, "now", true, "leo", "a time that cannot be read"); eq(v.says, "The time in the address could not be read. This is the present.", "is told"); }
   { const v = await see("app.html?open=omni"); is(v, null, false, "mag", "a window without a time"); eq([v.at, v.open], [OLD, "omni"], "at the moment named on the page"); }
   { const v = await see("app.html#crescent=mms2"); is(v, null, false, "mag", "#crescent=mms2, which opens MMS2's window"); eq(v.at, OLD, "at the moment of that crescent"); }
@@ -122,6 +123,22 @@ CHECKS["what was refused is asked for again"] = async (open) => {
   asked = []; await P.click(".hso-again"); await wait(6000);
   for (const [name, re] of [["OMNI", /OMNI_HRO/], ["the MMS positions", /MEC_SRVY/], ["SSCWeb's spacecraft", /sscweb/i]]) ok(asked.some(u => re.test(decodeURIComponent(u))), `it asks for ${name} again`);
   await P.close();
+};
+
+CHECKS["a small screen's question"] = async (open) => {
+  const GATE = `const g = document.querySelector("#la-gate"); return [!g.hidden, document.querySelectorAll(".fw").length, g.hidden ? "" : document.querySelector("#la-gate-h").textContent, [...g.querySelectorAll(".btn")].filter(b => b.offsetWidth).map(b => b.textContent)]`;
+  for (const [w, h] of [[744, 1050], [820, 1090], [1133, 660], [700, 540]]) {     // iPads, held either way
+    const P = await open(`app.html?t=${AT}&open=idx`, { answer: none, asks: true, w, h }); ok(await P.until(`return document.querySelectorAll(".fw").length === 1`), `${w} × ${h}: a past moment and its data window open without a question`);
+    eq((await P.js(GATE))[0], false, `${w} × ${h}: no question lies over them`); const f = await P.js(`const r = document.querySelector(".fw").getBoundingClientRect(); return r.x >= 0 && r.right <= innerWidth && r.y >= 0 && r.bottom <= innerHeight`); ok(f, `${w} × ${h}: the window is whole on the screen`); await P.close();
+  }
+  const P = await open(`app.html?t=${AT}&open=idx`, { answer: none, asks: true, w: 390, h: 700 }), ASKED = [true, 0, "Data windows are built for a larger screen", ["Stay in the view", "Open it anyway"]]; await P.until(HAS); await P.until(`return !document.querySelector("#la-gate").hidden`);
+  eq(await P.js(GATE), ASKED, "a phone held upright has the view of a past moment, and is asked before a data window opens");
+  await P.click("#la-gate-stay"); eq((await P.js(GATE)).slice(0, 2), [false, 0], "“Stay in the view” leaves the view without the window"); ok(await P.js(HAS), "and the view stands");
+  await P.js(`window.dispatchEvent(new CustomEvent("hso-open", { detail: "corona" }))`); eq(await P.js(GATE), ASKED, "the next window asks again");
+  await P.click("#la-gate-go"); eq((await P.js(GATE)).slice(0, 2), [false, 1], "“Open it anyway” opens it"); eq(await P.js(`return [sessionStorage.getItem("helios-live-small"), HSO_ASK(() => {})]`), ["1", false], "and the question is not put again in this visit"); await P.close();
+  const L = await open(`app.html?t=${AT}`, { answer: none, asks: true, w: 844, h: 340 }); await L.until(`return !document.querySelector("#la-gate").hidden`);
+  eq(await L.js(GATE), [true, 0, "Helios Live is built for a larger screen", ["See the present", "Open it anyway", "Back to the Helios site"]], "a phone on its side is asked before the past opens");
+  ok(await L.js(`return [...document.querySelectorAll("#la-gate .btn")].filter(b => b.offsetWidth).every(b => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })`), "and its buttons are on the screen"); await L.close();
 };
 
 CHECKS["a new window and the time bar"] = async (open) => {

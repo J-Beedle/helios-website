@@ -31,22 +31,39 @@
   // the page stands as it is at the present, for its first paint may come before this file: the buttons of the views wait until the globe stands (css/now-globe.css, ng-wait)
   if (atNow && !solo) window.addEventListener("hso-ready", () => document.body.classList.remove("ng-wait"));
   else { document.body.classList.remove("ng-wait"); $("#stage-loading").textContent = "Fetching the orbits and the solar wind…"; $("#la-moment b").textContent = "PAST"; }
-  const small = !solo && !atNow && (window.innerWidth < 900 || window.innerHeight < 540) && !waved;
+  // From 700 by 540 points on the views of a past moment and their data windows work with a finger too: an iPad, held either way (2026-12-31; it was 900 by 540).
+  // A phone held upright has the views, and is asked before the first data window opens (HSO_ASK, called by js/hso.js: open). On its side it has too little height for either.
+  const little = () => window.innerWidth < 700 || window.innerHeight < 540, low = () => window.innerHeight < 540 && window.innerWidth > window.innerHeight;
+  const gate = $("#la-gate"), goA = $("#la-gate-go"), nowA = $("#la-gate-now"), homeA = $("#la-gate-home"), stay = $("#la-gate-stay");
+  const say = (h, p) => { $("#la-gate-h").textContent = h; $("#la-gate-p").textContent = p; };
+  const wave = () => { waved = true; try { sessionStorage.setItem("helios-live-small", "1"); } catch (e) { /* this visit only */ } };
+  const small = !solo && !atNow && low() && !waved;
   if (missing || small) {
     window.HSO_GATED = true;
-    const gate = $("#la-gate");
-    $("#la-gate-h").textContent = missing ? "This browser cannot run Helios Live" : "Helios Live is built for a larger screen";
-    $("#la-gate-p").textContent = missing
-      ? "It needs a current version of Chrome, Edge, Firefox or Safari (16.4 or later) to read the archives' files in the page."
-      : "The spacecraft view and its data windows need about a laptop's worth of room: at least 900 by 540 points. The present fits this screen: the aurora, the solar wind and NOAA's forecast.";
-    const go = $("#la-gate-go");
-    if (!missing) {
-      go.hidden = false; $("#la-gate-now").hidden = false;
-      go.addEventListener("click", () => { try { sessionStorage.setItem("helios-live-small", "1"); } catch (e) { /* this visit only */ } location.reload(); });
+    if (missing) say("This browser cannot run Helios Live", "It needs a current version of Chrome, Edge, Firefox or Safari (16.4 or later) to read the archives' files in the page.");
+    else {
+      const turns = window.matchMedia("(pointer: coarse)").matches;
+      say("Helios Live is built for a larger screen", `The views of a past moment and their data windows need at least 700 by 540 points. ${turns ? "Held upright, this screen shows the views. The present fits it either way" : "The present fits this screen"}: the aurora, the solar wind and NOAA's forecast.`);
+      goA.hidden = nowA.hidden = false;
+      goA.addEventListener("click", () => { wave(); location.reload(); });
+      window.addEventListener("resize", () => { if (!low()) location.reload(); });   // (it was turned upright)
     }
     gate.hidden = false;
     return;
   }
+  // A data window on a phone: asked about once a visit. `then` opens it when the reader says so. → true while it is held back
+  const held = [];
+  window.HSO_ASK = (then) => {
+    if (solo || atNow || waved || !little()) return false;
+    held.push(then); if (!gate.hidden) return true;
+    say("Data windows are built for a larger screen", "They need at least 700 by 540 points: an iPad or a computer. This screen fits the views of the moment and the spacecraft in them.");
+    homeA.hidden = true; stay.hidden = goA.hidden = gate.hidden = false; stay.focus({ preventScroll: true });
+    return true;
+  };
+  const answer = (yes) => { if (gate.hidden) return; gate.hidden = true; const all = held.splice(0); if (yes) { wave(); for (const f of all) f(); } };
+  goA.addEventListener("click", () => answer(true));
+  stay.addEventListener("click", () => answer(false));
+  gate.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); answer(false); } });
 
   // ── nothing on this page scrolls or zooms the page: the wheel and a pinch belong to the view and the windows ──
   window.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); }, { passive: false });   // browser zoom
@@ -259,7 +276,12 @@
     date.style.display = "none";
     requestAnimationFrame(() => { date.style.display = ""; });
   };
-  const openCalendar = () => { try { date.showPicker(); calOpen = true; } catch (e) { yearDD.btn.focus(); } };
+  // A finger's calendar opens when the field itself gets the focus: Safari's showPicker() on an iPad says nothing and opens nothing (iPadOS 26.5). So there the unseen field lies
+  // over its button and takes the tap itself (css/app.css), and it is closed by Safari, with the focus.
+  const byFinger = window.matchMedia("(pointer: coarse)");
+  const openCalendar = () => { if (byFinger.matches) { date.focus({ preventScroll: true }); return; } try { date.showPicker(); calOpen = true; } catch (e) { yearDD.btn.focus(); } };
+  date.addEventListener("focus", () => { if (byFinger.matches) calOpen = true; });
+  date.addEventListener("blur", () => { if (byFinger.matches) calOpen = false; });
   // The button again: closed if it is open (where the browser can say, it decides: a calendar that closed itself on a
   // pick opens again at once).
   const toggleCalendar = () => {
@@ -267,7 +289,7 @@
     calOpen = false;                                          // it closed itself after a pick
     openCalendar();
   };
-  const inCalendarButtons = (t) => cal.contains(t) || moment.contains(t);
+  const inCalendarButtons = (t) => cal.contains(t) || moment.contains(t) || t === date;
   cal.hidden = !canCalendar;
   cal.addEventListener("click", toggleCalendar);
   window.addEventListener("pointerdown", (e) => { if (calOpen && !inCalendarButtons(e.target)) closeCalendar(); }, true);

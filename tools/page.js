@@ -24,7 +24,7 @@ async function chrome() {
 }
 /** A tab on `address` (from the site's top folder on). o: { answer(url, type: Chrome's Document, Image, Script …, request: Chrome's, with its method and priority) → { status, body, type, headers, after: ms } or null, which refuses, or a promise of
  *  one; hook: a script that runs before the page's own; w, h; frames: the sandboxed frames' requests come to `answer` too; saves: a folder for what the page
- *  downloads (nothing is saved without it) }. → { errors: the page's; js(code): run in it; until(code, ms): until it gives something true; mouse(x, y, button);
+ *  downloads (nothing is saved without it); asks: a small window asks before it opens data windows, as it does for a reader }. → { errors: the page's; js(code): run in it; until(code, ms): until it gives something true; mouse(x, y, button);
  *  click(selector); home: the browser's home folder; close() } */
 async function tab(C, port, address, o) {
   const { w = 1280, h = 800 } = o, { browserContextId } = await C.send("Target.createBrowserContext"), { targetId } = await C.send("Target.createTarget", { url: "about:blank", browserContextId, width: w, height: h, newWindow: true });
@@ -46,6 +46,7 @@ async function tab(C, port, address, o) {
   await send("Page.enable"); await send("Runtime.enable"); await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false, screenWidth: w, screenHeight: h });
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] }); if (o.hook) await send("Page.addScriptToEvaluateOnNewDocument", { source: o.hook });
+  if (!o.asks) await send("Page.addScriptToEvaluateOnNewDocument", { source: `try { sessionStorage.setItem("helios-live-small", "1"); } catch (e) { /* (not kept) */ }` });   // (a small window's question is answered beforehand, js/app-page.js)
   await send("Page.navigate", { url: `http://127.0.0.1:${port}/${address}` });
   P.js = async (code) => { const r = await send("Runtime.evaluate", { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text).slice(0, 400)); return r.result.value; };
   P.until = async (code, ms = 40e3) => { let v = null; for (const end = Date.now() + ms; Date.now() < end;) { v = await P.js(code).catch(() => null); if (v) return v; await wait(200); } return v; };
@@ -53,7 +54,7 @@ async function tab(C, port, address, o) {
   P.click = async (sel) => { const at = await P.js(`const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find(x => x.offsetParent && !x.hidden); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2];`); if (at) await P.mouse(at[0], at[1]); return !!at; };
   P.send = send; P.home = C.home;
   P.close = async () => { C.on.delete(sessionId); for (const f of frames) C.on.delete(f); await C.send("Target.closeTarget", { targetId }).catch(() => {}); };
-  await P.until("return document.readyState === 'complete'"); await P.click(".la-gate button");   // (a narrow window asks first)
+  await P.until("return document.readyState === 'complete'");
   return P;
 }
 /** Runs a check's parts side by side: checks: { name: async (open) => … }, where open(address, o) gives a tab; failed(name, e) hears of one that broke.

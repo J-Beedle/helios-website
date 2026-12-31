@@ -5842,6 +5842,7 @@
       if (NOWM && !nowOK(n)) { nowNote(n); return null; }
       const same = wins.find(w => (w.n || w.want) === n && w.pinned === pinned);
       if (same) { restore(same); front(same); if (rect) { place(same, rect); same.redraw(); } return same; }
+      if (window.HSO_ASK && window.HSO_ASK(() => open(n, pinned, rect))) return null;   // (a phone, at a past moment: js/app-page.js asks first)
       const el = document.createElement("div");
       el.setAttribute("role", "dialog");
       layer.appendChild(el);
