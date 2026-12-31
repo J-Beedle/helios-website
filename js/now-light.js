@@ -196,7 +196,8 @@
           const dx = lower[0] - q[0], dy = lower[1] - q[1], tilt = Math.abs(dx) / (Math.hypot(dx, dy) || 1), beside = tilt > 0.8;
           const x = beside ? q[0] + Math.sign(dx) * (wide / 2 + 13) : q[0], y = beside ? q[1] : q[1] + Math.sign(dy) * 14, box = [x - wide / 2 - 4, y - 8, wide + 8, 16];
           if (box[0] < 6 || box[0] + box[2] > V.W - 6 || box[1] < 8 || meets(taken, box) || Math.hypot(x - V.e[0], y - V.e[1]) > V.r || inside(L, x, y)) continue;
-          spots.push({ x, y, box, cost: Math.abs(x - V.e[0]) / V.r + (beside ? 1.6 : 2 * tilt) + 1.2 * (1 - q[2]) + (dy < 0 ? 0.6 : 0) + (on(box) ? 0.5 : 0) + (room.some(b => meets([[b[0], b[1] - 12, b[2], b[3] + 24]], box)) ? 0.35 : 0) });
+          spots.push({ x, y, box, cost: Math.abs(x - V.e[0]) / V.r + (beside ? 1.6 : 2 * tilt) + 1.2 * (1 - q[2]) + (dy < 0 ? 0.6 : 0) + (on(box) ? 0.5 : 0) + (room.some(b => meets([[b[0], b[1] - 12, b[2], b[3] + 24]], box)) ? 0.35 : 0)
+            + (room.some(b => meets([[b[0] - 36, b[1] - 8, b[2] + 72, b[3] + 16]], box)) ? 0.9 : 0) });   // (end to end in one row two names read as one sentence)
         }
         spots.sort((a, b) => a.cost - b.cost);
         // rather off the lines than on them, which stand open behind it. Beside an open card a name may be left out
