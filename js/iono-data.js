@@ -82,7 +82,7 @@
   }
 
   // ───────────────────────── D-RAP ─────────────────────────
-  /** The table of the text file: values radio [MHz]. none: no cell is above zero. */
+  /** The table of the text file: values radio [MHz]. most: the highest; none: no cell is above zero. */
   function readDRAP(text) {
     let time = NaN, lons = null; const lats = [], v = [];
     for (const line of String(text).split(/\r?\n/)) {
@@ -95,7 +95,7 @@
       } else if (!lons) { const r = nums(line); if (r.length > 2 && r.every(Number.isFinite)) lons = r; }
     }
     if (!lons || lats.length < 2) throw miss("bad", "not a D-RAP table");
-    return Object.assign(gridOf("D-RAP", time, lats, lons, { radio: Float32Array.from(v) }), { none: !v.some(n => n > 0) });
+    return Object.assign(gridOf("D-RAP", time, lats, lons, { radio: Float32Array.from(v) }), { none: !v.some(n => n > 0), most: v.reduce((a, n) => (n > a ? n : a), 0) });
   }
 
   // ───────────────────────── which map ─────────────────────────

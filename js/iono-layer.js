@@ -178,7 +178,7 @@
       if (w < 2 || h < 2) return;
       const res = Math.min(dpr, 2, Math.sqrt((V.moving ? 2.5e6 : 6e6) / (w * h))), t = calm() ? 1 : (performance.now() - S.born) / 340; if (t < 1) o.request();
       const cv = G.draw({ w: Math.ceil(w * res), h: Math.ceil(h * res), x: (ex - x0) * res, y: (ey - y0) * res, r: V.r * res, px: res, V, map: S.map, was: S.was, part: smooth(t), quantity: st.mode, scale: scale(st.mode), strength: s * (S.was ? 1 : smooth(t)),
-        own: st.dim ? 0.4 : 1, dim: 0.42 * s, shore: coast() ? { data: shore, strength: clamp(V.r / 1500, 0.16, 0.31) * s } : null });
+        own: st.dim ? 0.4 : 1, dim: 0.7 * s, shore: coast() ? { data: shore, strength: clamp(V.r / 1500, 0.16, 0.31) * s } : null });
       if (!cv) { if (G.dead) { noCard = true; tell(); } return; }
       ctx.drawImage(cv, 0, 0, Math.ceil(w * res), Math.ceil(h * res), x0, y0, Math.ceil(w * res) / res, Math.ceil(h * res) / res);
     }
@@ -199,7 +199,7 @@
         loading: !ok && !bad && !run && !st.lacks && !noCard,
         say: st.lacks ? "This part of the page did not load." : noCard ? "The ionosphere needs WebGL 2, which this browser does not give." : bad ? whyNot(bad) : run ? "The map comes when the time stands still." : none ? "No absorption now." : "",
         model: radio ? "NOAA's D-RAP, a model driven by X-rays and protons." : "NOAA's GloTEC, a model with GPS data taken in.",
-        time: S.map && ok ? `Map of ${at} UTC.` : "", flagged: !!(S.map && S.map.flag),
+        time: S.map && ok ? `Map of ${at} UTC${radio && !none ? `, ${format("radio", S.map.most)} at most` : ""}.` : "", flagged: !!(S.map && S.map.flag),
       };
     }
     function tell() { const i = info(), k = i ? JSON.stringify([i.mode, i.ok, i.none, i.bad, i.map, i.at, i.loading, i.say]) : ""; if (k !== st.told) { st.told = k; root.dispatchEvent(new CustomEvent("hso-iono")); } }
