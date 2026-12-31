@@ -80,9 +80,10 @@
     float edge = clamp((1.0 - far) * disc.z + 0.5, 0.0, 1.0), limb = smoothstep(0.0, 0.34, w);   // (toward the edge the air is thicker: what lies on the ground gives way to it)
     vec4 c = vec4(0.0, 0.0, 0.0, ground * mix(0.5, 1.0, limb));
     if (kind > 0.0) {
-      vec2 v = mix(smoothed(colorA, cell), smoothed(colorB, cell), part.x).rg;
+      vec4 A = smoothed(colorA, cell), B = smoothed(colorB, cell);
+      vec2 v = (range.z > 0.0 ? mix(exp2(A), exp2(B), part.x) : mix(A, B, part.x)).rg;   // (a quantity on a logarithm's scale comes as its logarithm: a heavy shower in one place keeps its strength)
       float x = kind < 1.5 ? length(v) : v.r;
-      x = range.z > 0.0 ? log(max(x, 1e-9) / range.x) / log(range.y / range.x) : (x - range.x) / (range.y - range.x);
+      x = range.z > 0.0 ? log(max(x, 1e-12) / range.x) / log(range.y / range.x) : (x - range.x) / (range.y - range.x);
       vec4 k = textureLod(ramp, vec2(clamp(x, 0.0, 1.0) * 255.0 / 256.0 + 0.5 / 256.0, 0.5), 0.0);
       float a = k.a * range.w * mix(0.35, 1.0, limb);
       c = vec4(k.rgb * a, a) + c * (1.0 - a);
@@ -108,7 +109,8 @@
     }
     color = c * edge;
   }`;
-  /** A piece of the coastline, from a to b, as a thin ribbon. */
+  /** A piece of the coastline, from a to b, as a thin ribbon. The pieces go into a picture of their own first, where the strongest of them counts at each point: laid over each other
+   *  where they meet, they would make a string of beads of the coast. SHORE lays that picture down. */
   const COAST = `#version 300 es
   precision highp float;
   in vec3 a, b;
@@ -125,27 +127,54 @@
   const COAST_INK = `#version 300 es
   precision highp float;
   in vec2 across; uniform float px, strength; out vec4 color;
-  void main() { float a = clamp(0.45 * px + 0.5 - abs(across.x), 0.0, 1.0) * across.y * strength; color = vec4(vec3(0.86, 0.90, 0.98) * a, a); }`;
+  void main() { color = vec4(clamp(0.45 * px + 0.5 - abs(across.x), 0.0, 1.0) * across.y * strength); }`;
+  const SHORE = `#version 300 es
+  precision highp float;
+  uniform sampler2D coast; uniform float lift; out vec4 color;
+  void main() { float a = texelFetch(coast, ivec2(gl_FragCoord.x, gl_FragCoord.y - lift), 0).r; color = vec4(vec3(0.86, 0.90, 0.98) * a, a); }`;
 
-  // ── near the poles ──
+  // ── near the poles, and at the peaks ──
   /** The model's columns crowd together toward the poles: 1° of longitude is 1.9 km at 89°, while its rows stay 111 km apart, and a field drawn from them has spikes that all point at the
-   *  pole. For drawing, each row is therefore averaged over as many columns as make up a row's distance (a box, twice). `pair`: the winds u and v, whose directions turn with
-   *  the longitude: they are averaged as directions in space. → new grids; the numbers at the pointer are the model's own. */
+   *  pole. For drawing, each row beyond 60° is therefore averaged along itself, the more the nearer the pole, until its points say no more than the rows do (a box as wide as a row's distance less
+   *  a column's, twice; at 60° it is one column and changes nothing). `pair`: the winds u and v, whose directions turn with the longitude: they are averaged as directions in space.
+   *  → new grids; the numbers at the pointer are the model's own. */
   function evenly(fields, nx, ny) {
-    const out = fields.map(f => Float32Array.from(f)), pair = fields.length === 2, a = new Float64Array(nx), b = new Float64Array(nx), t = new Float64Array(nx + 1), co = new Float64Array(nx), si = new Float64Array(nx);
+    const out = fields.map(f => Float32Array.from(f)), pair = fields.length === 2, a = new Float64Array(nx), b = new Float64Array(nx), sum = new Float64Array(nx + 1), co = new Float64Array(nx), si = new Float64Array(nx);
     for (let i = 0; i < nx; i++) { co[i] = Math.cos(2 * Math.PI * i / nx); si[i] = Math.sin(2 * Math.PI * i / nx); }
-    const box = (v, h) => { let s = 0; for (let k = -h; k <= h; k++) s += v[(k + nx) % nx]; for (let i = 0; i < nx; i++) { t[i] = s / (2 * h + 1); s += v[(i + h + 1) % nx] - v[(i - h + nx) % nx]; } for (let i = 0; i < nx; i++) v[i] = t[i]; };
+    const upTo = (x) => { const k = Math.floor(x), t = Math.floor(k / nx), i = k - t * nx; return t * sum[nx] + sum[i] + (x - k) * (sum[i + 1] - sum[i]); };   // the sum of a row to the place x of it
+    const box = (v, wide) => { for (let i = 0; i < nx; i++) sum[i + 1] = sum[i] + v[i]; for (let i = 0; i < nx; i++) v[i] = (upTo(i + 0.5 + wide / 2) - upTo(i + 0.5 - wide / 2)) / wide; };
     for (let j = 0; j < ny; j++) {
-      const lat = Math.PI * (0.5 - j / (ny - 1)), h = Math.min((nx >> 1) - 1, Math.round(0.42 / Math.max(Math.cos(lat), 1e-3))), north = lat > 0 ? 1 : -1, o = j * nx;
-      if (h < 1 || Math.abs(lat) < 1) continue;
+      const lat = Math.PI * (0.5 - j / (ny - 1)), wide = Math.min(nx, 1 / Math.max(Math.cos(lat), 1e-6) - 1), north = lat > 0 ? 1 : -1, o = j * nx;
+      if (wide <= 1) continue;
       for (let i = 0; i < nx; i++) {                        // (seen from above a pole, east is (−sin, cos) and outward (cos, sin))
         if (pair) { const u = fields[0][o + i], v = fields[1][o + i]; a[i] = -si[i] * u - north * co[i] * v; b[i] = co[i] * u - north * si[i] * v; } else a[i] = fields[0][o + i];
       }
-      box(a, h); box(a, h); if (pair) { box(b, h); box(b, h); }
+      box(a, wide); box(a, wide); if (pair) { box(b, wide); box(b, wide); }
       for (let i = 0; i < nx; i++) {
         if (pair) { out[0][o + i] = -si[i] * a[i] + co[i] * b[i]; out[1][o + i] = -north * (co[i] * a[i] + si[i] * b[i]); } else out[0][o + i] = a[i];
       }
     }
+    return out;
+  }
+  /** The numbers from which the shader's smooth curve (a cubic B-spline) goes through every value of the grid. Drawn from the values themselves the curve passes under each peak: the
+   *  strongest wind of 2026-12-31 at the ground, 26.6 m/s, had the color of 23. A row closes on itself; beyond a pole the shader repeats the last row. */
+  function through(f, nx, ny) {
+    const out = new Float32Array(f.length), Z = Math.sqrt(3) - 2, row = new Float64Array(nx), c = new Float64Array(ny), v = new Float64Array(f.length);
+    for (let j = 0; j < ny; j++) {                          // v = (c₋₁ + 4 c₀ + c₊₁) / 6, solved for c by one run each way
+      const o = j * nx; let s = 0, z = 1;
+      for (let k = 0; k < 28; k++) { s += z * f[o + (nx - k) % nx]; z *= Z; }
+      row[0] = s; for (let i = 1; i < nx; i++) row[i] = f[o + i] + Z * row[i - 1];
+      s = 0; z = 1; for (let k = 0; k < 28; k++) { s += z * row[(nx - 1 + k) % nx]; z *= Z; }
+      let last = -Z * s; v[o + nx - 1] = 6 * last; for (let i = nx - 2; i >= 0; i--) { last = Z * (last - row[i]); v[o + i] = 6 * last; }
+    }
+    const end = 1 / 6, mid = 4 / 6;                         // the columns: three numbers a line, 5/6 at both ends
+    for (let j = 0; j < ny; j++) c[j] = end / ((j === 0 || j === ny - 1 ? 5 / 6 : mid) - (j ? end * c[j - 1] : 0));
+    for (let i = 0; i < nx; i++) {
+      let d = 0;
+      for (let j = 0; j < ny; j++) { d = (v[j * nx + i] - (j ? end * d : 0)) * c[j] / end; v[j * nx + i] = d; }
+      for (let j = ny - 2; j >= 0; j--) v[j * nx + i] -= c[j] * v[(j + 1) * nx + i];
+    }
+    for (let k = 0; k < out.length; k++) out[k] = v[k];
     return out;
   }
 
@@ -154,14 +183,14 @@
   function ground(onRestored) {
     if (!root.GlobeLight) return null;
     const cv = document.createElement("canvas");
-    let gl = null, P = null, C = null, dead = false, tick = 0, disc = null, coast = null;   // disc, coast: { vao, n }
+    let gl = null, P = null, C = null, L = null, dead = false, tick = 0, disc = null, coast = null, sheet = null;   // disc, coast: { vao, n }; sheet: the coast's own picture
     const kept = new Map();                                 // the array a texture is made of → { t, used }
     function start() {
       gl = cv.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
       if (!gl) { dead = true; return false; }
       P = program(gl, FULL, GROUND(), GROUND_NAMES, { at: 0 });
       if (!P) { if (gl.isContextLost()) gl = null; else dead = true; return false; }   // (a lost context comes back, and it is started again then)
-      C = program(gl, COAST, COAST_INK, ["disc", "right", "down", "toward", "size", "px", "strength"], { a: 0, b: 1 }); coast = null;
+      C = program(gl, COAST, COAST_INK, ["disc", "right", "down", "toward", "size", "px", "strength"], { a: 0, b: 1 }); L = program(gl, FULL, SHORE, ["coast", "lift"], { at: 0 }); coast = sheet = null;
       gl.useProgram(P.p);
       disc = gl.createVertexArray(); gl.bindVertexArray(disc);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -171,7 +200,7 @@
       kept.set("none", { t: texture(gl, 1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)), used: Infinity });
       return true;
     }
-    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = P = C = coast = null; kept.clear(); });
+    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = P = C = L = coast = sheet = null; kept.clear(); });
     cv.addEventListener("webglcontextrestored", () => { if (onRestored) onRestored(); });
     /** The texture made of `key`, made once; the eighteen used last stay on the card. */
     function put(unit, key, make) {
@@ -184,8 +213,9 @@
       if (e.used !== Infinity) e.used = tick;
       gl.bindTexture(gl.TEXTURE_2D, e.t);
     }
-    const one = (v, nx, ny) => () => texture(gl, nx, ny, gl.R16F, gl.RED, gl.FLOAT, evenly([v], nx, ny)[0]);
-    const two = (u, v, nx, ny) => () => { [u, v] = evenly([u, v], nx, ny); const o = new Float32Array(2 * u.length); for (let i = 0; i < u.length; i++) { o[2 * i] = u[i]; o[2 * i + 1] = v[i]; } return texture(gl, nx, ny, gl.RG16F, gl.RG, gl.FLOAT, o); };
+    const logOf = (v, lo) => Float32Array.from(v, x => Math.log2(Math.max(x, lo / 2)));
+    const one = (v, nx, ny, lo) => () => texture(gl, nx, ny, gl.R16F, gl.RED, gl.FLOAT, through(evenly([lo ? logOf(v, lo) : v], nx, ny)[0], nx, ny));
+    const two = (u, v, nx, ny) => () => { [u, v] = evenly([u, v], nx, ny).map(f => through(f, nx, ny)); const o = new Float32Array(2 * u.length); for (let i = 0; i < u.length; i++) { o[2 * i] = u[i]; o[2 * i + 1] = v[i]; } return texture(gl, nx, ny, gl.RG16F, gl.RG, gl.FLOAT, o); };
     const three = (a, b, c, nx, ny) => () => { [a, b, c] = [a, b, c].map(f => evenly([f], nx, ny)[0]); const o = new Uint8Array(4 * a.length); for (let i = 0; i < a.length; i++) { o[4 * i] = clamp(2.55 * a[i], 0, 255); o[4 * i + 1] = clamp(2.55 * b[i], 0, 255); o[4 * i + 2] = clamp(2.55 * c[i], 0, 255); } return texture(gl, nx, ny, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, o); };
     return {
       get canvas() { return cv; }, get dead() { return dead; },
@@ -204,7 +234,7 @@
         gl.uniform3f(U.disc, x, y, r); gl.uniform1f(U.height, cv.height); gl.uniform1f(U.px, px); gl.uniform2f(U.grid, nx, ny);
         gl.uniform3fv(U.right, V.right); gl.uniform3fv(U.down, V.down); gl.uniform3fv(U.toward, V.toward); gl.uniform3fv(U.sun, V.sun);
         const K = color && color.pairs;
-        for (const k of [0, 1]) put(k, K && (K[0][k] || K[0][0]), K && (K.length === 2 ? two(K[0][k] || K[0][0], K[1][k] || K[1][0], nx, ny) : one(K[0][k] || K[0][0], nx, ny)));
+        for (const k of [0, 1]) put(k, K && (K[0][k] || K[0][0]), K && (K.length === 2 ? two(K[0][k] || K[0][0], K[1][k] || K[1][0], nx, ny) : one(K[0][k] || K[0][0], nx, ny, color.scale.log && color.scale.lo)));
         for (const k of [0, 1]) { const v = lines && (lines.pairs[0][k] || lines.pairs[0][0]); put(2 + k, v, v && one(v, nx, ny)); }
         for (const k of [0, 1]) { const f = clouds && !seen && clouds.pairs.map(p => p[k] || p[0]); put(4 + k, f && f[0], f && three(...f, nx, ny)); }
         put(6, seen && seen.data, () => texture(gl, seen.width, seen.height, gl.R8, gl.RED, gl.UNSIGNED_BYTE, seen.data, { small: true }));
@@ -215,16 +245,27 @@
         gl.uniform1f(U.kind, K ? K.length === 2 ? 1 : 2 : 0); gl.uniform1f(U.dim, dim); gl.uniform1f(U.clouds, clouds ? clouds.strength : 0); gl.uniform1f(U.seenOn, seen ? 1 : 0); gl.uniform1f(U.lines, lines ? lines.strength : 0);
         gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        if (shore && C) {
+        if (shore && C && L) {
           if (!coast || coast.data !== shore.data) {
             coast = { vao: gl.createVertexArray(), n: shore.data.length / 6, data: shore.data };
             gl.bindVertexArray(coast.vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, shore.data, gl.STATIC_DRAW);
             for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 24, 12 * k); gl.vertexAttribDivisor(k, 1); }
           }
+          gl.activeTexture(gl.TEXTURE8);
+          if (!sheet || sheet.w !== cv.width || sheet.h !== cv.height) {
+            if (sheet) { gl.deleteTexture(sheet.t); gl.deleteFramebuffer(sheet.to); }
+            sheet = { w: cv.width, h: cv.height, t: texture(gl, cv.width, cv.height, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null, { wrap: gl.CLAMP_TO_EDGE, filter: gl.NEAREST }), to: gl.createFramebuffer() };
+            gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.to); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sheet.t, 0);
+          }
+          gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.to); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT);
           gl.useProgram(C.p); gl.bindVertexArray(coast.vao);
           const Q = C.at; gl.uniform3f(Q.disc, x, y, r); gl.uniform3fv(Q.right, V.right); gl.uniform3fv(Q.down, V.down); gl.uniform3fv(Q.toward, V.toward); gl.uniform2f(Q.size, w, h); gl.uniform1f(Q.px, px); gl.uniform1f(Q.strength, shore.strength);
-          gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.enable(gl.BLEND); gl.blendEquation(gl.MAX);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, coast.n);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, cv.height - h, w, h); gl.bindTexture(gl.TEXTURE_2D, sheet.t);
+          gl.useProgram(L.p); gl.uniform1i(L.at.coast, 8); gl.uniform1f(L.at.lift, cv.height - h); gl.bindVertexArray(disc);
+          gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
         }
         return cv;
       },
@@ -475,5 +516,5 @@
     return Float32Array.from(out);
   }
 
-  root.WeatherGL = { ground, wind, evenly, coastOf, PAST, STEP, MOST, PACE, paceAt };
+  root.WeatherGL = { ground, wind, evenly, through, coastOf, PAST, STEP, MOST, PACE, paceAt };
 })(typeof window === "undefined" ? globalThis : window);
