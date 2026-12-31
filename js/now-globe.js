@@ -446,7 +446,7 @@
     say('[data-t="where"]', p.where); say('[data-t="sky"]', sky.say); say('[data-t="fell"]', sky.fell); say('[data-t="cloud"]', p.cloud); say('[data-t="light"]', p.light); say('[data-t="moon"]', p.moon); say('[data-t="tonight"]', p.tonight);
     say('[data-t="marks"]', p.best && row ? W.MARKED : ""); say(".ng-ps", `${p.note}${drawn ? ` ${W.DRAWN}` : ""}`); say('[data-t="sent"]', `${town ? `This place: ${where}. ` : ""}${sky.sky.hours ? W.cloudsBy(sky.sky) : ""}`.trim());
     if (card.hidden) { card.hidden = false; requestAnimationFrame(() => scene.redraw()); }   // the names on the globe keep off it, too
-    const X = f || (N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = `The sky of this place, drawn, not a picture: ${g.say.toLowerCase()}`;
+    const X = f || (N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = W.skySays(drawn, t);
     if (pic.getAttribute("aria-label") !== told) pic.setAttribute("aria-label", told);
     if (window.SKY_FROM && !strip.held) SKY_FROM.draw(pic, { lat: place.lat, lon: place.lon, ms: t, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars, sky: drawn });
     card.classList.toggle("low", narrow());
@@ -525,14 +525,14 @@
   const HANDED = "helios-now-handed";
   let came = null;
   try { came = R.handed(sessionStorage.getItem(HANDED), now()); sessionStorage.removeItem(HANDED); } catch (e) { /* it opens as it always does */ }
-  N.busy = () => strip.busy() || strip.held;
-  N.leaving = () => { try { sessionStorage.setItem(HANDED, JSON.stringify({ t: now(), rung: scene ? scene.rung : "leo", opened, place, hemi, held: sideHeld })); } catch (e) { /* the same */ } };
+  N.busy = () => strip.busy() || strip.held || card.classList.contains("held");
+  N.leaving = () => { try { sessionStorage.setItem(HANDED, JSON.stringify({ t: now(), rung: scene ? scene.rung : "leo", opened, place, hemi, held: sideHeld, card: seats && seats.wish })); } catch (e) { /* the same */ } };
   function takeUp() {
     if (!came) return;
     const c = came;
     came = null;
     if (c.rung !== scene.rung) scene.setRung(c.rung);
-    if (c.place) { $("#ng-place", part).value = c.place.name || `${c.place.lat.toFixed(1)}, ${c.place.lon.toFixed(1)}`; setPlace(c.place); }
+    if (c.place) { $("#ng-place", part).value = c.place.name || `${c.place.lat.toFixed(1)}, ${c.place.lon.toFixed(1)}`; setPlace(c.place); if (c.card) seats.wish = c.card; }
     if (c.held) { if (c.hemi !== hemi) turnTo(c.hemi); }
     else if (c.place) { hemi = c.place.lat < 0 ? "south" : "north"; scene.setLeo({ look: lookAt(c.place), still: true }); press(false); }
     const on = document.activeElement;

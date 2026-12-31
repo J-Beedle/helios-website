@@ -225,13 +225,13 @@
   const hour = (ms, clock) => (clock(ms) ? clock(ms).replace(/^24/, "00") : utc(ms)), span = (a, b, clock) => (clock(a) ? `${clock(a)}–${clock(b)}` : `${hm(a)}–${utc(b)}`);
   const SHORT = { clear: "Clear", partly: "Some cloud", cloudy: "Cloudy", high: "High cloud", fog: "Fog" };
   /** What the night brings, in a sign (js/now-weather.js) and four words at most: { sign, say, title: the whole sentence, with UTC }. w: clouds(). rep: an airport's report for t: where it does not agree
-   *  with the forecast, both are said. */
+   *  with the forecast, it is what stands here. */
   function glance(w, { t, clock = () => "", rep = null, present = true }) {
     const told = reads(rep), n = w && w.night;
-    if (!n) return told ? { sign: told, say: `${SHORT[told]} ${present ? "now" : "then"}`, title: cloud(rep) } : { sign: null, say: w && w.asked ? "Asking for the weather" : "No cloud forecast", title: w ? w.say : "" };
+    if (!n) return told ? { sign: rep.falls || told, say: `${rep.falls ? (rep.falls === "snow" ? "Snow" : "Rain") : SHORT[told]} ${present ? "now" : "then"}`, title: cloud(rep) } : { sign: null, say: w && w.asked ? "Asking for the weather" : "No cloud forecast", title: w ? w.say : "" };
     // (what the Sun never leaves or never reaches is "today" and "all day"; the whole sentence has the hours)
     const title = [w.say, w.fell].filter(Boolean).join(" "), R = n.R, kind = (r) => r.kind, is = (sign, say) => ({ sign, say, title });
-    if (contradict(told, w.now)) return is(told, `${SHORT[told]} now, forecast ${SKYIS[w.now]}`);
+    if (contradict(told, w.now)) return is(rep.falls || told, `${rep.falls ? (rep.falls === "snow" ? "Snow" : "Rain") : SHORT[told]} now`);   // (that the forecast has it otherwise is a sentence of the card: place()'s differ)
     const when_ = !n.present ? (n.dark ? "that night" : "in these hours") : { half: "today", all: "all day", now: n.to - t < 5 * H ? "until dawn" : "tonight", today: "tonight", next: "next night" }[n.span];
     if (n.wet && n.wet.share >= 0.5) return is(n.wet.snow ? "snow" : "rain", `${n.wet.snow ? "Snow" : "Rain"} ${when_}`);
     if (R.length === 1) return is(kind(R[0]), n.cut ? `${SHORT[kind(R[0])]} at first` : `${SHORT[kind(R[0])]} ${when_}`);
@@ -257,7 +257,7 @@
     const cells = S.map((c, i) => {
       const here = i === 0 && c.from - t < 20 * MIN && c.from <= t + MIN, seen = here && told ? { kind: told, falls: rep.falls || null } : c, sign = seen.falls || seen.kind;
       const say = seen.falls ? (c.thunder && seen === c ? "thunderstorm" : seen.falls) : SKYIS[seen.kind], T = c.temp ? (c.temp[0] + c.temp[1]) / 2 : NaN, at = (ms) => (clock(ms) ? `${clock(ms)}` : hm(ms));
-      const label = here && moment ? "now" : at(c.from).replace(/^24/, "00").replace(/:00$/, "");
+      const label = here && moment ? "now" : at(Math.round(c.from / H) * H).replace(/^24/, "00").replace(/:00$/, "");   // (a night begins between two hours: the title has the minute)
       return { from: c.from, to: c.to, sign, say, here, day: sun((c.from + c.to) / 2), label, title: `${at(c.from)} to ${at(c.to)}${clock(c.from) ? ` on your clock (${hm(c.from)} to ${utc(c.to)})` : "\u00a0UTC"}: ${here && told ? `${say}, by the airport's report` : say}${isFinite(T) ? `, ${degrees(T, us)}${us ? ` (${degrees(T, false)})` : ""}` : ""}` };
     });
     if (!cells.length) return null;
@@ -287,18 +287,20 @@
     if (good) return { from: good.a, to: good.b, fair: false, say: `Best time to look: ${words(good.a, good.b)}.` };
     if (fair) return { from: fair.a, to: fair.b, fair: true, say: `Best chance: ${words(fair.a, fair.b)}, ${fair.high * 2 > fair.n ? "through high cloud" : "between clouds"}.` };
     if (open) return { say: `If the sky is clear: ${words(open.a, open.b)}.` };
-    return { say: `Little chance ${name}: cloud is forecast ${Q[0].a <= from + H && Q[Q.length - 1].b >= night.to - H ? "all night" : "while aurora may be in sight"}.` };
+    return { say: `Little chance ${name}: ${Q[0].a <= from + H && Q[Q.length - 1].b >= night.to - H ? "cloud is forecast all night" : "cloudy while aurora may be in sight"}.` };
   }
   const localOf = (ms, clock) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms));
   /** Whose the forecast is, when it was read, and what was sent for it. */
   const cloudsBy = (sky) => `The weather is Open-Meteo.com's forecast, read ${utc(sky.read)}. Sent to it: ${A.degText(sky.sent.lat, sky.sent.lon, 2)}, rounded.`;
   /** For the card's Details: what the line under the row marks, and what the drawn cloud says and what not. */
+  /** What the drawn sky shows, for those who do not see it. drawn: js/now-weather.js's sky(), or null. */
+  const skySays = (drawn, t) => `The sky of this place at ${utc(t)}, drawn, not a picture: ${!drawn ? "its cloud is not known" : `${SKYIS[drawn.fog ? "fog" : C().kindOf(drawn.near, drawn.high)]}${drawn.falls ? `, with ${drawn.falls}` : ""}`}`;
   const MARKED = "The line under the row marks the hours with the least cloud in the forecast while aurora may be overhead or in sight.", DRAWN = "Its clouds show how much of the sky is covered, not where. It reaches from the ground to 72° up.";
   /** The small line under the card's short part: what the sky above is drawn from, and whose the weather is: [before the link, the link's text, after it], or one text without a link.
    *  drawn: whose cloud stands in it, "report", "forecast" or null; w: clouds(); own: the row is on the reader's own clock. */
   function smallLine(drawn, w, { t, now, own = false }) {
-    const past = Math.abs(t - now) > H, from = drawn === "report" ? "forecasts and the airport's report" : drawn ? "forecasts" : "the aurora forecast alone";
-    const say = `${w && w.night ? (own ? "Hours on your clock. " : "Hours in UTC. ") : ""}Sky drawn from ${from}${past ? ` for ${utc(t)}` : ""}.`;
+    const past = Math.abs(t - now) > H, later = !past && w && w.night && w.night.from > t + 20 * MIN, from = drawn === "report" ? "forecasts and the airport's report" : drawn ? "forecasts" : "the aurora forecast alone";
+    const say = `${w && w.night ? (own ? "Hours on your clock. " : "Hours in UTC. ") : ""}Sky ${later ? "as of now, " : ""}drawn from ${from}${past ? ` for ${utc(t)}` : ""}.`;   // (by day the signs are the night's, the sky above them is not)
     return w && w.night ? [`${say} Weather: `, "Open-Meteo.com", ""] : [`${say}${drawn ? "" : " Its cloud is not known."}`];
   }
   /** What is clear or cloudy by an airport's report, on the forecast's scale; none for a report that leaves higher cloud out. */
@@ -507,7 +509,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { lineName, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

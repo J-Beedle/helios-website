@@ -395,16 +395,17 @@
   }
 
   // ───────────────────────── the page opens afresh ─────────────────────────
-  /** What the present's page hands to itself when it opens afresh after its two hours: the view, the line that is open, the place asked about and the side of
-   *  the globe. `text`: as it was kept, by JSON; it counts for a minute, and only what this page can have written. */
+  /** What the present's page hands to itself when it opens afresh after its two hours: the view, the line that is open, the place asked about, where the reader put
+   *  its card, and the side of the globe. `text`: as it was kept, by JSON; it counts for a minute, and only what this page can have written. */
   const VIEWS = ["leo", "mag", "moon", "l1", "sun", "mercury", "mars", "jupiter", "interstellar"];
   const handed = (text, t) => {
     let o = null;
     try { o = JSON.parse(text); } catch (e) { return null; }
     if (!o || !(t - o.t >= 0 && t - o.t < 60e3)) return null;
-    const p = o.place, one = (v, list, not) => (list.includes(v) ? v : not);
+    const p = o.place, k = o.card, one = (v, list, not) => (list.includes(v) ? v : not);
     return { rung: one(o.rung, VIEWS, "leo"), opened: one(o.opened, ["wind", "aurora", "ahead", "day", "sun", "craft", "all"], null), hemi: one(o.hemi, ["north", "south", "cameras"], "north"), held: o.held !== false,
-      place: p && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 360 ? { ...(typeof p.name === "string" ? { name: p.name.slice(0, 60) } : {}), lat: +p.lat, lon: +p.lon } : null };
+      place: p && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 360 ? { ...(typeof p.name === "string" ? { name: p.name.slice(0, 60) } : {}), lat: +p.lat, lon: +p.lon } : null,
+      ...(p && Array.isArray(k) && k.length === 2 && k.every(v => Number.isFinite(v) && Math.abs(v) < 2e4) ? { card: k } : {}) };
   };
 
   const api = { KP_OLD, KP_AHEAD, HERE, kpLast, kpOld, kpWhose, noPressure, assumed, RE_KM, NOSE_RE, GEO_RE, MON, hm, day, when, span, signed, minus, thousands, upper, median, mean, WORD, kpLabel, kpG, kpWord, xrayR, flareClass, classFlux, protonS,
