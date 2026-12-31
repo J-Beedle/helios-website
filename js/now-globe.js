@@ -503,6 +503,7 @@
     const wx = scene.weatherInfo && scene.weatherInfo(); if (wx) bits[innerWidth < 700 ? "push" : "unshift"](WeatherCard.keyHtml(wx, innerWidth));   // (js/weather-card.js)
     const nat = scene.natureInfo && scene.natureInfo() ? NatureCard.keyHtml(scene.natureInfo()) : ""; if (nat) bits.push(nat);   // NATURE (js/nature-card.js)
     const io = scene.ionoInfo && scene.ionoInfo(); if (io) bits[innerWidth < 700 ? "push" : "unshift"](IonoCard.keyHtml(io, innerWidth));   // (js/iono-card.js)
+    const sl = scene.satellitesInfo && scene.satellitesInfo(); if (sl) bits[innerWidth < 700 ? "push" : "unshift"](SatellitesCard.keyHtml(sl, innerWidth));   // (js/satellites-card.js)
     const html = bits.join("");
     if (keyEl.dataset.html === html) return;
     put(keyEl, html);
@@ -636,6 +637,7 @@
       words: () => `OVATION, NOAA SWPC · the chance of aurora overhead, ${W.keyText({ forecast: light.forecast(shownMs) }).time}`,
       ground: (g) => { place = g; $("#ng-place", part).value = `${g.lat.toFixed(1)}, ${g.lon.toFixed(1)}`; setPlace(g); },
       drop: () => { if (place) dropPlace(); },
+      place: () => place,                                       // (a space station's card says when it comes over it: js/satellites-layer.js)
       turned: (held) => press(held),
       codes: () => sideHeld && hemi === "cameras",             // the cameras' names, while their button is pressed
     } });
@@ -678,7 +680,7 @@
   window.addEventListener("hso-now", soon);                    // an answer of NOAA's, or a feed's state
   window.addEventListener("hso-time", (e) => { shownMs = e.detail.t * 1000 + (stage ? stage.epoch : N.at - 2 * H); moved = e.detail.scrub; strip.draw(); render(); });
   window.addEventListener("hso-aurora", () => key());
-  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => key()); window.addEventListener("hso-iono", () => key());
+  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => key()); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {

@@ -329,6 +329,7 @@
     function open(id, turn) {
       const x = find(id); if (!x) return false;
       if (!card) build();
+      if (o.opened) o.opened();                             // (one card is open at a time)
       st.back = doc.activeElement && doc.activeElement.closest && doc.activeElement.closest("[data-natgo]") ? doc.activeElement.dataset.natgo : null;
       st.picked = id; st.focus = !!st.back; side = 0; card.dataset.key = ""; fill(x);
       if (turn) { const m = marks.find(m => m.id === id), hid = m && o.covers().some(b => m.q[0] > b[0] && m.q[0] < b[2] && m.q[1] > b[1] && m.q[1] < b[3]); if (!m || hid || m.q[2] < 0.3) o.look({ lat: x.p.lat, lon: x.p.lon }); }
