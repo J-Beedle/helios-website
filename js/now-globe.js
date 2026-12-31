@@ -158,16 +158,16 @@
     if (!narrow()) return own;
     const o = body.getBoundingClientRect(), say = $(".ng-say", col), f = stands(o.width, o.height, k), above = (y) => Math.asin(clamp((y - f.y) / f.r, -1, 1)) * 180 / Math.PI;
     const keyTop = o.height - $(".ng-rows", col).clientHeight - strip.height - 8 - Math.max(120, keyEl.offsetHeight), foot = say ? say.getBoundingClientRect().bottom - o.top : 0;
-    return clamp(Math.max(74.7 + above(foot + 12), Math.min(own, 41.7 + above(keyTop - 14))), 40, own);
+    return clamp(Math.max(74.7 + above(foot + 12), Math.min(own, 41.7 + above(keyTop - 14))), 40, 66);
   }
-  /** On a phone the globe is a little smaller with that side in front, as far as it takes for all of them to stand in the picture (three quarters of its size at least): `small` is
+  /** On a phone the globe is a little smaller with that side in front, as far as it takes for all of them to stand in the picture (seven tenths of its size at least): `small` is
    *  how it gets there, with the turn. */
   let small = { from: 1, to: 1, t0: -1e9 };
   const smaller = () => { const u = clamp((performance.now() - small.t0) / 900, 0, 1); return small.from + (small.to - small.from) * (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2); };
   function camerasFit() {
     if (!narrow()) return 1;
     const o = body.getBoundingClientRect(), keyTop = o.height - $(".ng-rows", col).clientHeight - strip.height - 8 - Math.max(120, keyEl.offsetHeight);
-    for (let k = 1; k > 0.76; k -= 0.02) { const f = stands(o.width, o.height, k), s = (keyTop - 12 - f.y) / f.r; if (41.7 + Math.asin(clamp(s, -1, 1)) * 180 / Math.PI >= camerasLat(k)) return k; }
+    for (let k = 1; k > 0.7; k -= 0.02) { const f = stands(o.width, o.height, k), s = (keyTop - 12 - f.y) / f.r; if (41.7 + Math.asin(clamp(s, -1, 1)) * 180 / Math.PI >= camerasLat(k)) return k; }
     return 1;                                                  // (a screen too low for both keeps its globe)
   }
   /** Where the camera stands over a place. */

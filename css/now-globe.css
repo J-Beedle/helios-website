@@ -252,7 +252,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 @media (max-height: 720px) and (min-width: 700px) { .ng-col { padding-top: 4px; } .ng-rows { margin-top: 8px; } .ng-rows button { padding-top: 5px; padding-bottom: 5px; } .ng-rows li:not(.ng-all) small { display: none; } }
 
 /* View's switches for the sky images and the magnetometers: where the small layouts below leave their cards out for lack of room. That is a phone, upright or on its side, and any window
-   as narrow or as low (1000 x 540, for one). An upright tablet has neither the cards nor the switches. */
+   as narrow or as low (1000 x 540, for one). An upright tablet has no cards at the present either. */
 .hv-grp.hv-phone, .hv-part[hidden] { display: none; }
 .hv-grp.hv-phone .hv-part > .hv-h:first-child { margin-top: 12px; padding-top: 11px; border-top: 1px solid rgba(240, 240, 250, 0.1); }
 @media (max-width: 699px), (max-width: 900px) and (orientation: portrait), (min-width: 700px) and (max-height: 559px) { body.ng .hv-grp.hv-phone:not([hidden]) { display: block; } }

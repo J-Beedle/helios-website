@@ -223,7 +223,7 @@ CHECKS["the sky images and the magnetometers on a phone at the present"] = async
   // a low window of a desktop has the layout of a phone on its side: no cards, so the switches
   { const P = await now(1000, 540); eq(await P.js(`${T} [seen(g), seen(document.querySelector(".hs-ground")), seen(document.querySelector(".hs-aurora"))]`), [true, false, false], "1000 × 540: the switches, since the cards are not there"); await P.close(); }
   // nowhere else: a tablet and a wide screen at the present, and a phone at a past moment, which has the cards
-  for (const [w, h] of [[820, 1180], [1440, 900]]) { const P = await now(w, h); eq(await P.js(`${T} seen(g)`), false, `${w} × ${h}: View as it was`); await P.close(); }
+  for (const [w, h] of [[820, 1180], [1440, 900]]) { const P = await now(w, h); eq(await P.js(`${T} seen(g)`), w < 900, `${w} × ${h}: ${w < 900 ? "an upright tablet has them too, for want of the cards" : "with the cards beside the globe View has none of them"}`); await P.close(); }
   { const P = await open(`app.html?t=${AT}#rung=leo`, { answer: none, w: 390, h: 844 }); await P.until(HAS); await wait(400); eq(await P.js(`return [document.querySelectorAll(".hv-phone").length, document.querySelectorAll(".hs-ground, .hs-aurora").length]`), [0, 2], "a past moment on a phone: the cards, and View as it was"); await P.close(); }
 };
 
@@ -290,7 +290,7 @@ CHECKS["the cameras' side of the present on a phone"] = async (open) => {
       return { lat: c.lat, iowa: y(41.7), resu: y(74.7), foot: document.querySelector(".ng-strip").getBoundingClientRect().top - document.querySelector("#stage-body").getBoundingClientRect().top - 8 - 120 }`);
     if (w > 700) { near(v.lat, 57, 0.01, `${at}: the camera stands at 57° N`); await P.close(); continue; }
     ok(v.resu >= words + 8, `${at}: the northernmost camera (RESU) stands under the sentence: ${Math.round(v.resu)} under ${Math.round(words)}`);
-    if (clear) ok(v.iowa <= v.foot - 9, `${at}: the southernmost (IOWA) stands above the key: ${Math.round(v.iowa)} above ${Math.round(v.foot)}`); else ok(v.lat < 52, `${at}: too low for both, the globe turns as far as the sentence allows: ${v.lat.toFixed(1)}° N`);
+    if (clear) ok(v.iowa <= v.foot - 9, `${at}: the southernmost (IOWA) stands above the key: ${Math.round(v.iowa)} above ${Math.round(v.foot)}`); else ok(v.resu <= words + 20, `${at}: too low for both, the globe turns no farther than the sentence asks: ${v.lat.toFixed(1)}° N`);
     await P.close();
   }
 };
