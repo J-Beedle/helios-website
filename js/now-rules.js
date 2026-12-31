@@ -394,6 +394,20 @@
     return r ? { kp: r.k, from: "NOAA" } : { kp: 2, from: "assumed" };
   }
 
+  // ───────────────────────── a server that refuses ─────────────────────────
+  /** How long the server of a refused request wants to be left alone [ms from now]: its Retry-After, in whole seconds or as an HTTP date (in any of its three forms, of which one names no
+   *  zone and is UTC too), against the server's own clock where it gives it. 0 where it names no time, or none that can be read: a page reads this header of another site only where that site
+   *  allows it. HELD_MOST at most: a header that is wrong ("in the year 2099") does not leave the page without its data for longer than a quarter of a day. */
+  const HELD_MOST = 6 * H;
+  function retryAfter(headers, now) {
+    const read = (k) => ((headers && headers.get(k)) || "").trim(), v = read("retry-after");
+    if (/^\d+$/.test(v)) return Math.min(Number(v) * 1000, HELD_MOST);
+    const t = /^[A-Z][a-z]{2,8},? .*\d\d:\d\d:\d\d/.test(v) ? Date.parse(/\d{4}$/.test(v) ? `${v} GMT` : v) : NaN, own = Date.parse(read("date"));
+    return isFinite(t) ? Math.min(Math.max(0, t - (isFinite(own) ? own : now)), HELD_MOST) : 0;
+  }
+  /** What is left at `now` of a server's rest until `until` [ms], else 0. More than HELD_MOST is no rest: the computer's clock was set back. */
+  const restLeft = (until, now) => { const left = until - now; return left > 0 && left <= HELD_MOST ? left : 0; };
+
   // ───────────────────────── the page opens afresh ─────────────────────────
   /** What the present's page hands to itself when it opens afresh after its two hours: the view, the line that is open, the place asked about, where the reader put
    *  its card, and the side of the globe. `text`: as it was kept, by JSON; it counts for a minute, and only what this page can have written. */
@@ -409,7 +423,7 @@
   };
 
   const api = { KP_OLD, KP_AHEAD, HERE, kpLast, kpOld, kpWhose, noPressure, assumed, RE_KM, NOSE_RE, GEO_RE, MON, hm, day, when, span, signed, minus, thousands, upper, median, mean, WORD, kpLabel, kpG, kpWord, xrayR, flareClass, classFlux, protonS,
-    speeds, dropCaught, arrivals, fronts, lowestAhead, pressure, standoff, state, days, cmesText, chip, happened, kpBlocks, kpNow, kpHighest, hours, levels, messages, flaresOf, KP_DAYS, kpRows, kpPast, handed };
+    speeds, dropCaught, arrivals, fronts, lowestAhead, pressure, standoff, state, days, cmesText, chip, happened, kpBlocks, kpNow, kpHighest, hours, levels, messages, flaresOf, KP_DAYS, kpRows, kpPast, HELD_MOST, retryAfter, restLeft, handed };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowRules = api;
 })(typeof window !== "undefined" ? window : globalThis);

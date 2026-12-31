@@ -487,17 +487,20 @@
     const helio = asker();                                    // one helper page for every lookup
     const changed = () => { if (onChange) onChange(); };
 
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js");
+    let swpcRest = 0;                                         // until when SWPC wants to be left alone, where it refused and named a time (Retry-After)
     /** SWPC's frames for `ch`'s folder, read again after 5 min (SWPC adds one every 15). A refresh that fails keeps the
-     *  frames already read and is not tried again for a minute; null when SWPC has not answered at all. */
+     *  frames already read and is not tried again for a minute, nor before `swpcRest`; null when SWPC has not answered at all. */
     function swpcList(ch) {
       let L = lists.get(ch.swpc);
       if (swpcListFresh(L, Date.now())) return Promise.resolve(L.frames);
+      if (restLeft(swpcRest, Date.now())) return Promise.resolve((L && L.frames) || null);
       if (L && L.wait) return L.wait;
       if (!L) { L = {}; lists.set(ch.swpc, L); }
       const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 30000);
       const failed = () => { L.failAt = Date.now(); return L.frames || null; };
       L.wait = fetch(swpcListURL(ch), { cache: "no-cache", signal: ac.signal })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => { if (r.ok) return r.json(); swpcRest = Date.now() + Math.max(restLeft(swpcRest, Date.now()), retryAfter(r.headers, Date.now())); return null; })
         .then((j) => { if (!Array.isArray(j)) return failed(); L.frames = swpcFrames(ch, j); L.at = Date.now(); return L.frames; })
         .catch(failed)
         .finally(() => { clearTimeout(timer); L.wait = null; });

@@ -190,5 +190,13 @@ const D = (hm) => at(`2026-12-24T${hm}:00Z`);
 { const D0 = { now: D("13:30") }; ok(N.kpNow({ ...D0, minutes: [{ t: D("13:29"), k: 0 }] }).kp === 0 && N.kpNow({ ...D0, blocks: [{ t: D("09:00"), k: 0 }] }).kp === 0, "Kp 0 is a value");
   const k = N.kpNow({ ...D0, blocks: [{ t: D("09:00"), k: 5 }], minutes: [{ t: D("13:29"), k: 0 }] }); ok(k.kp === 5 && !k.so, "and 0 so far does not end a storm"); }
 
+// ── how long a server that refuses wants to be left alone (helios-website issue 36) ──
+{ const t = at("2026-12-31T00:20:00Z"), wait = (retry, date) => N.retryAfter({ get: (k) => ({ "retry-after": retry, date })[k.toLowerCase()] ?? null }, t) / 1000, date = (ms) => new Date(ms).toUTCString();
+  for (const [retry, by, s, what] of [["120", null, 120, "seconds"], [" 7200 ", null, 7200, "seconds with a space"], ["0", null, 0, "none"], [date(t + 9e5), null, 900, "a date"], [date(t + 9e6), date(t + 81e5), 900, "a date, by the server's own clock"], ["Thu Dec 31 00:35:00 2026", null, 900, "a date without a zone: UTC"],
+    ["Thursday, 31-Dec-26 00:35:00 GMT", null, 900, "a date in the oldest form"], [date(t - 9e5), null, 0, "a date that is past"], [null, null, 0, "a header that is hidden"], ["soon", null, 0, "a word"], ["", null, 0, "nothing"], ["-5", null, 0, "less than nothing"], ["1.5", null, 0, "a broken number"], ["2027", null, 2027, "digits are seconds, never a year"],
+    ["99999999999", null, 21600, "centuries: six hours"], [date(t + 9e11), null, 21600, "a date decades away: six hours"], [date(t + 9e5), "yesterday", 900, "a clock of the server's that cannot be read"]]) ok(wait(retry, by) === s, `Retry-After, ${what}: ${wait(retry, by)} s, not ${s}`);
+  ok(N.retryAfter(undefined, t) === 0 && N.retryAfter(null, t) === 0, "an answer without headers"); ok(N.HELD_MOST < 2 ** 31, "what is believed fits into a timer");
+  ok(N.restLeft(t + 5, t) === 5 && N.restLeft(t, t) === 0 && N.restLeft(t - 5, t) === 0 && N.restLeft(0, t) === 0 && N.restLeft(t + N.HELD_MOST, t) === N.HELD_MOST && N.restLeft(t + N.HELD_MOST + 1, t) === 0, "what is left of a rest; none where the clock was set back"); }
+
 console.log(`${passes} checks passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

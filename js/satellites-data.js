@@ -8,7 +8,8 @@
  *   - only what is drawn: a group is asked for when it is switched on, never before, and never while the layer is off;
  *   - at most once in two hours for a group: the answer stays in this browser (Cache API, "helios-satellites-v1") and is used for SIX hours, also by another tab;
  *   - one request at a time;
- *   - an answer other than 200 ends all requests, of every group, for two hours, also after the page is opened again. Where nothing comes at all, for half an hour.
+ *   - an answer other than 200 ends all requests, of every group, for two hours, also after the page is opened again, and for longer where it names a later time (Retry-After,
+ *     js/now-rules.js). Where nothing comes at all, for half an hour.
  * It leaves nothing of the reader there but the request itself.
  */
 (function (root) {
@@ -33,9 +34,10 @@
       get() { try { return JSON.parse(localStorage.getItem(REST) || "null"); } catch (e) { return null; } },
       set(v) { try { if (v) localStorage.setItem(REST, JSON.stringify(v)); else localStorage.removeItem(REST); } catch (e) { /* this visit only */ } },
     };
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js");
     let resting = null;
-    const pause = () => { const t = now(), r = [resting, rest.get()].filter(r => r && r.until > t && r.until < t + 3 * HOUR).sort((a, b) => b.until - a.until)[0]; return r || null; };
-    const stop = (why, ms) => { resting = { until: now() + ms, why }; rest.set(resting); };
+    const pause = () => { const t = now(), r = [resting, rest.get()].filter(r => r && restLeft(r.until, t)).sort((a, b) => b.until - a.until)[0]; return r || null; };
+    const stop = (why, ms) => { const r = pause(); if (r && r.until >= now() + ms) return; resting = { until: now() + ms, why }; rest.set(resting); };   // (a longer rest stays)
     const fresh = (x) => !!x && x.at <= now() + MIN && now() - x.at < KEEP;
     const kept = async (g) => { const m = mem.get(g); if (fresh(m)) return m; const k = await store.get(g); if (k && good(k.csv) && k.at > 0 && !(m && m.at >= k.at)) mem.set(g, k); return mem.get(g) || null; };
 
@@ -51,7 +53,7 @@
         if (signal && signal.aborted) throw miss("away");
         stop("silent", SILENT); if (had) return had; throw miss("silent", e.message);
       } finally { clearTimeout(t); if (signal) signal.removeEventListener("abort", off); }
-      if (answer.status !== 200) { stop(answer.status >= 500 ? "busy" : "refused", REFUSED); if (had) return had; throw miss(answer.status >= 500 ? "busy" : "refused", `HTTP ${answer.status}`); }
+      if (answer.status !== 200) { stop(answer.status >= 500 ? "busy" : "refused", Math.max(REFUSED, retryAfter(answer.headers, now()))); if (had) return had; throw miss(answer.status >= 500 ? "busy" : "refused", `HTTP ${answer.status}`); }
       if (!good(csv)) { stop("bad", REFUSED); if (had) return had; throw miss("bad", csv.slice(0, 80)); }
       const got = { csv, at: now() }; mem.set(g, got); await store.put(g, csv, got.at);
       return got;

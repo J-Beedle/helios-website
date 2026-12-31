@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* The LEO view's data layer (js/leo-sky-data.js) and GPU slots (js/leo-sky-gl.js) against the rules the Mac app keeps
  * (UCalgaryGate, AuroraOverlayModel) and the findings of the web ASI review of 2026-12-16:
- *   - the request gate: a rest that began while a request waited refuses it unsent; Retry-After is held to 30 s … 10 min
+ *   - the request gate: a rest that began while a request waited refuses it unsent; Retry-After is kept to, 30 s at least
  *     and a rest is never shortened; a request holds its place until its body is read; a timeout or a 5xx is asked once
  *     more after 2 s (not a 404, a 429, a request no longer wanted, or a POST); a 200 to a ranged request reads only
  *     the range;
@@ -68,7 +68,7 @@ let block = 0;
 const mine = (of) => (of === 1 ? SHARE === 1 : block++ % 3 === SHARE - 1);
 
 if (SHARE) (async () => {
-  console.log("The gate: a rest that began while a request waited refuses it unsent; Retry-After 30 s … 10 min");
+  console.log("The gate: a rest that began while a request waited refuses it unsent; Retry-After, 30 s at least");
   if (mine(1)) {
     const D = fresh(), G = D._test.gated;
     let sent = 0;
@@ -83,17 +83,18 @@ if (SHARE) (async () => {
     ok(D.resting().aurorax === 0, "AuroraX not resting");
     eq((await settle(G(U("f"))))[1].message, "ucalgary resting", "asked during the rest: refused at once");
     eq(sent, 3, "and not sent");
-    eq(D._test.retryAfterS("120"), 120, "Retry-After seconds");
-    const date = new Date(Date.now() + 90e3).toUTCString();
-    ok(Math.abs(D._test.retryAfterS(date) - 90) < 2, "Retry-After as an HTTP date");
-    eq(D._test.retryAfterS("soon"), null, "Retry-After unreadable → null");
+    // (helios-website issue 36: no longer ten minutes at most; the clock set back; a later answer lengthens a rest and never shortens it)
+    for (const [says, s, what] of [[["120"], 120, "seconds"], [[new Date(Date.now() + 90e3).toUTCString()], 90, "an HTTP date"], [[new Date(Date.now() + 9e6).toUTCString()], 9000, "two and a half hours"], [["soon"], 30, "a word"], [[null], 30, "a hidden header"], [["900", "7200", "60"], 7200, "three on their way: the latest time"]]) {
+      const D = fresh(), G = D._test.gated, line = []; globalThis.fetch = () => new Promise((res) => line.push(res)); const all = says.map((_, i) => settle(G(U(`r${i}`)))); while (line.length < says.length) await new Promise((r) => setTimeout(r, 5));
+      for (const [i, retry] of says.entries()) { line[i](new Response("", { status: 429, headers: retry ? { "Retry-After": retry } : {} })); await all[i]; } const is = D.resting().ucalgary / 1000; ok(Math.abs(is - s) < 2, `Retry-After, ${what}: a rest of ${s} s (${is.toFixed(0)} s)`);
+      const real = Date.now; Date.now = () => real() - 2 * 864e5; eq(D.resting().ucalgary, 0, "the computer's clock set back by two days: no rest"); Date.now = real; }
   }
   if (mine(1)) {
     const D = fresh(), G = D._test.gated;
     globalThis.fetch = (url) => Promise.resolve(new Response("", { status: 429, headers: { "Retry-After": /long/.test(url) ? "86400" : "1" } }));
     await settle(G(U("long")));
     const r1 = D.resting().ucalgary;
-    ok(r1 > 599e3 && r1 <= 600e3, `Retry-After a day rests 10 min (${(r1 / 1000).toFixed(0)} s)`);
+    ok(r1 > 21590e3 && r1 <= 21600e3, `Retry-After a day rests six hours (${(r1 / 1000).toFixed(0)} s)`);
     const A = "https://api.aurorax.space/api/v1/ephemeris/x";
     globalThis.fetch = () => Promise.resolve(new Response("", { status: 503, headers: { "Retry-After": "1" } }));
     await settle(G(A));

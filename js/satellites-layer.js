@@ -329,16 +329,18 @@
     }
 
     // ── words ──
-    const WHY = { refused: "CelesTrak refused the request. It gives an answer once in two hours to an address. The page asks again after that.", busy: "CelesTrak is overloaded. The page asks again in two hours.", silent: "CelesTrak does not answer. The page asks again in half an hour.", offline: "There is no connection to the internet.", bad: "What came from CelesTrak could not be read." };
+    const WHY = { refused: "CelesTrak refused the request. It gives an answer once in two hours to an address.", busy: "CelesTrak is overloaded.", silent: "CelesTrak does not answer.", offline: "There is no connection to the internet.", bad: "What came from CelesTrak could not be read." };
+    /** Why a group did not come, and for the first three when the page asks again. */
+    const whyNot = ({ why, until }) => `${WHY[why] || WHY.bad}${["refused", "busy", "silent"].includes(why) ? ` The page asks again after ${day(until) === day(Date.now()) ? "" : `${day(until)}, `}${hm(until)} UTC.` : ""}`;
     /** What the present state is, for the card and the key; null while the layer is off. */
     function info() {
       if (!on()) return null;
-      const far = !!st.ms && !inReach(), use = groups(), bad = use.map(g => (!got[g] && why[g] ? why[g].why : null)).find(Boolean) || null, loading = !far && !bad && (use.some(g => !got[g]) || (hasMany() && !!got.starlink && !many.state));
+      const far = !!st.ms && !inReach(), use = groups(), no = use.map(g => (!got[g] && why[g]) || null).find(Boolean) || null, bad = no && no.why, loading = !far && !bad && (use.some(g => !got[g]) || (hasMany() && !!got.starlink && !many.state));
       const times = [...(hasNamed() ? list.map(s => s.start.el.epoch) : []), ...(hasMany() && many.epochs ? [many.epochs[1]] : [])].sort((a, b) => a - b), mid = times[times.length >> 1], ages = mid ? Math.abs(st.ms - mid) : 0, says = [];
       const there = hasNamed() && !far ? list.filter(s => Math.abs(st.ms - s.start.el.epoch) <= REACH) : [];       // (the tables also hold a few whose last orbit is older than that)
       if (st.lacks) says.push("This part of the page did not load.");
       else if (far) says.push("Satellites are drawn within seven days of today. For another time CelesTrak has no orbits.");
-      else if (bad) says.push(WHY[bad] || WHY.bad);
+      else if (no) says.push(whyNot(no));
       else if (ages > OLD) says.push(`This moment is ${Math.round(ages / DAY)} days from the orbits' date. The lowest, such as Tiangong, can be some hundred kilometers from their marks.`);
       return { mode: st.mode, names: st.names, named: there.length, older: hasNamed() && !far ? list.length - there.length : 0, starlink: hasMany() && !far ? many.n - (many.state ? many.state.lost : 0) : 0, high: out.high, small: out.small, loading, far, bad, say: says.join(" "), ms: st.ms,
         from: mid ? `CelesTrak's orbits, about ${agoWords(Date.now() - mid)} old.` : "", kinds: KINDS.filter(k => hasNamed() && list.some(s => s.kind === k)), list: there.map(s => ({ id: s.id, name: s.name, full: s.full, kind: s.kind })), picked };

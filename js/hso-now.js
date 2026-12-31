@@ -67,7 +67,7 @@
   /** The addresses that refused, each with the time before which nothing asks for it again: { until [ms], said }. getText keeps to it for every caller, at the opening
    *  too: it is kept with the browser, for the page opens afresh every two hours. The time a refusal names is kept to for HELD_MOST at most. That is longer than
    *  a server asks for in earnest, and a header that is wrong ("in the year 2099") does not leave the page without a file for longer than a quarter of a day. */
-  const HELD_MOST = 6 * 3600e3, HELD_KEY = "helios-now-held", HELD = new Map();
+  const { HELD_MOST, retryAfter } = window.NowRules, HELD_KEY = "helios-now-held", HELD = new Map();
   try {
     const kept = JSON.parse(localStorage.getItem(HELD_KEY) || "{}");
     for (const k of Object.keys(kept).slice(0, 50)) { const u = kept[k] && kept[k].until; if (u > Date.now() && u <= Date.now() + HELD_MOST) HELD.set(k, { until: u, said: /^HTTP \d{3}$/.test(kept[k].said) ? kept[k].said : "refused" }); }
@@ -84,13 +84,6 @@
     for (const [k, h] of HELD) if (h.until <= Date.now()) HELD.delete(k);
     try { localStorage.setItem(HELD_KEY, JSON.stringify(Object.fromEntries(HELD))); } catch (e) { /* this visit only */ }
   }
-  /** Retry-After [ms]: whole seconds, or an HTTP date (in any of its three forms, of which one names no zone and is UTC too; against the server's own clock where it gives it); 0 where there is none. */
-  function retryAfter(headers) {
-    const v = (headers.get("retry-after") || "").trim();
-    if (/^\d+$/.test(v)) return Number(v) * 1000;
-    const t = /^[A-Z][a-z]{2,8},? .*\d\d:\d\d:\d\d/.test(v) ? Date.parse(/\d{4}$/.test(v) ? `${v} GMT` : v) : NaN, now = Date.parse(headers.get("date") || "");
-    return isFinite(t) ? Math.max(0, t - (isFinite(now) ? now : Date.now())) : 0;
-  }
   async function once(url, stop, begun, cache) {
     let timer = setTimeout(() => stop.abort(new Error("no answer")), 30e3);
     try {
@@ -98,7 +91,7 @@
       begun(); clearTimeout(timer); timer = setTimeout(() => stop.abort(new Error("the answer broke off")), 30e3);
       if (r.status === 404) return { status: 404, text: await r.text().catch(() => "") };
       if (!r.ok) {
-        const less = r.status === 429 || r.status === 403, rest = Math.min(Math.max(less ? MIN : 0, retryAfter(r.headers)), HELD_MOST), said = `HTTP ${r.status}`;
+        const less = r.status === 429 || r.status === 403, rest = Math.max(less ? MIN : 0, retryAfter(r.headers, Date.now())), said = `HTTP ${r.status}`;
         if (rest) hold(url, rest, said);
         throw Object.assign(new Error(said), { rest });
       }
