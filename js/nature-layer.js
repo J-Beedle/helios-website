@@ -393,6 +393,19 @@
         list: ALL.flatMap(k => n[k].list.map(x => ({ id: x.e.id, kind: k, text: k === "quakes" ? `M ${x.e.size.toFixed(1)}  ${x.e.name}` : k === "fires" && x.p.size !== null ? `${x.e.name}, ${area(x.p.size)} km²` : x.e.name }))),
       };
     }
+    /** Where the camera sees most of them from, between 40° south and 40° north ({ lat, lon }); null where there is none. A mark near the edge of the globe counts
+     *  little, and one further down than `foot` (in radii of the globe, from its middle), where something lies over the globe, not at all. */
+    function middle(foot = 1) {
+      const n = now(), v = (la, lo) => { la *= Math.PI / 180; lo *= Math.PI / 180; return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]; };
+      const all = ALL.flatMap(k => n[k].list.map(x => v(x.p.lat, x.p.lon)));
+      let best = null;
+      if (all.length) for (let lat = -40; lat <= 40; lat += 10) for (let lon = -180; lon < 180; lon += 10) {
+        const c = v(lat, lon), up = v(lat + 90, lon), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        const sum = all.reduce((s, m) => s + (-dot(up, m) > foot ? 0 : Math.max(0, dot(c, m) - 0.25)), 0);
+        if (!best || sum > best.sum + 1e-9) best = { lat, lon, sum };
+      }
+      return best && { lat: best.lat, lon: best.lon };
+    }
     /** Says so to the page where something of it changed. */
     let tellSoon = 0;
     function tell() {
@@ -415,7 +428,7 @@
     function pause(p) { if (st.paused === p) return; st.paused = p; if (p) { clearTimeout(st.timer); if (card) card.hidden = true; st.over = null; } else if (st.on) o.request(); }
 
     return {
-      get on() { return st.on; }, set, pause, begin, draw: (ctx, V, taken) => { draw(ctx, V, taken); after(); }, wants, names, hit, over, open, close, seat, info,
+      get on() { return st.on; }, set, pause, begin, draw: (ctx, V, taken) => { draw(ctx, V, taken); after(); }, wants, names, hit, over, open, close, seat, info, middle,
       get picked() { return st.picked; },
       /** For the checks: what is drawn, and where. */
       get marks() { return marks.map(m => ({ id: m.id, kind: m.x.e.kind, x: m.q[0], y: m.q[1], depth: m.q[2], r: m.r, lat: m.x.p.lat, lon: m.x.p.lon, name: m.x.e.name, old: m.old, open: m.open })); },

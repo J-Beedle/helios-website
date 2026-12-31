@@ -254,6 +254,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 /* View's switches for the sky images and the magnetometers: where the small layouts below leave their cards out for lack of room. That is a phone, upright or on its side, and any window
    as narrow or as low (1000 x 540, for one). An upright tablet has neither the cards nor the switches. */
 .hv-grp.hv-phone, .hv-part[hidden] { display: none; }
+.hv-grp.hv-phone .hv-part > .hv-h:first-child { margin-top: 12px; padding-top: 11px; border-top: 1px solid rgba(240, 240, 250, 0.1); }
 @media (max-width: 699px), (max-width: 900px) and (orientation: portrait), (min-width: 700px) and (max-height: 559px) { body.ng .hv-grp.hv-phone:not([hidden]) { display: block; } }
 
 /* ── a phone: the sentence over the globe, the strip under it, the lines in a sheet ── */

@@ -14,13 +14,13 @@
     ice: "Large icebergs at their last known position, 30 days old at most",
   };
   const OFF = "Earthquakes, volcanoes, severe storms, large wildfires and icebergs of the last days.", CREDIT = "Earthquakes: USGS. The other events: NASA's EONET";
-  const seg = (more = "") => `<span class="hv-seg two${more}" role="group" aria-label="Natural events"><button type="button" data-nature="off" title="Nothing is read or drawn.">Off</button><button type="button" data-nature="on" title="Marks at recent events">On</button></span>`;
+  const seg = (more = "") => `<span class="hv-seg two${more}" role="group" aria-label="Earth events"><button type="button" data-nature="off" title="Nothing is read or drawn.">Off</button><button type="button" data-nature="on" title="Marks at recent events">On</button></span>`;
   const rows = KINDS.map(k => `<label class="hv-row nat-row" title="${TIP[k.key]}"><input type="checkbox" data-natkind="${k.key}">${svg(k.key)}<span>${k.name}<small data-natsay="${k.key}"></small></span></label>`).join("");
   const list = `<details class="hv-more ac-list nat-list" hidden><summary></summary><div role="group" aria-label="The events drawn: each opens its card"></div></details>`;
 
   /** The card. */
-  const html = `<section class="hs-card hs-nature" data-for="nature" data-key="nature" aria-label="Natural events">
-    <p class="hs-h"><b>Natural events</b>${seg(" hs-onoff")}<button class="hs-min" type="button" data-min="natureMin"></button></p>
+  const html = `<section class="hs-card hs-nature" data-for="nature" data-key="nature" aria-label="Earth events">
+    <p class="hs-h"><b>Earth events</b>${seg(" hs-onoff")}<button class="hs-min" type="button" data-min="natureMin"></button></p>
     <p class="hs-off">${OFF}</p>
     <div class="hs-body">${rows}
     <p class="ac-cap nat-say" role="status"></p>
@@ -28,7 +28,7 @@
     <p class="ac-credit gc-credit nat-credit"></p>
     </div></section>`;
   /** The same in the View panel, where the cards are left out for lack of room. */
-  const phone = `<p class="hv-h">Natural events</p>${seg()}<div class="nat-phone">${rows}<p class="hv-cap nat-say" role="status"></p><p class="hv-cap nat-credit"></p></div>`;
+  const phone = `<p class="hv-h">Earth events</p>${seg()}<div class="nat-phone">${rows}<p class="hv-cap nat-say" role="status"></p><p class="hv-cap nat-credit"></p></div>`;
 
   const put = (el, s) => { if (!el) return; if (el.textContent !== (s || "")) el.textContent = s || ""; };
   const listed = (st) => String(st.natKinds || "").split(".").filter(k => ALL.includes(k));

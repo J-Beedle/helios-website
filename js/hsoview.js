@@ -5665,14 +5665,16 @@
       get earthDisc() { if (!P) draw(); return P && (rung === "mag" || rung === "moon" || rung === "l1" || rung === "leo") ? { x: P.earth[0], y: P.earth[1], r: P.scale * (rung === "leo" ? 1 : earthR(P.scale)) } : null; },
       setRung, get rung() { return rung; },
       /** The present's globe (js/now-globe.js): its frame (W, H) → { x, y, r }, its layers, and where it looks: { lat } over
-       *  the midnight meridian, { lat, lon } at a place, null where the reader left it; still: there at once, without the turn. */
-      setLeo({ frame, layer, look, still = false } = {}) {
+       *  the midnight meridian, { lat, lon } at a place, null where the reader left it; still: there at once, without the turn; near: as near or far as it is. */
+      setLeo({ frame, layer, look, still = false, near = false } = {}) {
         if (frame !== undefined) { leoFrame = frame; leoCache = null; }
         if (layer !== undefined) leoLayer = layer;
-        if (look !== undefined) { leoTurnTo(look, still); if (look) { setZoomOf("leo", 1); zoomSync(); } }
+        if (look !== undefined) { leoTurnTo(look, still); if (look && !near) { setZoomOf("leo", 1); zoomSync(); } }
         request();
       },
       get leoCam() { return { ...leoCam, follow: !!leoLook }; },
+      /** The place on the ground that has the Sun overhead at the time shown, { lat, lon }. */
+      get noon() { const M = frameAt("geo", time); return { lat: Math.asin(clamp(M[2], -1, 1)) / DEG, lon: Math.atan2(M[1], M[0]) / DEG }; },
       ovalAt: (t) => { const was = time; time = t; const x = ovalNow(); time = was; return x; },
       starkov: starkovColat,
       /** Checks (live): the camera as last drawn: the view, its scale (px per 1000 km), the places of the bodies the views share (CSS px), whether

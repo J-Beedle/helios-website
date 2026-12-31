@@ -14,9 +14,12 @@
   // ── the moment the address asks for (before all else: what comes next, and hso-now.js, read ?t= from it) ──
   // One whose time cannot be read opens as one without a time, and the view says so (it stood at "Starting…" for good). "now" and dates written
   // 2024-05-11, 2024-05-11T06:10 or 2024-05-11T06:10:00.000Z are read: Date.parse alone makes a date in 2001 of any words with a number
-  { const t = (q.get("t") || "").trim(), drop = () => { const u = new URL(location.href); u.searchParams.delete("t"); q.delete("t"); history.replaceState(history.state, "", u); };
-    if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) { drop(); window.HSO_BADT = true; }
-    // Without a time it is the moment named on <body>, whatever view is named (2026-12-28; for a day it was the present). The present is ?t=now.
+  { const t = (q.get("t") || "").trim(), put = (v) => { const u = new URL(location.href); if (v) { u.searchParams.set("t", v); q.set("t", v); } else { u.searchParams.delete("t"); q.delete("t"); } history.replaceState(history.state, "", u); };
+    let none = !t;
+    if (t && t.toLowerCase() !== "now" && !(/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.test(t) && isFinite(Date.parse(/Z$|T.*[+-]\d\d:?\d\d$/i.test(t) ? t : t + "Z")))) { put(""); none = window.HSO_BADT = true; }
+    // Without a time it is the present, whatever view is named (the owner, 2026-12-31: Helios Live opens on the Now view). With a data window it is the moment named
+    // on <body>, Burch 2016's reconnection event: most windows have no data for the present. So it is with #crescent=mms2, which opens MMS's window there (js/hso.js: fromHash).
+    if (none && !solo && !q.get("open") && !/crescent=mms[23]/.test(location.hash)) put("now");
   }
 
   // ── held back before anything is fetched: a browser without what the app needs, or a screen too small for it ──
@@ -25,6 +28,9 @@
   try { waved = sessionStorage.getItem("helios-live-small") === "1"; } catch (e) { /* asked again next time */ }
   // (the present, on the globe, has a layout for a phone: js/now-globe.js)
   const atNow = (q.get("t") || "").trim().toLowerCase() === "now";
+  // the page stands as it is at the present, for its first paint may come before this file: the buttons of the views wait until the globe stands (css/now-globe.css, ng-wait)
+  if (atNow && !solo) window.addEventListener("hso-ready", () => document.body.classList.remove("ng-wait"));
+  else { document.body.classList.remove("ng-wait"); $("#stage-loading").textContent = "Fetching the orbits and the solar wind…"; $("#la-moment b").textContent = "PAST"; }
   const small = !solo && !atNow && (window.innerWidth < 900 || window.innerHeight < 540) && !waved;
   if (missing || small) {
     window.HSO_GATED = true;
@@ -40,13 +46,6 @@
     }
     gate.hidden = false;
     return;
-  }
-
-  // the present opens on the globe: the buttons of another view wait from the first moment (css/now-globe.css, ng-wait)
-  if (atNow && !solo) {
-    document.body.classList.add("ng-wait");
-    const l = $("#stage-loading"); if (l) l.textContent = "Asking NOAA for the present…";
-    window.addEventListener("hso-ready", () => document.body.classList.remove("ng-wait"));
   }
 
   // ── nothing on this page scrolls or zooms the page: the wheel and a pinch belong to the view and the windows ──
@@ -292,7 +291,6 @@
   }
   if (NOW) {
     document.body.classList.add("now-mode");
-    $("#la-moment b").textContent = "NOW";
     $("#la-moment").title = "Real time (UTC), following the clock: choose a moment to leave it";
     // a phone's bar at the present is one line: this button opens the date and Load under it (css/now-globe.css)
     const when = $("#live-when");

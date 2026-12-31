@@ -5004,7 +5004,7 @@
     // and the key at the foot of the panel names the two. A layer that is neither (a marker, a blend) has no mark.
     {
       const mark = (k) => `<i class="hv-k k-${k}" title="${k === "data" ? "Archive data" : "A model"}"></i>`;
-      const HEADS = { "Missions": "data", "Sky images": "data", "Magnetometers": "data", "Weather": "model", "Natural events": "data", "Ionosphere": "model", "Satellites": "model", "Field lines": "model", "Boundaries": "model", "Radiation belts": "model" };
+      const HEADS = { "Missions": "data", "Sky images": "data", "Magnetometers": "data", "Weather": "model", "Earth events": "data", "Ionosphere": "model", "Satellites": "model", "Field lines": "model", "Boundaries": "model", "Radiation belts": "model" };
       const ROWS = { lines: "model", ref: "model", mp: "model", bs: "model", hpModel: "model", bodies: "data",
                      jBounds: "model", jSheet: "model", jTorus: "model", jTubes: "model", jOvals: "model", jLines: "model",
                      mBS: "model", mMPB: "model", mMaven: "data", mMoons: "data", hgMP: "model", hgBS: "model", hgEq: "model", hgOrb: "data" };
@@ -5290,7 +5290,7 @@
     if (row) {
       row.className = "hso-row ng-lens"; row.setAttribute("role", "group"); row.setAttribute("aria-label", "Lens: what the globe shows"); row.innerHTML = Lens.html;
       host.querySelector(".hso-chips").append(row);
-      row.addEventListener("click", (e) => { const b = e.target.closest("[data-lens]"); if (b) { pickLens(b.dataset.lens); sync(); } });
+      row.addEventListener("click", (e) => { const b = e.target.closest("[data-lens]"); if (b) { pickLens(b.dataset.lens); sync(); window.dispatchEvent(new CustomEvent("hso-lens", { detail: b.dataset.lens })); } });
     }
     /** One lens: its layers alone, and its cards. Its card comes open where there is room beside the globe and the reader has not folded it; the aurora's, a long one, opens at its own +. */
     const pickLens = (key) => { Object.assign(st, Lens.set(key, st)); there.clear(); for (const c of Lens.CARDS[key] || []) there.add(c); showLens(key); };
@@ -5667,7 +5667,7 @@
     setTime(home(), false);
     // what of the address could not be followed, said once and together: the time here, the ground stations' codes below
     const unread = [], tellUnread = (s) => { unread.push(s); scene.say(unread.join(" "), 9000); };
-    if (window.HSO_BADT) tellUnread("The time in the address could not be read. This is the default moment.");
+    if (window.HSO_BADT) tellUnread(`The time in the address could not be read. This is the ${NOWM ? "present" : "default moment"}.`);
     try { if (sessionStorage.getItem("helios-live-no-now")) { sessionStorage.removeItem("helios-live-no-now"); tellUnread("The present could not be opened, because a part of the page did not load. This is the default moment."); } } catch (e) { /* nothing kept */ }
     if (NOWM) {
       const evBtn = $(".ht-event", tb);

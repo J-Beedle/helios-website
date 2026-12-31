@@ -163,8 +163,24 @@
   /** Where the camera stands over a place. */
   const lookAt = (p) => ({ lat: clamp(p.lat, -80, 80) - Math.sign(p.lat) * 4, lon: p.lon });
   /** The button of the side in front; none once the reader has turned the globe. */
-  function press(held) { sideHeld = held; for (const b of hemiEl.children) b.setAttribute("aria-pressed", String(held && b.dataset.hemi === hemi)); }
-  let sideHeld = true;
+  function press(held) { sideHeld = held; byLens = false; seek = 0; for (const b of hemiEl.children) b.setAttribute("aria-pressed", String(held && b.dataset.hemi === hemi)); }
+  let sideHeld = true, byLens = false, seek = 0;
+  /** A lens turns the globe to where the thing is that it shows: the day side for the ionosphere and the radio waves it absorbs, the side with the most marks for the Earth's
+   *  events. The next lens gives the globe back the side it had. Where the reader has turned the globe or zoomed in on it, it stays. */
+  function face(key, still) {
+    if (!scene || scene.leoCam.zoom > 1.001 || !(sideHeld || byLens)) return;
+    const to = (look) => { scene.setLeo({ look, still, near: true }); press(false); byLens = true; };
+    if (key === "radio" || key === "ionosphere") { const n = scene.noon; to({ lat: clamp(n.lat, -12, 12), lon: n.lon }); }
+    else if (key === "events") { seek = performance.now(); toEvents(to); setTimeout(() => toEvents(to), 2600); toEvents.to = to; }
+    else if (byLens) turnTo(hemi);
+  }
+  /** Once its events have come: they are asked for when the lens is picked. */
+  function toEvents(to = toEvents.to) {
+    if (!seek || !scene) return;
+    const o = body.getBoundingClientRect(), f = frame(o.width, o.height), foot = o.height - strip.height - (narrow() ? $(".ng-rows", col).clientHeight : 0) - 30;   // (the strip of time lies over the globe's foot)
+    const i = scene.natureInfo(), late = performance.now() - seek, m = i && i.list.length && (!i.loading || late > 2500) ? scene.nature.middle((foot - f.y) / f.r) : null;
+    if (late > 9000) seek = 0; else if (m) to(m);
+  }
   /** The view again where the lines at the left have changed: L1 stands beside them (js/hsoview.js, cardLeft). */
   const refit = () => { if (scene && !onGlobe()) scene.redraw(); };
 
@@ -675,6 +691,7 @@
     };
     window.addEventListener("hso-rung", rung); rung();
     takeUp();
+    if (window.Lens) face(Lens.fromLink(location.search), true);
     if (window.CME) {
       sun = CME.model(soon); sun.want(now());
       setInterval(() => { if (!document.hidden) sun.want(now()); }, 10 * MIN);   // (that file asks DONKI again only when it is due)
@@ -683,7 +700,8 @@
   window.addEventListener("hso-now", soon);                    // an answer of NOAA's, or a feed's state
   window.addEventListener("hso-time", (e) => { shownMs = e.detail.t * 1000 + (stage ? stage.epoch : N.at - 2 * H); moved = e.detail.scrub; strip.draw(); render(); });
   window.addEventListener("hso-aurora", () => key());
-  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => key()); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
+  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => { key(); toEvents(); }); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
+  window.addEventListener("hso-lens", (e) => face(e.detail));   // (js/hso.js: a lens was picked)
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {
