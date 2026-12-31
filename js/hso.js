@@ -4870,7 +4870,7 @@
         </div>
         ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Globe</p><label class="hv-row"><input type="checkbox" data-view="cityLights"><span>City lights<small>NASA's Black Marble 2016, a composite. Not of this moment.</small></span></label><p class="hv-note">The oval and the sky images have their own panel, Aurora, at the lower right of this view.${scene.ground ? " So do the magnetometers, under Ground." : ""}</p></div>` : ""}
         ${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><p class="hv-h">Sky images</p>${skySeg}
-        <p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p>${scene.weather ? WeatherCard.phone : ""}${scene.iono ? IonoCard.phone : ""}</div>` : ""}
+        <p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p>${scene.weather ? WeatherCard.phone : ""}</div>` : ""}${scene.iono ? IonoCard.phone : ""}
         ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>

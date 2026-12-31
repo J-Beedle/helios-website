@@ -26,8 +26,9 @@
     <p class="ac-cap io-say" role="status"></p>
     <p class="ac-cap io-time"></p>
     </div></section>`;
-  /** The same in the View panel, where the cards are left out for lack of room. */
-  const phone = `<p class="hv-h">Ionosphere</p><div class="hv-seg" role="group" aria-label="What is drawn of the ionosphere">${["off", "electrons", "radio"].map(k => `<button type="button" data-iokind="${k}">${KIND[k][0]}</button>`).join("")}</div><div class="io-phone">${body}<p class="hv-cap io-say" role="status"></p><p class="hv-cap io-time"></p></div>`;
+  /** The same in the View panel of a narrow page, of the present or the past, where the card is left out for lack of room (css/iono.css): one more card there took the room of the
+   *  magnetometers' key. */
+  const phone = `<div class="hv-grp io-rows" data-for="leo"><p class="hv-h">Ionosphere</p><div class="hv-seg" role="group" aria-label="What is drawn of the ionosphere">${["off", "electrons", "radio"].map(k => `<button type="button" data-iokind="${k}">${KIND[k][0]}</button>`).join("")}</div><div class="io-phone">${body}<p class="hv-cap io-say" role="status"></p><p class="hv-cap io-time"></p></div></div>`;
 
   const put = (el, s) => { if (!el) return; if (el.textContent !== (s || "")) el.textContent = s || ""; if (el.hidden !== !s) el.hidden = !s; };
   /** g: the card or the panel's rows; i: the layer's info(), null while it is off; st: the choices { iono, ionoDim }. */

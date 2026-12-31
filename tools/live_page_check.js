@@ -257,14 +257,14 @@ CHECKS["the folded cards of the LEO view"] = async (open) => {
   const cards = `return Object.fromEntries([...document.querySelectorAll(".hs-card")].filter(c => c.offsetParent).map(c => [c.dataset.key, c.classList.contains("min") ? "folded" : "open"]))`;
   const hidden = `return [...document.querySelectorAll(".hso-row.rungs button")].filter(b => b.offsetParent && b.offsetWidth).filter(b => { const r = b.getBoundingClientRect(); return [0.1, 0.5, 0.9].some(f => { const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height * f); return !t || !b.contains(t); }); }).map(b => b.textContent.trim())`;
   for (const [w, h] of [[390, 844], [360, 780], [820, 1180]]) {
-    const P = await open(`app.html?t=${AT}#rung=leo`, { answer: none, w, h }), at = `${w} × ${h}`; await P.until(HAS); await wait(500);
+    const P = await open(`app.html?t=${AT}#rung=leo`, { answer: none, w, h }), at = `${w} × ${h}`; await P.until(HAS); await wait(500); const IO = w < 700 ? {} : { iono: "folded" };   // (on a phone the ionosphere is in View)
     // (the sky's and the airports' lines say "loading" for half a second. Then the Aurora card is a line higher, and a click aimed before that misses)
     ok(await P.until(`return !/loading/.test(document.querySelector(".hs-aurora").textContent)`, 15e3), `${at}: the Aurora card has its answers`); await wait(100);
-    eq(await P.js(cards), { weather: "folded", ground: "folded", aurora: "folded" }, `${at}: the cards start folded`);
-    await P.click('[data-min="auroraMin"]'); eq(await P.js(cards), { weather: "folded", ground: "folded", aurora: "open" }, `${at}: + on the Aurora card opens that card alone`); eq(await P.js(hidden), [], `${at}: it covers none of the view buttons`);
-    await P.click('[data-min="groundMin"]'); eq(await P.js(cards), { weather: "folded", ground: "open", aurora: "open" }, `${at}: + on the Ground card opens that one too`); eq(await P.js(hidden), [], `${at}: the two cover none of the view buttons`);
-    await P.click('[data-min="auroraMin"]'); eq(await P.js(cards), { weather: "folded", ground: "open", aurora: "folded" }, `${at}: − folds the one it stands on`);
-    await P.js(`__scene.setRung("mag")`); await wait(400); await P.js(`__scene.setRung("leo")`); await wait(400); eq(await P.js(cards), { weather: "folded", ground: "open", aurora: "folded" }, `${at}: after another view they stand as they were left`); await P.close();
+    eq(await P.js(cards), { weather: "folded", ...IO, ground: "folded", aurora: "folded" }, `${at}: the cards start folded`);
+    await P.click('[data-min="auroraMin"]'); eq(await P.js(cards), { weather: "folded", ...IO, ground: "folded", aurora: "open" }, `${at}: + on the Aurora card opens that card alone`); eq(await P.js(hidden), [], `${at}: it covers none of the view buttons`);
+    await P.click('[data-min="groundMin"]'); eq(await P.js(cards), { weather: "folded", ...IO, ground: "open", aurora: "open" }, `${at}: + on the Ground card opens that one too`); eq(await P.js(hidden), [], `${at}: the two cover none of the view buttons`);
+    await P.click('[data-min="auroraMin"]'); eq(await P.js(cards), { weather: "folded", ...IO, ground: "open", aurora: "folded" }, `${at}: − folds the one it stands on`);
+    await P.js(`__scene.setRung("mag")`); await wait(400); await P.js(`__scene.setRung("leo")`); await wait(400); eq(await P.js(cards), { weather: "folded", ...IO, ground: "open", aurora: "folded" }, `${at}: after another view they stand as they were left`); await P.close();
   }
   const P = await open(`app.html?t=${AT}#rung=sun`, { answer: none, ...D }); await P.until(HAS); await wait(500); eq(await P.js(cards), { cme: "open", corona: "open" }, "the Sun view's cards on a wide screen are open");
   await P.js(`window.dispatchEvent(new Event("hso-side-tuck"))`); eq(await P.js(cards), { cme: "folded", corona: "folded" }, "a click on the Sun folds them"); await P.click('[data-min="cmeMin"]'); eq(await P.js(cards), { cme: "open", corona: "folded" }, "and + opens the one it stands on"); await P.close();
