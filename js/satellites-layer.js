@@ -1,7 +1,8 @@
 /* Satellites in low orbit over the LEO view's globe (2026-12-31): what is asked for and when, where each one is drawn, and the card of the one that is clicked.
  * The elements are js/satellites-data.js's, the positions js/sgp4.js's, the card at the side is js/satellites-card.js.
  *
- *   SatellitesLayer.layer({ request (draw again), stage (the figure's element), after (its canvas), place: () => the place the reader asked about, or null }) → {
+ *   SatellitesLayer.layer({ request (draw again), stage (the figure's element), after (its canvas), place: () => the place the reader asked about, or null,
+ *                             covers: () => the boxes [x0, y0, x1, y1] of the page over the figure }) → {
  *     on, set({ mode, names }), pause(on),
  *     begin(ms)               once a redraw: the moment on screen; asks for what is missing
  *     draw(view, dpr, taken)  at the end of a redraw, on canvases of its own over everything; taken: the boxes of the names and marks below, which the names keep off
@@ -157,6 +158,14 @@
     const show = (c, yes) => { if (c && (c.style.display !== "none") !== yes) c.style.display = yes ? "block" : "none"; };
     const hide = () => { clearTimeout(st.tick); st.tick = 0; V = null; show(manyCv, false); show(topCv, false); };
     const fit = (c) => { if (c.width !== o.after.width || c.height !== o.after.height) { c.width = o.after.width; c.height = o.after.height; } };
+    /** What of the page lies over the figure: the view's own list, and at the present its lines, strip of time and key (js/now-globe.js). Measured twice a second at most. */
+    let boxesOver = [], boxesAt = -1e9;
+    function coversNow() {
+      const now = performance.now(); if (now - boxesAt < 450) return boxesOver; boxesAt = now;
+      const c = o.after.getBoundingClientRect(), of = (o.stage.closest && o.stage.closest("#stage")) || o.stage; boxesOver = (o.covers ? o.covers() : []).slice();
+      for (const el of of.querySelectorAll(".ng-top, .ng-rows, .now-panel, .ng-strip, .ng-key, .ng-hemi, .ng-place")) { const r = el.getBoundingClientRect(); if (r.width > 1 && r.height > 1) boxesOver.push([r.left - c.left - 5, r.top - c.top - 4, r.right - c.left + 5, r.bottom - c.top + 4]); }
+      return boxesOver;
+    }
     let soon = 0;
     const paintSoon = () => { if (!soon && V) soon = requestAnimationFrame(() => { soon = 0; paint(); }); };
 
@@ -203,7 +212,7 @@
     const whereIs = (sat, ms, to = world) => { if (Math.abs(ms - sat.start.el.epoch) > REACH || !S.at(sat.start, (ms - sat.start.el.epoch) / MIN, six)) return null; S.onGlobe(six, S.turn(ms), to, 0); return to; };
     const FONT = `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif`;
     function named(g, ms) {
-      const phone = V.W < 700, size = clamp(3.6 + V.r / 420, 4.2, 7.5) * (phone ? 0.92 : 1), boxes = [];
+      const phone = V.W < 700, size = clamp(4.1 + V.r / 420, 4.6, 7.8) * (phone ? 0.92 : 1), boxes = [], covers = coversNow();
       if (picked) drawTrack(g, ms);
       for (const s of list) {
         const p = whereIs(s, ms, s.at); s.seen = false; if (!p) continue;
@@ -224,7 +233,7 @@
       for (const s of all.sort((a, b) => lit(b) - lit(a) || a.rank - b.rank)) {
         if (!lit(s) && (!st.names || s.rank >= least)) continue;
         const w = s.wide || (s.wide = g.measureText(s.name).width), h = 11, d = s.size + 4, sides = [[s.x + d, s.y - h / 2], [s.x - d - w, s.y - h / 2], [s.x - w / 2, s.y - d - h], [s.x - w / 2, s.y + d]];
-        const free = ([x, y]) => x > 4 && y > 4 && x + w < V.W - 4 && y + h < V.H - 4 && ![...boxes, ...placed, ...taken].some(b => b[4] !== s && x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1]);
+        const free = ([x, y]) => x > 4 && y > 4 && x + w < V.W - 4 && y + h < V.H - 4 && ![...boxes, ...placed, ...taken].some(b => b[4] !== s && x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1]) && !covers.some(b => x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1]);
         let k = [s.side, 0, 1, 2, 3].find(k => free(sides[k])); if (k === undefined) { if (!lit(s) && s.kind !== "station") continue; k = s.side; }
         s.side = k; const [x, y] = sides[k]; placed.push([x - 2, y - 1, w + 4, h + 2]);
         g.globalAlpha = lit(s) ? 1 : 0.35 + 0.6 * s.dim; g.lineWidth = 2.6; g.strokeStyle = "rgba(4,6,11,0.78)"; g.strokeText(s.name, x, y + h / 2); g.fillStyle = INK[s.kind]; g.fillText(s.name, x, y + h / 2);
@@ -273,7 +282,10 @@
       }
       card.setAttribute("aria-label", s.full); card.of = ""; pass = null; card.hidden = false; told(moment());
       const w = card.offsetWidth, h = card.offsetHeight, W = o.stage.clientWidth, H = o.stage.clientHeight; if (x === undefined) { x = s.seen ? s.x : W / 2; y = s.seen ? s.y : H / 2; }
-      card.style.left = `${clamp(x + 20 + w > W - 6 ? x - 20 - w : x + 20, 6, Math.max(6, W - w - 6))}px`; card.style.top = `${clamp(y - 24, 6, Math.max(6, H - h - 6))}px`;
+      // beside it, where it hides the least of the page's own parts, and never over the satellite
+      const in1 = (v, a, b) => clamp(v, 6, Math.max(6, a - b - 6)), hides = ([l, t]) => coversNow().reduce((n, b) => n + Math.max(0, Math.min(l + w, b[2]) - Math.max(l, b[0])) * Math.max(0, Math.min(t + h, b[3]) - Math.max(t, b[1])), x > l - 12 && x < l + w + 12 && y > t - 12 && y < t + h + 12 ? 1e6 : 0);
+      const [l, t] = [[x + 20, y - 24], [x - 20 - w, y - 24], [x + 20, y - h + 24], [x - 20 - w, y - h + 24], [x - w / 2, y - h - 20], [x - w / 2, y + 20]].map(([l, t]) => [in1(l, W, w), in1(t, H, h)]).map(p => [p, hides(p)]).sort((a, b) => a[1] - b[1])[0][0];
+      card.style.left = `${Math.round(l)}px`; card.style.top = `${Math.round(t)}px`;
       paintSoon();
     }
     root.document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picked) pick(null); });
@@ -286,9 +298,9 @@
       if (spot && (!pass || pass.id !== s.id || pass.lat !== spot.lat || pass.lon !== spot.lon || (pass.end && ms > pass.end) || Math.abs(ms - pass.at) > HOUR)) pass = { id: s.id, lat: spot.lat, lon: spot.lon, at: ms, ...(nextPass(s, spot, ms) || {}) };
       const html = `<div class="cc-h">${svg(s.kind)}<b>${esc(s.full)}</b><span></span><button type="button" class="cc-x" aria-label="Close">×</button></div>
         <p class="sc-w">${esc(s.says || `A ${WORD[s.kind]}.`)}${s.launched && s.id !== 25544 && s.id !== 48274 ? ` Launched in ${s.launched}.` : ""}</p>
-        ${q ? row("Height", `${Math.round(q.h).toLocaleString("en-US")} km`) + row("Speed", `${q.v.toFixed(2)} km/s`) + row("Over", `${Math.abs(q.lat).toFixed(1)}°${q.lat >= 0 ? "N" : "S"} ${Math.abs(q.lon).toFixed(1)}°${q.lon >= 0 ? "E" : "W"}`) : ""}${row("One orbit", `${s.start.minutes.toFixed(0)} min`)}${row("Orbit of", `${day(el.epoch)}, ${hm(el.epoch)} UTC`)}
+        ${q ? row("Height", `${Math.round(q.h).toLocaleString("en-US")} km`) + row("Speed", `${q.v.toFixed(2)} km/s`) + row("Over", `${Math.abs(q.lat).toFixed(1)}°${q.lat >= 0 ? "N" : "S"} ${Math.abs(q.lon).toFixed(1)}°${q.lon >= 0 ? "E" : "W"}`) : ""}${row("One orbit", `${s.start.minutes.toFixed(0)} min`)}${row("Orbit data", `${day(el.epoch)}, ${hm(el.epoch)} UTC`)}
         ${s.with.length ? `<p class="cc-n">At the station: ${esc(s.with.join(", "))}.</p>` : ""}${spot ? `<p class="cc-n">${pass.max === undefined ? "It does not come over your place in the next day." : `Next over ${esc(spot.name || "your place")}: ${hm(pass.start)} to ${hm(pass.end)} UTC, up to ${Math.round(pass.max)}° high, ${pass.dark ? pass.lit ? "in sunlight, against a dark sky" : "in the Earth's shadow" : "in a bright sky"}.`}</p>` : ""}
-        <p class="cc-n">Approximate: computed from that orbit.${off > OLD / DAY ? ` It is ${Math.round(off)} days from this moment, so the mark can be far off.` : ""}</p>`;
+        <p class="cc-n">The place is approximate. It is computed from that orbit data${off > OLD / DAY ? `, which is ${Math.round(off)} days from this moment, so it can be far off` : ""}.</p>`;
       if (card.html !== html) { const had = card.contains(document.activeElement); card.html = html; card.innerHTML = html; if (had) card.querySelector(".cc-x").focus(); }
     }
     /** The next time in a day that it stands 10° or more over a place's horizon → { start, end, max (°), dark: the Sun 6° or more below the horizon there, lit: the satellite in sunlight } */

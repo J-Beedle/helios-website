@@ -4289,7 +4289,7 @@
     // ── WEATHER (live): wind and clouds of a forecast model (js/weather-layer.js) ──
     const weather = o.ground && o.epochMs && window.WeatherLayer ? WeatherLayer.layer({ request, stage: root, after: cv, moving: () => playing || !!(leoLayer && leoLayer.moving && leoLayer.moving()) }) : null;
     // ── SATELLITES (live): space stations, weather and science satellites, and Starlink, from CelesTrak's orbits (js/satellites-layer.js) ──
-    const sats = o.ground && o.epochMs && window.SatellitesLayer ? SatellitesLayer.layer({ request, stage: root, after: cv, place: () => (leoLayer && leoLayer.place ? leoLayer.place() : null) }) : null;
+    const sats = o.ground && o.epochMs && window.SatellitesLayer ? SatellitesLayer.layer({ request, stage: root, after: cv, covers: overScene, place: () => (leoLayer && leoLayer.place ? leoLayer.place() : null) }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;
     const skyNetFor = (s) => (skyDrawn === "all" ? ((skyNow && skyNow.cams.find(c => c.site === s.code)) || { net: ["trexRGB", "smile", "themis"].find(n => s.nets.includes(n)) || "themis" }).net : skyDrawn === "red" ? "rego" : skyDrawn === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");

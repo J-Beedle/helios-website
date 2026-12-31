@@ -1,6 +1,6 @@
 /* Satellites on the LEO view (js/satellites-card.js, js/satellites-layer.js, 2026-12-31): their card is made like the Weather card (css/weather.css), the one of a clicked satellite like that
  * of a spacecraft (css/site.css, .craft-card). */
-.hs-satellites .hs-h b { flex: 0 0 66px; }
+.hs-satellites .hs-h b { flex: 0 0 76px; }
 .hs-satellites .hs-min { margin-left: auto; }
 .hs-satellites .hv-seg button { height: 20px; padding: 0 8px; font-size: 10.5px; }
 .hs-satellites .hs-body { margin-top: 7px; }

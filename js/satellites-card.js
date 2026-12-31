@@ -40,7 +40,7 @@
     }
     for (const b of all.querySelectorAll("button")) b.classList.toggle("on", +b.dataset.satellite === i.picked);
     const say = g.querySelector(".sl-say"), said = [i.say, i.loading ? "Loading." : ""].filter(Boolean).join(" "); if (say.textContent !== said) say.textContent = said;
-    put(g.querySelector(".sl-about"), i.from ? `Approximate places, computed from ${i.from}${i.named ? " Click a satellite for its height and its way." : ""}` : "");
+    put(g.querySelector(".sl-about"), i.from ? `Approximate places, computed from ${i.from}${i.named ? " Click a satellite for its height and track." : ""}` : "");
   }
   /** The satellites' part of the present's key: their marks. "" while they are off. width: of the window [px]; a phone gets fewer words. */
   function keyHtml(i, width = 1440) {
