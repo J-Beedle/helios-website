@@ -760,12 +760,19 @@
   }
   /** The sides stand with the view's buttons, on a phone at the globe's foot; so does the way back from a zoom, which pushed the views'
    *  buttons over the sentence there. */
+  const homes = new Map();                      // what stands in the bar, and where it came from
   function settle() {
+    const bar = $("#la-bar", document), view = $(".hso-view", bar) || $(".hso-view", body), inBar = sideQ.matches && !!scene;
+    for (const el of [$(".hso-row.rungs", bar) || $(".hso-row.rungs", body), view]) if (el) {   // (a phone on its side has no height to give: the views and View stand in the bar)
+      if (inBar && !bar.contains(el)) { const at = document.createComment("its place"); homes.set(el, at); el.before(at); $(el === view ? ".la-sp" : ".la-pick", bar).before(el); }
+      else if (!inBar && homes.has(el)) { homes.get(el).replaceWith(el); homes.delete(el); }
+    }
+    $(".ng-head", col).toggleAttribute("data-scene-clear", sheeted());
     const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), lens = $(".ng-lens", body), low = narrow() || !chips;
     // the lenses (js/lens.js) stand in one line with the sides; on a phone they have a row of their own under the views
     if (low) body.append(hemiEl); else { lineEl.append(hemiEl, ...(lens ? [lens] : [])); chips.prepend(lineEl); }
     if (low && chips) { if (lens) chips.insertBefore(lens, rungs); lineEl.remove(); }
-    if (zoom) { if (low || !rungs) body.append(zoom); else rungs.after(zoom); }
+    if (zoom) { if (low || !rungs || inBar) body.append(zoom); else rungs.after(zoom); }
   }
   function start() {
     document.body.classList.remove("ng-wait");
@@ -798,7 +805,7 @@
     window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); seats.away(); lay(); openKey(false); } });
     /** On a phone the row of views is wider than the screen: a view come to by a zoom has its button in sight. */
     const inView = () => {
-      const row = $(".hso-row.rungs", body), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
+      const row = $(".hso-row.rungs", document), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
       if (!b || row.scrollWidth <= row.clientWidth) return;
       const r = row.getBoundingClientRect(), q = b.getBoundingClientRect();
       if (q.left < r.left + 8 || q.right > r.right - 8) row.scrollBy({ left: q.left - r.left - (r.width - q.width) / 2, behavior: calmQ.matches ? "auto" : "smooth" });
