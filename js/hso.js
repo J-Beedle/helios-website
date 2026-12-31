@@ -1531,8 +1531,8 @@
         const isLog = (r) => r.log && ((cfg.edits || {})[r.key] || {}).logY !== false;   // (the editor can make the axis linear)
         const kept = rows.filter(r => (r.spec ? inWin(r.spec, null) : r.lines.some(line => inWin(line.ds, accessor(line, null), isLog(r)))));
         const zeros = rows.filter(r => isLog(r) && !kept.includes(r) && r.lines.some(line => inWin(line.ds, accessor(line, null), false)));
-        if (kept.length) rows = kept;
-        if (kept.length) unseen = zeros;
+        if (kept.length) { rows = kept; unseen = zeros; }
+        else rows = rows.map(r => (zeros.includes(r) ? Object.assign({}, r, { zeros: true }) : r));   // (nothing else is chosen: the frame stays, and stands empty)
       }
       rows = rows.concat(unseen.map(r => Object.assign({}, r, { unseen: true })));   // (they take the editor's changes with the others)
       // the subplot editor's changes (right-click a subplot): its own lines hidden, other quantities overplotted (another
@@ -1971,8 +1971,8 @@
      *  in the span, after the window's corrections and LMN frame and at the tier drawn; each spectrogram's records with
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }, a spectrogram
      *  drawn only from a record whose own time lies outside the span as { title, held: true }; `held` beside its records
-     *  says that such a one is drawn too. Last the rows that are not drawn, as no value of theirs is above 0 on a log axis:
-     *  { …, unseen: true }. So are the products that are 0 in all of the loaded data (hso-live.js orZeros): all of them, as the reader
+     *  says that such a one is drawn too. The rows that are not drawn, as no value of theirs is above 0 on a log axis, come last:
+     *  { …, unseen: true }. (Where nothing else is chosen the empty frame of one stands in the figure, in its place.) So are the products that are 0 in all of the loaded data (hso-live.js orZeros): all of them, as the reader
      *  can neither choose nor leave out what has no row in the figure and none to pick under Plot selection. `more`: the keys of spectrograms
      *  that have no row in the figure, as none of their samples has energies (hso-live.js, THEMIS's `bare`): their samples are counted. */
     function table(more = []) {
@@ -2048,7 +2048,7 @@
           }
           return { from: from.length ? from : null, src: [...src], name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
         });
-        out.push({ title, unit, lines, unseen: !!r.unseen, linear: !r.log, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
+        out.push({ title, unit, lines, unseen: !!r.unseen || (!!r.zeros && !r.lines.some(l => l.over)), linear: !r.log, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       const fpi = cfg.mission === "mms" && L.rows.some(({ row: r }) => /^(des|dis)$/.test(r.spec || "") || (r.lines || []).some(l => /^(des|dis)$/.test(l.ds || "")));
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says], fpi };

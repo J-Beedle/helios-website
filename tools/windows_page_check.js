@@ -7,6 +7,7 @@
  *     loader; here is what the reader sees. The energies of THEMIS's electrons are in tools/centertags_check.js.)
  *   - Geotail's rows say whose their values are, under the pointer, in the tools and in a saved file. (tools/records_check.js has which values those are.)
  *   - A subplot on a log axis whose values are all 0 is not drawn beside others, and a saved file has its zeros and says so.
+ *     So does one that is saved where nothing else is chosen: its frame stands empty.
  *   - One that is 0 in all of the loaded data has no row at all, as before, and its zeros are in the saved file. So are GOES's channels that are 0, beside those that are drawn.
  *   - An energy channel that is 0 all through the window, beside others above 0, is in the saved file of MAVEN, STEREO-A, Geotail and MESSENGER.
  *   - Alone in its tab (?solo=…) a window's subplot editor stands beside it, in sight. (The rule that puts the page's own parts away hid it too.)
@@ -195,6 +196,7 @@ CHECKS["an energy channel that is 0 all through the window is in the saved file,
     ["MAVEN", "2017-06-22T04:00:00Z&solo=maven&stack=b,elecSpec,mvStaN,mvSep,mvNgims", 60e3, { MVN_SWE_L2_SVYSPEC: [64, flux([60], [61])], "MVN_INSITU_KP-4SEC": KP() },
       { "SWEA e⁻": [64, 1, 1, 62], "STATIC nᵢ": [3, 1, 1, 1], "SEP ions, e⁻": [4, 1, 1, 2], "NGIMS neutrals": [7, 1, 1, 5] }],
     ["MAVEN, with the key parameters at 0", "2017-06-22T04:00:00Z&solo=maven&stack=b,elecSpec,mvSep", 60e3, { MVN_SWE_L2_SVYSPEC: [64, flux([60], [61])], "MVN_INSITU_KP-4SEC": KP(true) }, { "SWEA e⁻": [64, 1, 1, 62], "SEP ions, e⁻, not drawn": [4, 1, 3, 0] }],
+    ["MAVEN, with SEP alone, at 0", "2017-06-22T04:00:00Z&solo=maven&stack=mvSep", 60e3, { MVN_SWE_L2_SVYSPEC: [64, flux([60], [61])], "MVN_INSITU_KP-4SEC": KP(true) }, { "SEP ions, e⁻, not drawn": [4, 1, 3, 0] }],
     ["STEREO-A", "2023-05-11T03:00:00Z&solo=sta", 60e3, { STA_L1_HET: [14, flux([12], [1])] }, { "HET flux": [14, 1, 1, 12] }],
     ["Geotail", "2008-02-14T04:00:00Z&solo=geotail&stack=b,geLepE,geLepI,geEpi,geEpiE", 60e3, { GE_K0_EPI: [13, flux([10], [9, 12])], GE_K0_LEP: [325, lep] },
       { "LEP e⁻": [32, 1, 1, 30], "LEP ions": [32, 1, 1, 30], "EPIC ions": [12, 1, 1, 10], "EPIC e⁻, not drawn": [1, 0, 1, 0] }],

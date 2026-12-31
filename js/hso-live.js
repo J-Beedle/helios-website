@@ -2260,7 +2260,7 @@
       if (ni.some(isFinite) || sp.some(isFinite) || tp.some(isFinite)) sv.dis = set({ t: [t, 1], n: [ni, 1], v: [v, 3], speed: [sp, 1], tp: [tp, 1] });
       if (beta.some(isFinite) || pr.some(isFinite) || r.some(isFinite)) sv.stx = set({ t: [t, 1], beta: [beta, 1], p: [pr, 3], r: [r, 1] });
     }
-    // HET: 3 electron and 11 proton channels, labeled by the bins HAPI serves; zero and fill dropped (Helios)
+    // HET: 3 electron and 11 proton channels, labeled by the bins HAPI serves; fill is dropped, 0 is a measurement (seen)
     const binsOf = (name) => { const p = hetInfo && (hetInfo.parameters || []).find(x => x.name === name); return (p && p.bins && p.bins[0].centers) || []; };
     if (het.n && !hetInfo) lost("STA_L1_HET", a, b, new Error("its energies did not come"));
     const eE = binsOf("Electron_Flux"), pE = binsOf("Proton_Flux"), hetLines = [], zeros = {};
