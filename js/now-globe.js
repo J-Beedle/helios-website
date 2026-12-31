@@ -702,6 +702,7 @@
     window.addEventListener("hso-rung", rung); rung();
     takeUp();
     if (window.Lens) face(Lens.fromLink(location.search), true);
+    { const b = $(".ng-lens [aria-pressed=true]", body); if (b) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }   // (a phone's row is wider than its screen)
     if (window.CME) {
       sun = CME.model(soon); sun.want(now());
       setInterval(() => { if (!document.hidden) sun.want(now()); }, 10 * MIN);   // (that file asks DONKI again only when it is due)

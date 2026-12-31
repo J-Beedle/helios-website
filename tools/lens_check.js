@@ -98,6 +98,7 @@ const PARTS = {
     const Q = await page(open, "?t=now", { more: `localStorage.setItem("helios-live-view", ${JSON.stringify(kept)});` }); await wait(1500); v = await Q.see(); eq([v.lit, v.oval, v.cards], ["aurora", true, ["ground", "aurora"]], "the next opening is on the aurora, whatever lens was last"); await Q.done("next");
   },
   async links(open) {                                          // what an address can say
+    { const T = await page(open, "?lens=satellites", { w: 390, h: 844 }); await wait(600); ok(await T.js("const r = document.querySelector('.ng-lens [data-lens=satellites]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && !scrollX && !scrollY"), "on a phone the button that is lit is in sight"); await T.done("phone"); }
     for (const [a, lit, link] of [["?lens=radio", "radio", "?lens=radio&t=now"], ["?lens=nonsense", "aurora", null], ["?weather=wind", "", "?weather=wind&t=now"], ["?lens=none", "", "?lens=none&t=now"]]) { const T = await page(open, a); await wait(2000); const v = await T.see(); eq(v.lit, lit, `${a}: lit`); if (link) eq(v.link, link, `${a}: the address`); eq(await T.js("return [HSO_SOURCE.now, HSO_STAGE.scene.rung]"), [true, "leo"], `${a}: the present, on the globe`); await T.done(a); }
   },
   async places(open) {                                         // the row has its place on every screen
