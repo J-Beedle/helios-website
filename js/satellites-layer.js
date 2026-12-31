@@ -232,7 +232,7 @@
       g.font = `500 ${phone ? 10 : 10.5}px ${FONT}`; g.textBaseline = "middle"; g.lineJoin = "round";
       for (const s of all.sort((a, b) => lit(b) - lit(a) || a.rank - b.rank)) {
         if (!lit(s) && (!st.names || s.rank >= least)) continue;
-        const w = s.wide || (s.wide = g.measureText(s.name).width), h = 11, d = s.size + 4, sides = [[s.x + d, s.y - h / 2], [s.x - d - w, s.y - h / 2], [s.x - w / 2, s.y - d - h], [s.x - w / 2, s.y + d]];
+        const w = s.wide || (s.wide = g.measureText(s.name).width), h = 11, d = s.size + (s.id === picked ? 9 : 4), sides = [[s.x + d, s.y - h / 2], [s.x - d - w, s.y - h / 2], [s.x - w / 2, s.y - d - h], [s.x - w / 2, s.y + d]];
         const free = ([x, y]) => x > 4 && y > 4 && x + w < V.W - 4 && y + h < V.H - 4 && ![...boxes, ...placed, ...taken].some(b => b[4] !== s && x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1]) && !covers.some(b => x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1]);
         let k = [s.side, 0, 1, 2, 3].find(k => free(sides[k])); if (k === undefined) { if (!lit(s) && s.kind !== "station") continue; k = s.side; }
         s.side = k; const [x, y] = sides[k]; placed.push([x - 2, y - 1, w + 4, h + 2]);
@@ -295,7 +295,7 @@
       const s = list.find(s => s.id === picked), key = `${picked}|${Math.floor(ms / 1000)}`; if (!s || card.of === key) return; card.of = key;
       const el = s.start.el, q = Math.abs(ms - el.epoch) <= REACH && S.at(s.start, (ms - el.epoch) / MIN, six) ? S.place(six, ms) : null, off = Math.abs(ms - el.epoch) / DAY, row = (k, v) => `<p class="cc-k"><span>${k}</span><b>${v}</b></p>`;
       const spot = s.kind === "station" && o.place ? o.place() : null;
-      if (spot && (!pass || pass.id !== s.id || pass.lat !== spot.lat || pass.lon !== spot.lon || (pass.end && ms > pass.end) || Math.abs(ms - pass.at) > HOUR)) pass = { id: s.id, lat: spot.lat, lon: spot.lon, at: ms, ...(nextPass(s, spot, ms) || {}) };
+      if (spot && (!pass || pass.id !== s.id || pass.lat !== spot.lat || pass.lon !== spot.lon || (pass.end && ms > pass.end) || ms < pass.at - 5 * MIN || ms > pass.at + HOUR)) pass = { id: s.id, lat: spot.lat, lon: spot.lon, at: ms, ...(nextPass(s, spot, ms) || {}) };
       const html = `<div class="cc-h">${svg(s.kind)}<b>${esc(s.full)}</b><span></span><button type="button" class="cc-x" aria-label="Close">×</button></div>
         <p class="sc-w">${esc(s.says || `A ${WORD[s.kind]}.`)}${s.launched && s.id !== 25544 && s.id !== 48274 ? ` Launched in ${s.launched}.` : ""}</p>
         ${q ? row("Height", `${Math.round(q.h).toLocaleString("en-US")} km`) + row("Speed", `${q.v.toFixed(2)} km/s`) + row("Over", `${Math.abs(q.lat).toFixed(1)}°${q.lat >= 0 ? "N" : "S"} ${Math.abs(q.lon).toFixed(1)}°${q.lon >= 0 ? "E" : "W"}`) : ""}${row("One orbit", `${s.start.minutes.toFixed(0)} min`)}${row("Orbit data", `${day(el.epoch)}, ${hm(el.epoch)} UTC`)}
@@ -307,7 +307,7 @@
     function nextPass(s, { lat, lon }, ms) {
       const a = lat * DEG, b = lon * DEG, up = [Math.cos(a) * Math.cos(b), Math.cos(a) * Math.sin(b), Math.sin(a)], p = new Float64Array(6), high = (t) => { if (!whereIs(s, t, p)) return -90; const d = [p[0] - up[0], p[1] - up[1], p[2] - up[2]]; return Math.asin(dot(d, up) / Math.hypot(d[0], d[1], d[2])) / DEG; };
       let start = 0, max = -90, best = 0;
-      for (let t = ms; t < ms + DAY; t += 20e3) { const h = high(t); if (h >= 10) { if (!start) start = t; if (h > max) { max = h; best = t; } } else if (start) { high(best); const sun = sunAt(best), l = dot(p, sun); return { start, end: t, max, dark: dot(up, sun) < -0.1045, lit: !(l < 0 && dot(p, p) - l * l < 1) }; } }
+      for (let t = ms; t < ms + DAY; t += 20e3) { const h = high(t); if (h >= 10) { if (!start) start = t; if (h > max) { max = h; best = t; } } else if (start) { for (let q = best - 20e3, to = best + 20e3; q <= to; q += 1e3) { const h = high(q); if (h > max) { max = h; best = q; } } high(best); const sun = sunAt(best), l = dot(p, sun); return { start, end: t, max, dark: dot(up, sun) < -0.1045, lit: !(l < 0 && dot(p, p) - l * l < 1) }; } }
       return null;
     }
     /** The Sun's direction, Earth-fixed (the Astronomical Almanac's low-precision formula, right to 0.01°). */

@@ -148,6 +148,16 @@ const PARTS = {
     // the same page opened again: from this browser
     await T.js("location.reload()"); await wait(1500); ok(await T.until("return !!(window.HSO_STAGE && HSO_STAGE.scene && HSO_STAGE.scene.satellitesInfo && HSO_STAGE.scene.satellitesInfo() && HSO_STAGE.scene.satellitesInfo().starlink)"), "opened again they are there"); eq(T.asked(), [], "without a request"); await T.done("starlink");
   },
+  async pass(open) {      // when a station comes over the reader's place: against the angle over the horizon worked out here, on the ellipsoid
+    const T = await page(open, "t=now&satellites=named"); ok(await T.there(), "for a pass: they come"); await T.js("const f = document.querySelector('#ng-place'); f.value = '49.9, -97.1'; f.form.requestSubmit();"); await wait(1200);
+    const a = 6378.137, e2 = 0.00669437999014, xyz = (lat, lon, h) => { const s = Math.sin(lat * DEG), N = a / Math.sqrt(1 - e2 * s * s), c = (N + h) * Math.cos(lat * DEG); return [c * Math.cos(lon * DEG), c * Math.sin(lon * DEG), (N * (1 - e2) + h) * s]; };
+    const o = M.start(M.parse(table("stations")).find(e => e.id === 25544)), up = [Math.cos(49.9 * DEG) * Math.cos(97.1 * DEG), -Math.cos(49.9 * DEG) * Math.sin(97.1 * DEG), Math.sin(49.9 * DEG)], at = xyz(49.9, -97.1, 0);
+    const high = (ms) => { const p = M.place(M.at(o, (ms - o.el.epoch) / MIN), ms), d = xyz(p.lat, p.lon, p.h).map((v, k) => v - at[k]); return Math.asin(d.reduce((s, v, k) => s + v * up[k], 0) / Math.hypot(...d)) / DEG; };
+    const r = await T.js(`${X} const s = X.list[0], ms = Date.now(), p = X.nextPass(s, { lat: 49.9, lon: -97.1 }, ms); S.satellites.pick(25544); await new Promise(r => setTimeout(r, 200)); return { ms, p, text: document.querySelector(".sat-card").innerText.replace(/\\s+/g, " ") };`);
+    let start = 0, end = 0, max = -90; for (let t = r.ms; t < r.ms + DAY; t += 5e3) { const h = high(t); if (h >= 10) { start = start || t; max = Math.max(max, h); } else if (start) { end = t; break; } }
+    ok(r.p && Math.abs(r.p.start - start) < 30e3 && Math.abs(r.p.end - end) < 30e3 && Math.abs(r.p.max - max) < 1.5, `the next pass: ${JSON.stringify(r.p)}, worked out here ${JSON.stringify({ start, end, max })}`);
+    const hm = (t) => new Date(t).toISOString().slice(11, 16); has(r.text, new RegExp(`Next over [^:]+: ${hm(r.p.start)} to ${hm(r.p.end)} UTC, up to ${Math.round(r.p.max)}° high, in`), "its card says it"); await T.shot("check-pass"); await T.done("pass");
+  },
   async refused(open) {
     const T = await page(open, "t=now&satellites=both", { answer: () => ({ status: 403, body: "no", type: "text/plain" }) }); await T.there(); eq(T.asked(), ["stations"], "refused: one request, and no other group is asked for"); has(await T.js("return document.querySelector('.hs-satellites .sl-say').textContent"), /^CelesTrak refused the request/, "the card says so"); has(await T.js("return document.querySelector('.ng-key .sl-row').textContent"), /refused by CelesTrak/, "and the key");
     await T.press("[data-satellites=off]"); await T.press("[data-satellites=both]"); await wait(500); await T.js("location.reload()"); await wait(4000); eq(T.asked(), [], "nor when it is switched on again, nor by the page opened again"); await T.done("refused");
