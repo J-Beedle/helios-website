@@ -117,5 +117,5 @@
     return true;
   }
 
-  root.WeatherCard = { change, html, phone, render, keyHtml, keyPaint, fromLink, toLink };
+  root.WeatherCard = { paint, ticksOf, change, html, phone, render, keyHtml, keyPaint, fromLink, toLink };
 })(typeof window === "undefined" ? globalThis : window);

@@ -1,0 +1,15 @@
+/* The ionosphere on the LEO view (js/iono-card.js, 2026-12-31): the Weather card's styles (css/weather.css), and what is its own. */
+.hs-iono .hs-h b { flex: none; }
+.hs-iono .hs-min { margin-left: auto; }
+.hs-iono .hv-seg button { height: 20px; padding: 0 8px; font-size: 10.5px; }
+.hs-iono .hs-body { margin-top: 7px; }
+.hs-iono [hidden], .io-phone [hidden] { display: none !important; }
+.hs-iono .io-what { margin: 0 0 8px; color: #919199; }
+.hs-iono .hv-row { padding: 2px 0; color: #aeaeb6; font-size: 11px; line-height: 1.35; }
+.hs-iono .io-say { color: #aeaeb6; }
+.io-say:empty { margin: 0; }
+.hs-iono .io-time { color: #919199; }
+.io-pm { margin-right: -2px; }
+.io-key .wx-scale.key { width: 150px; }
+/* in the View panel of a phone */
+.io-phone { margin-top: 8px; } .io-phone .ac-skyrow { margin: 0 0 5px; gap: 4px; } .io-phone .ac-lbl { flex: 0 0 48px; letter-spacing: 0.04em; } .io-phone .ac-skyrow .hv-seg button { padding: 0 6px; font-size: 11px; } .io-phone .io-what { margin: 0 0 8px; }
