@@ -486,14 +486,20 @@
   const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], two = (n) => String(n).padStart(2, "0");
   /** "Thu 03–06 UTC": three hours of the next three days. */
   const threeHours = (t) => `${WEEK[new Date(t).getUTCDay()]} ${two(new Date(t).getUTCHours())}–${two(new Date(t + 3 * H).getUTCHours())}\u00a0UTC`;
-  /** The name of a line (js/now-light.js, lay). The solid one says how far it comes down. From where the aurora may be seen the sentence of the day says in degrees, so the
-   *  dashed one has no number. what: "over", "sight" or "ahead"; low: the |latitude| to which it comes down where it is dark; typical: that
-   *  of the oval for a Kp, not of OVATION's forecast; kp; t: the hours of "ahead" begin; short: a figure under 1,250 px wide. */
-  function lineName({ what, typical = false, low, south, kp = NaN, t = NaN, short = false }) {
-    const to = `${typical ? "about " : ""}${Math.round(low)}°\u00a0${south ? "S" : "N"}`, down = south ? "as far north as" : "down to";
-    if (what === "ahead") return `G${kpG(kp)} ${short ? "forecast," : "storm forecast for"} ${threeHours(t)}: ${short ? "" : "may be seen "}${kp >= STRONG ? "at least from here" : "from about here"}`;
-    if (what === "over") return typical ? `${short ? "" : "typical "}oval for Kp ${kpLabel(kp)} ${down} ${to}` : `${short ? "" : "aurora "}may be overhead ${down} ${to}`;
-    return typical ? `may be seen from about here${short ? "" : ", by Kp alone"}` : `may be seen from here${short ? "" : " under a clear sky"}`;
+  /** The name of a line on the globe (js/now-light.js), about five words, and what it says in full where the pointer is on it. The solid one says how far the aurora comes down. From where
+   *  it may be seen the sentence of the day says in degrees, so the dashed one has no number. what: "over", "sight" or "ahead"; low: the |latitude| to which it comes down where it is
+   *  dark; typical: that of the oval for a Kp, not of OVATION's forecast; kp; t: the hours of "ahead" begin. */
+  const to = (low, south, about) => `${about ? "about " : ""}${Math.round(low)}°\u00a0${south ? "S" : "N"}`;
+  function lineName({ what, typical = false, low, south, kp = NaN, t = NaN }) {
+    if (what === "ahead") return `may be seen ${threeHours(t)}`;
+    if (what === "over") return typical ? `typical oval for Kp ${kpLabel(kp)}` : `aurora may reach ${to(low, south)}`;
+    return typical ? "may be seen from about here" : "may be seen from here";
+  }
+  function lineSays({ what, typical = false, low, south, kp = NaN, t = NaN }) {
+    const down = south ? "as far north as" : "down to";
+    if (what === "ahead") return `NOAA forecasts a G${kpG(kp)} storm for ${threeHours(t)}. Aurora may then be seen ${kp >= STRONG ? "at least from here" : "from about here"}.`;
+    if (what === "over") return typical ? `The oval that is typical for Kp ${kpLabel(kp)}. It comes ${down} ${to(low, south, true)}.` : `Aurora may be overhead ${down} ${to(low, south)}, by the forecast.`;
+    return typical ? "Aurora may be seen from about here. This line goes by Kp alone." : "Aurora may be seen from here under a clear sky.";
   }
 
   // ───────────────────────── the key of the globe ─────────────────────────
@@ -509,7 +515,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { lineName, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, lineSays, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

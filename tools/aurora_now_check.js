@@ -96,6 +96,17 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
     let bits = [], n = 0; const from = S.findIndex(v => !isFinite(v)); for (let k = 0; k < 360; k++) { if (isFinite(S[(k + Math.max(from, 0)) % 360])) n++; else { if (n) bits.push(n); n = 0; } } if (n) bits.push(n);
     ok(`${name}, ${sg > 0 ? "north" : "south"}: the line and the card agree`, all.every(i => inside(i, 0.02) !== "far" && inside(i, -0.02) === "far"), `${all.length}° of longitude`);
     ok(`${name}, ${sg > 0 ? "north" : "south"}: no piece of the line is short`, Math.min(...bits) >= 16, `shortest ${Math.min(...bits)}°, ${bits.length} in all`);
+    // the lines as they are drawn: without the corners of the grid's cells, and nowhere half a degree from where they were
+    for (const [what, L] of [["the dashed line", S], ["the outline", Z.outline[sg]]]) {
+      const D = (Z.line && Z.line[sg] || { over: L, sight: L })[what === "the outline" ? "over" : "sight"], at = (v, i) => v[(i + 360) % 360], unit = (v, i) => A.unit(v, i), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      if (!L.some(isFinite)) continue;
+      const turn = (v) => { const out = []; for (let i = 0; i < 360; i++) { const [a, b, c] = [at(v, i - 1), v[i], at(v, i + 1)], k = Math.cos(b * Math.PI / 180); if ([a, b, c].every(isFinite)) out.push(Math.abs(Math.atan2(c - b, k) - Math.atan2(b - a, k)) * 180 / Math.PI); } return out; };   // (how far it turns at a degree of longitude, degrees)
+      const was = [], sum = (v) => v.reduce((x, y) => x + y * y, 0); for (let i = 0; i < 360; i++) if (isFinite(L[i])) for (let k = 0; k < 20; k++) { const b = at(L, i + 1); was.push(unit(isFinite(b) ? L[i] + (b - L[i]) * k / 20 : L[i], i + (isFinite(b) ? k / 20 : 0))); }
+      let off = 0; for (let i = 0; i < 360; i++) if (isFinite(D[i])) { const q = unit(D[i], i); let top = -2; for (const p of was) top = Math.max(top, dot(p, q)); off = Math.max(off, Math.acos(Math.min(1, top)) * 180 / Math.PI); }
+      const a = turn(L), b = turn(D);
+      ok(`${name}, ${sg > 0 ? "north" : "south"}: ${what} is drawn at most half a degree from where it is, and wherever that is`, off < 0.5 && [...L].every((v, i) => isFinite(v) === isFinite(D[i])), `${off.toFixed(2)}°, ${Math.round(off * 111.2)} km`);
+      ok(`${name}, ${sg > 0 ? "north" : "south"}: ${what} is drawn without the corners of the grid`, sum(b) < 0.4 * sum(a) || Math.max(...a) < 4, `the sharpest turns by ${Math.max(...b).toFixed(0)}°, before by ${Math.max(...a).toFixed(0)}°; all together ${(100 * sum(b) / sum(a)).toFixed(0)} % of them are left`);
+    }
     const dark = A.darkAt([t, Z.at]), named = A.townsInSight(Z, sg, t);
     ok(`${name}, ${sg > 0 ? "north" : "south"}: no town is named beyond the line, and none in the dark is left out that has the aurora in sight`, A.TOWNS.every(w => (w[1] < 0) !== (sg < 0) || !dark(w[1], w[2]) || (named.includes(w[0]) === (A.place(Z, w[1], w[2], t).aurora !== "far") && (!named.includes(w[0]) || Math.abs(w[1]) >= Math.min(S[((Math.floor(w[2]) % 360) + 360) % 360], S[((Math.ceil(w[2]) % 360) + 360) % 360]) - 0.1))), named.join(", "));
   } }
