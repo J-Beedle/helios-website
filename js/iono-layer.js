@@ -118,7 +118,8 @@
     }
     /** Whether that is as good as it gets, so that nothing is asked for. */
     const good = (g, ms) => fits(g, ms) && (g.source === "D-RAP" ? Date.now() - g.asked < 2 * MIN : Math.abs(ms - g.time) <= 5 * MIN + 1e3 || (ms > g.time && ms - g.time < STALE && ms > Date.now() - STALE));
-    const key = () => (kind() === "radio" ? "radio" : `glotec ${Math.floor(st.ms / (5 * MIN))}`);
+    /** What would be asked for: GloTEC's five minutes; of D-RAP the map of now, or the past or the future, which have none. */
+    const key = () => { const from = st.ms - Date.now(); return kind() === "radio" ? (Math.abs(from) <= D.LIVE ? "radio now" : from > 0 ? "radio future" : "radio past") : `glotec ${Math.floor(st.ms / (5 * MIN))}`; };
     function stop() { if (flight) { flight.ac.abort(); flight = null; } }
     function pump() {
       if (st.paused || !on() || root.document.hidden || !st.ms) return;
@@ -137,15 +138,15 @@
       ask(k, S);
     }
     async function ask(k, S) {
-      const ac = new AbortController(), mine = flight = { key: k, ac }, ms = st.ms;
+      const ac = new AbortController(), mine = flight = { key: k, ac }, ms = st.ms, radio = S === has.radio;
       if (!data) data = D.create();
       try {
         let g;
-        if (k === "radio") { if (Math.abs(ms - Date.now()) > D.LIVE) throw D.miss(ms > Date.now() ? "future" : "past", "D-RAP is live only"); g = await data.radio(ac.signal); g.asked = Date.now(); if (!fits(g, ms)) throw D.miss("gap", "an old D-RAP map", { edge: g.time }); }
+        if (radio) { if (Math.abs(ms - Date.now()) > D.LIVE) throw D.miss(ms > Date.now() ? "future" : "past", "D-RAP is live only"); g = await data.radio(ac.signal); g.asked = Date.now(); if (!fits(g, ms)) throw D.miss("gap", "an old D-RAP map", { edge: g.time }); }
         else { if (ms > Date.now() + D.NEAR) throw D.miss("future", "no maps of the future"); g = await data.map(D.pick(await data.list(ms, ac.signal), ms, Date.now()), ac.signal); }
         if (flight !== mine) return;
         if (S.map !== g) { S.was = fits(S.map, st.ms) ? S.map : null; S.map = g; S.born = performance.now(); }
-        S.bad = null; S.done = { of: k, until: Date.now() + (k === "radio" ? 2 : 10) * MIN };
+        S.bad = null; S.done = { of: k, until: Date.now() + (radio ? 2 : 10) * MIN };
       } catch (e) {
         if (flight !== mine || e.name === "AbortError") return;
         const why = e.why || "bad"; S.bad = { why, edge: e.edge, of: k, until: Date.now() + (PAUSE[why] || MIN) };

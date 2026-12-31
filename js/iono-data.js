@@ -36,7 +36,7 @@
   function gridOf(source, time, lats, lons, values, flag = null) {
     const dlat = even(lats), dlon = even(lons), nx = lons.length, ny = lats.length;
     if (!Number.isFinite(time)) throw miss("bad", `${source}: no time`);
-    if (!dlat || !(dlon > 0) || Math.abs(nx * dlon - 360) > 0.01 * dlon || lats.some(v => Math.abs(v) > 90)) throw miss("bad", `${source}: not an even map of the whole Earth`);
+    if (!dlat || !(dlon > 0) || Math.abs(nx * dlon - 360) > 0.01 * dlon || lats.some(v => Math.abs(v) > 90) || [lats[0], lats[ny - 1]].some(v => Math.abs(v) + Math.abs(dlat) < 90)) throw miss("bad", `${source}: not an even map of the whole Earth`);
     for (const k in values) if (values[k].length !== nx * ny) throw miss("bad", `${source}: ${values[k].length} numbers on ${nx} × ${ny} cells`);
     return { source, time, lat0: lats[0], dlat, lon0: lons[0], dlon, nx, ny, values, flag };
   }
