@@ -43,11 +43,12 @@
 
     // ── the magnetometers ──
     /** The present is read from the USGS service where it has the station; the past from INTERMAGNET. One source for a station's day and its quiet day.
-     *  While the USGS service does not answer, INTERMAGNET stands in for it, for half an hour at a time. Where INTERMAGNET has nothing for the day
+     *  While the USGS service does not answer, INTERMAGNET stands in for it, for half an hour at a time, or until the time that the service named. Where INTERMAGNET has nothing for the day
      *  either, one request every two and a half minutes finds out whether the USGS service is back (askBack). */
     const isUsgs = (s) => !s.cda && s.usgs && Date.now() - span()[1] < 36 * HOUR, standsIn = (s) => isUsgs(s) && Date.now() - st.noUsgs <= 30 * MIN;
     const sourceOf = (s) => (s.cda ? "cda" : isUsgs(s) && !standsIn(s) ? "usgs" : "bgs");
-    const dead = (src) => gate.down(SERVERS[src][0]);
+    /** Whether a server is not waited for: it does not answer, or it asked for more than a minute's rest. */
+    const dead = (src) => gate.down(SERVERS[src][0]) || gate.named(SERVERS[src][0]) > MIN;
     const idOf = (src, s, day) => `${src}|${s.code}|${isoDay(day)}`;
     /** Where a station's quiet day is kept: of CDAWeb's magnetometers only ten-minute means are read for it, a tenth of the size. */
     const quietSource = (s) => (s.cda ? "cda10" : sourceOf(s));
@@ -83,7 +84,7 @@
         // An error whose words say that there are no data is an answer. After any other the day is asked for again, twice, after a pause, and then every
         // ten minutes; a server that is down is not the day's fault, so that does not count.
         const down = dead(src), tries = ((was && was.tries) || 0) + (down ? 0 : 1);
-        if (down && src === "usgs") st.noUsgs = st.tried = Date.now();
+        if (down && src === "usgs") { const more = gate.named(USGS) - 30 * MIN; st.tried = Date.now(); st.noUsgs = st.tried + (gate.down(USGS) ? Math.max(0, more) : more); }
         if (old && e.none && old.state === "none") old.tries++;
         days.set(id, old ? Object.assign(old, { busy: false, at: Date.now() }) : e.none ? Object.assign(intoDay(day, { t: [], v: [] }), { state: "none", tries: 1, at: Date.now() }) : { state: "failed", tries, at: Date.now() });
       }

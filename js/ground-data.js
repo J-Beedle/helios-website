@@ -435,32 +435,37 @@
   const SERVERS = { bgs: [BGS, "INTERMAGNET's server"], usgs: [USGS, "The USGS server"], cda: [CDAS, "CDAWeb"], cda10: [CDAS, "CDAWeb"] };
   /** One gate for every request: at most 3 in flight and 3 a second, and at most 2 at one server, so that a server that does not answer cannot hold up
    *  the others. A request is given up after 12 s (CDAWeb's after 20 s: it needs 2 to 4 s to make a day's means). A server that answers 429 or 503 rests
-   *  for a minute. So does one that failed twice in a row: it is `down` until it answers again. */
+   *  for a minute, or until the time that it names (Retry-After, js/now-rules.js). One that failed twice in a row rests for a minute too: it is `down` until it answers again. */
   function Gate(max = 3, gap = 340, each = 2) {
     let flying = 0, queued = 0, last = 0, line = Promise.resolve();
-    const rest = new Map(), refused = new Set(), here = new Map(), fails = new Map(), stats = { asked: 0, bytes: 0, failed: 0, most: 0, hosts: {}, failures: [] };
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js");
+    const rest = new Map(), refused = new Set(), told = new Map(), here = new Map(), fails = new Map(), stats = { asked: 0, bytes: 0, failed: 0, most: 0, hosts: {}, failures: [] };
     const host = (url) => new URL(url).host, pause = (ms) => new Promise(r => setTimeout(r, ms));
     /** Waits for this request's turn: whoever calls, and however many at once. */
     const since = () => { const now = Date.now(); if (last > now) last = now; return now - last; };   // (a clock set back does not stop the line)
     const turn = () => { queued++; return (line = line.then(async () => { while (flying >= max || since() < gap) await pause(flying >= max ? 40 : Math.max(5, gap - since())); flying++; queued--; last = Date.now(); stats.most = Math.max(stats.most, flying); })); };
-    const down = (url) => (fails.get(host(url)) || 0) >= 2;
+    const down = (url) => (fails.get(host(url)) || 0) >= 2, named = (h) => restLeft(told.get(h) || 0, Date.now());
     return {
       stats,
-      /** ms until a request may start, to `url` where one is named; Infinity while three are in flight, or two at that server. */
-      wait(url) { const now = Date.now(), h = url && host(url); return flying + queued >= max || (h && (here.get(h) || 0) >= each) ? Infinity : Math.max(0, gap - since(), h ? Math.min(60e3, (rest.get(h) || 0) - now) : 0); },
+      /** ms until a request may start, to `url` where one is named; Infinity while three are in flight, or two at that server. A long rest is told a minute at a time: the
+       *  others are looked at meanwhile. */
+      wait(url) { const now = Date.now(), h = url && host(url); return flying + queued >= max || (h && (here.get(h) || 0) >= each) ? Infinity : Math.max(0, gap - since(), h ? Math.min(60e3, restLeft(rest.get(h) || 0, now)) : 0); },
       /** Whether the server of `url` failed the last two times: no answer in time, none at all, one that is no data, or an error of its own. */
       down,
+      /** What is left of the time that the server of `url` named itself [ms]; 0 where it named none. */
+      named: (url) => named(host(url)),
       /** `read` turns the answer into what is wanted and throws at one it does not know: that counts as a failure of the server too. */
       async ask(url, as = "text", how = {}, read = (x) => x) {
         const h = host(url);
         here.set(h, (here.get(h) || 0) + 1);
         await turn();
+        if (named(h)) { flying--; here.set(h, here.get(h) - 1); throw new Error("the server is left alone for now"); }   // (refused while this one stood in line)
         stats.asked++;
         const at = (stats.hosts[h] = stats.hosts[h] || { asked: 0, bytes: 0 }), ac = new AbortController(), t = setTimeout(() => ac.abort(), url.startsWith(CDAS) ? 20e3 : 12e3);
         at.asked++;
         try {
           const r = await fetch(url, { signal: ac.signal, credentials: "omit", referrerPolicy: "no-referrer", ...how });
-          if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status, none: NO_DATA.test((await r.text().catch(() => "")).slice(0, 2000)) });
+          if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status, rest: retryAfter(r.headers, Date.now()), none: NO_DATA.test((await r.text().catch(() => "")).slice(0, 2000)) });
           const raw = as === "gzip", b = raw ? await r.blob() : await r.text(), n = raw ? b.size : b.length;
           stats.bytes += n; at.bytes += n;
           const got = read(as === "json" ? JSON.parse(b) : as === "gzip" ? await unzip(b) : b);
@@ -469,8 +474,8 @@
         } catch (e) {
           const count = e.status ? (e.none ? -9 : 1) : ["AbortError", "TypeError", "SyntaxError"].includes(e.name) ? 1 : 0;   // (SyntaxError: a page of words instead of data, as on a day of maintenance)
           fails.set(h, Math.max(0, (fails.get(h) || 0) + count));
-          if (e.status === 429 || e.status === 503) refused.add(h); else if ((rest.get(h) || 0) <= Date.now()) refused.delete(h);
-          if (e.status === 429 || e.status === 503 || down(url)) rest.set(h, Date.now() + 60e3);
+          if (e.status === 429 || e.status === 503) { refused.add(h); told.set(h, Date.now() + Math.max(named(h), e.rest)); } else if ((rest.get(h) || 0) <= Date.now()) refused.delete(h);
+          if (e.status === 429 || e.status === 503 || down(url)) rest.set(h, Date.now() + Math.max(60e3, named(h)));
           stats.failed++; stats.failures = [...stats.failures.slice(-11), `${e.status || e.name}: ${url.slice(0, 220)}`]; throw e;
         } finally { clearTimeout(t); flying--; here.set(h, here.get(h) - 1); }
       },
