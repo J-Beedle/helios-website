@@ -502,10 +502,12 @@
     if (mag) bits.push(`<span class="ng-mags">${mag.any ? arrow(mag) : ""}<span>${esc(mag.any ? `${mag.says[0].toLowerCase()}${mag.says.slice(1)} ${mag.from}` : `magnetometers: ${mag.from[0].toLowerCase()}${mag.from.slice(1)}`)}</span>${mag.any && mag.none ? `<span><i class="gc-mk off"></i>without a value</span>` : ""}</span>`);
     const wx = scene.weatherInfo && scene.weatherInfo(); if (wx) bits[innerWidth < 700 ? "push" : "unshift"](WeatherCard.keyHtml(wx, innerWidth));   // (js/weather-card.js)
     const nat = scene.natureInfo && scene.natureInfo() ? NatureCard.keyHtml(scene.natureInfo()) : ""; if (nat) bits.push(nat);   // NATURE (js/nature-card.js)
+    const io = scene.ionoInfo && scene.ionoInfo(); if (io) bits[innerWidth < 700 ? "push" : "unshift"](IonoCard.keyHtml(io, innerWidth));   // (js/iono-card.js)
     const html = bits.join("");
     if (keyEl.dataset.html === html) return;
     put(keyEl, html);
     if (wx) WeatherCard.keyPaint(keyEl, wx);
+    if (io) IonoCard.keyPaint(keyEl, io);
     const g = $(".gl", keyEl);
     if (g) g.replaceChildren(NowLight.key(NowStrip.bigness(body.clientWidth)));
   }
@@ -676,7 +678,7 @@
   window.addEventListener("hso-now", soon);                    // an answer of NOAA's, or a feed's state
   window.addEventListener("hso-time", (e) => { shownMs = e.detail.t * 1000 + (stage ? stage.epoch : N.at - 2 * H); moved = e.detail.scrub; strip.draw(); render(); });
   window.addEventListener("hso-aurora", () => key());
-  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => key());
+  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => key()); window.addEventListener("hso-iono", () => key());
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {

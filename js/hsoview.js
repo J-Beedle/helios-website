@@ -3769,10 +3769,12 @@
       if (air) air.begin(at);                              // GROUND
       if (weather) weather.begin(at);                      // WEATHER
       if (nature) nature.begin(at);                        // NATURE
+      if (iono) iono.begin(at);                            // IONO
       // live: the all-sky mosaic over the map, under the oval and the marks (Helios lays it in the globe's own pass)
       // (the present: OVATION's forecast or the statistical oval as light, under the cameras' pictures)
-      const layerView = (leoLayer || (weather && weather.on) || (nature && nature.on)) && leoView(e, r);
+      const layerView = (leoLayer || (weather && weather.on) || (nature && nature.on) || (iono && iono.on)) && leoView(e, r);
       if (weather && weather.on) weather.ground(ctx, layerView, dpr);   // WEATHER
+      if (iono && iono.on) iono.ground(ctx, layerView, dpr);   // IONO
       if (leoLayer) leoLayer.under(ctx, layerView, show.oval !== false);
       const mosaicOn = leoLayer && leoLayer.noSky() ? skyRest() : drawMosaic(ctx, dpr);
       if (weather && weather.on) ctx = weather.wind(layerView, dpr) || ctx;   // WEATHER: the trails move on a canvas of their own over all this; what follows lies on another over them
@@ -4295,6 +4297,8 @@
     const nature = o.ground && o.epochMs && window.NatureLayer ? NatureLayer.layer({ request, stage: root, 
       covers: () => [...overScene(), ...onStage(".ng-place, .ng-key")], floor: (W) => Math.min(...onStage(W < 700 ? ".ng-strip" : ".ng-strip, .ng-key, .hso-time").map(b => b[1])),
       look: (p) => { leoTurnTo({ lat: clamp(p.lat, -80, 80), lon: p.lon }); if (leoLayer && leoLayer.turned) leoLayer.turned(false); request(); } }) : null;
+    // ── IONO (live): the ionosphere's electrons and the radio waves it absorbs, from two models (js/iono-layer.js) ──
+    const iono = o.ground && o.epochMs && window.IonoLayer ? IonoLayer.layer({ request, stage: root, moving: () => playing || !!(leoLayer && leoLayer.moving && leoLayer.moving()) }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;
     const skyNetFor = (s) => (skyDrawn === "all" ? ((skyNow && skyNow.cams.find(c => c.site === s.code)) || { net: ["trexRGB", "smile", "themis"].find(n => s.nets.includes(n)) || "themis" }).net : skyDrawn === "red" ? "rego" : skyDrawn === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");
@@ -5053,7 +5057,7 @@
       card.style.top = `${clamp(m.q[1] - h / 2, 8, Math.max(8, P.H - h - 8))}px`;
     }
     /** GROUND: nothing is asked for while another view is on, nor while views are only being passed. */
-    function restGround(on) { if (ground) ground.pause(on); if (air) air.pause(on); if (weather) weather.pause(on); if (nature) nature.pause(on); }
+    function restGround(on) { if (ground) ground.pause(on); if (air) air.pause(on); if (weather) weather.pause(on); if (nature) nature.pause(on); if (iono) iono.pause(on); }
     /** GROUND: the hover card of a magnetometer (js/ground.js), in the camera card's style and place. */
     function groundCard(code) {
       const m = ground.drawn.find(m => m.code === code), s = ground.stationOf(code);
@@ -5133,6 +5137,7 @@
       }
       if (!P || e.pointerType === "touch") return;
       if (weather && weather.on) { const g = rung === "leo" && !hit(x, y) && groundAt(x, y); if (g) weather.show(g, x, y); else weather.away(); }   // WEATHER: what it is like under the pointer
+      if (iono && iono.on) { const g = rung === "leo" && !hit(x, y) && groundAt(x, y); if (g) iono.show(g, x, y); else iono.away(); }   // IONO
       if (clicked) { if (Math.hypot(x - clicked[0], y - clicked[1]) < 6) return; clicked = null; }   // its window has opened: no card until the pointer moves on
       hoverAt = [x, y];
       const pin = onPin(x, y), h = pin ? null : hit(x, y);
@@ -5174,8 +5179,9 @@
       const h = hit(was.px, was.py, e.pointerType === "touch");
       if (nature && nature.picked && !(h && h.ring && h.ring.kind === "nature")) { nature.close(); if (!h) return; }   // NATURE: a click elsewhere puts its card away; on bare ground it does no more
       if (!h) {
-        const g = ((leoLayer && leoLayer.ground) || (weather && weather.on)) && groundAt(was.px, was.py);
+        const g = ((leoLayer && leoLayer.ground) || (weather && weather.on) || (iono && iono.on)) && groundAt(was.px, was.py);
         if (weather) { if (g && e.pointerType === "touch") weather.show(g, was.px, was.py, true); else weather.away(); }   // WEATHER: a finger points by touching; a click opens the place's card, and the line makes room for it
+        if (iono) { if (g && e.pointerType === "touch") iono.show(g, was.px, was.py, true); else iono.away(); }   // IONO
         if (g && leoLayer && leoLayer.ground) leoLayer.ground(g); else if (!g && leoLayer && leoLayer.drop && rung === "leo") leoLayer.drop();
         return;
       }
@@ -5253,7 +5259,7 @@
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") craftCard.hidden = true; });
       cv.addEventListener("pointerdown", () => { craftCard.hidden = true; });
     }
-    cv.addEventListener("pointerleave", (e) => { if (weather && e.pointerType !== "touch") weather.away(); if (nature) nature.over(null); if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
+    cv.addEventListener("pointerleave", (e) => { if (weather && e.pointerType !== "touch") weather.away(); if (nature) nature.over(null); if (iono && e.pointerType !== "touch") iono.away(); if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
 
     // ── the view presets (Top · XY, Side · XZ, Front · YZ, 3D), eased like the app's ──
     const PRESETS = { top: [0, 0], side: [0, Math.PI / 2], front: [Math.PI / 2, Math.PI / 2], "3d": [-0.5, 0.95] };
@@ -5530,6 +5536,10 @@
       get nature() { return nature; },
       setNature(p) { if (nature) nature.set(p); },
       natureInfo() { return nature ? nature.info() : null; },
+      /** IONO: the ionosphere (js/iono-layer.js), or null where the page has none; what is drawn ({ mode, dim }); and what the card and the key say. */
+      get iono() { return iono; },
+      setIono(p) { if (iono) iono.set(p); },
+      ionoInfo() { return iono ? iono.info() : null; },
       /** Where the globe of the LEO view stands on the figure [px], and its zoom (for the checks). */
       leoSeat() { return P && rung === "leo" ? { x: P.ox, y: P.oy, r: P.scale, zoom: leoCam.zoom } : null; },
       openMagnetometer(code) { if (ground && o.onMagnetometer) o.onMagnetometer(code); },

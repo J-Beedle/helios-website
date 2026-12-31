@@ -178,19 +178,49 @@
     return out;
   }
 
+  /** The coastline over what lies on the ground, for any canvas of WebGL 2 (js/iono-gl.js has one too). → draw({ cv, full: the vertex array of one triangle over all of it, w, h, x, y, r, px, V,
+   *  shore: { data, strength } }), with the numbers of ground(…).draw, or null where the graphics card does not take it. */
+  function shoreline(gl) {
+    const C = program(gl, COAST, COAST_INK, ["disc", "right", "down", "toward", "size", "px", "strength"], { a: 0, b: 1 }), L = program(gl, FULL, SHORE, ["coast", "lift"], { at: 0 });
+    let coast = null, sheet = null;                         // coast: { vao, n }; sheet: the coast's own picture
+    if (!C || !L) return null;
+    return ({ cv, full, w, h, x, y, r, px, V, shore }) => {
+      if (!coast || coast.data !== shore.data) {
+        coast = { vao: gl.createVertexArray(), n: shore.data.length / 6, data: shore.data };
+        gl.bindVertexArray(coast.vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, shore.data, gl.STATIC_DRAW);
+        for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 24, 12 * k); gl.vertexAttribDivisor(k, 1); }
+      }
+      gl.activeTexture(gl.TEXTURE8);
+      if (!sheet || sheet.w !== cv.width || sheet.h !== cv.height) {
+        if (sheet) { gl.deleteTexture(sheet.t); gl.deleteFramebuffer(sheet.to); }
+        sheet = { w: cv.width, h: cv.height, t: texture(gl, cv.width, cv.height, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null, { wrap: gl.CLAMP_TO_EDGE, filter: gl.NEAREST }), to: gl.createFramebuffer() };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.to); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sheet.t, 0);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.to); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(C.p); gl.bindVertexArray(coast.vao);
+      const Q = C.at; gl.uniform3f(Q.disc, x, y, r); gl.uniform3fv(Q.right, V.right); gl.uniform3fv(Q.down, V.down); gl.uniform3fv(Q.toward, V.toward); gl.uniform2f(Q.size, w, h); gl.uniform1f(Q.px, px); gl.uniform1f(Q.strength, shore.strength);
+      gl.enable(gl.BLEND); gl.blendEquation(gl.MAX);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, coast.n);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, cv.height - h, w, h); gl.bindTexture(gl.TEXTURE_2D, sheet.t);
+      gl.useProgram(L.p); gl.uniform1i(L.at.coast, 8); gl.uniform1f(L.at.lift, cv.height - h); gl.bindVertexArray(full);
+      gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+  }
+
   const GROUND_NAMES = ["colorA", "colorB", "lineA", "lineB", "cloudA", "cloudB", "seen", "ramp", "disc", "height", "px", "right", "down", "toward", "sun", "grid", "band", "part", "range", "kind", "dim", "clouds", "seenOn", "lines"];
 
   function ground(onRestored) {
     if (!root.GlobeLight) return null;
     const cv = document.createElement("canvas");
-    let gl = null, P = null, C = null, L = null, dead = false, tick = 0, disc = null, coast = null, sheet = null;   // disc, coast: { vao, n }; sheet: the coast's own picture
+    let gl = null, P = null, S = null, dead = false, tick = 0, disc = null;
     const kept = new Map();                                 // the array a texture is made of → { t, used }
     function start() {
       gl = cv.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
       if (!gl) { dead = true; return false; }
       P = program(gl, FULL, GROUND(), GROUND_NAMES, { at: 0 });
       if (!P) { if (gl.isContextLost()) gl = null; else dead = true; return false; }   // (a lost context comes back, and it is started again then)
-      C = program(gl, COAST, COAST_INK, ["disc", "right", "down", "toward", "size", "px", "strength"], { a: 0, b: 1 }); L = program(gl, FULL, SHORE, ["coast", "lift"], { at: 0 }); coast = sheet = null;
+      S = shoreline(gl);
       gl.useProgram(P.p);
       disc = gl.createVertexArray(); gl.bindVertexArray(disc);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -200,7 +230,7 @@
       kept.set("none", { t: texture(gl, 1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)), used: Infinity });
       return true;
     }
-    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = P = C = L = coast = sheet = null; kept.clear(); });
+    cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = P = S = null; kept.clear(); });
     cv.addEventListener("webglcontextrestored", () => { if (onRestored) onRestored(); });
     /** The texture made of `key`, made once; the eighteen used last stay on the card. */
     function put(unit, key, make) {
@@ -247,28 +277,7 @@
         gl.uniform1f(U.kind, K ? K.length === 2 ? 1 : 2 : 0); gl.uniform1f(U.dim, dim); gl.uniform1f(U.clouds, clouds ? clouds.strength : 0); gl.uniform1f(U.seenOn, seen ? 1 : 0); gl.uniform1f(U.lines, lines ? lines.strength : 0);
         gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        if (shore && C && L) {
-          if (!coast || coast.data !== shore.data) {
-            coast = { vao: gl.createVertexArray(), n: shore.data.length / 6, data: shore.data };
-            gl.bindVertexArray(coast.vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, shore.data, gl.STATIC_DRAW);
-            for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 24, 12 * k); gl.vertexAttribDivisor(k, 1); }
-          }
-          gl.activeTexture(gl.TEXTURE8);
-          if (!sheet || sheet.w !== cv.width || sheet.h !== cv.height) {
-            if (sheet) { gl.deleteTexture(sheet.t); gl.deleteFramebuffer(sheet.to); }
-            sheet = { w: cv.width, h: cv.height, t: texture(gl, cv.width, cv.height, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null, { wrap: gl.CLAMP_TO_EDGE, filter: gl.NEAREST }), to: gl.createFramebuffer() };
-            gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.to); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sheet.t, 0);
-          }
-          gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.to); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT);
-          gl.useProgram(C.p); gl.bindVertexArray(coast.vao);
-          const Q = C.at; gl.uniform3f(Q.disc, x, y, r); gl.uniform3fv(Q.right, V.right); gl.uniform3fv(Q.down, V.down); gl.uniform3fv(Q.toward, V.toward); gl.uniform2f(Q.size, w, h); gl.uniform1f(Q.px, px); gl.uniform1f(Q.strength, shore.strength);
-          gl.enable(gl.BLEND); gl.blendEquation(gl.MAX);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, coast.n);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, cv.height - h, w, h); gl.bindTexture(gl.TEXTURE_2D, sheet.t);
-          gl.useProgram(L.p); gl.uniform1i(L.at.coast, 8); gl.uniform1f(L.at.lift, cv.height - h); gl.bindVertexArray(disc);
-          gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-          gl.drawArrays(gl.TRIANGLES, 0, 3);
-        }
+        if (shore && S) S({ cv, full: disc, w, h, x, y, r, px, V, shore });
         return cv;
       },
     };
@@ -518,5 +527,5 @@
     return Float32Array.from(out);
   }
 
-  root.WeatherGL = { ground, wind, evenly, through, coastOf, PAST, STEP, MOST, PACE, paceAt };
+  root.WeatherGL = { program, texture, shoreline, FULL, ground, wind, evenly, through, coastOf, PAST, STEP, MOST, PACE, paceAt };
 })(typeof window === "undefined" ? globalThis : window);

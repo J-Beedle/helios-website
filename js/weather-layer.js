@@ -34,7 +34,10 @@
   let D = root.WeatherData || null, parts = null;
   const tag = root.document && root.document.currentScript, PARTS = tag && tag.dataset.with ? tag.dataset.with.split(" ") : [];
   /** The library of the data and the drawing, asked for once. */
-  const need = () => parts || (parts = Promise.all(PARTS.map(src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(src)); }; document.head.appendChild(s); }))).then(() => { D = root.WeatherData; }, (e) => { parts = null; throw e; }));
+  const scripts = new Map();
+  /** A script of the page that is loaded only once it is needed, and only once (js/iono-layer.js loads its own this way). */
+  const load = (src) => { if (!scripts.has(src)) scripts.set(src, new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); scripts.delete(src); no(new Error(src)); }; document.head.appendChild(s); })); return scripts.get(src); };
+  const need = () => parts || (parts = Promise.all(PARTS.map(load)).then(() => { D = root.WeatherData; }, (e) => { parts = null; throw e; }));
 
   // ───────────────────────── the scales of color ─────────────────────────
   /** OKLab (Ottosson 2020, bottosson.github.io/posts/oklab): equal distances in it look about equally large. */
@@ -426,5 +429,5 @@
     };
   }
 
-  root.WeatherLayer = { layer, LEVELS, COLORS, MODES, scale, own, setOwn, setRange, rangeOf, usualRange, toDeg, fromDeg, scaleOf, toRGB, when, day, hm };
+  root.WeatherLayer = { load, layer, LEVELS, COLORS, MODES, scale, own, setOwn, setRange, rangeOf, usualRange, toDeg, fromDeg, scaleOf, toRGB, when, day, hm };
 })(typeof window === "undefined" ? globalThis : window);
