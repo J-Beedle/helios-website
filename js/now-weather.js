@@ -1,7 +1,7 @@
 /* The weather of a place as signs (app.html?t=now, the card of a place in js/now-globe.js): one for what the night brings, and a row of them through its hours.
  * The numbers are js/now-clouds.js's, the words js/now-words.js's, and the sky above them is drawn by js/sky-from.js.
  *
- *   svg(sign, day)        a sign as markup: "clear", "partly", "high", "cloudy", "fog", "rain" or "snow"; day: with the Sun in the place of the Moon and the stars
+ *   svg(sign, day)        a sign as markup: "clear", "partly", "high", "cloudy", "fog", "rain", "snow" or "unknown", a question mark; day: with the Sun in the place of the Moon and the stars
  *   signOf({ kind, falls })  which of them stands for an hour: what falls comes before how much cloud there is
  *   row({ cells, best }, sign)  the row: cells [{ sign, day, label, title }] of one width, and a thin line under the hours that are best for looking up (from, to: in cells)
  *   sky(F, report, said, t)  what is drawn over the stars at one time: { near, high, fog, falls, mm, from: "report" or "forecast" }, or null where nobody has said
@@ -30,6 +30,7 @@
     fog: () => lines([[6.5, 6.6, 11], [3.5, 10.4, 15], [5.5, 14.2, 15], [7.5, 18, 9]]),
     rain: () => cloud(-3.6) + `<path d="M8.6 17.6l-1.3 3.6M12.6 17.6l-1.3 3.6M16.6 17.6l-1.3 3.6" stroke="#d3d6e0"/>`,
     snow: () => cloud(-3.6) + [[7.6, 18.2], [12, 20.9], [16.4, 18.2]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.35" fill="${WHITE}" stroke="none"/>`).join(""),
+    unknown: () => `<path d="M8.7 9.2a3.4 3.4 0 1 1 5.1 2.95c-1.15.66-1.7 1.35-1.7 2.65" stroke="${GRAY}" stroke-width="1.7"/><circle cx="12.1" cy="18.3" r="1.15" fill="${GRAY}" stroke="none"/>`,
   };
   const svg = (sign, day = false) => (SIGNS[sign] ? `<svg class="ng-wx" viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SIGNS[sign](day)}</svg>` : "");
   const signOf = ({ kind, falls }) => falls || kind;
