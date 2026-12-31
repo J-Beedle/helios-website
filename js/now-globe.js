@@ -53,7 +53,7 @@
 
   // ───────────────────────── what is shown ─────────────────────────
   let stage = null, scene = null;                              // the drawn view, once js/hso.js has it up
-  let body = null, col = null, part = null, card = null, keyEl = null, hemiEl = null;
+  let body = null, col = null, part = null, card = null, keyEl = null, hemiEl = null, lineEl = null;
   let shownMs = N.at, moved = false;                           // the time the globe shows, and whether it was moved off the present
   let place = null, hemi = "north", opened = null;             // the place asked about; the side of the globe in front; the line opened
   let sun = null;                                              // js/cme.js's model of DONKI's CMEs and shocks
@@ -101,7 +101,7 @@
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
-      for (const el of body.querySelectorAll(".hso-title, .hso-chips, .ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card")) {
+      for (const el of body.querySelectorAll(".hso-title, .hso-chips, .ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card")) {
         if (!el.offsetWidth) continue;
         const r = el.getBoundingClientRect();
         if (el.matches(".hso-title")) { out.push([0, 0, $(".ng-top", body).getBoundingClientRect().right - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
@@ -574,6 +574,7 @@
     part = make("section", "now-panel ng-det", "Aurora"); part.hidden = true; part.innerHTML = AURORA_HTML;
     card = make("section", "ng-place", "The place you chose"); card.hidden = true; card.innerHTML = CARD_HTML;
     keyEl = make("p", "ng-key");
+    lineEl = make("div", "ng-line");
     hemiEl = make("div", "hso-row ng-hemi", "Side of the globe"); hemiEl.setAttribute("role", "group"); hemiEl.innerHTML = HEMI_HTML;
     body.append(col, part, card, keyEl, strip.el);
     seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: narrow, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
@@ -622,8 +623,10 @@
   /** The sides stand with the view's buttons, on a phone at the globe's foot; so does the way back from a zoom, which pushed the views'
    *  buttons over the sentence there. */
   function settle() {
-    const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), low = narrow() || !chips;
-    if (low) body.append(hemiEl); else chips.prepend(hemiEl);
+    const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), lens = $(".ng-lens", body), low = narrow() || !chips;
+    // the lenses (js/lens.js) stand in one line with the sides; on a phone they have a row of their own under the views
+    if (low) body.append(hemiEl); else { lineEl.append(hemiEl, ...(lens ? [lens] : [])); chips.prepend(lineEl); }
+    if (low && chips) { if (lens) chips.insertBefore(lens, rungs); lineEl.remove(); }
     if (zoom) { if (low || !rungs) body.append(zoom); else rungs.after(zoom); }
   }
   function start() {

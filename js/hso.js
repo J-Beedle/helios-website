@@ -4796,6 +4796,7 @@
                  nature: "off", natKinds: "quakes.volcanoes.storms.fires.ice", natureMin: false,   // NATURE (js/nature-card.js): the same
                  satellites: "off", satNames: true, satellitesMin: false };                          // SATELLITES (js/satellites-card.js): the same
     if (window.IonoCard) Object.assign(st, IonoCard.START);   // IONO (js/iono-card.js): the same
+    Object.assign(st, { lensed: false, auroraPick: "both", groundPick: "off", wxPick: "both", satPick: "named" });   // LENS (js/lens.js): what was last on in each
     const FLAGS = ["zoomThrough", "lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
                    "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "cityLights", "skyBlend", "skyLight", "skyCorrect", "skySkipCloudy", "skyReports",
                    "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals", "corona", "coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch", "coronaDiff", "coronaFollow"];
@@ -4840,12 +4841,19 @@
       if (window.WeatherLayer && saved.wxOwn && typeof saved.wxOwn === "object") { WeatherLayer.setOwn(saved.wxOwn); st.wxOwn = saved.wxOwn; }   // WEATHER
       if (window.WeatherLayer) for (const [k, list] of [["wxLevel", WeatherLayer.LEVELS.map(l => l.key)], ["wxColor", WeatherLayer.COLORS], ["wxClouds", ["model", "satellite"]]]) if (list.includes(saved[k])) st[k] = saved[k];   // WEATHER
       if (window.IonoCard) IonoCard.restore(saved, st);    // IONO
+      if (AURORAS.includes(saved.auroraPick) && saved.auroraPick !== "off") st.auroraPick = saved.auroraPick;   // LENS: an aurora that a lens had put away is back at the next opening
+      if (saved.groundPick === "mag") st.groundPick = "mag";
+      if (saved.lensed === true) { st.aurora = st.auroraPick; st.ground = st.groundPick; }
     } catch (e) { /* the defaults */ }
-    if (scene.weather) Object.assign(st, WeatherCard.fromLink(location.search));
-    if (scene.nature) Object.assign(st, NatureCard.fromLink(location.search));   // NATURE
+    // LENS: the one the address names first, then the layers' own words over it. The row, the cards by lens and the View panel's Layers are the present's (js/now-globe.js)
+    const lensed = !!window.Lens && LIVE && !!SRC.now && !!window.NOW_GLOBE && !!scene.weather, asked = window.Lens && scene.weather ? Lens.fromLink(location.search) : null, SEARCH = asked ? Lens.search(location.search) : location.search;
+    if (window.Lens) Lens.keep(st);
+    if (asked) Object.assign(st, Lens.set(asked, st));
+    if (scene.weather) Object.assign(st, WeatherCard.fromLink(SEARCH));
+    if (scene.nature) Object.assign(st, NatureCard.fromLink(SEARCH));   // NATURE
     const natHere = !!scene.nature && (st.nature !== "off" || T0 > Date.now() - 36 * 3600e3);   // (they are events of now: a moment opened from the past has no switch for them, but for an address that names them)
-    { const a = scene.iono && IonoCard.fromLink(location.search); if (a) Object.assign(st, a, { weather: "off" }); }   // IONO: each of the two colors the whole globe, so only one is on
-    if (scene.satellites) Object.assign(st, SatellitesCard.fromLink(location.search));   // SATELLITES
+    { const a = scene.iono && IonoCard.fromLink(SEARCH); if (a) Object.assign(st, a, { weather: "off" }); }   // IONO: each of the two colors the whole globe, so only one is on
+    if (scene.satellites) Object.assign(st, SatellitesCard.fromLink(SEARCH));   // SATELLITES
     const satsHere = !!scene.satellites && (st.satellites !== "off" || Math.abs(T0 - Date.now()) < SatellitesLayer.REACH);   // (a moment more than a week from today has none to draw: no card then, but for an address that names them)
     const skySeg = `<span class="hv-seg four" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ all: "All", white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span>`;
     const box = document.createElement("div");
@@ -4875,9 +4883,10 @@
         <p class="hv-cap hv-belt-cap"></p></div>
         <p class="hv-note">Helios, the Mac app, also traces through T01.</p>
         </div>
-        ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Globe</p><label class="hv-row"><input type="checkbox" data-view="cityLights"><span>City lights<small>NASA's Black Marble 2016, a composite. Not of this moment.</small></span></label><p class="hv-note">The oval and the sky images have their own panel, Aurora, at the lower right of this view.${scene.ground ? " So do the magnetometers, under Ground." : ""}</p></div>` : ""}
-        ${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><p class="hv-h">Sky images</p>${skySeg}
-        <p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p>${scene.weather ? WeatherCard.phone : ""}${natHere ? NatureCard.phone : ""}${scene.satellites ? SatellitesCard.phone : ""}</div>` : ""}${scene.iono ? IonoCard.phone : ""}
+        ${lensed ? `<div class="hv-grp" data-for="leo">${Lens.chips}</div>` : ""}
+        ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Globe</p><label class="hv-row"><input type="checkbox" data-view="cityLights"><span>City lights<small>NASA's Black Marble 2016, a composite. Not of this moment.</small></span></label><p class="hv-note">${lensed ? "Each layer that is on has its own panel at the lower right of this view." : `The oval and the sky images have their own panel, Aurora, at the lower right of this view.${scene.ground ? " So do the magnetometers, under Ground." : ""}`}</p></div>` : ""}
+        ${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><div class="hv-part" data-part="aurora"><p class="hv-h">Sky images</p>${skySeg}</div>
+        <div class="hv-part" data-part="ground"><p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p></div>${[["weather", scene.weather && WeatherCard.phone], ["nature", natHere && NatureCard.phone], ["satellites", scene.satellites && SatellitesCard.phone]].map(([k, rows]) => (rows ? `<div class="hv-part" data-part="${k}">${rows}</div>` : "")).join("")}</div>` : ""}${scene.iono ? IonoCard.phone : ""}
         ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
@@ -5010,7 +5019,19 @@
     let tucked = false, tuckedOn = null, shown = new Set();
     const shownOnLEO = new Set();
     const openCard = (key) => { if (tucked) shown.add(key); st[`${key}Min`] = false; };
-    const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo", ground: r === "leo" && !!scene.ground, weather: r === "leo" && !!scene.weather, nature: r === "leo" && natHere, iono: r === "leo" && !!scene.iono, satellites: r === "leo" && satsHere });
+    // LENS: at the present the column holds the cards of the lens last picked, and of each layer that is or was on since, so that no card goes away under the pointer. Elsewhere it holds them all
+    const there = new Set(), fits = (k) => !lensed || there.has(k);
+    const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo" && fits("aurora"), ground: r === "leo" && !!scene.ground && fits("ground"), weather: r === "leo" && !!scene.weather && fits("weather"), nature: r === "leo" && natHere && fits("nature"), iono: r === "leo" && !!scene.iono && fits("iono"), satellites: r === "leo" && satsHere && fits("satellites") });
+    /** Which cards stand in the column, and which rows in the View panel of a phone. */
+    const syncCards = () => {
+      if (!lensed) return;
+      for (const [k, on] of Object.entries(Lens.layers(st))) if (on) for (const c of k === "magnetometers" ? ["ground"] : k === "aurora" ? ["aurora"] : Lens.CARDS[k]) there.add(c);
+      each(".hv-part", el => { el.hidden = !there.has(el.dataset.part); });
+      each(".io-rows", el => { el.hidden = rungNow !== "leo" || !there.has("iono"); });
+      if (rungNow !== "leo") return;
+      const cards = cardsOf("leo"); each(".hs-card", c => { c.hidden = !cards[c.dataset.for]; });
+      if (side) side.hidden = !Object.values(cards).some(Boolean);
+    };
     // (the Aurora card starts folded to its title where the window is too narrow for the globe and the card side by side; once opened, it stays.
     // On a tablet and a phone the other views' cards start folded too: open, they cover the figure)
     const NARROW = 1100;
@@ -5024,7 +5045,7 @@
       each(".hs-card", c => { c.hidden = !cards[c.dataset.for]; });
       // the LEO view draws the footpoints and the oval only: the reference lines, boundaries and belts are not listed there
       each(".hv-noleo", el => { el.hidden = r === "leo"; });
-      if (side) side.hidden = !(cards.cme || cards.corona || cards.aurora);
+      if (side) side.hidden = !Object.values(cards).some(Boolean);
       // off the Sun view the figure draws its IMF clock and Formation insets in that corner: the cards sit above them
       // (the LEO view draws neither); the Aurora card is wider, for its four choices
       if (side) { side.classList.toggle("lift", r !== "sun" && r !== "leo"); side.classList.toggle("leo", r === "leo"); }
@@ -5233,7 +5254,11 @@
       for (const [k, v] of [["weather", st.weather], ["wxlevel", st.wxLevel], ["wxcolor", st.weather === "both" && st.wxColor === "none" ? "wind" : st.wxColor], ["wxclouds", st.wxClouds]]) each(`[data-${k}]`, b => b.setAttribute("aria-pressed", String(b.dataset[k] === v)));
       each("[data-wx]", c => { c.checked = st.wxPressure; });
       each(".wx-phone", el => { el.hidden = st.weather === "off"; });
-      const u = WeatherCard.toLink(new URL(location.href), st);
+    };
+    /** The address says what is drawn: all layers' words in one change of it (a browser allows only so many of them). */
+    const syncAddress = () => {
+      const was = new URL(location.href); let u = new URL(location.href);
+      for (const [there, card] of [[scene.weather, window.WeatherCard], [scene.nature, window.NatureCard], [scene.iono, window.IonoCard], [scene.satellites, window.SatellitesCard], [window.Lens && (lensed || was.searchParams.has("lens")), window.Lens]]) if (there) u = card.toLink(u, st);
       if (u.href !== location.href) history.replaceState(history.state, "", u);
     };
     // NATURE: the same for the natural events (js/nature-card.js)
@@ -5244,13 +5269,11 @@
       scene.setNature({ on: st.nature === "on", kinds: NatureCard.listed(st) });
       each("[data-nature]", b => b.setAttribute("aria-pressed", String(b.dataset.nature === st.nature)));
       each(".nat-phone", el => { el.hidden = st.nature === "off"; });
-      const u = NatureCard.toLink(new URL(location.href), st);
-      if (u.href !== location.href) history.replaceState(history.state, "", u);
     };
     // IONO: its card, and its rows in this panel on a phone (js/iono-card.js)
     const renderIono = () => { if (!scene.iono) return; const i = scene.ionoInfo(); IonoCard.render(side && side.querySelector('[data-for="iono"]'), i, st); IonoCard.render(box.querySelector(".io-phone"), i, st); moreBelow(); };
     window.addEventListener("hso-iono", renderIono);
-    const syncIono = () => { if (!scene.iono) return; scene.setIono({ mode: st.iono, dim: st.ionoDim }); IonoCard.press(each, st); const u = IonoCard.toLink(new URL(location.href), st); if (u.href !== location.href) history.replaceState(history.state, "", u); };
+    const syncIono = () => { if (!scene.iono) return; scene.setIono({ mode: st.iono, dim: st.ionoDim }); IonoCard.press(each, st); };
     // SATELLITES: the same for theirs (js/satellites-card.js)
     const renderSatellites = () => { if (!scene.satellites) return; const i = scene.satellitesInfo(); SatellitesCard.render(side && side.querySelector('[data-for="satellites"]'), i, st); SatellitesCard.render(box.querySelector(".sl-phone"), i, st); moreBelow(); };
     window.addEventListener("hso-satellites", renderSatellites);
@@ -5259,13 +5282,29 @@
       scene.setSatellites({ mode: st.satellites, names: st.satNames });
       each("[data-satellites]", b => b.setAttribute("aria-pressed", String(b.dataset.satellites === st.satellites)));
       each(".sl-phone", el => { el.hidden = st.satellites === "off"; });
-      const u = SatellitesCard.toLink(new URL(location.href), st);
-      if (u.href !== location.href) history.replaceState(history.state, "", u);
     };
     // a click on the Sun, on the Sun view: the coronagraph discs on and the view turned to them (the button below)
     window.addEventListener("hso-sun-click", () => { if (scene.rung !== "sun") return; st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); });
+    // LENS: the row of buttons over the globe, at the present (js/now-globe.js gives it its place)
+    const row = lensed && host.querySelector(".hso-chips") ? document.createElement("div") : null;
+    if (row) {
+      row.className = "hso-row ng-lens"; row.setAttribute("role", "group"); row.setAttribute("aria-label", "Lens: what the globe shows"); row.innerHTML = Lens.html;
+      host.querySelector(".hso-chips").append(row);
+      row.addEventListener("click", (e) => { const b = e.target.closest("[data-lens]"); if (b) { pickLens(b.dataset.lens); sync(); } });
+    }
+    /** One lens: its layers alone, and its cards. Its card comes open where there is room beside the globe and the reader has not folded it; the aurora's, a long one, opens at its own +. */
+    const pickLens = (key) => { Object.assign(st, Lens.set(key, st)); there.clear(); for (const c of Lens.CARDS[key] || []) there.add(c); showLens(key); };
+    const showLens = (key) => { shownOnLEO.clear(); if (key !== "aurora" && host.clientWidth >= NARROW - 100 && host.clientHeight >= 600) for (const c of Lens.CARDS[key] || []) if (!st[`${c}Min`]) shownOnLEO.add(c); };
+    const syncLens = () => {
+      if (!lensed) return;
+      const lit = Lens.of(st), on = Lens.layers(st);
+      if (row) for (const b of row.children) b.setAttribute("aria-pressed", String(b.dataset.lens === lit));
+      each("[data-layer]", b => b.setAttribute("aria-pressed", String(on[b.dataset.layer])));
+    };
     let sentHidden = null;
     const sync = () => {
+      if (window.Lens) Lens.keep(st);
+      syncCards();
       scene.setFieldModel(st.model);
       const hid = hiddenOf(st.hidden);
       if (st.hidden !== sentHidden) { sentHidden = st.hidden; scene.setHiddenMissions(hid); }
@@ -5286,7 +5325,8 @@
       scene.setView("oval", st.aurora === "oval" || st.aurora === "both");
       scene.setView("auroraCard", !!side);
       each("[data-aurora]", b => b.setAttribute("aria-pressed", String(b.dataset.aurora === st.aurora)));
-      if (scene.ground) { scene.setGround(st.ground === "mag", st.arrows); scene.setAirSky(st.skyReports); }   // GROUND
+      if (scene.ground) { scene.setGround(st.ground === "mag", st.arrows); scene.setAirSky(st.skyReports && !st.lensed); }   // GROUND
+      scene.setView("cams", !st.lensed);                     // LENS: the cameras' marks are the aurora's
       each("[data-ground]", b => b.setAttribute("aria-pressed", String(b.dataset.ground === st.ground)));
       each("[data-arrows]", b => b.setAttribute("aria-pressed", String(b.dataset.arrows === st.arrows)));
       scene.setView("cmeMode", st.cmeMode);
@@ -5309,6 +5349,7 @@
       syncNature(); renderNature();
       syncIono(); renderIono();
       syncSatellites(); renderSatellites();   // SATELLITES
+      syncAddress(); syncLens();
       each("[data-sky]", b => b.setAttribute("aria-pressed", String(b.dataset.sky === st.sky && (st.aurora === "observed" || st.aurora === "both"))));
       each("[data-model]", b => b.setAttribute("aria-pressed", String(b.dataset.model === st.model)));
       each("[data-view]", c => { c.checked = st[c.dataset.view]; if (c.dataset.view === "lines" || c.dataset.view === "ref") c.disabled = st.model === "off"; });
@@ -5335,8 +5376,10 @@
     window.addEventListener("hso-side-tuck", () => { if (side && !side.hidden) { tucked = true; shown.clear(); sync(); } });
     const SIDE_ON = ["cme", "cmeEarthOnly", "corona"], SIDE_FLIP = ["coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch"], SIDE_MIN = ["cmeMin", "coronaMin", "auroraMin", "groundMin", "weatherMin", "natureMin", "ionoMin", "satellitesMin"];
     const onClick = (e) => {
+      const ly = lensed && e.target.closest("[data-layer]");   // LENS: one more, or one less
+      if (ly) { const was = Lens.layers(st)[ly.dataset.layer]; Object.assign(st, Lens.flip(ly.dataset.layer, st)); if (was) for (const c of ly.dataset.layer === "magnetometers" ? ["ground"] : ly.dataset.layer === "aurora" ? ["aurora", "ground"] : Lens.CARDS[ly.dataset.layer]) there.delete(c); sync(); return; }
       const on = e.target.closest("[data-on]"); if (on && SIDE_ON.includes(on.dataset.on)) { st[on.dataset.on] = on.dataset.val === "1"; sync(); }
-      const au = e.target.closest("[data-aurora]"); if (au && AURORAS.includes(au.dataset.aurora)) { st.aurora = au.dataset.aurora; sync(); }
+      const au = e.target.closest("[data-aurora]"); if (au && AURORAS.includes(au.dataset.aurora)) { st.aurora = au.dataset.aurora; st.lensed = false; sync(); }
       const gr = e.target.closest("[data-ground]"); if (gr) { st.ground = gr.dataset.ground; sync(); }              // GROUND
       const ar = e.target.closest("[data-arrows]"); if (ar) { st.arrows = ar.dataset.arrows; sync(); }
       if (window.WeatherCard && WeatherCard.change(e, st)) { st.wxOwn = { deg: WeatherLayer.own.deg, tip: WeatherLayer.own.tip, ranges: WeatherLayer.own.ranges }; sync(); return; }   // WEATHER
@@ -5398,6 +5441,7 @@
     let downAt = null;
     window.addEventListener("pointerdown", (e) => { downAt = !panel.hidden && !box.contains(e.target) ? [e.clientX, e.clientY] : null; }, true);
     window.addEventListener("pointerup", (e) => { if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) shut(); downAt = null; }, true);
+    if (lensed) { const first = asked === "none" ? null : asked || Lens.of(st) || "aurora"; for (const c of Lens.CARDS[first] || []) there.add(c); if (asked) showLens(asked); }   // LENS: the one the page opens with
     showGroup(scene.rung || "mag");
     sync();
   }
@@ -5914,7 +5958,7 @@
     if (APP) {                                             // the screen its address describes: #rung=…, ?open=1,thd
       const RUNG = /rung=(leo|mag|moon|l1|sun|mercury|mars|jupiter|interstellar)/, rg = RUNG.exec(location.hash);
       if (rg && rg[1] !== "mag") scene.setRung(rg[1]);
-      else if (!rg && ((NOWM && window.NOW_GLOBE) || (scene.weather && WeatherCard.fromLink(location.search)) || (scene.nature && NatureCard.fromLink(location.search)) || (scene.iono && IonoCard.fromLink(location.search)) || (scene.satellites && SatellitesCard.fromLink(location.search)))) scene.setRung("leo");        // the present opens on the globe (js/now-globe.js), and so does an address that names the weather or the ionosphere
+      else if (!rg && ((NOWM && window.NOW_GLOBE) || (window.Lens && scene.weather && Lens.fromLink(location.search)) || (scene.weather && WeatherCard.fromLink(location.search)) || (scene.nature && NatureCard.fromLink(location.search)) || (scene.iono && IonoCard.fromLink(location.search)) || (scene.satellites && SatellitesCard.fromLink(location.search)))) scene.setRung("leo");        // the present opens on the globe (js/now-globe.js), and so does an address that names the weather or the ionosphere
       // what the picture shows, for a screen reader (app.html's own words are the magnetosphere's)
       const picture = root.querySelector("canvas[aria-label]"), first = picture && picture.getAttribute("aria-label"), SHOWS = {
         leo: "Helios's HSO view near Earth: the globe by day and night, the model aurora oval, the light in the ground cameras' pictures, and the spacecraft in low orbits",

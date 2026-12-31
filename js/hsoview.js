@@ -3853,7 +3853,8 @@
       // with the mosaic, on the surface where the mosaic is laid (Helios, 2026-12-12), and with the magnetometers, which stand on it (GROUND); else at 110 km
       const markLift = stationLift = mosaicOn || (ground && ground.on) ? 1 : lift, listed = leoDay.listed;
       const hovered = hover && hover.station;
-      for (const s of leoDay.list) {
+      // (LENS: without them where a lens shows something else, but while the present's button Cameras is pressed: js/hso.js)
+      for (const s of show.cams !== false || (leoLayer && leoLayer.codes && leoLayer.codes()) ? leoDay.list : []) {
         const p = mosaicOn && window.LeoSky ? LeoSky.position(s, s.nets.includes(skyNetFor(s)) ? skyNetFor(s) : s.nets[0], ms)
           : window.LeoSky && ms ? LeoSky.position(s, s.nets[0], ms) : s;
         const la = p.lat * DEG, lo = p.lon * DEG, n = mul(M, [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]);
