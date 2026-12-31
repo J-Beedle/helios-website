@@ -67,9 +67,9 @@ const HOOK = `window.__real = window.fetch.bind(window); window.__csp = []; docu
   (${stage})(${START}, 1, ${JSON.stringify(plan())}, false);
   { const f = window.fetch; window.fetch = (u, i) => (/noaa-gfs-bdp-pds|nowcoast/.test(String(u)) ? __real(u, i) : f(u, i)); }`;
 /** A tab with the bucket behind it. T.asked(): the requests since the last call. */
-async function page(open, address, { reduced, touch, w = 1440, h = 900, before, B = bucket({ newest: NEWEST }) } = {}) {
+async function page(open, address, { more = "", reduced, touch, w = 1440, h = 900, before, B = bucket({ newest: NEWEST }) } = {}) {
   let from = 0; if (before) before(B);
-  const T = await open(`app.html?${address}`, { w, h, hook: HOOK + (reduced ? `{ const m = window.matchMedia.bind(window); window.matchMedia = (q) => (/prefers-reduced-motion/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : m(q)); }` : ""), answer: (url, type, request) => B.answer(url, request.headers) });
+  const T = await open(`app.html?${address}`, { w, h, hook: HOOK + more + (reduced ? `{ const m = window.matchMedia.bind(window); window.matchMedia = (q) => (/prefers-reduced-motion/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : m(q)); }` : ""), answer: (url, type, request) => B.answer(url, request.headers) });
   T.B = B; T.asked = () => { const l = B.asked.slice(from); from = B.asked.length; return l; };
   ok(await T.until("return !!(window.HSO_STAGE && HSO_STAGE.scene && document.querySelector('.hs-weather')) && (!window.NOW_GLOBE || HSO_STAGE.scene.rung === 'leo')"), `${address}: the view opens`);
   T.there = async (ms = 15e3) => { await wait(250); const v = await T.until("const i = HSO_STAGE.scene.weatherInfo(); return i && !i.loading && (i.run || i.bad || i.seen) ? 1 : 0", ms); await wait(250); return v; };
@@ -92,7 +92,7 @@ const PARTS = {
   },
   async wind(open) {
     const T = await page(open, "t=now&weather=wind"); ok(await T.there(), "the wind of an address comes"); await wait(2500); await T.shot("check-wind");
-    has(await T.key(), /^Wind at the ground 0 15 30 m\/s NOAA's GFS model of Dec 30, 18:00, for 00:2\d UTC$/, "the key: quantity, unit, the model's start and the time");
+    has(await T.key(), /^Wind at the ground 0 15 30 m\/s NOAA's GFS model of Dec 30, 18:00, for Dec 31, 00:2\d UTC$/, "the key: quantity, unit, the model's start and the time");
     // each particle moves the way the wind blows at its place, by the pace for its speed
     const m = await T.js(`${WIND} const V = S.weather.inside, P = W.places, t = performance.now(), was = P.X.slice(0, 3 * P.n), age = P.AGE.slice(0, P.n); await new Promise(r => setTimeout(r, 160)); const Q = W.places, r = S.cameraCheck().discPx, out = [];
       const dt = Q.AGE[0] - age[0]; for (let i = 0; i < Q.n; i += 7) { if (Q.AGE[i] < age[i]) continue; const a = [0, 1, 2].map(k => was[3 * i + k]), b = [0, 1, 2].map(k => Q.X[3 * i + k]), la = Math.asin(a[2]) * 180 / Math.PI, lo = Math.atan2(a[1], a[0]) * 180 / Math.PI, w = S.weather.point(la, lo), go = [0, 1, 2].map(k => (b[k] - a[k]) * r / (Q.AGE[i] - age[i])), e = [-Math.sin(lo * Math.PI / 180), Math.cos(lo * Math.PI / 180), 0], n = [-Math.sin(la * Math.PI / 180) * e[1], Math.sin(la * Math.PI / 180) * e[0], Math.cos(la * Math.PI / 180)];
@@ -108,6 +108,8 @@ const PARTS = {
     // the page put away, and another view
     await T.js("__look('hidden')"); await wait(200); const h0 = await T.js(`${WIND} return W.stats.frames`); await wait(500); eq(await T.js(`${WIND} return W.stats.frames`), h0, "while the page is not seen nothing moves"); await T.js("__look('visible')"); await wait(400); ok(await T.js(`${WIND} return W.stats.frames`) > h0, "seen again it goes on"); T.asked();
     await T.js("HSO_STAGE.scene.setRung('mag'); __glide()"); await wait(1500); const o = await T.js(`${WIND} return [getComputedStyle(X.windCv).display, W.stats.frames]`); await wait(500); eq([o[0], await T.js(`${WIND} return W.stats.frames`), T.asked()], ["none", o[1], []], "on another view it is gone, stands still and asks for nothing"); await T.js("HSO_STAGE.scene.setRung('leo'); __glide()"); await wait(1500); eq(await T.js(`${WIND} return getComputedStyle(X.windCv).display`), "block", "back on the globe it is there");
+    // the graphics card takes its memory back (a laptop's sleep, a driver's restart): it starts again by itself
+    const back = await T.js(`${WIND} const out = []; for (const c of [X.windCv, X.G.canvas]) { const e = c.getContext("webgl2").getExtension("WEBGL_lose_context"); e.loseContext(); S.redraw(); await new Promise(r => setTimeout(r, 300)); const f = W.stats.frames; e.restoreContext(); await new Promise(r => setTimeout(r, 900)); out.push(W.stats.frames > f + 5 && !W.dead && !X.G.dead && !c.getContext("webgl2").isContextLost()); } return out;`); eq(back, [true, true], "a lost drawing context comes back");
     await T.done("wind");
   },
   async time(open) {
@@ -134,14 +136,18 @@ const PARTS = {
     const Q = await page(open, "t=now&weather=wind", { before: (B) => { B.answer = () => null; } }); await Q.there(); has(await Q.key(), /^NOAA's archive does not answer\.$/, "no answer at all"); await Q.done("no answer");
   },
   async clouds(open) {
-    const T = await page(open, "t=now&weather=clouds"); await T.there(); await wait(900); has(await T.key(), /^Clouds NOAA's GFS model of Dec 30, 18:00, for 00:2\d UTC$/, "the model's clouds in the key"); await T.shot("check-clouds"); eq(await T.js("return HSO_STAGE.scene.weather.inside.windCv"), null, "clouds alone need no canvas of their own");
-    await T.press("[data-wxclouds=satellite]"); ok(await T.until("return HSO_STAGE.scene.weatherInfo().seen"), "the satellites' picture comes"); await wait(600); has(await T.key(), /^Clouds in the satellites' infrared picture of 23:00 UTC$/, "with its own time"); has(await T.js("return document.querySelector('.hs-weather .wx-clouds').textContent"), /satellite picture of Dec 30, 23:00 UTC\. It shows high clouds best\. The model's temperature tells them from cold ground\./, "and the card says what it is"); await T.shot("check-satellite");
+    const T = await page(open, "t=now&weather=clouds"); await T.there(); await wait(900); has(await T.key(), /^Clouds NOAA's GFS model of Dec 30, 18:00, for Dec 31, 00:2\d UTC$/, "the model's clouds in the key"); await T.shot("check-clouds"); eq(await T.js("return HSO_STAGE.scene.weather.inside.windCv"), null, "clouds alone need no canvas of their own");
+    await T.press("[data-wxclouds=satellite]"); ok(await T.until("return HSO_STAGE.scene.weatherInfo().seen"), "the satellites' picture comes"); await wait(600); has(await T.key(), /^Clouds in the satellites' infrared picture of Dec 30, 23:00 UTC$/, "with its own time"); has(await T.js("return document.querySelector('.hs-weather .wx-clouds').textContent"), /satellite picture of Dec 30, 23:00 UTC\. It shows high clouds best\. The model's temperature tells them from cold ground\./, "and the card says what it is"); await T.shot("check-satellite");
     await T.js(`HSO_STAGE.scene.setTime(HSO_STAGE.scene.time + 86400)`); await T.there(); await wait(500); has(await T.js("return document.querySelector('.hs-weather .wx-say').textContent"), /The satellite picture shows no coming hour\. The model's clouds stand in\./, "tomorrow has no picture: the model's clouds, and it says so");
     await T.done("clouds");
   },
   async still(open) {
     const T = await page(open, "t=now&weather=wind", { reduced: true }); await T.there(); await wait(1200); const lie = () => T.js(`${WIND} const c = document.createElement("canvas"); c.width = X.windCv.width; c.height = X.windCv.height; const g = c.getContext("2d"); S.redraw(); await new Promise(r => requestAnimationFrame(r)); g.drawImage(X.windCv, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let h = 0, ink = 0; for (let i = 3; i < d.length; i += 4) { h = (h * 31 + d[i]) % 4294967291; ink += d[i] > 40; } return [W.stats.lines, h, ink]`); const a = await lie(); await wait(900); const b = await lie();
     ok(a[0] > 400, `less motion asked for: ${a[0]} lines along the wind`); ok(a[2] > 5000 && b[1] === a[1], `they stand still (${a[2]} pixels, ${b[1] === a[1] ? "the same" : "others"} a second later)`); await T.shot("check-still"); await T.js("HSO_STAGE.scene.setLeo({ look: { lat: -60, lon: 20 }, still: true })"); await wait(600); ok(await T.js(`${WIND} return W.stats.lines`) > 400, "and are drawn anew for another view"); await T.done("still");
+  },
+  async nocard(open) {                                         // a browser without WebGL 2
+    const T = await page(open, "t=now&weather=both", { more: `{ const f = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k) { return k === "webgl2" ? null : f.apply(this, arguments); }; }` });
+    ok(await T.until("return /needs WebGL 2/.test(document.querySelector('.hs-weather .wx-say').textContent)"), "without WebGL 2 the card says what is missing"); eq(await T.js("return getComputedStyle(HSO_STAGE.scene.weather.inside.topCv || document.createElement('i')).display !== 'block'"), true, "and no empty canvas lies over the globe"); await T.done("without WebGL 2");
   },
   async phone(open) {
     const T = await page(open, "t=now", { w: 390, h: 844 }); await T.press(".hv-btn"); ok(await T.js("const b = document.querySelector('.hv-panel [data-weather=both]'); return b.offsetParent !== null && document.querySelector('.wx-phone').hidden"), "on a phone the switches are in View, and their options wait until it is on");
