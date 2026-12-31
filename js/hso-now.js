@@ -139,16 +139,20 @@
   // ───────────────────────── the real-time solar wind: NOAA SWPC RTSW ─────────────────────────
   /* What NOAA gives, each value with whose it is. By the minute at L1, the plasma (wind) and the field (mag) apart, for SWPC may take the two from two monitors;
    * and by the product they came in: `day`, the day's two files, which name the monitor of each row, and `hour`, the last hour's file, which names none and has SWPC's
-   * own propagated time. Nothing is written over by another product, so the order in which they come does not matter.
+   * own propagated time. Nothing is written over by another product, so the order in which they come does not matter. And `bad`: what the day's files flag
+   * (overall_quality: 0 = normal, 1 = suspect, 2 = error, as NOAA's archive describes the column). A part of it: { srcs: whose rows were flagged, of }.
    * A part: { its quantities, src: the monitor, tSwpc: SWPC's propagated time for these very values [ms], of: the newest minute of the answer it came in }. */
   const minutes = new Map(), PART = { wind: ["v", "vx", "n", "temp"], mag: ["bx", "by", "bz", "bt"] };
   // the rows made of them, by their time at L1 (propagate): { t, v, vx, n, temp, bx, by, bz, bt (nT, GSM; Bx is the same in GSE), dp, rbs, arr (arrival at the
   // bow-shock nose, ms), src, how, xL1, tSwpc: the plasma's (the field's where it is alone), srcB: whose field it is, tB, xB: where another monitor's: when it measured it, and where;
   // lent, lentB: { by: the monitor } whose speed the minute, or its field, travels at where its own monitor measured none about then }
   let rows = [], activeSrc = null;
-  /** One part of a minute from one product. A later answer of the same product replaces it (NOAA corrects its values), an older copy of the file does not. */
+  const minuteOf = (t) => { let m = minutes.get(t); if (!m) minutes.set(t, m = { day: {}, hour: {}, bad: {} }); return m; };
+  /** One part of a minute from one product. A later answer of the same product replaces it (NOAA corrects its values), an older copy of the file does not. Nor does an
+   *  older copy bring back what a newer one has flagged. */
   function put(t, product, part, q, of) {
-    let m = minutes.get(t); if (!m) minutes.set(t, m = { day: {}, hour: {} });
+    const m = minuteOf(t), b = product === "day" && m.bad[part];
+    if (b && b.of > of && b.srcs.includes(q.src)) return;
     if (!m[product][part] || of >= m[product][part].of) m[product][part] = { ...q, of };
   }
   /** The rows of one answer, one a minute, whatever their order in it (#35). An answer can hold a minute twice: NOAA's day of plasma of 2026-12-29 has 03:44 once measured and
@@ -169,7 +173,7 @@
     });
   }
   /** The full day (rtsw_wind_1m + rtsw_mag_1m, either of them or both): the active source's rows only, flagged rows
-   *  (overall_quality ≠ 0) left out. → how many rows that was. */
+   *  (overall_quality ≠ 0) left out. Which they were is kept: the last hour's file has the same values without the flag (partOf). → how many rows were taken. */
   function takeDay(wind, mag) {
     let n = 0;
     for (const [part, list, read] of [
@@ -187,6 +191,7 @@
       // a minute held from an earlier answer that NOAA has flagged since: this answer is the newer one, and it has no value of it
       for (const [t, src] of flagged) { const m = minutes.get(t); if (!day.has(t) && m && m.day[part] && m.day[part].src === src) day.set(t, { ...Object.fromEntries(PART[part].map(k => [k, NaN])), src, tSwpc: NaN }); }
       for (const [t, q] of day) put(t, "day", part, q, of);
+      for (const [t, src] of flagged) { const m = minuteOf(t), b = m.bad[part]; if (!b || of > b.of) m.bad[part] = { srcs: [src], of }; else if (of === b.of && !b.srcs.includes(src)) b.srcs.push(src); }
       n += got.length;
     }
     propagate();
@@ -241,17 +246,21 @@
   }
   /** The plasma or the field of a minute, with where it is carried from: `via`, the monitor's name, x its X [R_E]; or `via` "SWPC", its own propagated time alone; or `via` null.
    *  The day's files come first: they name the monitor and its quality. The last hour's stand where the day's have nothing, or nothing that can be placed, and add a
-   *  quantity that is missing where they are the same monitor's. SWPC's time is given to the day's values where it is theirs: the numbers agree, and it does not lead back
-   *  to another monitor. The numbers alone do not tell: two monitors can measure the same (#33). (Without a V_x the speed tells where a time leads, a few R_E less well.)
+   *  quantity that is missing where they are the same monitor's. They do not stand in for what the day's files flag: a flagged minute is a gap, whichever file came first,
+   *  until a newer day's file has it without the flag. Another monitor's value for that minute is not what was flagged.
+   *  SWPC's time is given to the day's values where it is theirs: the numbers agree, and it does not lead back to another monitor. The numbers alone do not tell: two monitors can measure the same (#33). (Without a V_x the speed tells where a time leads, a few R_E less well.)
+   *  SWPC works its time out from the speed: with that flagged, it tells where the minute was measured, and no longer when it arrives.
    *  at: where the last hour's says it was measured [R_E], for a monitor that has no name. */
   function partOf(m, t, k) {
     const has = (q) => !!q && PART[k].some(x => isFinite(q[x])), same = (a, b) => PART[k].every(x => a[x] === b[x] || !(isFinite(a[x]) && isFinite(b[x])));
-    const placed = (q) => { const e = q.src ? ephAt(q.src, t) : null; return e ? { ...q, via: q.src, x: e.x } : { ...q, via: isFinite(q.tSwpc) ? "SWPC" : null, x: NaN }; };
-    const hw = m.hour.wind, x = hw ? cameFrom(t, isFinite(hw.vx) ? hw.vx : -hw.v, hw.tSwpc) : NaN, h = has(m.hour[k]) ? placed({ ...m.hour[k], src: monitorOf(t, x), at: x }) : null;
+    const hw = m.hour.wind, x = hw ? cameFrom(t, isFinite(hw.vx) ? hw.vx : -hw.v, hw.tSwpc) : NaN, whose = hw ? monitorOf(t, x) : null;
+    const bad = (part) => { const b = m.bad[part], d = m.day[part]; return !!b && !(d && d.of > b.of) && (!whose || b.srcs.some(s => !s || s === whose)); }, noTime = bad("wind");
+    const placed = (q) => { const e = q.src ? ephAt(q.src, t) : null; return e ? { ...q, via: q.src, x: e.x } : noTime && isFinite(q.at) ? { ...q, via: "SWPC", x: q.at } : { ...q, via: isFinite(q.tSwpc) ? "SWPC" : null, x: NaN }; };
+    const h = has(m.hour[k]) && !bad(k) ? placed({ ...m.hour[k], src: whose, at: x, tSwpc: noTime ? NaN : m.hour[k].tSwpc }) : null;
     const theirs = (src) => { const e = src ? ephAt(src, t) : null; return e ? !isFinite(x) || Math.abs(e.x - x) <= 1 : !src || !h.src || h.src === src; };
     if (!has(m.day[k])) return h;
     const d = { ...m.day[k] };
-    if (h && same(d, h) && theirs(d.src)) d.tSwpc = h.tSwpc;
+    if (h && same(d, h) && theirs(d.src)) { d.tSwpc = h.tSwpc; if (noTime) d.at = x; }
     if (h && h.src && h.src === d.src) for (const q of PART[k]) if (!isFinite(d[q])) d[q] = h[q];
     const D = placed(d);
     return D.via || !h || !h.via ? D : h;
