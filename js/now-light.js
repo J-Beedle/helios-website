@@ -2,7 +2,7 @@
  * aurora can be seen, the towns, and the mark of the place asked about. js/hsoview.js draws the globe and calls `under` before
  * the cameras' pictures and `over` after the cameras' marks; where the aurora is and who can see it is js/aurora-now.js's.
  *
- *   NowLight.create(host) → { layer: { under, hold, over, onPin }, forecast(ms), typical(V), drawn(), had }
+ *   NowLight.create(host) → { layer: { under, hold, over, onPin, says }, forecast(ms), typical(V), drawn(), names, had }
  *     host.scene()     js/hsoview.js's scene            host.grid()   NOAA's grid (AURORA_NOW.ovation), or null
  *     host.now()       the present [ms]                 host.shown()  the time the globe shows [ms]
  *     host.phone()     a narrow screen: fewer towns     host.calm()   the reader asked for less motion
@@ -22,7 +22,11 @@
  *     three hours for which NOAA forecasts the highest Kp of the next three days, by the typical oval for it; only from G1 on, and only where that is
  *     farther than now. The solid line's name says how far it comes down; how far the
  *     aurora may be seen is in the sentence at the left.
- *   - The light is NOAA's grid smoothed. The line and the towns in sight go by the grid itself, as the card of a place does.
+ *   - The light is NOAA's grid smoothed. The towns in sight and the card of a place go by the grid itself. The lines are drawn smooth, at most
+ *     0.45° of the ground from where the grid's cells put them (js/aurora-now.js, smooth): the corners were those of the cells.
+ *   - The dashes and the dots lie on the ground, counted from Greenwich. They ride with the globe instead of running along the line.
+ *   - The names (of the lines, the towns, the cameras) are js/globe-names.js's: each keeps its place on the ground and its side of it while the
+ *     globe moves. A line's name has about five words; pointing at the line says the rest (js/now-words.js, lineSays).
  *   - By day aurora cannot be seen, so its light is a fifth as bright there.
  */
 (function (root) {
@@ -293,7 +297,7 @@
         // its places: on the line's side toward the equator (under it, over it on the far side of the pole, or beside it), best where the line runs level, near the middle, and where the
         // globe is seen face on. On the poleward side of its own line a name would lie in the light
         q.seats = () => {
-          const wide = names.width(q), pole = V.at(90 * s, 0), out = [], pts = [], room = list.filter(o => o !== L).map(o => names.boxOf(o.key)).filter(Boolean);
+          const wide = names.width(q), pole = V.at(90 * s, 0), out = [], pts = [], theirs = edge.filter(b => b[4] !== L), room = list.filter(o => o !== L).map(o => names.boxOf(o.key)).filter(Boolean);
           for (const { x, y } of L.parts) for (let i = 0; i < x.length; i += 2) pts.push([Math.atan2(y[i] - pole[1], x[i] - pole[0]), Math.hypot(x[i] - pole[0], y[i] - pole[1])]);
           const inside = (x, y) => { const a = Math.atan2(y - pole[1], x - pole[0]); let far = NaN, off = 0.2; for (const [b, d] of pts) { const c = Math.abs(((b - a + 3 * Math.PI) % TAU) - Math.PI); if (c < off) { off = c; far = d; } } return Math.hypot(x - pole[0], y - pole[1]) < far; };
           for (let i = 0; i < 360; i++) {
@@ -304,7 +308,7 @@
             if (Math.hypot(x - V.e[0], y - V.e[1]) > V.r || inside(x, y)) continue;
             const on = names.meets(edge, ...box);
             // (rather off the lines than on them, which stand open behind it. Beside an open card a name may be left out)
-            out.push({ id: `${i}${beside ? "b" : ""}${Math.sign(beside ? dx : dy)}`, at: [s * la, i], dx: ox, dy: oy, never: on && !!host.place(), cost: Math.abs(x - V.e[0]) / V.r + (beside ? 1.6 : 2 * tilt) + 1.2 * (1 - p[2]) + (dy < 0 ? 0.6 : 0) + (on ? 0.5 : 0)
+            out.push({ id: `${i}${beside ? "b" : ""}${Math.sign(beside ? dx : dy)}`, at: [s * la, i], dx: ox, dy: oy, never: on && !!host.place(), cost: Math.abs(x - V.e[0]) / V.r + (beside ? 1.6 : 2 * tilt) + 1.2 * (1 - p[2]) + (dy < 0 ? 0.6 : 0) + (on ? 0.5 : 0) + (names.meets(theirs, x - wide / 2, y - 15, wide, 30) ? 0.6 : 0)   // (so close to another line it could be that one's name)
               + (names.meets(room, box[0], box[1] - 12, box[2], box[3] + 24) ? 0.35 : 0) + (names.meets(room, box[0] - 36, box[1] - 8, box[2] + 72, box[3] + 16) ? 0.9 : 0) });   // (end to end in one row two names read as one sentence)
           }
           return out;

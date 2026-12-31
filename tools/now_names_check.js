@@ -8,6 +8,7 @@
  *   jump      a name is drawn more than 2 px from where the frame before had it beside its place, that place having moved with the globe
  *   side      a jump to the other side of its place
  *   flicker   a name is gone and back within a second
+ *   crawl     the dashes and the dots of a line are read off the picture along its place on the ground, before and after small turns: they have to be at the same places
  */
 "use strict";
 const path = require("path"), SITE = process.env.SITE ? path.resolve(process.env.SITE) : path.join(__dirname, "..");
@@ -26,9 +27,9 @@ const rough = (p, v) => {
 /** In the page, before its own scripts: the recorder. __rec.go() starts it; __rec.take() gives its frames and stops it. */
 const RECORDER = `(() => {
   let L; Object.defineProperty(window, "NowLight", { configurable: true, get: () => L, set(v) { L = { ...v, create: (h) => { const l = v.create(h), { under, over } = l.layer;
-    l.layer.under = (ctx, V, ...a) => { R.V = V; R.cv = ctx.canvas; R.list = []; R.t0 = performance.now(); return under(ctx, V, ...a); };
+    l.layer.under = (ctx, V, ...a) => { R.V = window.__view = V; R.cv = ctx.canvas; R.list = []; R.corners = []; R.t0 = performance.now(); return under(ctx, V, ...a); };
     l.layer.over = (ctx, V, ...a) => { const t = performance.now(); over(ctx, V, ...a); const end = performance.now();
-      if (R.on) R.frames.push({ t: t, over: end - t, all: end - R.t0, view: { e: [...V.e], r: V.r, right: [...V.right], down: [...V.down], toward: [...V.toward] }, names: R.list, marks: (window.HSO_STAGE.scene.stationMarks || []).map(m => [m.code.toUpperCase(), m.x, m.y]),
+      if (R.on) R.frames.push({ t: t, over: end - t, all: end - R.t0, view: { e: [...V.e], r: V.r, right: [...V.right], down: [...V.down], toward: [...V.toward] }, names: R.list, corners: R.corners, marks: (window.HSO_STAGE.scene.stationMarks || []).map(m => [m.code.toUpperCase(), m.x, m.y]),
         own: l.names ? l.names().map(n => ({ text: n.text, at: n.at, x: n.x, y: n.y, alpha: n.alpha })) : null, lines: l.drawn && l.drawn() && !l.names ? ["outline", "sight"].map(k => { const s = V.lat < 0 ? -1 : 1, d = l.drawn()[k][s]; return d ? [...d].map(v => s * v) : null; }) : null });
       R.V = null; };
     return (window.__light = l); } }; } });
@@ -37,10 +38,10 @@ const RECORDER = `(() => {
   const note = (ctx, text, x, y) => { const m = ctx.getTransform(), k = m.a, a = ctx.globalAlpha, X = m.a * x + m.e, Y = m.d * y + m.f, was = R.list[R.list.length - 1]; if (a > 0.004 && !(was && was[0] === text && was[1] === X / k && was[2] === Y / k)) R.list.push([text, X / k, Y / k, a]); };
   C.fillText = function (s, x, y, ...a) {
     s = String(s);
-    if (R.V && this.canvas === R.cv) { const w = this.measureText(s).width, al = this.textAlign; note(this, s, al === "center" ? x : al === "right" || al === "end" ? x - w / 2 : x + w / 2, y); } else this.canvas.__says = s;
+    if (R.V && this.canvas === R.cv) { const w = this.measureText(s).width, al = this.textAlign; const m = this.getTransform(); R.corners.push([s, m.a * x + m.e, m.d * y + m.f]); note(this, s, al === "center" ? x : al === "right" || al === "end" ? x - w / 2 : x + w / 2, y); } else this.canvas.__says = s;
     return fill.call(this, s, x, y, ...a);
   };
-  C.drawImage = function (im, ...a) { if (R.V && this.canvas === R.cv && im.__says && a.length === 4) note(this, im.__says, a[0] + a[2] / 2, a[1] + a[3] / 2); return image.call(this, im, ...a); };
+  C.drawImage = function (im, ...a) { if (R.V && this.canvas === R.cv && im.__says && a.length === 4) { const m = this.getTransform(); R.corners.push([im.__says, m.a * a[0] + m.e, m.d * a[1] + m.f]); note(this, im.__says, a[0] + a[2] / 2, a[1] + a[3] / 2); } return image.call(this, im, ...a); };
 })();`;
 
 const HEAD = (shift) => `(() => { const R = Date, r0 = R.now.bind(R); window.Date = class extends R { constructor(...a) { super(...(a.length ? a : [r0() + ${shift}])); } static now() { return r0() + ${shift}; } }; })();`;
@@ -67,12 +68,14 @@ const DEG = Math.PI / 180, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[
 const project = (v, [lat, lon]) => { const c = Math.cos(lat * DEG), p = [c * Math.cos(lon * DEG), c * Math.sin(lon * DEG), Math.sin(lat * DEG)]; return [v.e[0] + v.r * dot(p, v.right), v.e[1] + v.r * dot(p, v.down), dot(p, v.toward)]; };
 const KINDS = { town: (s, T) => T.has(s), camera: (s) => /^[A-Z]{4}( |$)/.test(s), line: (s) => /overhead|may be seen|forecast|oval/.test(s) };
 /** Follows every name through the frames: { kind: { names, jumps, sides, most (px), flickers, list } }. */
-function follow(frames, towns) {
+function follow(frames, towns, calm = false) {
   const out = {}, live = new Map(), gone = new Map();
+  let moved = -Infinity;
   for (const k of Object.keys(KINDS)) out[k] = { names: new Set(), seen: 0, jumps: 0, sides: 0, most: 0, flickers: 0, list: [] };
   const kind = (s) => Object.keys(KINDS).find(k => KINDS[k](s, towns));
   frames.forEach((f, n) => {
-    const now = new Map();
+    const now = new Map(), before = frames[n - 1], rest = () => calm && f.t - moved > 240;   // (without fades a name at rest goes to a better place in one step)
+    if (!before || JSON.stringify(before.view) !== JSON.stringify(f.view)) moved = f.t;
     for (const [text, x, y, alpha] of f.names) {
       const k = kind(text); if (!k || alpha < 0.05) continue;
       const key = text.replace(/ (cloudy|saturated|bright sky)$/, ""), S = out[k], place = () => {   // the place it belongs to: the town, the camera, the point of its line
@@ -88,9 +91,9 @@ function follow(frames, towns) {
       let p = place(), q = where(p), at = q ? [q[0], q[1]] : [x, y];
       if (was) {
         was.o.used = true;
-        const solid = Math.min(alpha, was.o.alpha) > 0.05; S.most = Math.max(S.most, solid ? was.d : 0);
-        if (solid && was.d > 2) { S.jumps++; const side = Math.abs(was.dx) > 8 && Math.sign(x - at[0]) !== Math.sign(was.o.off[0]); if (side) S.sides++; S.list.push(`${n}: ${key} ${was.d.toFixed(0)} px${side ? ", other side" : ""}`); }
-        else { p = was.o.place; at = was.q; }                    // it keeps its place
+        const solid = Math.min(alpha, was.o.alpha) > 0.05; S.most = Math.max(S.most, solid && !rest() ? was.d : 0);
+        if (solid && was.d > 2 && !rest()) { S.jumps++; const side = Math.abs(was.dx) > 8 && Math.sign(x - at[0]) !== Math.sign(was.o.off[0]); if (side) S.sides++; S.list.push(`${n}: ${key} ${was.d.toFixed(0)} px${side ? ", other side" : ""}`); }
+        else if (was.d <= 2) { p = was.o.place; at = was.q; }                    // it keeps its place
       } else if (!live.has(key) && gone.has(key) && f.t - gone.get(key) < 1000) { S.flickers++; S.list.push(`${n}: ${key} back after ${(f.t - gone.get(key)).toFixed(0)} ms`); }
       if (!now.has(key)) now.set(key, []);
       now.get(key).push({ place: p, off: [x - at[0], y - at[1]], alpha });
@@ -103,8 +106,8 @@ function follow(frames, towns) {
 }
 const mean = (a) => a.reduce((s, v) => s + v, 0) / (a.length || 1), pct = (a, p) => a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(p * a.length))];
 /** The check of one run: no jump, no flicker of any name. */
-function judge(name, frames, P, least = 20) {
-  const F = follow(frames, P.towns), ms = frames.map(f => f.over), all = frames.map(f => f.all);
+function judge(name, frames, P, least = 20, calm = false) {
+  const F = follow(frames, P.towns, calm), ms = frames.map(f => f.over), all = frames.map(f => f.all);
   report[name] = { frames: frames.length, over: { mean: +mean(ms).toFixed(2), p95: +pct(ms, 0.95).toFixed(2) }, globe: { mean: +mean(all).toFixed(2), p95: +pct(all, 0.95).toFixed(2) }, ...Object.fromEntries(Object.entries(F).map(([k, S]) => [k, { ...S, most: +S.most.toFixed(1), list: S.list.slice(0, 400) }])) };
   ok(frames.length >= least, `${name}: ${frames.length} frames were drawn`);
   for (const [k, S] of Object.entries(F)) {
@@ -114,16 +117,50 @@ function judge(name, frames, P, least = 20) {
   return F;
 }
 
+/** NOAA's next forecast comes: the one there is, a degree nearer the equator. */
+const NEWS = `const N = HSO_NOW.data, g = N.aurora, p = new Uint8Array(g.p.length); for (let i = 0; i < 360; i++) for (let a = 0; a <= 180; a++) p[i * 181 + a] = g.p[i * 181 + Math.max(0, Math.min(180, a + (a > 90 ? 1 : -1)))]; N.aurora = { ...g, p, obs: g.obs + 5 * 6e4, at: g.at + 5 * 6e4 }; window.dispatchEvent(new Event("hso-now"));`;
+const lineWords = (frames) => [...new Set(frames.flatMap(f => f.names.filter(n => KINDS.line(n[0]) && n[3] > 0.05).map(n => n[0])))];
+/** How light the figure is along a line on the ground, every tenth of a degree of longitude where it is in the free part of it: { longitude: 0–255 }. */
+const ALONG = (what) => `const l = __light, V = window.__view, s = V.lat < 0 ? -1 : 1, d = l.drawn(), L = ((d.line && d.line[s]) || { sight: d.sight[s] }).${what}, cv = document.querySelector(".stage-hso > canvas"), k = cv.width / cv.clientWidth, im = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height), out = {};
+  for (let q = 0; q < 3600; q++) { const i = Math.floor(q / 10), u = q / 10 - i, a = L[i], b = L[(i + 1) % 360], c = L[(i + 359) % 360], e = L[(i + 2) % 360]; if (![a, b, c, e].every(v => v !== null && isFinite(v))) continue;
+    const la = a + (b - a) * u, p = V.at(s * la, q / 10); if (p[2] < 0.5 || p[0] < 480 || p[0] > 1050 || p[1] < 170 || p[1] > 520) continue;
+    let top = 0; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const o = 4 * ((Math.round(p[1] * k) + y) * cv.width + Math.round(p[0] * k) + x); top = Math.max(top, Math.min(im.data[o], im.data[o + 1], im.data[o + 2])); } out[q] = top; } return out;`;
+const alike = (a, b) => { const K = Object.keys(a).filter(k => k in b), m = (o) => K.reduce((s, k) => s + o[k], 0) / K.length, ma = m(a), mb = m(b); let x = 0, y = 0, z = 0; for (const k of K) { x += (a[k] - ma) * (b[k] - mb); y += (a[k] - ma) ** 2; z += (b[k] - mb) ** 2; } return { n: K.length, r: x / Math.sqrt(y * z || 1) }; };
+
 const PARTS = {
   async slow(open) { const P = await present(open, { fix: rough }); judge("a slow turn, 300 px in 60 frames", await P.record(() => P.drag(-300, 60, 60)), P); ok(!P.errors.length, `no error: ${P.errors}`); await P.close(); },
   async fast(open) { const P = await present(open, { fix: rough }); judge("a fast turn, 300 px in 15 frames, there and back", await P.record(async () => { await P.drag(300, -40, 15, 120); await P.drag(-300, 40, 15); }), P); await P.close(); },
   async zoom(open) { const P = await present(open, { fix: rough }); judge("the wheel, in and out", await P.record(async () => { await P.wheel(-40, 20, 700); await P.wheel(40, 20); }), P); await P.close(); },
   async near(open) { const P = await present(open, { set: "quiet", fix: rough }); await P.js("document.querySelector('[data-hemi=cameras]').click()"); await wait(1600); await P.wheel(-40, 12, 900); judge("close in on the cameras, turned", await P.record(() => P.drag(-240, -90, 60)), P); await P.close(); },
   async play(open) { const P = await present(open, { fix: rough }); judge("the play button, eight seconds", await P.record(async () => { await P.js("document.querySelector('.ng-play').click()"); await wait(8000); await P.js("document.querySelector('.ng-play').click()"); await wait(900); }), P); await P.close(); },
+  async calm(open) {                                         // the reader asked for less motion: nothing fades, and all the rest is as calm
+    const P = await present(open, { fix: rough, calm: true }), F = await P.record(async () => { await P.drag(-300, 60, 40); await P.wheel(-40, 12, 1800); }); judge("less motion, turned and zoomed", F, P, 20, true);
+    ok(F.every(f => f.names.every(n => n[3] > 0.99)), "less motion: no name is half there"); await P.close();
+  },
+  async news(open) {                                         // NOAA's next forecast comes, at rest and while a hand is on the globe
+    const P = await present(open, { set: "quiet", fix: rough }), a = await P.record(async () => { await P.js(NEWS); await wait(2600); }); judge("the next forecast, at rest", a, P, 5);
+    const b = await P.record(() => P.drag(-160, 20, 50, 0)), n = lineWords(b).length; ok(n > 0, "a turn with a line's name in sight");
+    const c = await P.record(async () => { const d = P.drag(160, -20, 60, 0); await wait(350); await P.js(NEWS); await d; }); judge("the next forecast, in a turn", c, P);
+    const words = (k) => lineWords(c).filter(s => k.test(s)); ok(words(/reach|overhead/).length <= 1 && words(/seen from/).length <= 1, `no words change while a hand is on the globe: ${lineWords(c)}`); await P.close();
+  },
+  async sharp(open) {                                        // at rest on whole pixels, also of a display with two to the point
+    for (const dpr of [1, 2]) {
+      const P = await present(open, { fix: rough }); await P.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 813, deviceScaleFactor: dpr, mobile: false }); await wait(900); await P.drag(-90, 31, 12, 1500);
+      const F = await P.record(async () => { await P.js("HSO_STAGE.scene.redraw()"); await wait(200); }), at = F[F.length - 1].corners.filter(c => KINDS.town(c[0], P.towns) || KINDS.line(c[0])), off = at.filter(c => [c[1], c[2]].some(v => Math.abs(v - Math.round(v)) > 0.01));
+      ok(at.length > 10 && !off.length, `at rest every name stands on whole pixels, ${dpr} to the point: ${off.length} of ${at.length} do not, ${JSON.stringify(off.slice(0, 2))}`); await P.close();
+    }
+  },
+  async dashes(open) {
+    for (const [what, set] of [["sight", "storm"], ["sight", "quiet"]]) {
+      const P = await present(open, { set, fix: set === "quiet" ? (p, v) => (/k-index/.test(p) ? v : rough(p, v)) : null }); await P.drag(-30, 0, 6, 900); let was = await P.js(ALONG(what)), least = 1, n = 0;
+      for (let i = 0; i < 4; i++) { await P.drag(-45, 6, 6, 900); const is = await P.js(ALONG(what)), q = alike(was, is); least = Math.min(least, q.r); n = q.n; was = is; }
+      report[`dashes, ${set}`] = { least: +least.toFixed(2), n }; ok(n > 100 && least > 0.5, `${set}: the dashes keep their places on the ground when the globe is turned: alike by ${least.toFixed(2)} at the least, read at ${n} places`); await P.close();
+    }
+  },
 };
 if (require.main === module) {
   const pick = process.argv[2], jobs = {}, line = []; let busy = 0;
   for (const n of pick ? pick.split(",") : Object.keys(PARTS)) jobs[n] = async (open) => { while (busy >= 3) await new Promise(r => line.push(r)); busy++; try { await PARTS[n](open); } finally { busy--; const f = line.shift(); if (f) f(); } };
   run(jobs, (name, e) => ok(false, `${name}: ${e.message}`), 300e3).then(() => { if (process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1)); console.log(`${passes} checks passed, ${fails} failed`); process.exitCode = fails ? 1 : 0; });
 }
-module.exports = { present, follow, rough, ahead, RECORDER, run, wait };
+module.exports = { present, follow, rough, ahead, RECORDER, ALONG, NEWS, run, wait };

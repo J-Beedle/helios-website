@@ -23,7 +23,7 @@
   const meets = (boxes, x, y, w, h) => boxes.some(t => x < t[0] + t[2] && x + w > t[0] && y < t[1] + t[3] && y + h > t[1]);
   function create({ calm, redraw }) {
     const live = new Map(), leaving = [], gone = new Map(), pictures = new Map();
-    let ctx = null, V = null, panels = [], dpr = 1, now = 0, last = NaN, was = null, moved = -Infinity, still = true, rested = false, frame = 0, timer = 0, due = Infinity, all = [];
+    let ctx = null, V = null, panels = [], dpr = 1, now = 0, last = NaN, was = null, moved = -Infinity, still = true, rested = false, frame = 0, timer = 0, due = Infinity, all = [], own = [];
 
     /** The picture of a text: { cv, w, h (the picture's), wide (the text's) }. */
     function picture(q) {
@@ -52,7 +52,7 @@
       was = is;
       const before = still;
       still = now - moved >= REST; rested = still && !before;
-      all = [];
+      all = []; own = [];
     }
     /** Where a name stands now: its middle, its box, and whether that is a place for it. ease: how far it may touch others, px; below 0 how far it keeps off them. */
     function put(L) {
@@ -76,7 +76,7 @@
       for (const s of q.seats().sort((a, b) => a.cost - b.cost)) { if (s.never) continue; const L = make(q, s); if (good(L, taken, ease, others)) { top = L; top.cost = s.cost; break; } }
       return top;
     }
-    function keep(L, taken) { L.seen = frame; if (live.get(L.key) !== L) live.set(L.key, L); if (L.want.cap) L.want.cap.left--; taken.push(L.box); }
+    function keep(L, taken) { L.seen = frame; if (live.get(L.key) !== L) live.set(L.key, L); if (L.want.cap) L.want.cap.left--; taken.push(L.box); own.push(L.box); }
     function seat(wants, taken) {
       // while the globe moves those that stand have their places first
       for (const q of still ? wants : [...wants.filter(q => live.has(q.key)), ...wants.filter(q => !live.has(q.key))]) {
@@ -98,7 +98,7 @@
         if (q.text !== L.text) { if (still && (!V.moving || other)) words = true; else if (other) ok = false; }
         else if (still) L.time = V.time;
         put(L);
-        ok = ok && !(full && still) && good(L, taken, 2);
+        ok = ok && !(full && still) && good(L, still ? taken : own, 2);   // (over a camera's mark it may ride, not over another name)
         if (!still) { if (ok) keep(L, taken); else go(L); continue; }
         if (ok && !words && q.sig !== undefined && q.sig === L.sig && !rested) { keep(L, taken); continue; }
         const N = full ? null : best(q, taken, 0), here = q.seats().find(s => s.id === L.id && !s.never);
