@@ -65,6 +65,8 @@
   stay.addEventListener("click", () => answer(false));
   gate.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); answer(false); } });
 
+  { const hint = $(".hso-title span"); if (hint && window.matchMedia("(pointer: coarse)").matches) hint.textContent = "Tap any spacecraft for data"; }
+
   // ── nothing on this page scrolls or zooms the page: the wheel and a pinch belong to the view and the windows ──
   window.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); }, { passive: false });   // browser zoom
   for (const ev of ["gesturestart", "gesturechange", "gestureend"]) window.addEventListener(ev, (e) => e.preventDefault(), { passive: false });   // Safari's pinch

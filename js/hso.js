@@ -1886,14 +1886,14 @@
     let drag = null, grab = null, trim = null;
     const tAt = (e) => {
       const r = over.getBoundingClientRect(), x = e.clientX - r.left, Pl = L.plot;
-      return { x, y: e.clientY - r.top, t: app.a + (x - Pl.x) / Pl.w * (app.b - app.a), inside: x >= Pl.x && x <= Pl.x + Pl.w };
+      return { x, y: e.clientY - r.top, t: app.a + (x - Pl.x) / Pl.w * (app.b - app.a), inside: x >= Pl.x && x <= Pl.x + Pl.w, wide: e.pointerType === "touch" ? 2.4 : 1 };   // (wide: a finger takes hold from farther off)
     };
     const xAt = (t) => L.plot.x + (t - app.a) / (app.b - app.a) * L.plot.w;
-    const markNear = (p) => cfg.marks.findIndex(m => Math.abs(xAt(m.t) - p.x) < 6);
+    const markNear = (p) => cfg.marks.findIndex(m => Math.abs(xAt(m.t) - p.x) < 6 * p.wide);
     const handleNear = (p) => {
       const iv = cfg.interval;
       if (!iv || !iv.live || !bRows().some(R => p.y >= R.y && p.y <= R.y + R.h)) return null;
-      return Math.abs(xAt(iv.a) - p.x) < 7 ? "a" : Math.abs(xAt(iv.b) - p.x) < 7 ? "b" : null;
+      return Math.abs(xAt(iv.a) - p.x) < 7 * p.wide ? "a" : Math.abs(xAt(iv.b) - p.x) < 7 * p.wide ? "b" : null;
     };
     /** Over a trim strip, 12 pt wide inside each side of the stack: "left", "right" or null. */
     const stripNear = (p) => {
@@ -1916,11 +1916,11 @@
       if (drag !== null) app.sel = [drag, t];
       app.setHover(p.inside ? p.t : null, p.y);
     });
-    over.addEventListener("pointerleave", () => { if (drag === null && !grab) app.setHover(null, null); });
+    over.addEventListener("pointerleave", (e) => { if (drag === null && !grab && e.pointerType !== "touch") app.setHover(null, null); });   // (a finger leaves after every touch: what it read stays)
     over.addEventListener("pointerdown", (e) => {
       if (!L || e.button !== 0) return;
       const p = tAt(e);
-      if (!p.inside) return;
+      if (!p.inside) { if (e.pointerType === "touch") app.setHover(null, null); return; }   // (a tap beside the plot puts the values away)
       over.setPointerCapture(e.pointerId);
       const edge = handleNear(p);
       if (edge) { grab = { edge }; return; }
@@ -1939,14 +1939,15 @@
         return;
       }
       if (drag === null) return;
-      const p = tAt(e), s = Math.min(drag, clamp(p.t, app.a, app.b)), en = Math.max(drag, clamp(p.t, app.a, app.b)), wide = (en - s) / (app.b - app.a) * L.plot.w >= 6;
+      const p = tAt(e), s = Math.min(drag, clamp(p.t, app.a, app.b)), en = Math.max(drag, clamp(p.t, app.a, app.b)), wide = (en - s) / (app.b - app.a) * L.plot.w >= (e.pointerType === "touch" ? 14 : 6);
       drag = null; app.sel = null;
+      if (!wide && e.pointerType === "touch" && p.inside) app.setHover(p.t, p.y);        // (a tap reads the values there, and they stay)
       if (wide && cfg.paint) cfg.onPaint(cfg.paint, s, en);
       else if (wide) app.setFocus(s, en);
       else overlay();
     };
     over.addEventListener("pointerup", end);
-    over.addEventListener("pointercancel", () => { drag = null; grab = null; trim = null; app.sel = null; overlay(); });
+    over.addEventListener("pointercancel", () => { drag = null; grab = null; trim = null; app.sel = null; if (app.hover !== null) app.setHover(null, null); overlay(); });
     over.addEventListener("dblclick", () => app.setFocus(...app.home));
     /** The subplot under a y on the figure (for the editor), with its letter. */
     const rowAt = (y) => { const R = L && L.rows.find(R => y >= R.y && y <= R.y + R.h); return R ? Object.assign({ letter: "abcdefghijklmnopqrst"[R.k] }, R.row) : null; };
@@ -2589,7 +2590,7 @@
     const pxPerS = () => G.P.w / (S1 - S0);
     cv.addEventListener("pointerdown", (e) => {
       if (!G || e.button !== 0) return;
-      const t = tAt(e), edge = 6 / pxPerS();
+      const t = tAt(e), edge = Math.min((e.pointerType === "touch" ? 16 : 6) / pxPerS(), e.pointerType === "touch" ? Math.max((app.b - app.a) / 4, 6 / pxPerS()) : Infinity);
       if (Math.abs(t - app.a) < edge) mode = "a";
       else if (Math.abs(t - app.b) < edge) mode = "b";
       else if (t > app.a && t < app.b) { mode = "move"; grab = t - app.a; }
@@ -2609,7 +2610,7 @@
     const end = () => { mode = null; };
     cv.addEventListener("pointerup", end);
     cv.addEventListener("pointercancel", () => { if (start) app.setFocus(...start); mode = null; });
-    cv.addEventListener("pointerleave", () => { if (!mode) app.setHover(null, null); });
+    cv.addEventListener("pointerleave", (e) => { if (!mode && e.pointerType !== "touch") app.setHover(null, null); });
     cv.addEventListener("dblclick", () => app.setFocus(...app.home));
     return { draw, rebuild: () => { base = null; draw(); } };
   }
@@ -2817,6 +2818,16 @@
       e.preventDefault();
       openEditor(row.key, row.letter, e.clientX, e.clientY);
     });
+    // a finger has no right button: it opens the editor by resting on the subplot
+    let rest = null, from = null;
+    const over = $(".fw-over", el), stir = () => { clearTimeout(rest); rest = null; };
+    over.addEventListener("pointerdown", (e) => {
+      stir(); if (!LIVE || e.pointerType !== "touch" || !e.isPrimary) return;
+      from = [e.clientX, e.clientY];
+      rest = setTimeout(() => { rest = null; const row = W.panel && W.panel.rowAt(from[1] - over.getBoundingClientRect().top); if (row) openEditor(row.key, row.letter, from[0], from[1]); }, 550);
+    });
+    over.addEventListener("pointermove", (e) => { if (rest && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 9) stir(); });
+    for (const ev of ["pointerup", "pointercancel"]) over.addEventListener(ev, stir);
     function closeEditor() { if (ed) { ed.el.remove(); document.removeEventListener("keydown", ed.esc); ed = null; } }
     W.closeEditor = closeEditor;
     function openEditor(key, letter, x, y) {

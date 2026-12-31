@@ -37,7 +37,7 @@
     put(".gc-have", `${info.have} with a value`); put(".gc-none", `${info.none} without`);
     for (const [sel, n] of [[".gc-have", info.have], [".gc-none", info.none]]) g.querySelector(sel).parentElement.hidden = !n;
     g.querySelector(".gc-marks").hidden = !info.stations.length;
-    put(".gc-hint", st.on ? `Click a station for its record.${info.cda ? " Where one stands at a camera, the camera's window shows it." : ""}` : "");
+    put(".gc-hint", st.on ? `${matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} a station for its record.${info.cda ? " Where one stands at a camera, the camera's window shows it." : ""}` : "");
     const all = g.querySelector(".gc-list"), key = info.stations.map(s => `${s.code}${s.on ? 1 : 0}`).join(",");
     all.hidden = !info.stations.length;
     if (all.dataset.k !== key) {

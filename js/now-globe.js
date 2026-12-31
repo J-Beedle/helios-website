@@ -41,7 +41,7 @@
   // ── the layouts of css/now-globe.css: a phone or an upright tablet, and a phone on its side ──
   const narrowQ = matchMedia("(max-width: 699px), (max-width: 900px) and (orientation: portrait)"), lowQ = matchMedia("(min-width: 700px) and (max-height: 559px)");
   const sideQ = matchMedia("(min-width: 700px) and (max-height: 559px) and (pointer: coarse)");   // (that phone itself, not a low window on a computer: css, "a phone on its side, held in the hand")
-  const calmQ = matchMedia("(prefers-reduced-motion: reduce)");
+  const calmQ = matchMedia("(prefers-reduced-motion: reduce)"), touchQ = matchMedia("(pointer: coarse)");
   const narrow = () => narrowQ.matches, sheeted = () => narrow() || sideQ.matches;   // (sheeted: the card of a place takes the place of the words and is not moved)
 
   // ── a text of js/now-words.js as markup: escaped, its subscripts (B_z, R_E) set, a level of NOAA's scales as a pill ──
@@ -361,7 +361,7 @@
   // ── the Aurora part: the place, what is drawn, and the towns in sight. Built once, so what is typed stays ──
   const DOI = "https://doi.org/10.1002/2015SW001320", TIPS = "https://www.spaceweather.gov/content/tips-viewing-aurora", LINK = 'target="_blank" rel="noopener noreferrer"';
   const AURORA_HTML = `<div class="np-h np-one"><b>Aurora</b><button type="button" class="np-fold" data-ng="shut" title="Close (Esc)" aria-label="Close">×</button></div>
-    <form class="ng-form"><label for="ng-place">A place: click the globe, or type a town or latitude and longitude</label>
+    <form class="ng-form"><label for="ng-place">A place: ${touchQ.matches ? "tap" : "click"} the globe, or type a town or latitude and longitude</label>
       <span><input id="ng-place" list="ng-towns" autocomplete="off" spellcheck="false" placeholder="Edmonton, or 52.4, −113.5" aria-describedby="ng-bad"><button type="submit">Show</button></span>
       <datalist id="ng-towns">${A.TOWNS.concat(A.MORE).map(t => t[0]).sort((a, b) => a.localeCompare(b)).map(t => `<option value="${t}"></option>`).join("")}</datalist>
       <em class="ng-bad" id="ng-bad" role="alert"></em></form>
@@ -437,7 +437,7 @@
         <ul>${E.KEY.map(k => `<li>${E.svg(k.sign, k.level, scaleColor)}<span><b>${inBz(k.name)}</b> ${inBz(k.what)}</span></li>`).join("")}</ul>
         <p class="ng-lvs"><span>A filled mark has a level on NOAA's scales. For a flare it is the level of its radio blackout.</span><span>${[1, 2, 3, 4, 5].map(l => `<i class="np-lv up" style="--c:${scaleColor(l)}${l >= 5 ? ";--lv-ink:#fff" : ""}">${l}</i>`).join("")}</span><span>minor to extreme</span></p>
         <dl>${E.ROWS.map(([a, b]) => `<dt>${inBz(a)}</dt><dd>${inBz(b)}</dd>`).join("")}</dl>
-        <p class="np-n">Click a mark on the strip for what that event is and does. <a href="${E.PAGE.scales.url}" ${LINK}>${esc(E.PAGE.scales.text)}</a></p>`;
+        <p class="np-n">${touchQ.matches ? "Tap" : "Click"} a mark on the strip for what that event is and does. <a href="${E.PAGE.scales.url}" ${LINK}>${esc(E.PAGE.scales.text)}</a></p>`;
       for (const ev of ["pointerdown", "wheel"]) signsEl.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
       body.append(signsEl);
       document.addEventListener("pointerdown", (e) => { if (!signsEl.hidden && !signsEl.contains(e.target) && !e.target.closest(".ng-events")) openSigns(false); }, true);
@@ -587,9 +587,11 @@
    *  not fit is scrolled to. (On such a low screen it can reach up beside the View button and the one for the full screen, and hangs under them where it would lie below one: they stand over its Close button.) */
   function roomFor(left, w) {
     const low = lowQ.matches, side = $(".hso-side.leo", body), o = body.getBoundingClientRect(), bar = low ? [...body.querySelectorAll(".hso-view, .stage-fs")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()) : [];
+    const rows = $(".hso-chips", body), head = !low && touchQ.matches && rows ? Math.max(96, rows.offsetTop + rows.offsetHeight + rows.offsetParent.offsetTop + 8) : 96;   // (the rows are taller to a finger)
+    const keyed = body.clientHeight - strip.height - keyEl.offsetHeight - 9, over = touchQ.matches && keyed - head < 350;                       // (a tablet on its side: over the key, not cut short)
     return { edge: low ? 306 : 8, column: low ? 0 : Math.round(Math.max(0, ...[...col.querySelectorAll(".ng-rows, .ng-top"), ...body.querySelectorAll(".now-panel")].map(e => (e.offsetWidth ? e.getBoundingClientRect().right - o.left : 0)))),
-      head: low ? Math.max(6, ...bar.filter(r => r.left - o.left < left + w + 6 && r.right - o.left > left - 6).map(r => r.bottom - o.top + 6)) : 96,
-      foot: side && side.offsetWidth && left + w > side.offsetLeft - 8 ? side.offsetTop - 8 : body.clientHeight - strip.height - (low ? 6 : keyEl.offsetHeight + 9) };
+      head: low ? Math.max(6, ...bar.filter(r => r.left - o.left < left + w + 6 && r.right - o.left > left - 6).map(r => r.bottom - o.top + 6)) : head,
+      foot: side && side.offsetWidth && left + w > side.offsetLeft - 8 ? side.offsetTop - 8 : low || over ? body.clientHeight - strip.height - 6 : keyed };
   }
   /** What a card there hides: the cameras, the edge of the aurora, and the lines at the left. */
   function hides([x, y, w, h], V) {
@@ -823,7 +825,7 @@
     const hinted = () => {
       if (!hint) return;
       const v = scene.views, w = [v.cams !== false && "a camera", scene.nature && scene.nature.on && "an event", scene.satellites && scene.satellites.on && "a satellite"].filter(Boolean);
-      hint.textContent = onGlobe() ? `Click a place${w.length ? `${w.length > 1 ? `, ${w.slice(0, -1).join(", ")}` : ""} or ${w[w.length - 1]}` : ""}` : said;
+      hint.textContent = onGlobe() ? `${touchQ.matches ? "Tap" : "Click"} a place${w.length ? `${w.length > 1 ? `, ${w.slice(0, -1).join(", ")}` : ""} or ${w[w.length - 1]}` : ""}` : said;
     };
     window.addEventListener("hso-layers", hinted);
     const rung = () => {

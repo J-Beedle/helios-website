@@ -763,6 +763,75 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 /* ── fingers, all over the page: what is small on a computer has a finger's room (the present's own parts: css/now-globe.css) ── */
 @media (pointer: coarse) {
   body.helios-app { touch-action: manipulation; }                                /* (two quick presses enlarged the page) */
-  .la-pick #live-date { pointer-events: auto; cursor: pointer; } .la-pick #live-time { width: 72px; }
+  @media (min-width: 701px) and (min-height: 540px) { .la-pick #live-date { pointer-events: auto; cursor: pointer; } } .la-pick #live-time { width: 72px; }
   body.helios-app :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) { font-size: 16px; }   /* (under 16 px Safari enlarges the page at a tap in a field, and leaves it so) */
 }
+
+/* ── an iPad: a finger's width for what was made for a pointer. Where a button keeps its size, the ground about it takes the finger; no two share ground ──
+ * At the present an upright iPad has the sheet of a phone, with sizes of its own (css/now-globe.css): its rules are the stronger ones there. */
+@media (pointer: coarse) and (min-width: 700px) and (min-height: 540px) {
+  /* the bar, the lists of its date */
+  body.helios-app .la-bar :is(.la-pick select, .la-pick input, .dd-btn, .la-go, .la-now, .la-btn, .la-status) { height: 36px; } body.helios-app .la-pick #live-cal, body.helios-app .la-pick #live-date { width: 36px; height: 36px; }
+  @media (max-width: 1240px) { body.helios-app .la-pick select { max-width: 200px; } } @media (max-width: 1080px) { body.helios-app .la-pick select { max-width: 170px; } } @media (max-width: 860px) { body.helios-app .la-pick select { max-width: 120px; } }
+  @media (max-width: 860px) { body.helios-app .la-status { min-width: 0; width: 100px; } body.helios-app .la-pick select { max-width: 132px; } body.helios-app .la-bar { gap: 8px; } }
+  body.helios-app .la-status { border-radius: 18px; } body.helios-app .dd-list li { height: 38px; font-size: 14px; }
+  .la-bar .wordmark, .la-x { position: relative; } .la-bar .wordmark::after { content: ""; position: absolute; inset: -14px -4px; } .la-x::after { content: ""; position: absolute; inset: -7px; }
+  /* the rail */
+  body.helios-app .rail .ri { width: 40px; height: 40px; border-radius: 10px; } body.helios-app .rail-ev { width: 46px; padding: 6px 0; }
+  .rail-ev b { font-size: 9px; } .rail-ev span { font-size: 9.5px; } .rail-ev small { font-size: 9px; } .rail-ev em { font-size: 11px; }
+  /* View and full screen */
+  .hso-view .hv-btn { position: relative; } .hso-view .hv-btn::after, .stage-fs::after { content: ""; position: absolute; inset: -6px -4px -8px; } .stage-fs::after { inset: -6px -12px -8px -4px; }
+  /* the rows over the view, and the menus that drop from them */
+  body.helios-app .stage .hso-chips { gap: 8px; } body.helios-app .stage .hso-row { gap: 8px 6px; }
+  body.helios-app .stage .hso-row button { height: 28px; padding: 0 12px; font-size: 12px; } @media (max-width: 1240px) { body.helios-app .stage .hso-row button { padding: 0 10px; } } body.helios-app .stage .hso-row button::after { inset: -4px -3px; }
+  body.helios-app .hp-menu button { min-height: 38px; font-size: 13px; }
+  @media (max-width: 900px) { .stage .hso-compare { margin-top: 70px; } }   /* (under the third row of view buttons) */
+  .hso-compare { gap: 8px; } .hso-compare button { padding: 6px 11px; } body.helios-app .hso-compare button::after { inset: -5px -4px; } body.helios-app .hso-compare .dd-btn { height: 28px; }
+  /* the time bar */
+  .hso-time .ht-play { position: relative; } .hso-time .ht-play::after { content: ""; position: absolute; inset: -11px -8px; } body.helios-app .hso-time .ht-speed::after { inset: -13px -5px; } body.helios-app .hso-time .ht-event::after { inset: -13px -7px; }
+  body.helios-app .la-bar :is(.la-tag, .la-utc) { font-size: 11px; }
+  .hso-again { font-size: 11px; } .hso-again::after { content: ""; position: absolute; inset: -9px -4px; }
+  /* the cards at the side */
+  .hs-card { padding: 3px 10px 4px; } .hso-side { gap: 6px; } .hs-card:not(.min):not(.off) { padding-bottom: 9px; }
+  body.helios-app .hs-card .hs-h b, body.helios-app .hs-card .ac-lbl { font-size: 11px; letter-spacing: 0.06em; }
+  body.helios-app .hs-card :is(.hs-onoff, .hv-seg) button { height: 26px; font-size: 12px; } body.helios-app .hs-card :is(.hs-onoff, .hv-seg) button::after { inset: -5px 0; } .hs-onoff { width: 98px; }
+  body.helios-app .hs-card .hs-chips { gap: 9px 8px; margin: 4px 0 8px; } body.helios-app .hs-card .hs-chips button { height: 28px; padding: 0 10px; font-size: 12px; } body.helios-app .hs-card .hs-chips button::after { inset: -4px -3px; }
+  body.helios-app .hs-min { width: 26px; height: 26px; font-size: 15px; } body.helios-app .hs-card .hs-min::after { inset: -8px -10px -4px -6px; }
+  body.helios-app .hs-card .hv-row { min-height: 36px; box-sizing: border-box; align-items: center; font-size: 12px; } body.helios-app .hs-card .hv-row input { width: 17px; height: 17px; margin: 0; flex: none; } body.helios-app .hs-card .nat-row .nat-sg { margin-top: 0; }
+  body.helios-app .hs-card summary { padding: 10px 0; }
+  body.helios-app .hs-card :is(small, .hv-note, .hv-cap, .ac-cap, .hv-sub, .hv-cme-status, .hv-corona-status, .wx-scale p, .hv-ms, .hv-mg, .cme-t b, .cme-t small, .cme-sub) { font-size: 11px; }
+  body.helios-app .wx-range { min-height: 40px; } body.helios-app .wx-range input { width: 50px; height: 36px; } body.helios-app .wx-range .wx-usual { min-width: 44px; height: 36px; }
+  body.helios-app .nat-list button { height: 36px; font-size: 12px; } body.helios-app .nat-list div { max-height: 220px; }
+  /* View's panel: over the cards it stands alone */
+  body.helios-app .hv-panel { background: #131317; } .stage:has(.hso-view > .hv-btn[aria-expanded="true"]) .hso-side .hs-card { visibility: hidden; }
+  body.helios-app .hv-panel::after { content: ""; position: sticky; z-index: 2; bottom: -12px; display: block; height: 22px; margin-bottom: -12px; background: linear-gradient(transparent, #131317); pointer-events: none; }
+  body.helios-app .hv-panel :is(.hv-seg button, .hs-chips button, .hv-mb button) { height: 34px; font-size: 13px; } body.helios-app .hv-panel :is(.hv-seg, .hs-chips) button::after { inset: -2px 0; } body.helios-app .hv-panel .hs-chips { gap: 6px; }
+  body.helios-app .hv-panel .hv-row { min-height: 38px; box-sizing: border-box; align-items: center; } body.helios-app .hv-panel :is(.hv-row, .hv-mi) input { width: 18px; height: 18px; margin: 0; flex: none; } body.helios-app .hv-panel :is(.hv-mh, .hv-mi) { min-height: 38px; }
+  body.helios-app .hv-panel summary { padding: 11px 0; } body.helios-app .hv-panel :is(.hv-h, .hv-note, .hv-cap, .ac-cap, .hv-sub, .hv-key, .hv-more, .ac-lbl, small) { font-size: 11px; }
+}
+/* ── the data windows, to a finger: a bar as high as a fingertip, and room about what stands in it (css/site.css has them as on a computer) ── */
+@media (pointer: coarse) {
+  .fw-bar { height: 44px; gap: 6px; padding: 0 8px 0 12px; -webkit-touch-callout: none; } .fw-over { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .tl { gap: 20px; margin-right: 8px; } .tl button { position: relative; width: 16px; height: 16px; } .tl button::after { content: ""; position: absolute; inset: -14px -10px; }
+  .fw .fw-ic, .fw .fw-reset { width: 36px; height: 36px; } .fw .fw-ic svg { width: 17px; height: 17px; } .fw .fw-reset svg { width: 18px; height: 18px; }
+  .fw .pick { min-height: 36px; font-size: 13.5px; } .fw .pick-menu button { min-height: 40px; padding: 8px 12px; font-size: 14px; } .fw .pick-menu .pm-h { font-size: 11px; }
+  .fw .fw-grip { width: 36px; height: 36px; background-size: 18px 18px; background-position: right bottom; background-repeat: no-repeat; }
+  .snap-split { width: 24px; margin-left: -8px; } .snap-split::after { left: 10px; }
+  .stage-dock button { position: relative; } .stage-dock button::after { content: ""; position: absolute; inset: -8px -3px; }
+  /* the tools beside a figure */
+  .tk .tk-seg button, .tk .tk-btn, .tk .tk-region { min-height: 36px; } .tk .tk-primary { min-height: 40px; } .tk :is(.tk-ck, .tk-sw) { min-height: 36px; align-items: center; } .tk .tk-ck input { width: 18px; height: 18px; margin: 0; } .tk .tk-sec, .tk .tk-dis, .tk .tk-ind, .tk .tk-db { row-gap: 4px; }
+  .tk :is(.tk-dh, .tk-adv) { min-height: 36px; align-items: center; } .tk .tk-link { min-height: 36px; } .tk .tk-links { gap: 0 14px; } .tk select, .tk :is(.tk-num, .tk-time) { min-height: 36px; } .tk .tk-num { width: 78px; } .tk .tk-pill { min-height: 28px; padding: 0 10px; font-size: 11px !important; }
+  .tk :is(.tk-x, .tk-band button) { position: relative; } .tk :is(.tk-x, .tk-band button)::after { content: ""; position: absolute; inset: -11px -12px; } .tk input[type="range"] { height: 36px; }
+  .fw .fc-cres, .fw .fc-add { min-height: 32px; font-size: 11.5px; } .fw .fc-chip { font-size: 11px; }
+  /* the velocity distributions beside a figure */
+  .vd-head { gap: 8px; padding: 6px 8px 0; } .vd-head .vd-time { width: 122px; height: 32px; } .vd-title { font-size: 11px; } .vd-step, .vd-x { position: relative; padding: 0 4px; font-size: 16px; } :is(.vd-step, .vd-x)::after { content: ""; position: absolute; inset: -11px -5px; } .vd-rec, .vd-note { font-size: 9px; }
+  /* the subplot editor, and the cards of a spacecraft */
+  .sp-ed { width: 320px; } .sp-h { padding: 6px 6px 6px 12px; } .sp-h b { font-size: 13px; } .sp-h .sp-x { width: 36px; height: 36px; font-size: 20px; } .sp-c { min-height: 36px; } .sp-c input { width: 18px; height: 18px; } .sp-ed :is(.sp-n, .sp-q) { min-height: 36px; box-sizing: border-box; } .sp-ed .sp-n { width: 84px; } .sp-row button, .sp-reset { min-height: 36px; }
+  .craft-card .cc-h button:not(.cc-x) { min-height: 32px; padding: 0 10px; font-size: 12px; } .craft-card .cc-x { position: relative; min-width: 28px; min-height: 28px; font-size: 20px; } .craft-card .cc-x::after { content: ""; position: absolute; inset: -5px; }
+  /* the Sun's window and the others made like it */
+  .fw .sun-chips { gap: 6px; } .fw .sun-chips button { min-width: 40px; min-height: 36px; font-size: 12px; } .fw .sun-quad { min-height: 36px; } .fw .sun-quad input { width: 18px; height: 18px; }
+}
+@media (pointer: coarse) and (max-width: 699px) { .fw-bar { gap: 2px; padding: 0 4px 0 12px; } .tl { margin-right: 4px; } .fw .fw-ic { width: 32px; } }
+
+/* what scrolls shows that it goes on */
+@media (pointer: coarse) { :is(.la-about, .dd-list)::after { content: ""; position: sticky; z-index: 2; bottom: -22px; display: block; height: 30px; margin-bottom: -22px; background: linear-gradient(transparent, #121216 80%); pointer-events: none; } .dd-list::after { bottom: -5px; height: 24px; margin-bottom: -5px; } }

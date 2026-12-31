@@ -492,3 +492,26 @@ body.ng.ng-rest .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-
 body.ng.ng-rest .stage { cursor: none; }
 @media (prefers-reduced-motion: reduce) { body.ng .stage :is(.hso-title, .hso-chips, .hso-side, .hso-view, .stage-fs, .hs-card, .ng-key, .ng-hemi, .ng-place, .ng-link, .ng-play, .stage-dock) { transition: none; } }
 @media (prefers-reduced-motion: no-preference) { .ng-place { animation: ng-in 0.18s ease-out; } @keyframes ng-in { from { opacity: 0; } } }
+
+/* ── an iPad on its side, or a large one upright: the computer's layout, with a finger's width for its lines, its strip and its cards (the rest: css/app.css) ── */
+@media (pointer: coarse) and (min-width: 700px) and (min-height: 560px) and (orientation: landscape), (pointer: coarse) and (min-width: 901px) and (min-height: 560px) {
+  body.ng .ng-rows button { min-height: 36px; align-content: center; } body.ng .ng-all button { min-height: 38px; }
+  body.ng .ng-fold::after { content: ""; position: absolute; inset: -8px -10px; }
+  body.ng .ng-play::after { content: ""; position: absolute; inset: -13px -8px 0 -12px; } body.ng .ng-events { font-size: 11px !important; } body.ng .ng-events i { font-size: 1em; } body.ng .ng-events::after { inset: 2px -2px -22px -8px; }
+  body.ng .ng-place .ng-grip::after { content: ""; position: absolute; inset: 0 -20px -22px; } body.ng .ng-more-of summary { padding: 11px 12px 11px 4px; }
+  body.ng .np-fold { position: relative; } body.ng .np-fold::after { content: ""; position: absolute; inset: -10px -9px; } body.ng .np-sec > summary { min-height: 38px; align-items: center; }
+  body.ng .ng-form :is(input, button) { height: 38px; } body.ng .ng-more button { height: 38px; padding: 0 14px; font-size: 12.5px; } body.ng .ng-more a { padding: 10px 0; } body.ng .ng-list li > button { min-height: 40px; }
+  body.ng .now-panel::after { content: ""; position: sticky; z-index: 2; bottom: 0; display: block; height: 22px; background: linear-gradient(transparent, var(--ng-card, #0e0e11)); pointer-events: none; }
+  body.ng:not(.ng-leo) .hso-time .ht-play::after { inset: -5px -9px -11px -5px; } body.ng .ng-col.tight .ng-rows { margin-top: 3px; }
+}
+/* the rows over the globe keep clear of the headline at the left: beside it, or over it where the screen is tall */
+@media (pointer: coarse) and (min-width: 901px) and (max-width: 1240px) and (min-height: 560px) {
+  body.helios-app.ng .stage .hso-row button { padding: 0 10px; } body.ng.ng-leo .stage .hso-chips { justify-items: end; margin-left: 16px; }
+}
+@media (pointer: coarse) and (min-width: 901px) and (max-width: 1240px) and (min-height: 560px) and (orientation: landscape) { body.ng:not(.ng-leo) .stage .hso-chips { margin-left: 84px; } }
+/* a low screen has room for the card of a place or for the cards at the side: these are back when it is closed */
+@media (pointer: coarse) and (min-width: 700px) and (min-height: 560px) and (max-height: 800px) and (orientation: landscape) { body.ng .stage:has(.ng-place:not([hidden])) .hso-side.leo { display: none; } }
+@media (pointer: coarse) and (min-width: 901px) and (max-width: 1240px) and (orientation: portrait) { body.ng .ng-col { top: 104px; } body.ng:not(.ng-leo) .ng-col { top: 140px; } body.helios-app.ng .stage .hso-row button { padding: 0 9px; } body.ng.ng-leo .stage .hso-chips { margin-left: -10px; } }
+@media (pointer: coarse) and (min-width: 700px) and (max-width: 900px) and (orientation: portrait) {
+  body.ng .ng-cap::after { inset: 0 0 -20px; } body.ng:has(.now-panel:not([hidden])) .ng-cap { visibility: hidden; } body.ng .ng-all button { min-height: 40px; } body.ng .stage .hso-row.rungs { margin-right: 124px; }
+}
