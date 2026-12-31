@@ -323,12 +323,13 @@
       if (!on()) return null;
       const far = !!st.ms && !inReach(), use = groups(), bad = use.map(g => (!got[g] && why[g] ? why[g].why : null)).find(Boolean) || null, loading = !far && !bad && (use.some(g => !got[g]) || (hasMany() && !!got.starlink && !many.state));
       const times = [...(hasNamed() ? list.map(s => s.start.el.epoch) : []), ...(hasMany() && many.epochs ? [many.epochs[1]] : [])].sort((a, b) => a - b), mid = times[times.length >> 1], ages = mid ? Math.abs(st.ms - mid) : 0, says = [];
+      const there = hasNamed() && !far ? list.filter(s => Math.abs(st.ms - s.start.el.epoch) <= REACH) : [];       // (the tables also hold a few whose last orbit is older than that)
       if (st.lacks) says.push("This part of the page did not load.");
       else if (far) says.push("Satellites are drawn within seven days of today. For another time CelesTrak has no orbits.");
       else if (bad) says.push(WHY[bad] || WHY.bad);
       else if (ages > OLD) says.push(`This moment is ${Math.round(ages / DAY)} days from the orbits' date. A low satellite, like a space station, can be some hundred kilometers from its mark.`);
-      return { mode: st.mode, names: st.names, named: hasNamed() && !far ? list.length : 0, starlink: hasMany() && !far ? many.n - (many.state ? many.state.lost : 0) : 0, high: out.high, small: out.small, loading, far, bad, say: says.join(" "), ms: st.ms,
-        from: mid ? `CelesTrak's orbits, about ${agoWords(Date.now() - mid)} old.` : "", kinds: KINDS.filter(k => hasNamed() && list.some(s => s.kind === k)), list: hasNamed() && !far ? list.map(s => ({ id: s.id, name: s.name, full: s.full, kind: s.kind })) : [], picked };
+      return { mode: st.mode, names: st.names, named: there.length, older: hasNamed() && !far ? list.length - there.length : 0, starlink: hasMany() && !far ? many.n - (many.state ? many.state.lost : 0) : 0, high: out.high, small: out.small, loading, far, bad, say: says.join(" "), ms: st.ms,
+        from: mid ? `CelesTrak's orbits, about ${agoWords(Date.now() - mid)} old.` : "", kinds: KINDS.filter(k => hasNamed() && list.some(s => s.kind === k)), list: there.map(s => ({ id: s.id, name: s.name, full: s.full, kind: s.kind })), picked };
     }
     const agoWords = (d) => { const h = Math.max(1, Math.round(d / HOUR)); return h < 48 ? `${h} hour${h === 1 ? "" : "s"}` : `${Math.round(h / 24)} days`; };
     function tell() { const i = info(), k = i ? JSON.stringify([i.mode, i.names, i.named, i.starlink, i.loading, i.say, i.from, i.picked]) : ""; if (k !== st.told) { st.told = k; root.dispatchEvent(new CustomEvent("hso-satellites")); } }
