@@ -304,21 +304,25 @@
     return rows;
   }
   /** Gives the plasma that has no field of its own monitor the field of another: that of the minute nearest to it at the nose, within a minute. Each minute of the field goes to one
-   *  minute of plasma, the nearest pair first: what counts measured minutes or takes their mean (js/now-rules.js, fronts) counts none twice (#33). A minute of plasma that is
-   *  left over has no field, as one of a single monitor whose field is missing. (A field may arrive up to a minute after its plasma: both are means over a minute.) */
+   *  minute of plasma, the nearest pair first: what counts measured minutes or takes their mean (js/now-rules.js, fronts) counts none twice (#33). No pair goes across another,
+   *  or two minutes of the field would change places at Earth. A minute of plasma that is left over has no field, as one of a single monitor whose field is missing.
+   *  (A field may arrive up to a minute after its plasma: both are means over a minute.) */
   function join(all) {
     const isB = (r) => PART.mag.some(k => isFinite(r[k])), isP = (r) => PART.wind.some(k => isFinite(r[k])), at = all.filter(r => isFinite(r.arr));
-    const fields = at.filter(r => isB(r) && !isP(r)).sort((a, b) => a.arr - b.arr), pairs = [];
-    for (const r of at.filter(q => isP(q) && !isB(q))) {
+    const up = (a, b) => a.arr - b.arr, fields = at.filter(r => isB(r) && !isP(r)).sort(up), plasma = at.filter(r => isP(r) && !isB(r)).sort(up), pairs = [], its = [];   // (its: which field each plasma has)
+    for (const [i, r] of plasma.entries()) {
       let lo = 0, hi = fields.length;
       while (lo < hi) { const k = (lo + hi) >> 1; if (fields[k].arr < r.arr - MIN) lo = k + 1; else hi = k; }
-      for (let k = lo; k < fields.length && fields[k].arr <= r.arr + MIN; k++) if (fields[k].via !== r.via) pairs.push([Math.abs(fields[k].arr - r.arr), r, fields[k]]);
+      for (let k = lo; k < fields.length && fields[k].arr <= r.arr + MIN; k++) if (fields[k].via !== r.via) pairs.push([Math.abs(fields[k].arr - r.arr), i, k]);
     }
-    pairs.sort((a, b) => a[0] - b[0] || a[1].arr - b[1].arr || a[2].arr - b[2].arr);
-    for (const [, r, f] of pairs) {
-      if (f.joined || isB(r)) continue;
-      for (const k of PART.mag) r[k] = f[k];
-      r.srcB = f.srcB; r.tB = f.t; r.xB = f.xL1; r.lentB = f.lent; f.joined = true;
+    pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    /** Whether a pair would go across the one next to it on the side d. (The plasma of two that cross is less than two minutes apart.) */
+    const crosses = (i, k, d) => { for (let q = i + d; plasma[q] && Math.abs(plasma[q].arr - plasma[i].arr) <= 2 * MIN; q += d) if (its[q] !== undefined) return (its[q] - k) * d < 0; return false; };
+    for (const [, i, k] of pairs) {
+      const r = plasma[i], f = fields[k];
+      if (f.joined || its[i] !== undefined || crosses(i, k, -1) || crosses(i, k, 1)) continue;
+      for (const b of PART.mag) r[b] = f[b];
+      its[i] = k; r.srcB = f.srcB; r.tB = f.t; r.xB = f.xL1; r.lentB = f.lent; f.joined = true;
     }
   }
   /** The panel's words where a minute, or its field, travels at another monitor's speed. lent: { by } or null; who: whose the minute is. */

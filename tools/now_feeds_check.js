@@ -221,6 +221,12 @@ const noon = at("2026-12-25T13:30:00Z"), B0 = at("2026-12-25T09:00:00Z");
     for (const [gone, what] of [[[70, 71, 72, 90], "four minutes missing"], [all.slice(50, 70), "20 missing"]]) {
       const less = (f) => (t) => f(t).filter((_, a) => !gone.includes(a)), one1 = await see({ wind: day("ACE"), mag: less(day("ACE")), eph: both }, 1), two = await see({ wind: day("ACE"), mag: less(day("DSCOVR")), eph: both }, 1), lack = (p) => p.N.rows().filter(q => isFinite(q.v) && !isFinite(q.bz) && q.t > noon - 110 * MIN && q.t < noon - 10 * MIN).length, used = two.N.rows().filter(q => q.tB).map(q => q.tB);
       eq([lack(one1), lack(two), used.length - new Set(used).size], [gone.length, gone.length, 0], `the field of another monitor with ${what}: as many minutes of plasma are without one as where the two are one monitor's`); }
+    { // in uneven wind the minutes reach Earth in bunches: the nearest pair of all could go across another one, and two minutes of the field changed places
+      const v = (a) => 480 + 70 * Math.sin(1.7 * a) + 50 * Math.sin(0.63 * a), of = (src, o) => all.map(a => ({ ...day(src)(noon)[a], proton_speed: v(a), proton_vx_gse: -v(a), ...o }));
+      let turned = 0, twice = 0, pairs = 0;
+      for (const x of [1350, 1375, 1390, 1412, 1450]) { const p = await see({ wind: () => of("ACE"), mag: () => of("DSCOVR"), eph: places({ ACE: [1400, false], DSCOVR: [x, true] }) }, 1), f = p.N.rows().filter(q => isFinite(q.arr) && isFinite(q.bz)).sort((a, b) => a.arr - b.arr).map(q => q.tB || q.t);
+        turned += f.filter((t, i) => i && t < f[i - 1]).length; twice += f.length - new Set(f).size; pairs += p.N.rows().filter(q => q.tB).length; }
+      eq([turned, twice, pairs > 150], [0, 0, true], `the field of another monitor in uneven wind: at Earth in the order of measurement, each minute once (${pairs} pairs)`); }
     { // the field turns southward, and of the ten minutes after it five are measured, every second one: an event needs six (js/now-rules.js, fronts)
       const T = noon - 30 * MIN, field = (t) => day("DSCOVR")(t).filter(r => { const k = (at(`${r.time_tag}Z`) - T) / MIN; return k < 0 || (k < 10 && k % 2 === 1); }).map(r => ({ ...r, bz_gsm: at(`${r.time_tag}Z`) < T ? 6 : -14 }));
       for (const [who, x] of [["ACE", 1400], ["DSCOVR", 1412]]) { const p = await see({ wind: day("ACE"), mag: (t) => field(t).map(r => ({ ...r, source: who })), eph: places({ ACE: [1400, false], DSCOVR: [1412, true] }) }, 1); eq(p.w.NowRules.fronts(p.N.rows(), noon).filter(f => f.t >= T).length, 0, `five measured minutes are no event, with the field of ${who}`); } }
@@ -241,7 +247,7 @@ const noon = at("2026-12-25T13:30:00Z"), B0 = at("2026-12-25T09:00:00Z");
     eq(await got("wind", [W(400, NOT, NOT), W(500, 9, 9e4)]), [[500, -500, 9, 90000, "SOLAR1"]], "two speeds: the fuller row, and nothing of the other");
     eq(await got("wind", [W(500, 9, NOT), W(400, 9, NOT), W(400, NOT, 8e4)]), [[400, -400, 9, 80000, "SOLAR1"]], "two speeds, as full as each other: the lower one, with what agrees with it");
     eq(await got("wind", [{ ...W(400, 9, 9e4), proton_sample_size: 1 }, { ...W(500, 9, 9e4), proton_sample_size: 6 }]), [[500, -500, 9, 90000, "SOLAR1"]], "the one of more samples before that");
-    eq(await got("mag", [F(1, 1, 4, 6), F(1, 1, -4, 6)]), [[1, 1, -4, 6, "SOLAR1"]], "two fields: the same rule");
+    eq(await got("mag", [F(1, 1, 4, 6), F(1, 1, -4, 6)]), [[1, 1, -4, 6, "SOLAR1"]], "two fields: the same rule"); eq(await got("mag", [F(1, 2, 4, 6), F(2, 1, -4, 6)]), [[1, 2, 4, 6, "SOLAR1"]], "from Bx on (the app has the same cases: NOAAIssuesTests)");
     eq(await got("wind", [{ ...W(700, 20, 3e5), source: "ACE" }, W(400, 9, NOT)]), [[400, -400, 9, NOT, "SOLAR1"]], "two monitors called active for one minute: that of the rest of the file, and nothing of the other's is put into it");
     eq(await got("wind", [{ ...W(700, 20, 3e5), source: "ACE" }, W(NOT, 9, NOT)]), [[700, -700, 20, 300000, "ACE"]], "but the one that has a speed, where only one has");
     eq(await got("wind", [{ ...W(700, 20, 3e5), overall_quality: 1 }, { ...W(600, 20, 3e5), active: false }, M]), [[381.7, -380.1, 7.17, 122865, "SOLAR1"]], "a flagged row and one that is not active count for nothing");
