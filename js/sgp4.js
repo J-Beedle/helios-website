@@ -7,7 +7,7 @@
  *
  *   SGP4.parse(csv)             CelesTrak's rows → [{ name, id, launch, epoch (ms), n (rev/day), e, i, node, peri, M (degrees), bstar }]
  *   SGP4.start(element)         → what stays the same for one satellite, or null for an orbit of 225 minutes and more (that needs the deep-space part, which is not here)
- *   SGP4.at(start, minutes)     → [x, y, z, vx, vy, vz] in km and km/s, TEME, or null where the model ends (decayed, or no ellipse any more)
+ *   SGP4.at(start, minutes, out) → [x, y, z, vx, vy, vz] in km and km/s, TEME, or null where the model ends (decayed, or no ellipse any more)
  *   SGP4.place(state, ms)       → { lat, lon (degrees), h (km over the ellipsoid), v (km/s, against the stars) }
  *   SGP4.onGlobe(state, turn, out, k)   the same as a point over the page's globe, and how it moves
  *   SGP4.Flock(csv, low)        many of them at once, in typed arrays

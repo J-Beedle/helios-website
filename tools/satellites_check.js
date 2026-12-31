@@ -164,6 +164,7 @@ const PARTS = {
   },
   async past(open) {
     const T = await page(open, "t=2016-10-16T13:07&satellites=both"); await wait(2500); eq([T.asked(), await T.js("return HSO_STAGE.scene.rung")], [[], "leo"], "a moment of 2016: the globe, and CelesTrak is asked for nothing"); has(await T.js("return document.querySelector('.hs-satellites .sl-say').textContent"), /within seven days of today/, "the card says why there are none"); eq(await T.js("return document.querySelectorAll('.sl-cv').length"), 0, "no canvas is made"); await T.done("past");
+    const U = await page(open, "t=2016-10-16T13:07#rung=leo"); eq(await U.js("return [...document.querySelectorAll('.hs-card')].filter(c => c.offsetParent).map(c => c.dataset.for)"), ["weather", "ground", "aurora"], "and without that in the address there is no card at such a moment"); await U.done("past, without");
   },
   async phone(open) {
     const T = await page(open, "t=now", { w: 390, h: 844 }); await T.press(".hv-btn"); await wait(200); await T.js("document.querySelector('.hv-phone [data-satellites=both]').click()"); ok(await T.there(), "a phone: by the View panel"); await T.js("document.querySelector('.sl-phone').scrollIntoView({ block: 'center' })"); await T.shot("check-phone-view");

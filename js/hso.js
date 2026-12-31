@@ -4839,6 +4839,7 @@
     } catch (e) { /* the defaults */ }
     if (scene.weather) Object.assign(st, WeatherCard.fromLink(location.search));
     if (scene.satellites) Object.assign(st, SatellitesCard.fromLink(location.search));   // SATELLITES
+    const satsHere = !!scene.satellites && (st.satellites !== "off" || Math.abs(T0 - Date.now()) < SatellitesLayer.REACH);   // (a moment more than a week from today has none to draw: no card then, but for an address that names them)
     const skySeg = `<span class="hv-seg four" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ all: "All", white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span>`;
     const box = document.createElement("div");
     box.className = "hso-view";
@@ -5002,7 +5003,7 @@
     let tucked = false, tuckedOn = null, shown = new Set();
     const shownOnLEO = new Set();
     const openCard = (key) => { if (tucked) shown.add(key); st[`${key}Min`] = false; };
-    const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo", ground: r === "leo" && !!scene.ground, weather: r === "leo" && !!scene.weather, satellites: r === "leo" && !!scene.satellites });
+    const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo", ground: r === "leo" && !!scene.ground, weather: r === "leo" && !!scene.weather, satellites: r === "leo" && satsHere });
     // (the Aurora card starts folded to its title where the window is too narrow for the globe and the card side by side; once opened, it stays.
     // On a tablet and a phone the other views' cards start folded too: open, they cover the figure)
     const NARROW = 1100;
