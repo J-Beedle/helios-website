@@ -41,13 +41,17 @@
 
   function create(o) {
     const canvas = () => document.createElement("canvas"), shade = canvas(), air = canvas(), dark = canvas(), out = canvas(), lamps = canvas(), night = canvas(), ring = canvas();
-    let maps = null, asked = false, applied = "", ringKey = "";
-    /** NASA's Black Marble 2016 as one channel of light (assets/img/earth-lights.jpg), with two smaller copies. */
-    function want() {
-      if (asked) return;
-      asked = true;
+    let maps = null, asked = "", applied = "", ringKey = "";
+    const ALL = "assets/img/earth-lights.jpg", HALF = "assets/img/earth-lights-2k.jpg";
+    /** NASA's Black Marble 2016 as one channel of light (assets/img/earth-lights.jpg), with two smaller copies. fine: false where the globe is too small on the screen to
+     *  show more than the map of half its size (assets/img/earth-lights-2k.jpg, the mean of each four pixels); the whole one takes its place when it is asked for. */
+    function want(fine = true) {
+      const src = fine ? ALL : HALF;
+      if (asked === ALL || asked === src) return;
+      asked = src;
       const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 1500 }) : (f) => setTimeout(f, 200);   // once the view stands: reading the map takes a moment
-      o.mapOf("assets/img/earth-lights.jpg", { wait: Infinity, gray: true }).then((T) => idle(() => {
+      o.mapOf(src, { wait: Infinity, gray: true, keep: false }).then((T) => idle(() => {
+        if (asked !== src) return;
         const px = T.d, top = { w: T.w, h: T.h, d: new Uint8Array(T.w * T.h) };
         for (let i = 0; i < top.d.length; i++) top.d[i] = px[4 * i];
         const half = (m) => { const w = m.w >> 1, h = m.h >> 1, d = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = 2 * y * m.w + 2 * x; d[y * w + x] = (m.d[i] + m.d[i + 1] + m.d[i + m.w] + m.d[i + m.w + 1] + 2) >> 2; } return { w, h, d }; };

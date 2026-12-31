@@ -1405,7 +1405,7 @@
         if (r > 8) globeReady();
         if (r > 8 && cardGlobe(ctx, dpr, e, r, false)) { /* drawn */ }
         else if (both && globeLight) leoGlobe(ctx, dpr, e, r);
-        else ctx.drawImage(globeImage(earthCv, clamp(Math.ceil(2 * r * dpr), 2, through.glide || (zooming && through.on) ? 590 : Infinity), P.basis, F.axis, F.prime, F.east, texFine || tex, 0.16), e[0] - r, e[1] - r, 2 * r, 2 * r);
+        else ctx.drawImage(globeImage(earthCv, clamp(Math.ceil(2 * r * dpr), 2, through.glide || (zooming && through.on) ? 590 : Infinity), P.basis, F.axis, F.prime, F.east, texFine && texFine.d ? texFine : tex, 0.16), e[0] - r, e[1] - r, 2 * r, 2 * r);
       } else circle(ctx, e[0], e[1], Math.max(r, 0.8), "#1d3b66");
       ctx.beginPath(); ctx.arc(e[0], e[1], r * 1.07, 0, TAU); stroke(ctx, rim(0x6fc0ff, 0.38, 0.12), 1.2);
       ctx.beginPath(); ctx.arc(e[0], e[1], r, 0, TAU); stroke(ctx, rim(0x9fd0ff, 0.6, 0.22), 0.7);
@@ -3551,22 +3551,32 @@
     };
     const UC_HOME = "https://data.phys.ucalgary.ca/", UC_LIVE = "https://aurorax.space/realtimeViewer";
     // The LEO globe's finer map (4096 × 2048: NASA Blue Marble: Next Generation, August 2004, its tones moved to the small
-    // map's). Asked for the first time the LEO globe is drawn, and not on a small or low-memory device: decoded it is 33 MB.
+    // map's). Asked for the first time the LEO globe is drawn, and not on a small or low-memory device: decoded it is 33 MB. On a phone
+    // it is asked for once the globe is zoomed in so far that the small map is stretched, with the finer map of the city lights: the whole globe,
+    // 350 px in radius there, shows no more than the small one has. On a phone and an iPad it stays on the graphics card alone.
+    const HAND = window.HsoDevice || {};
     let texFine = null, texFineAsked = false;
-    function askFineMap() {
-      if (texFineAsked) return;
+    /** Whether the screen shows more than the small maps have; r: the globe's radius in pixels of the canvas. */
+    const finer = (r) => !((navigator.deviceMemory || 8) < 4 || (HAND.saving && HAND.saving())) && (HAND.phone ? r > 1.6 * 2048 / TAU : Math.max(screen.width, screen.height) >= 900);
+    function askFineMap(r) {
+      if (texFineAsked || !(HAND.phone ? finer(r) : true)) return;
       texFineAsked = true;
-      if (Math.max(screen.width, screen.height) < 900 || (navigator.deviceMemory || 8) < 4) return;
-      mapOf("assets/img/earth-equirect-4k.jpg", { tries: 3, wait: Infinity }).then((T) => { texFine = T; leoCache = null; request(); }, noMap);
+      if (!finer(r)) return;
+      mapOf("assets/img/earth-equirect-4k.jpg", { tries: 3, wait: Infinity, keep: !HAND.hand }).then((T) => { texFine = T; leoCache = null; request(); }, noMap);
     }
+    /** The graphics card has the maps: a phone and an iPad let their own copy of the fine one go. Lost with the card, it is asked for again. */
+    const fineOnCard = () => { if (HAND.hand && texFine && globeGL.has(texFine)) texFine.d = null; };
+    const fineLost = () => { if (texFine && !texFine.d) { texFine = null; texFineAsked = false; } };
     // Deep zoom: the same map at its full 1-arcminute grid (21600 × 10800, about 1.9 km a pixel), toned like the 4K map,
     // as 512 tiles of 675 px (11.25°) in assets/img/earth-tiles/RR-CC.jpg. Once the 4K map is magnified, the tiles under
     // the view are fetched (at most 6 at a time) and the globe is drawn from them; a pixel whose tiles have not come
     // yet takes the 4K map. At most 48 tiles are kept (about 87 MB decoded), the least recently used going first. At the
     // LEO view's 8× the window covers about 20 tiles.
-    const DT = 675, DCOLS = 32, DROWS = 16, DW = DT * DCOLS, DH = DT * DROWS, DKEEP = 48, DMAX = 36;
+    // (A phone keeps 24 and an iPad 36, and both let all of them go half a minute after they were last drawn from.)
+    const DT = 675, DCOLS = 32, DROWS = 16, DW = DT * DCOLS, DH = DT * DROWS, DKEEP = HAND.phone ? 24 : HAND.hand ? 36 : 48, DMAX = HAND.phone ? 24 : 36;
     const detail = new Array(DCOLS * DROWS).fill(null), detailUsed = new Int32Array(DCOLS * DROWS);
-    let detailAsked = new Set(), detailInFlight = 0, detailGen = 0, detailTick = 0;
+    let detailAsked = new Set(), detailInFlight = 0, detailGen = 0, detailTick = 0, detailRest = 0;
+    const dropDetail = () => { detail.fill(null); detailAsked.clear(); detailQueue.length = 0; leoCache = null; };
     const detailQueue = [], detailMissed = new Map();
     /** A tile that did not come, or could not be read, may be asked for again by the next drawing: three times in all. */
     const tileMissed = (k) => { const n = (detailMissed.get(k) || 0) + 1; detailMissed.set(k, n); if (n < 3) { detailAsked.delete(k); setTimeout(() => { leoCache = null; request(); }, 1500 * n); } };
@@ -3600,7 +3610,7 @@
     /** The tiles under the window, from a 25 × 25 grid of its points on the disc (none when more than DMAX: the view is
      *  wide enough for the 4K map). Asks for the missing ones; returns whether the tile map is to be used. */
     function wantDetail(x0, y0, w, h, e, r, b, axis, prime, east) {
-      if (Math.max(screen.width, screen.height) < 900 || (navigator.deviceMemory || 8) < 4) return false;   // as the 4K map
+      if (!finer(Infinity)) return false;                  // as the 4K map
       const need = new Set();
       for (let j = 0; j <= 24; j++) for (let i = 0; i <= 24; i++) {
         const u = (x0 + w * i / 24 - e[0]) / r, v = (y0 + h * j / 24 - e[1]) / r, rr = u * u + v * v;
@@ -3617,6 +3627,7 @@
         detailUsed[k] = ++detailTick;
         if (!detail[k] && !detailAsked.has(k)) { detailAsked.add(k); detailQueue.push(k); }
       }
+      if (HAND.hand) { clearTimeout(detailRest); detailRest = setTimeout(dropDetail, 30e3); }   // (the present is drawn every 15 s)
       pumpDetail();
       return need.size > 0;
     }
@@ -3724,7 +3735,7 @@
       if (!globeGL || !tex || globeT) return;
       if (!globeGL.ready) globeGL.prepare(tex);
       if (globeGL.has(texFine || tex, globeLight && globeLight.map)) return;
-      globeT = setTimeout(() => { globeT = 0; if (through.passing || leoMoving()) globeReady(); else if (globeGL.prepare(texFine || tex, globeLight && globeLight.map)) request(); }, 600);
+      globeT = setTimeout(() => { globeT = 0; if (through.passing || leoMoving()) globeReady(); else if (globeGL.prepare(texFine || tex, globeLight && globeLight.map)) { fineOnCard(); request(); } }, 600);
     }
     /** The LEO view's globe, r px about e. */
     function leoGlobe(ctx, dpr, e, r) {
@@ -3733,7 +3744,7 @@
       const x0 = Math.max(0, Math.floor(e[0] - r - 1)), y0 = Math.max(0, Math.floor(e[1] - r - 1));
       const w = Math.min(P.W, Math.ceil(e[0] + r + 1)) - x0, h = Math.min(P.H, Math.ceil(e[1] + r + 1)) - y0;
       if (w <= 0 || h <= 0) return;
-      const quick = leoMoving(), T = texFine || tex, cap = quick ? 0.35e6 : 2e6;   // (0.6 MP in motion drew at 30 frames a second, 2026-12-18)
+      const quick = leoMoving(), T = texFine && texFine.d ? texFine : tex, cap = quick ? 0.35e6 : 2e6;   // (0.6 MP in motion drew at 30 frames a second, 2026-12-18)
       const res = Math.min(quick ? 1 : Math.min(dpr, 2), Math.sqrt(cap / (w * h)));
       // the tile map once a 4K map pixel would cover more than about 1.3 screen pixels, and not while it moves
       const F = earthFrame(), sun = sunOn(P.basis);
@@ -3761,7 +3772,7 @@
       const e = P.earth, r = P.scale, lift = 1 + 110 / 6371.2, ms = Math.min(o.epochMs ? o.epochMs(time) : 0, leoLayer ? leoLayer.newest() : Infinity);
       leoDay = stationsOn(ms);
       if (tex && globeLight) {
-        if (!through.passing) { askFineMap(); if (lampsOn()) globeLight.want(); }
+        if (!through.passing) { const px = r * Math.min(dpr, 2); askFineMap(px); if (lampsOn()) globeLight.want(!HAND.phone || finer(px)); }
         leoGlobe(ctx, dpr, e, r);
       } else circle(ctx, e[0], e[1], r, leoLayer ? "#0a1220" : "#1d3b66");   // until the map is here (the present looks at the night side)
       const at = o.epochMs ? o.epochMs(time) : 0;          // (the moment itself: the stations and their pictures stay those of the present where it lies ahead)
@@ -5494,7 +5505,7 @@
       const rungRow = root.querySelector(".hso-row.rungs");
       if (rungRow) rungRow.after(chip); else root.appendChild(chip);
       chip.addEventListener("click", resetZoom);
-      if (window.GlobeGL && o.plainWheel) globeGL = GlobeGL.create();   // [zoom]
+      if (window.GlobeGL && o.plainWheel) globeGL = GlobeGL.create({ onLost: fineLost, onRestored: request });   // [zoom]
       if (window.ZoomView && o.plainWheel) through = ZoomView.create(Object.assign(zoomHost, { rows: chip.parentElement }));   // [zoom]
       zoomSync = () => {
         const f = zoomOf(rung), name = (rungBtns.find(b => b.dataset.rung === rung) || {}).textContent || "this";
@@ -5540,6 +5551,8 @@
       groundInfo() { return ground ? ground.info() : null; },
       /** WEATHER: wind and clouds (js/weather-layer.js), or null where the page has none; what is drawn ({ mode, level, color, pressure, clouds }); and what the card and the key say. */
       get weather() { return weather; },
+      /** For the checks: the Earth's maps at hand: the fine one (`d` null: on the graphics card alone), how many tiles, and the card's own (js/globe-gl.js). */
+      get maps() { return { fine: texFine, tiles: detail.filter(Boolean).length, card: globeGL }; },
       setWeather(p) { if (weather) weather.set(p); },
       weatherInfo() { return weather ? weather.info() : null; },
       /** NATURE: recent natural events (js/nature-layer.js), or null where the page has none; what is drawn ({ on, kinds }); and what the card and the key say. */

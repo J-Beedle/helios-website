@@ -24,6 +24,7 @@
  */
 (function (root) {
   "use strict";
+  const HAND = !!(root.HsoDevice && root.HsoDevice.hand);   // (a phone or an iPad: js/device.js)
   const MIN = 60e3, HOUR = 3600e3, STEP = 3 * HOUR;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -301,8 +302,8 @@
      *  shift is a multiple of 4.) */
     const hecto = (e) => e.hPa || (e.hPa = e.pairs[0].map(v => v && Float32Array.from(v, x => x / 100 - 1012)));
 
-    let V = null, scaleNow = null, frame = 0, was = 0, drawn = 0, dprNow = 1, page = 0, pageGap = 1e9;
-    const hide = () => { cancelAnimationFrame(frame); frame = 0; V = null; if (windCv && windCv.style.display !== "none") { windCv.style.display = topCv.style.display = "none"; W.clear(); } };
+    let V = null, scaleNow = null, frame = 0, was = 0, drawn = 0, dprNow = 1, page = 0, pageGap = 1e9, nap = 0, looked = 0, under = false, leave = 0;
+    const hide = () => { cancelAnimationFrame(frame); clearTimeout(nap); frame = nap = 0; under = false; V = null; if (windCv && windCv.style.display !== "none") { windCv.style.display = topCv.style.display = "none"; W.clear(); } };
     function windy(view, dpr) {
       const e = D && hasWind() && !st.paused && !view.passing && !noCard && take(`wind@${st.level}`), s = e ? strength(`wind@${st.level}`, e) : 0;
       if (!e || s <= 0) { hide(); return null; }
@@ -315,8 +316,8 @@
       V = view; dprNow = dpr; V.wind = e; V.strength = s;
       if (windCv.style.display === "none") { windCv.style.display = topCv.style.display = "block"; was = performance.now(); }
       const now = performance.now(); pageGap = now - page; page = now;
-      if (!root.document.hidden) paint();
-      if (!frame && !calm()) frame = requestAnimationFrame(tick);
+      if (!root.document.hidden && !under) paint();
+      if (!frame && !nap && !calm()) frame = requestAnimationFrame(tick);
       if (topCv.width !== o.after.width || topCv.height !== o.after.height) { topCv.width = o.after.width; topCv.height = o.after.height; }
       const g = topCv.getContext("2d");
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, topCv.width, topCv.height); g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -326,18 +327,37 @@
       const t = performance.now(), e = V.wind, [u, v] = e.pairs, none = inked();
       scaleNow = none ? scale("none", st.level) : null;
       // (white trails are fainter where the ground below them is bright: over temperature)
-      const p = { V, dpr: Math.min(dprNow, 2), dt: (t - was) / 1000, wind: { nx: e.nx, ny: e.ny, u, v, part: partOf(e) }, per: V.W < 700 ? 130 : 88, ink: none ? [0.55 * V.strength, V.strength, 0.5 * levelOf(st.level).top] : [0.30 * V.strength, 0.64 * V.strength, 0.6 * levelOf(st.level).top], colored: none, scale: scaleNow, gap: V.W < 700 ? 13 : 15, turning: V.moving };
+      const p = { V, dpr: Math.min(dprNow, 2), dt: (t - was) / 1000, wind: { nx: e.nx, ny: e.ny, u, v, part: partOf(e) }, per: V.W < 700 ? (HAND ? 160 : 130) : HAND ? 110 : 88, late: HAND ? 0.045 : 0, ink: none ? [0.55 * V.strength, V.strength, 0.5 * levelOf(st.level).top] : [0.30 * V.strength, 0.64 * V.strength, 0.6 * levelOf(st.level).top], colored: none, scale: scaleNow, gap: V.W < 700 ? 13 : 15, turning: V.moving };
       if (calm()) W.still(p); else W.frame(p);
       was = drawn = t;
     }
-    /** Every picture of the screen, at most about sixty a second, and none while the page is not seen. */
+    /** Every picture of the screen, at most about sixty a second, and none while the page is not seen. On a phone and an iPad thirty a second, and none while the globe is scrolled
+     *  away or something lies over all of it. */
     function tick() {
-      frame = 0;
+      frame = nap = 0;
       if (!V || st.paused || !hasWind() || calm() || root.document.hidden) return;
+      if (HAND) return tickHand();
       frame = requestAnimationFrame(tick);
       const now = performance.now();
       if (pageGap < 24 && now - page < 24) return;                                     // (while the globe turns or the time runs, its own drawing draws the wind too)
       if (now - drawn > 9) paint();
+    }
+    function tickHand() {
+      const now = performance.now(), { e: [x, y], r } = V;
+      if (now - looked > 400) { looked = now; under = root.HsoDevice.covered(o.after, [Math.max(0, x - r), Math.max(0, y - r), Math.min(V.W, x + r), Math.min(V.H, y + r)]); }
+      if (!under && now - drawn < 29) { frame = requestAnimationFrame(tick); return; }   // (while the globe turns or the time runs, its own drawing draws the wind too)
+      if (!under) paint();
+      nap = setTimeout(() => { nap = 0; frame = requestAnimationFrame(tick); }, under ? 400 : 20);   // (the second picture of the screen from here)
+    }
+    /** What the layer has on the graphics card goes a while after it was left, on a phone and an iPad, and of each field all but the hours used last. */
+    function rest() {
+      clearTimeout(leave);
+      if (HAND && (windCv || G)) leave = setTimeout(() => {
+        const off = !on() || st.paused, D2 = root.HsoDevice;
+        if (windCv && (off || !hasWind())) { hide(); D2.letGo(windCv); D2.letGo(topCv); windCv = topCv = W = null; }
+        if (G && off) { D2.letGo(G.canvas); G = null; }
+        if (off) for (const list of held.values()) list.sort((a, b) => b.used - a.used).splice(1);
+      }, 20e3);
     }
     if (calmQ && calmQ.addEventListener) calmQ.addEventListener("change", () => { if (W) W.clear(); o.request(); });
     root.document.addEventListener("visibilitychange", () => { if (!root.document.hidden && on() && !st.paused) o.request(); });
@@ -421,10 +441,10 @@
       if (!on()) { for (const f of flying.values()) f.ac.abort(); flying.clear(); stopPicture(); clearTimeout(st.timer); hide(); away(); }
       if (before !== st.mode && W && !hasWind()) hide();
       if (on() || before !== "off") o.request();
-      tell();
+      rest(); tell();
     }
     /** Another view is on, or views are only being passed: nothing is asked for and nothing moves. */
-    function pause(p) { if (st.paused === p) return; st.paused = p; if (p) { for (const f of flying.values()) f.ac.abort(); flying.clear(); stopPicture(); clearTimeout(st.timer); hide(); away(); } else if (on()) o.request(); }
+    function pause(p) { if (st.paused === p) return; st.paused = p; rest(); if (p) { for (const f of flying.values()) f.ac.abort(); flying.clear(); stopPicture(); clearTimeout(st.timer); hide(); away(); } else if (on()) o.request(); }
 
     return {
       get on() { return on(); }, get state() { return st; },

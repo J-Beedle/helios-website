@@ -20,9 +20,10 @@
    *  browser may give up decoding it, and drawing it throws then (InvalidStateError). A throw in `onload` went by unseen and left the Earth a plain disc
    *  for the whole visit (2026-12-22). `tries` requests in all; then the promise fails, and the next to ask begins again.
    *  The first request is decoded beside the page (30 ms, which held up a frame): the pixels are the same as an <img>'s. Not for a map in `gray`:
-   *  its bitmap has other values than its <img> in Safari's engine. */
+   *  its bitmap has other values than its <img> in Safari's engine.
+   *  keep: false where the one who asks takes what he needs of it: it is not held here for the next (a map of 4096 × 2048 is 32 MB). */
   const maps = new Map();
-  function pixels(src, { tries = 4, wait = 6000, gray = false } = {}) {
+  function pixels(src, { tries = 4, wait = 6000, gray = false, keep = true } = {}) {
     if (!maps.has(src)) {
       const p = new Promise((ok, no) => {
         let n = 0, done = false, timer = 0;
@@ -53,7 +54,7 @@
         };
         ask();
       });
-      maps.set(src, p); p.catch(() => maps.delete(src));
+      maps.set(src, p); p.then(() => { if (!keep) maps.delete(src); }, () => maps.delete(src));
     }
     return maps.get(src);
   }

@@ -357,7 +357,7 @@
 
     function draw() {
       if (!cv.clientWidth) return;                             // (another view is in front)
-      const big = bigness(cv.clientWidth), w = cv.clientWidth / big, h = cv.clientHeight / big, d = Math.min(root.devicePixelRatio || 1, 3) * big;
+      const big = bigness(cv.clientWidth), w = cv.clientWidth / big, h = cv.clientHeight / big, d = Math.min(root.devicePixelRatio || 1, root.HsoDevice && root.HsoDevice.hand ? 2 : 3) * big;   // (a phone: two pixels a point, as its globe)
       if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
       const c = cv.getContext("2d"), m = host.state(), moved = host.moved(), shown = moved ? host.shown() : m.t;
       c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
