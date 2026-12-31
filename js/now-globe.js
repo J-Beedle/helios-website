@@ -241,7 +241,7 @@
       <em class="ng-bad" id="ng-bad" role="alert"></em></form>
     <div class="ng-pl" data-t="place" hidden></div><p data-t="time"></p><p data-t="sight"></p><p data-t="power"></p><p class="np-n" data-t="green"></p>
     <p class="np-n">Solid line: how far toward the equator the aurora is forecast to stand overhead. It runs where that chance falls to ${A.AURORA_AT} %, and only where there is such an edge over 1,000 km or more. The forecast's grid has cells of 1°, about 110 km.</p>
-    <p class="np-n">Dashed line: ${A.SIGHT_DEG}° (about 900 km) from where that chance is ${A.AURORA_AT} %, the rule of <a href="${DOI}" ${LINK}>Case et al. (2016)</a>. It agreed with 91 % of the reports by aurora watchers from March and April 2015. Both lines are drawn where the Sun is 6° or more below the horizon, now and at the forecast's time. Cloud is not in them.</p>
+    <p class="np-n">Dashed line: ${A.SIGHT_DEG}° (about 900 km) from where that chance is ${A.AURORA_AT} %, the rule of <a href="${DOI}" ${LINK}>Case et al. (2016)</a>. It agreed with 91 % of the reports by aurora watchers from March and April 2015. Both lines are drawn where the Sun is 6° or more below the horizon, now and at the forecast's time. They are drawn smooth, at most half a degree from where the forecast's cells put them. Cloud is not in them.</p>
     <p class="np-n" data-t="ahead"></p>
     <label class="ng-ck" data-ahead hidden><input type="checkbox" data-ng-ahead><span>Show the dotted line</span></label>
     <p class="np-n">The cameras' newest pictures lie over the forecast. A ring round a camera shows how much cloud the nearest airport reports. The thick part of the ring is the part of the sky that is covered. Without a report there is no ring.</p>

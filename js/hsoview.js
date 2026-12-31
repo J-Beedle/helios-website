@@ -3892,17 +3892,16 @@
       // codes, greedily: the hovered site, then imaging and THEMIS sites claim their places first; a label that would
       // overlap a marker or an earlier label tries the other side, then above and below, and is otherwise left out — the
       // hover card names every site anyway
-      if (leoLayer && leoLayer.hold) leoLayer.hold(ctx, layerView, taken);
       ctx.font = `600 8.5px ${MONO}`;
       const rank = (m) => (m.s.code === hovered ? 0 : 4) + (m.imaging ? 0 : 2) + (m.nets[0] === "themis" ? 0 : 1);
-      const order = stationMarks.slice().sort((a, b) => rank(a) - rank(b) || (a.s.code < b.s.code ? -1 : a.s.code > b.s.code ? 1 : 0));
-      for (const m of order) {
-        if (!named && m.s.code !== hovered) continue;
-        const code = m.s.code.toUpperCase() + (m.tag === "cloudy" || m.tag === "saturated" || m.tag === "bright sky" ? " " + m.tag : ""), w = ctx.measureText(code).width, h = 9, p = m.q, off = (ringed && ringed.get(m.s.code)) || 7;   // (GROUND: clear of its ring)
+      const order = stationMarks.slice().sort((a, b) => rank(a) - rank(b) || (a.s.code < b.s.code ? -1 : a.s.code > b.s.code ? 1 : 0)).filter(m => named || m.s.code === hovered);
+      const codeOf = (m) => m.s.code.toUpperCase() + (m.tag === "cloudy" || m.tag === "saturated" || m.tag === "bright sky" ? " " + m.tag : ""), offOf = (m) => (ringed && ringed.get(m.s.code)) || 7;   // (GROUND: clear of its ring)
+      if (leoLayer) leoLayer.hold(ctx, layerView, taken, order.map(m => ({ code: m.s.code, text: codeOf(m), lat: m.lat, lon: m.lon, lift: markLift, off: offOf(m), font: `600 8.5px ${MONO}`, size: 8.5, bright: m.imaging || m.s.code === hovered, soon: m.s.code === hovered })));   // (there they ride on the globe with the other names: js/globe-names.js)
+      else for (const m of order) {
+        const code = codeOf(m), w = ctx.measureText(code).width, h = 9, p = m.q, off = offOf(m);
         for (const rc of [[p[0] + off, p[1] - h / 2], [p[0] - off - w, p[1] - h / 2], [p[0] - w / 2, p[1] - off - h], [p[0] - w / 2, p[1] + off]]) {
           if (rc[0] < 4 || rc[1] < 4 || rc[0] + w > P.W - 4 || rc[1] + h > P.H - 4) continue;
           if (taken.some(t => rc[0] < t[0] + t[2] && rc[0] + w > t[0] && rc[1] < t[1] + t[3] && rc[1] + h > t[1])) continue;
-          if (leoLayer) { ctx.beginPath(); ctx.roundRect(rc[0] - 2.5, rc[1] - 1.5, w + 5, h + 3, 3); ctx.fillStyle = "rgba(5,5,7,0.62)"; ctx.fill(); }   // over ice in daylight
           ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.95)"; ctx.shadowBlur = 3;
           text(ctx, code, rc[0], rc[1] + h / 2, `600 8.5px ${MONO}`, m.imaging || m.s.code === hovered ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)", "left");
           ctx.restore();
@@ -5123,7 +5122,7 @@
         : h.ring.kind === "cme" ? h.ring.name
         : h.ring.kind === "mag" ? ""                        // (so does the magnetometer's: GROUND)
         : h.ring.kind === "sun" ? (window.CORONA ? "The Sun · open SDO's images and the coronagraphs" : "The Sun · open SDO's images")
-        : h.ring.with && h.ring.with.length ? `Open MMS${h.ring.n} data window. ${h.ring.with.map(n => `MMS${n}`).join(" and ")} ${h.ring.with.length > 1 ? "are" : "is"} too close to it to tell apart at this zoom.` : `Open ${h.ring.name} data window`) : "";
+        : h.ring.with && h.ring.with.length ? `Open MMS${h.ring.n} data window. ${h.ring.with.map(n => `MMS${n}`).join(" and ")} ${h.ring.with.length > 1 ? "are" : "is"} too close to it to tell apart at this zoom.` : `Open ${h.ring.name} data window`) : rung === "leo" && leoLayer && leoLayer.says ? leoLayer.says(x, y) : "";
       if (rung === "interstellar") { const m = farMarks.filter(m => Math.hypot(m.q[0] - x, m.q[1] - y) < 9).sort((a, b) => Math.hypot(a.q[0] - x, a.q[1] - y) - Math.hypot(b.q[0] - x, b.q[1] - y))[0]; cv.title = m ? m.title : ""; }
       if (rung === "jupiter" || rung === "mars" || rung === "mercury") { cv.title = h ? h.ring.title : ""; cv.style.cursor = h && h.ring.act ? "pointer" : ""; }
       if (rung === "sun" && !h) { const m = through.signUnder(x, y); if (m) cv.title = m.title; }   // [zoom]

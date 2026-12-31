@@ -191,11 +191,30 @@
     return s;
   }
 
+  /** A line as it is drawn. NOAA's grid has cells of 1°: the line 8° from them is made of arcs about single cells, which meet in corners, and corners is what a reader saw of it.
+   *  Here it is bent as little as it can be (the least sum of its second differences squared) while no point of it moves by more than `most` degrees on the ground, less than half a cell.
+   *  What is said of a place, the number in a name and the towns in sight go by the line as it was. */
+  function smooth(L, most = 0.45) {
+    const n = 360, at = (v, i) => v[(i + n) % n], room = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = at(L, i - 1), b = at(L, i + 1), d = isFinite(a) && isFinite(b) ? (b - a) / 2 : isFinite(a) ? L[i] - a : isFinite(b) ? b - L[i] : 0;
+      room[i] = most * Math.min(3, Math.hypot(1, d / Math.cos(L[i] * DEG)));   // (where it runs steeply a degree of latitude is a small step off it)
+    }
+    let v = Float64Array.from(L), w = new Float64Array(n);
+    const bend = new Float64Array(n);
+    for (let k = 0; k < 600; k++) {
+      for (let i = 0; i < n; i++) { const x = at(v, i - 1) - 2 * v[i] + at(v, i + 1); bend[i] = isFinite(x) ? x : 0; }
+      for (let i = 0; i < n; i++) w[i] = isFinite(L[i]) ? clamp(v[i] - (at(bend, i - 1) - 2 * bend[i] + at(bend, i + 1)) / 16, L[i] - room[i], L[i] + room[i]) : NaN;
+      [v, w] = [w, v];
+    }
+    return v;
+  }
+
   /** NOAA's grid (ovation) made ready to draw and to ask: { g, at, obs, F (field, for the light alone), and from its own cells
-   *  under, edge, outline (the edge as drawn), sight (each for 1 and −1) and near: the names of the towns under the aurora or in sight of it }. */
+   *  under, edge, outline (the edge between the cells), sight, line (outline and sight as they are drawn, smooth; each for 1 and −1) and near: the names of the towns under the aurora or in sight of it }. */
   function forecast(g) {
-    const out = { g, at: g.at, obs: g.obs, F: field((i, j) => g.p[i * 181 + j]), under: {}, edge: {}, outline: {}, sight: {} };
-    for (const sg of [1, -1]) { const C = out.under[sg] = under(g, sg); out.edge[sg] = edge(C); out.outline[sg] = outline(g, sg, out.edge[sg]); out.sight[sg] = forecastLine(C); }
+    const out = { g, at: g.at, obs: g.obs, F: field((i, j) => g.p[i * 181 + j]), under: {}, edge: {}, outline: {}, sight: {}, line: {} };
+    for (const sg of [1, -1]) { const C = out.under[sg] = under(g, sg); out.edge[sg] = edge(C); out.outline[sg] = outline(g, sg, out.edge[sg]); out.sight[sg] = forecastLine(C); out.line[sg] = { over: smooth(out.outline[sg]), sight: smooth(out.sight[sg]) }; }
     out.near = new Set(TOWNS.filter(t => aurora(out, t[1], t[2]).state !== "far").map(t => t[0]));
     return out;
   }
@@ -451,7 +470,7 @@
     return best;
   }
 
-  const api = { outline, lowestIn, ahead, aheadLine, AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, nightOf, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
+  const api = { outline, smooth, lowestIn, ahead, aheadLine, AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, nightOf, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
                 sunOver, moonOver, sunHeight, moonAt, nextPass, place, parsePlace, degText, TOWNS, townNear, wrap };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.AURORA_NOW = api;
