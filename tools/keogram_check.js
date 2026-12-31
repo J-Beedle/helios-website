@@ -360,7 +360,7 @@ function stage(set, site) { const P = page(["keogram.js"]), L = layer(P, set); P
   if (T.againWait) {
     eq([0, 1, 2, 3, 4, 5, 60].map((n) => T.againWait(n, 0) / 1000).join(), "30,60,120,240,300,300,300", "30 s, twice as long each time, 5 min at most");
     eq([T.againWait(0, 90e3), T.againWait(3, 90e3), T.againWait(0, 5e3), T.againWait(9, 600e3)].join(), "90000,240000,30000,600000", "a cooldown longer than the wait decides");
-    eq([30e3, 60e3, 89.99e3, 90e3, 120e3, 240e3, 300e3, 437e3, 600e3].map(T.waitText).join(), "30 s,1 min,90 s,90 s,2 min,4 min,5 min,7 min 17 s,10 min", "in words");
+    eq([30e3, 60e3, 89.99e3, 90e3, 120e3, 240e3, 300e3, 437e3, 600e3, 3599e3, 3600e3, 3630e3, 7500e3, 21600e3].map(T.waitText).join(), "30 s,1 min,90 s,90 s,2 min,4 min,5 min,7 min 17 s,10 min,59 min 59 s,1 h,1 h 1 min,2 h 5 min,6 h", "in words");
   } else ok(false, "the waits (againWait, waitText) are not there");
 
   console.log("the window when UCalgary does not answer: it says so, asks again by itself, and recovers");
@@ -860,7 +860,7 @@ function stage(set, site) { const P = page(["keogram.js"]), L = layer(P, set); P
       });
     });
     let T0;
-    const real = (how, ms = NIGHT) => { const seen = []; let P; P = page(["leo-sky-data.js", "keogram.js"], { fetch: (u, i) => serve(P, seen, how)(u, i) }); T0 = P.t; P.ms = ms; return { P, seen, W: open(P) }; };
+    const real = (how, ms = NIGHT) => { const seen = []; let P; P = page(["now-rules.js", "leo-sky-data.js", "keogram.js"], { fetch: (u, i) => serve(P, seen, how)(u, i) }); T0 = P.t; P.ms = ms; return { P, seen, W: open(P) }; };
     const KEOFILE = "20240511__atha_x02_full-keogram.jpg", THEMIS = "THEMIS_ASI_DAILY_KEOGRAM_JPG";
     {
       let out = true;
@@ -880,6 +880,12 @@ function stage(set, site) { const P = page(["keogram.js"]), L = layer(P, set); P
       eq(W.says(), PAUSE("90 s"), "HTTP 429, Retry-After 90: the window says so"); ok(seen.every((x) => x.at < 5), `and nothing was asked since (${n} requests)`);
       await P.run(25e3, 50); eq([W.says(), W.picture(), W.frame()].join("|"), `|${KEOFILE}|tile`, "the cooldown over: loaded by itself");
       const next = seen.slice(n).map((x) => x.at); ok(next[0] >= 90 && next[0] < 91, `asked at ${next[0]} s`);
+    }
+    { // longer than the ten minutes that were once the most (helios-website issue 36)
+      let first = true;
+      const { P, seen, W } = real(() => (first ? ((first = false), { status: 429, headers: { "Retry-After": "4500" } }) : null));
+      await P.run(4490e3, 1000); eq(`${W.says()}|${seen.filter((x) => x.at > 5).length}`, `${PAUSE("1 h 15 min")}|0`, "HTTP 429, Retry-After 4500: the window says so, and nothing is asked for an hour and a quarter");
+      await P.run(30e3, 100); eq([W.says(), W.picture()].join("|"), `|${KEOFILE}`, "then it is loaded by itself");
     }
     {
       let first = true;
