@@ -15,7 +15,7 @@ const DEG = Math.PI / 180, H = 3600e3, DAY = 24 * H, read = (f) => fs.readFileSy
 const DEC = { t: Date.UTC(2026, 11, 31, 7, 20), quakes: json("quakes-dec31.json"), events: json("events-dec31.json") }, AUG = { t: Date.UTC(2026, 7, 31, 11, 58), quakes: json("quakes-aug31.json"), events: json("events-aug31.json") };
 
 // ───────────────────────── 1  without a browser ─────────────────────────
-for (const f of ["js/nature-layer.js", "js/nature-card.js"]) (0, eval)(read(f));
+for (const f of ["js/now-rules.js", "js/nature-layer.js", "js/nature-card.js"]) (0, eval)(read(f));
 const { NatureLayer: L, NatureCard: K } = global, threw = (f) => { try { f(); return ""; } catch (e) { return e.why || String(e); } };
 { // the earthquakes
   const q = L.parseQuakes(DEC.quakes).quakes; eq(q.length, 13, "all of USGS's earthquakes"); const a = q.find(e => /Boyolangu/.test(e.name));
@@ -68,6 +68,23 @@ const { NatureLayer: L, NatureCard: K } = global, threw = (f) => { try { f(); re
 { // the page's words and its policy
   const html = read("app.html"), connect = /connect-src ([^;]+)/.exec(/Content-Security-Policy" content="([^"]+)"/.exec(html)[1])[1].split(" "), about = html.slice(html.indexOf("About the data")); for (const u of [L.USGS, L.EONET]) ok(connect.includes(new URL(u).origin), `${new URL(u).host} may be asked`);
   for (const w of ["USGS Earthquake Hazards Program", "Earth Observatory Natural Event Tracker", "none of this is a warning", "do not endorse", "the ten largest are drawn"]) ok(about.includes(w), `"About the data" says ${w}`); eq(L.LARGEST, 10, "and ten it is"); for (const k of L.KINDS.filter(k => k.days)) ok(new RegExp(`\\b${k.days}( days at most)? for (storms|wildfires|icebergs|volcanoes)`).test(about), `and the ${k.days} days of ${k.name}`);
+}
+/** A server refuses, and names a time or not (Retry-After; helios-website issue 36): the layer by itself, on a clock of its own and with a page that is only a name. */
+async function refusing() {
+  const MIN = 60e3, now = Date.now, doc = global.document, fetch = global.fetch, tell = global.dispatchEvent, turn = () => new Promise(r => setImmediate(r)), timer = global.setTimeout, waits = [];
+  const make = async (say) => { const X = { t: DEC.t, asked: [], say }; Date.now = () => X.t; global.document = { hidden: false, addEventListener() {} }; global.dispatchEvent = () => true;
+    global.fetch = async (url) => { X.asked.push(/usgs/.test(url) ? "usgs" : /wildfires/.test(url) ? "fires" : "events"); const a = X.say(url); return a ? { ok: false, status: a.status, headers: { get: (k) => ({ "retry-after": a.retry, date: a.date })[k.toLowerCase()] ?? null } } : { ok: true, status: 200, json: async () => copy(/usgs/.test(url) ? DEC.quakes : { events: [] }) }; };
+    global.setTimeout = (f, ms, ...a) => { waits.push(ms); return timer(f, ms > 1000 ? 1 : ms, ...a); };       // (what a timer is given; none of them has to be waited for: go() looks again)
+    X.L = L.layer({ request() {}, covers: () => [] }); X.go = async (min = 0) => { X.t += min * MIN; const n = X.asked.length; for (let k = 0; k < 4; k++) { X.L.begin(X.t); for (let i = 0; i < 8; i++) await turn(); } return X.asked.slice(n); }; X.said = (k) => X.L.info().kinds[k].say; X.L.set({ on: true, kinds: L.ALL }); return X; };
+  const eonet = (a) => (url) => (/usgs/.test(url) ? null : a), date = (min) => new Date(DEC.t + min * MIN).toUTCString();
+  for (const [status, words] of [[429, "EONET refused the request."], [503, "EONET has an error of its own."]]) for (const [retry, by, min, what] of [["7200", undefined, 120, "seconds"], [date(90), undefined, 90, "a date"], [date(150), date(60), 90, "a date, by the server's own clock"], ["99999999", undefined, 360, "years"]]) {
+    const X = await make(eonet({ status, retry, date: by })); eq(await X.go(), ["usgs", "events"], `HTTP ${status}, ${what}: EONET is asked once, and for the fires not at all`); eq([X.said("volcanoes"), X.said("fires")], [words, words], "the card says it of both, and not that the fires are loading");
+    const seen = []; for (let k = 10; k < min; k += 10) seen.push(...await X.go(10)); eq([seen.includes("events") || seen.includes("fires"), seen.filter(a => a === "usgs").length >= 3], [false, true], `nothing is asked of EONET for ${min} minutes, and USGS is asked all the while`); X.say = () => null; eq((await X.go(10)).filter(a => a !== "usgs"), ["events", "fires"], "then for both"); eq(X.said("fires"), "EONET lists none of the last 7 days.".replace("7", String(L.KINDS.find(k => k.key === "fires").days)), "and the words are gone"); X.L.set({ on: false });
+  }
+  for (const [retry, what] of [["60", "a time shorter than the page's own pause"], [undefined, "a hidden header"], ["soon", "a word"], [date(-60), "a date that is past"]]) { const X = await make((url) => (/volcanoes/.test(url) ? { status: 429, retry } : null)); await X.go(); const a = (await X.go(29)).filter(a => a === "events"), b = (await X.go(1)).filter(a => a === "events"); eq([a, b], [[], ["events"]], `${what}: half an hour, as before`); X.L.set({ on: false }); }
+  { const X = await make(eonet({ status: 503, retry: "7200" })); await X.go(); X.say = () => null; eq((await X.go(-3 * 24 * 60)).filter(a => a !== "usgs"), ["fires"], "the clock set back by three days: the server's time does not hold for days, and the fires are asked for"); X.L.set({ on: false }); }
+  ok(waits.length > 20 && waits.every(ms => !(ms > 2 ** 31 - 1)), `no timer is given more than it can hold: ${Math.max(...waits.filter(Number.isFinite))} ms`);
+  Date.now = now; global.document = doc; global.dispatchEvent = tell; global.fetch = fetch; global.setTimeout = timer;
 }
 
 // ───────────────────────── 2  the page ─────────────────────────
@@ -177,6 +194,7 @@ const PARTS = {
   },
 };
 (async () => {
+  await refusing();
   const only = process.argv[2], list = Object.fromEntries(Object.entries(PARTS).filter(([k]) => !only || k === only));
   if (only !== "words") await run(list, (name, e) => { fails++; console.log(`  FAIL ${name} broke: ${e.stack || e}`); }, 300e3);
   console.log(`${passes} checks passed, ${fails} failed`);

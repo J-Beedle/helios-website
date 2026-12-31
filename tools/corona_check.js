@@ -263,5 +263,15 @@ const radiusAt = (a, ms) => C.START_KM + a.speed * (ms - a.time21_5) / 1000;
   ok(K.SWPC_WAKE >= 5 * MIN + 30e3, "the wake comes after both 5-min marks and the list's 30-s request");
 }
 
-console.log(`${passes} checks passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+// ── SWPC refuses its list, and names a time or not (Retry-After; helios-website issue 36) ──
+(async () => {
+  const real = Date.now, MIN = 60e3, wait = (ms) => new Promise(r => setTimeout(r, ms)), T0 = t("2026-12-16T05:24Z"), c1 = K.CHANNELS.ccor1; let at = T0, asked = 0, say = {};
+  Date.now = () => at; global.fetch = async () => { asked++; return { ok: false, status: say.status, headers: { get: (k) => (/^retry-after$/i.test(k) ? say.retry ?? null : null) } }; };
+  for (const [status, retry, min] of [[429, "1800", 30], [503, new Date(T0 + 30 * MIN).toUTCString(), 30], [429, undefined, 1], [503, "soon", 1]]) {
+    at = T0; asked = 0; say = { status, retry }; const m = K.model(), look = async (min) => { at = T0 + min * MIN; const n = asked; m.want({ ms: at, chans: [c1], difference: false, playing: false }); await wait(480); return asked - n; };
+    const n = [await look(0), ...(min > 1 ? [await look(2), await look(min - 1)] : []), await look(min + 1.1)]; ok(n.join() === (min > 1 ? "1,0,0,1" : "1,1"), `HTTP ${status}, Retry-After ${retry}: the list is asked for again after ${min} minute(s): ${n}`); m.clear(); }
+  Date.now = real;
+
+  console.log(`${passes} checks passed, ${fails} failed`);
+  process.exit(fails ? 1 : 0);
+})();

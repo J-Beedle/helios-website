@@ -167,7 +167,8 @@ const PARTS = {
   },
   async refused(open) {
     const T = await page(open, "t=now&weather=wind", { before: (B) => B.refuse.add("f006") }); await T.there(); await wait(300);
-    has(await T.key(), /^NOAA's archive refused the request\.$/, "refused: the key says so and shows no scale"); eq(await T.js("return HSO_STAGE.scene.weather.inside.windCv"), null, "no trails"); const n = T.asked().length; await wait(1500); eq(T.asked(), [], `after ${n} requests it leaves the server alone`); await T.done("refused");
+    has(await T.key(), /^NOAA's archive refused the request\.$/, "refused: the key says so and shows no scale"); eq(await T.js("return HSO_STAGE.scene.weather.inside.windCv"), null, "no trails"); const n = T.asked().length; await wait(1500); eq(T.asked(), [], `after ${n} requests it leaves the server alone`);
+    await T.js("HSO_STAGE.setTime(HSO_STAGE.scene.time + 6 * 3600)"); await wait(400); await T.there(); eq(T.asked(), [], "nor for another hour, while the server is left alone"); has(await T.key(), /^NOAA's archive refused the request\.$/, "and it still says that it was refused, not that the archive is silent"); await T.done("refused");
     const Q = await page(open, "t=now&weather=wind", { before: (B) => { B.answer = () => null; } }); await Q.there(); has(await Q.key(), /^NOAA's archive does not answer\.$/, "no answer at all"); await Q.done("no answer");
   },
   async clouds(open) {

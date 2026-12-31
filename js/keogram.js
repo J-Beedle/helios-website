@@ -323,9 +323,10 @@
    *  `rest` left of UCalgary's cooldown (LeoSkyData.resting). */
   const AGAIN = { first: 30e3, most: 300e3 };
   const againWait = (tries, rest) => Math.max(Math.min(AGAIN.first * 2 ** tries, AGAIN.most), rest);
-  /** "30 s", "90 s", "2 min", "7 min 17 s". */
+  /** "30 s", "90 s", "2 min", "7 min 17 s", "2 h", "2 h 5 min". */
   function waitText(ms) {
-    const s = Math.ceil(ms / 1000), m = Math.floor(s / 60);
+    const s = Math.ceil(ms / 1000), m = Math.floor(s / 60), up = Math.ceil(s / 60);
+    if (s >= 3600) return `${Math.floor(up / 60)} h${up % 60 ? ` ${up % 60} min` : ""}`;
     return s % 60 === 0 ? `${m} min` : s < 120 ? `${s} s` : `${m} min ${s % 60} s`;
   }
   /** What is said while it waits: what happened (`unread`: a file came and is not a picture), and when UCalgary is asked again (the

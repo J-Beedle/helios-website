@@ -238,5 +238,17 @@ for (const [v, hours] of [[1000, 56.3096], [1553, 52.8493], [300, 78.5458], [550
   ok(!C.isFresh(Object.assign({}, m, { fetched: Date.UTC(2024, 4, 3) }), Date.UTC(2026, 0, 1)), "read during the month: 6 h only");
 }
 
-console.log(`${passes} checks passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+// ── DONKI refuses, and names a time or not (Retry-After; helios-website issue 36) ──
+(async () => {
+  const now = Date.now, MIN = 60e3, turn = () => new Promise(r => setImmediate(r)), scene = t("2024-05-20T00:00Z"); let at = t("2026-12-31T00:00Z"), asked = 0, say = null;
+  Date.now = () => at; global.fetch = async () => { asked++; const a = say[Math.min(asked, say.length) - 1]; return { ok: a.status === 200, status: a.status, headers: { get: (k) => (/^retry-after$/i.test(k) ? a.retry ?? null : null) }, text: async () => "[]" }; };
+  const m = C.model(), go = async (min) => { at += min * MIN; const n = asked; m.want(scene); for (let i = 0; i < 20; i++) await turn(); return asked - n; };
+  for (const status of [429, 503]) for (const [retry, min, what] of [[["3600", "3600"], 60, "an hour"], [["3600", "60"], 60, "two on their way, the later one names less"], [["60", "a date"], 45, "two on their way, the later one names more, as a date"], [["99999999", null], 360, "years"]]) {
+    asked = 0; say = retry.map(r => ({ status, retry: r === "a date" ? new Date(at + 45 * MIN).toUTCString() : r })); const M = C.model(), ask = async (min) => { at += min * MIN; const n = asked; M.want(scene); for (let i = 0; i < 20; i++) await turn(); return asked - n; };
+    ok(await ask(0) === 2 && M.status === "unreachable", "both lists are asked for, and refused"); const n = [await ask(2), await ask(min - 3)]; ok(n.join() === "0,0", `HTTP ${status}, ${what}: nothing for ${min} minutes: ${n}`); ok(await ask(1.1) === 2, "then both again"); at += 7 * 60 * MIN; }
+  say = [{ status: 429 }]; ok(await go(0) === 2 && await go(0.5) === 0 && await go(0.6) === 2, "a hidden header: a minute, as before");
+  say = [{ status: 200 }]; ok(await go(1.1) === 2 && m.status === "ready", "and an answer is taken"); Date.now = now;
+
+  console.log(`${passes} checks passed, ${fails} failed`);
+  process.exit(fails ? 1 : 0);
+})();

@@ -94,8 +94,8 @@
   }
 
   // ───────────────────────── the layer ─────────────────────────
-  /** How long a request that failed is left alone, and how old the map of the present may grow. */
-  const PAUSE = { offline: 40e3, slow: 60e3, refused: 10 * MIN, none: 10 * MIN, gap: 5 * MIN, bad: 10 * MIN, before: 30 * MIN, future: MIN, past: MIN }, STALE = 46 * MIN, REST = 350;
+  /** How long a request that failed is left alone (longer where NOAA named a later time), and how old the map of the present may grow. */
+  const PAUSE = { offline: 40e3, slow: 60e3, rest: 40e3, refused: 10 * MIN, none: 10 * MIN, gap: 5 * MIN, bad: 10 * MIN, before: 30 * MIN, future: MIN, past: MIN }, STALE = 46 * MIN, REST = 350;
   function layer(o) {
     const st = { mode: "off", dim: false, paused: false, ms: 0, told: "", timer: 0, soon: 0, moved: 0, at: 0, lacks: 0 };
     let data = null, G = null, noCard = false, tip = null, tipAt = null, tipTimer = 0, shore = null, shoreAt = 0, flight = null;
@@ -149,7 +149,7 @@
         S.bad = null; S.done = { of: k, until: Date.now() + (radio ? 2 : 10) * MIN };
       } catch (e) {
         if (flight !== mine || e.name === "AbortError") return;
-        const why = e.why || "bad"; S.bad = { why, edge: e.edge, of: k, until: Date.now() + (PAUSE[why] || MIN) };
+        const why = e.why || "bad"; S.bad = { why, edge: e.edge, of: k, until: Math.max(Date.now() + (PAUSE[why] || MIN), e.until || 0) };
         if (why === "bad") console.warn("[iono]", e.message);
         if (PAUSE[why] <= MIN) setTimeout(() => o.request(), PAUSE[why] + 500);
       } finally { if (flight === mine) flight = null; if (!ac.signal.aborted) o.request(); }
@@ -189,7 +189,7 @@
     function whyNot({ why, edge }) {
       const at = edge ? `${day(edge)}, ${hm(edge)} UTC` : "";
       return why === "future" ? "No maps of the future." : why === "past" ? "D-RAP is a live product. Its past maps are not kept." : why === "before" ? `NOAA keeps these maps for 31 days. The first is of ${at}.`
-        : why === "gap" ? (edge < st.ms ? `NOAA has no newer map than that of ${at}.` : `NOAA has no map near this time. The nearest is of ${at}.`) : why === "none" ? "NOAA's file of this map is missing." : why === "refused" ? "NOAA SWPC refused the request." : why === "bad" ? "What came from NOAA SWPC could not be read." : "NOAA SWPC does not answer.";
+        : why === "gap" ? (edge < st.ms ? `NOAA has no newer map than that of ${at}.` : `NOAA has no map near this time. The nearest is of ${at}.`) : why === "none" ? "NOAA's file of this map is missing." : why === "refused" || why === "rest" ? "NOAA SWPC refused the request." : why === "bad" ? "What came from NOAA SWPC could not be read." : "NOAA SWPC does not answer.";
     }
     /** What the present state is, for the card and the key; null while the layer is off. */
     function info() {

@@ -13,8 +13,8 @@
  *     of the page's address than the site's own, and the answer is not written to the browser's store.
  *   - An answer is kept for an hour, in this page alone, and serves every place that rounds to the same one.
  *   - One request at a time, after the place has stood for a moment. Of places clicked while one runs only the last is asked for.
- *   - After a failure it waits 30 s, then 2, 5 and 15 minutes. A server that names its own time (Retry-After, or its limit by the minute, the hour or
- *     the day) is not asked before that. A place that it cannot answer for is not asked for again for an hour.
+ *   - After a failure it waits 30 s, then 2, 5 and 15 minutes. A server that names its own time (Retry-After, js/now-rules.js, or its limit by the minute, the hour or
+ *     the day) is not asked before that. One that names a shorter time than these is asked then after its first refusal, and after the next ones when these are over. A place that it cannot answer for is not asked for again for an hour.
  *
  * How cloud is weighed. For the aurora, low and middle cloud hide what is above them. High cloud is often thin, and bright aurora can show through it, so it
  * counts half: hidden = 1 − (1 − low)(1 − middle)(1 − high / 2). Clear is up to a quarter hidden, cloudy from 70 % on, partly cloudy what lies between.
@@ -77,10 +77,11 @@
   const falling = (F, ms) => { const q = F.find(r => r.t >= ms && r.t - H < ms); return q ? { falls: q.falls, mm: q.mm || 0, thunder: q.thunder, near: q.near } : { falls: null, mm: 0, thunder: false, near: NaN }; };
   /** The time from one moment to another in at most `most` equal steps of whole hours: [{ from, to, near, high, kind, falls, thunder, temp: [lowest, highest] or null, hours: how many stand for it }].
    *  A step's sky is that of most of its hours, else their mean; it has fog, snow or rain where at least half of them have it.
+   *  None goes on after the time that the answer's last hour stands for.
    *  A gap has steps of its own, from its first minute to its last, of the kind "unknown", without a number; a line between two steps that lies near its end gives way. Where that makes more than `few`, the
    *  steps are longer, the last one as short as it has to be; where even that is too many, a step with any part of a gap in it is unknown, and `part` says that it has numbers for some of its hours. */
   function steps(F, from, to, most = 8, few = most) {
-    const a0 = Math.floor(from / H) * H, n = Math.max(1, Math.round((to - a0) / H)), SIZES = [1, 2, 3, 4, 6], size = SIZES.find(s => Math.ceil(n / s) <= most) || Math.ceil(n / most), G = gaps(F, from, to).map(g => (g.to < to ? g : { from: g.from, to: Infinity }));
+    const a0 = Math.floor(from / H) * H, reach = F.length ? spanOf(F)[1] + H / 2 : from, n = Math.max(1, Math.round((to - a0) / H)), SIZES = [1, 2, 3, 4, 6], size = SIZES.find(s => Math.ceil(n / s) <= most) || Math.ceil(n / most), G = gaps(F, from, to).map(g => (g.to < to ? g : { from: g.from, to: Infinity }));
     let out = lay(size, G);
     if (G.length) for (const s of SIZES) if (s > size && out.length > few) out = lay(s, G);
     const whole = (x, round) => a0 + round((x - a0) / (size * H)) * size * H;
@@ -95,9 +96,9 @@
     function sky(a, start, b, holes) {
       if (holes.some(g => g.from < b && g.to > start)) return { from: start, to: b, near: NaN, high: NaN, kind: "unknown", falls: null, thunder: false, temp: null, hours: 0, part: !G.some(g => g.from <= start && g.to >= b) };
       const Q = F.filter(q => q.t >= a && q.t < b && q.t > from - H / 2), A = Q.length ? Q : [at(F, start)].filter(Boolean), wet = F.filter(q => q.t > start && q.t <= b), some = wet.filter(q => q.falls);
-      if (!A.length) return null;
+      if (!A.length || start >= reach) return null;
       const mean = (k) => A.reduce((v, q) => v + q[k], 0) / A.length, T = A.map(q => q.temp).filter(isFinite), snow = some.filter(q => q.falls === "snow").length, falls = some.length && some.length * 2 >= wet.length ? (snow * 2 >= some.length ? "snow" : "rain") : null;
-      return { from: start, to: b, near: mean("near"), high: mean("high"), kind: A.filter(q => q.fog).length * 2 >= A.length ? "fog" : (A.find(q => A.filter(r => r.kind === q.kind).length * 2 > A.length) || { kind: kindOf(mean("near"), mean("high")) }).kind, falls, thunder: !!falls && some.some(q => q.thunder), temp: T.length ? [Math.min(...T), Math.max(...T)] : null, hours: A.length };
+      return { from: start, to: Math.min(b, reach), near: mean("near"), high: mean("high"), kind: A.filter(q => q.fog).length * 2 >= A.length ? "fog" : (A.find(q => A.filter(r => r.kind === q.kind).length * 2 > A.length) || { kind: kindOf(mean("near"), mean("high")) }).kind, falls, thunder: !!falls && some.some(q => q.thunder), temp: T.length ? [Math.min(...T), Math.max(...T)] : null, hours: A.length };
     }
   }
   /** Whether a stretch goes on where the one before it ends, with no gap between them. */
@@ -114,11 +115,10 @@
     }
     return R;
   }
-  /** How long a server that says no wants to be left alone [ms from now], or 0 where it does not say: its Retry-After (seconds or a date), else the limit it names. */
-  function told(status, after, reset, reason, now) {
-    const s = after === null || after === undefined || after === "" ? NaN : /^\s*\d+\s*$/.test(after) ? +after * 1000 : Date.parse(after) - now;
-    if (s >= 0) return s;
-    if (status !== 429) return 0;
+  /** How long a server that says no wants to be left alone [ms from now], or 0 where it does not say: its Retry-After, else the limit it names. */
+  function told(status, headers, reason, now) {
+    const s = (root.NowRules || require("./now-rules.js")).retryAfter(headers, now), reset = headers ? headers.get("x-ratelimit-reset") : 0;
+    if (s || status !== 429) return s;
     const next = (n) => (Math.floor(now / n) + 1) * n - now;
     if (/dai?ly/i.test(reason)) return next(24 * H);
     if (/hour/i.test(reason)) return next(H);
@@ -130,31 +130,32 @@
     const kept = new Map();                                    // "lat|lon" → { state, hours, read, until }
     let wanted = null, busy = false, timer = 0, notBefore = 0, fails = 0;
     const key = (p) => `${p.lat}|${p.lon}`, fresh = (e) => !!e && now() < e.until && e.read <= now() + MIN;
+    const left = () => { const ms = notBefore - now(); return ms > 0 && ms <= 24 * H ? ms : 0; };   // what is left of the wait; more than a day is none: the computer's clock was set back
     function later(ms) { clearTimeout(timer); timer = setTimeout(go, Math.min(Math.max(ms, 0), 2 ** 31 - 1)); }
     async function go() {
       clearTimeout(timer); timer = 0;
       const p = wanted;
       if (!p || busy || document.hidden || fresh(kept.get(key(p)))) return;
-      if (now() < notBefore) { later(notBefore - now()); return; }
+      if (left()) { later(left()); return; }
       busy = true;
       const had = kept.get(key(p)), put = (e) => { kept.delete(key(p)); kept.set(key(p), { sent: p, ...e }); if (kept.size > MOST) kept.delete(kept.keys().next().value); };
       try {
-        const r = await fetch(address(p), { credentials: "omit", referrerPolicy: "strict-origin", cache: "no-store", signal: AbortSignal.timeout(SECOND) }), h = (k) => (r.headers ? r.headers.get(k) : null);
+        const r = await fetch(address(p), { credentials: "omit", referrerPolicy: "strict-origin", cache: "no-store", signal: AbortSignal.timeout(SECOND) });
         if (!r.ok) {
           const reason = await r.text().then(s => { try { return String(JSON.parse(s).reason || ""); } catch (e) { return ""; } }, () => "");
-          throw Object.assign(new Error(`HTTP ${r.status}`), { wait: told(r.status, h("retry-after"), h("x-ratelimit-reset"), reason, now()), never: r.status === 400 || r.status === 404 });
+          throw Object.assign(new Error(`HTTP ${r.status}`), { wait: told(r.status, r.headers, reason, now()), never: r.status === 400 || r.status === 404 });
         }
         put({ state: "ready", hours: read(await r.json()), read: now(), until: now() + KEEP });
         fails = 0; notBefore = 0;
       } catch (e) {
-        const wait = e.wait || WAITS[Math.min(fails, WAITS.length - 1)];
+        const wait = Math.max(e.wait || 0, e.wait && !fails ? 0 : WAITS[Math.min(fails, WAITS.length - 1)]);   // (a short time that it names counts once)
         if (!e.never) { fails++; notBefore = now() + wait; }
         // (an hour of an older answer still stands, for three hours, with its time)
         put(had && had.hours && now() - had.read < 3 * H ? { ...had, until: notBefore } : { state: "failed", hours: null, read: now(), until: e.never ? now() + KEEP : notBefore });
       }
       busy = false;
       changed();
-      if (wanted && !fresh(kept.get(key(wanted)))) later(Math.max(STILL, notBefore - now()));
+      if (wanted && !fresh(kept.get(key(wanted)))) later(Math.max(STILL, left()));
     }
     return {
       want(lat, lon) {
@@ -162,11 +163,11 @@
         if (document.hidden) return;
         wanted = p;
         if (busy || fresh(kept.get(key(p)))) return;
-        if (!was || key(was) !== key(p) || !timer) later(Math.max(STILL, notBefore - now()));
+        if (!was || key(was) !== key(p) || !timer) later(Math.max(STILL, left()));
       },
       /** No card stands any more: nothing is asked. */
       rest() { wanted = null; clearTimeout(timer); timer = 0; },
-      of(lat, lon) { const p = rounded(lat, lon), e = kept.get(key(p)); return e || { state: now() < notBefore ? "failed" : "asked", hours: null, read: NaN, sent: p }; },
+      of(lat, lon) { const p = rounded(lat, lon), e = kept.get(key(p)); return e || { state: left() ? "failed" : "asked", hours: null, read: NaN, sent: p }; },
     };
   }
   const api = { create, rounded, address, read, kindOf, fallsBy, at, between, spanOf, gaps, falling, steps, meet, stretches, told, KEEP, STILL, WAITS };
