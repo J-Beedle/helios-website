@@ -60,6 +60,8 @@
     return `<span class="wx-key io-key">${i.scale ? `<span>${i.scale.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf({ ticks: i.scale.short, unit: i.scale.unit })}</span></span>` : ""}<span>${about}</span></span>`;
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".io-key canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
+  /** The key in one line, for a phone (js/now-globe.js): what is drawn, and the time of its map. */
+  const caption = (i) => (i.bad || !i.map ? i.say || "Ionosphere: loading" : `${i.scale ? i.scale.name : "Ionosphere"}, map of ${i.at} UTC${i.none ? ": none now" : ""}`);
 
   // ── the address ──
   /** The choice an address names, or null. */
@@ -103,5 +105,5 @@
     each(".io-phone", el => { el.hidden = st.iono === "off"; });
   }
 
-  root.IonoCard = { html, phone, render, press, keyHtml, keyPaint, fromLink, toLink, change, restore, START: { iono: "off", ionoPick: "tec", ionoDim: false, ionoMin: false } };
+  root.IonoCard = { html, phone, render, press, keyHtml, keyPaint, caption, fromLink, toLink, change, restore, START: { iono: "off", ionoPick: "tec", ionoDim: false, ionoMin: false } };
 })(typeof window === "undefined" ? globalThis : window);

@@ -4863,7 +4863,7 @@
     const box = document.createElement("div");
     box.className = "hso-view";
     box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: missions, field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>View<span class="hv-dots" aria-hidden="true"></span><svg class="hv-ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg></button>
-      <div class="hv-panel" hidden>${LIVE && window.NOW_GLOBE ? `<div class="hv-first">${phoneRows}</div>` : ""}
+      <div class="hv-panel" hidden>${LIVE && window.NOW_GLOBE ? `<div class="np-h np-one hv-top"><b>View</b><button type="button" class="np-fold" aria-label="Close">×</button></div><div class="hv-first">${phoneRows}</div>` : ""}
         <div class="hv-miss">
         <button class="hv-mh" type="button" aria-expanded="false" title="Choose which missions' orbits and icons are drawn"><span class="hv-h">Missions</span><span class="hv-ms"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button>
         <div class="hv-ml" hidden>
@@ -5450,6 +5450,7 @@
     if (side) side.addEventListener("change", onChange);
     box.addEventListener("pointerdown", (e) => e.stopPropagation());
     const shut = () => { if (!panel.hidden) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } };
+    { const x = box.querySelector(".hv-top button"); if (x) x.addEventListener("click", () => { shut(); btn.focus({ preventScroll: true }); }); }   // (on a phone the panel is a sheet with a title: css/now-globe.css)
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
     // A click anywhere else closes it (user report, 2026-11-12); a drag that turns the view leaves it open, so the lines
     // can be watched as the view turns.

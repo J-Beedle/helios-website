@@ -98,6 +98,8 @@
     return `<span class="wx-key">${S && !i.bad ? `<span>${S.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf(S)}</span></span>` : !i.wind && !i.bad && !i.seen ? "<span>Clouds</span>" : ""}<span>${about}</span></span>`;
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".wx-key canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
+  /** The key in one line, for a phone (js/now-globe.js): what is drawn, and for when. */
+  const caption = (i) => (i.bad || (i.say && !i.run && !i.seen) ? i.say : i.loading && !i.run && !i.seen ? "Weather: loading" : i.seen && !i.wind ? `Clouds seen by satellites, ${when(i.seen, i.run || i.ms)} UTC` : `${i.scale ? i.scale.name : "Clouds"}${i.run ? `, for ${when(i.ms, i.run)} UTC` : ""}`);
 
   // ── the address ──
   /** The choices an address names, or null where it names no weather. Anything it does not know is left out. */
@@ -133,5 +135,5 @@
     return true;
   }
 
-  root.WeatherCard = { paint, ticksOf, fields, took, change, html, phone, render, keyHtml, keyPaint, fromLink, toLink };
+  root.WeatherCard = { paint, ticksOf, fields, took, change, html, phone, render, keyHtml, keyPaint, caption, fromLink, toLink };
 })(typeof window === "undefined" ? globalThis : window);

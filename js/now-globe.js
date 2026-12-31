@@ -40,8 +40,9 @@
 
   // ── the layouts of css/now-globe.css: a phone or an upright tablet, and a phone on its side ──
   const narrowQ = matchMedia("(max-width: 699px), (max-width: 900px) and (orientation: portrait)"), lowQ = matchMedia("(min-width: 700px) and (max-height: 559px)");
+  const sideQ = matchMedia("(min-width: 700px) and (max-height: 559px) and (pointer: coarse)");   // (that phone itself, not a low window on a computer: css, "a phone on its side, held in the hand")
   const calmQ = matchMedia("(prefers-reduced-motion: reduce)");
-  const narrow = () => narrowQ.matches;
+  const narrow = () => narrowQ.matches, sheeted = () => narrow() || sideQ.matches;   // (sheeted: the card of a place takes the place of the words and is not moved)
 
   // ── a text of js/now-words.js as markup: escaped, its subscripts (B_z, R_E) set, a level of NOAA's scales as a pill ──
   const { esc, scaleColor } = N.text;
@@ -96,12 +97,12 @@
   const light = NowLight.create({
     scene: () => scene, now, shown: () => shownMs, grid: () => N.data.aurora, phone: narrow, calm: () => calmQ.matches, place: () => place, seat,
     /** The name of the place asked about, and the side of its mark where its card does not hang. */
-    placeName: () => { const t = place.name ? place : A.townNear(place.lat, place.lon, 60, true); return { text: t ? t.name : A.degText(place.lat, place.lon), left: !narrow() && seats.side === "right" }; },
+    placeName: () => { const t = place.name ? place : A.townNear(place.lat, place.lon, 60, true); return { text: t ? t.name : A.degText(place.lat, place.lon), left: !sheeted() && seats.side === "right" }; },
     ahead: (s) => (aheadOn ? aheadOf(s) : null),
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
-      for (const el of body.querySelectorAll(".hso-title, .hso-chips, .ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card")) {
+      for (const el of body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-lens, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card`)) {
         if (!el.offsetWidth) continue;
         const r = el.getBoundingClientRect();
         if (el.matches(".hso-title")) { out.push([0, 0, $(".ng-top", body).getBoundingClientRect().right - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
@@ -134,31 +135,39 @@
 
   /** Where the globe stands on a figure W × H, and `whole`: where it stands zoomed all the way out, all of it in the free part of the screen. */
   function frame(w, h, k) {
-    const f = stands(w, h, k), foot = strip.height || 120, left = lowQ.matches ? 300 : narrow() ? 0 : Math.min(330, w * 0.32), top = lowQ.matches ? 8 : 58, cards = w >= 1100 ? 340 : 0;   // (cards: the column of cards at the right)
-    const low = h - foot - (narrow() && !lowQ.matches ? $(".ng-rows", col).clientHeight : 0), r = Math.min((low - top) / 2, (w - left) / 2) * 0.94;
+    const f = stands(w, h, k), foot = strip.height || 120, left = sideQ.matches ? col.offsetWidth : lowQ.matches ? 300 : narrow() ? 0 : Math.min(330, w * 0.32), top = narrow() ? buttonsFoot() : lowQ.matches ? 8 : 58, cards = w >= 1100 ? 340 : 0;   // (cards: the column of cards at the right)
+    const low = narrow() ? footY(h) : sideQ.matches ? h - 8 : h - foot, r = Math.min((low - top) / 2, (w - left) / 2) * 0.94;
     if (r < f.r) f.whole = { x: clamp(f.x, left + r / 0.94, Math.max(left + r / 0.94, w - cards - r / 0.94)), y: (top + low) / 2, r: Math.max(r, f.r * 0.3) };
     return f;
   }
   /** Its own place there: large, its night side in the free part of the screen, behind the strip of time. */
   function stands(w, h, k = smaller()) {
     const foot = strip.height || 120;
+    if (sideQ.matches) { const x0 = col.offsetWidth, free = w - x0; return { x: x0 + free / 2, y: h * 0.5, r: Math.min(h * 0.475, free * 0.48) }; }   // (all its height: the strip of time is behind its button)
     if (lowQ.matches) { const free = w - 300, r = Math.min(h * 0.47, free * 0.48); return { x: 300 + free / 2, y: (h - foot) * 0.5 + r * 0.16, r }; }
-    if (narrow()) { const free = h - foot - $(".ng-rows", col).clientHeight; return { x: w / 2, y: free * 0.62, r: Math.min(w * 0.68, free * 0.58) * k }; }
+    if (narrow()) { const free = footY(h); return { x: w / 2, y: free * 0.63, r: Math.min(w * 0.68, free * 0.58) * k }; }
     const r = Math.min(h * 0.56, w * 0.40), words = Math.min(330, w * 0.32);
     return { x: Math.max(words + r * 0.86, w * 0.585), y: Math.min(h * 0.565, h - foot * 0.72 - r * 0.62 + 38), r };
+  }
+  /** On a phone and an upright tablet: where the rows of buttons over the globe end, and where what lies under it begins: the sheet, or the card of a place in its stead. (Drawn up high
+   *  the sheet lies over the globe, which keeps its place.) */
+  const buttonsFoot = () => { const c = $(".hso-chips", body); return c ? c.getBoundingClientRect().bottom - body.getBoundingClientRect().top - 6 : 58; };
+  function footY(h) {
+    const rows = $(".ng-rows", col), own = h - (sheet.h > sheet.rests[1] ? sheet.rests[1] : rows.offsetHeight) - strip.height - $(".ng-head", col).offsetHeight, u = clamp((performance.now() - laid.t0) / 240, 0, 1), k = laid.on ? 1 - (1 - u) ** 3 : (1 - u) ** 3;
+    if (u < 1) requestAnimationFrame(() => { if (scene) scene.redraw(); });
+    return laid.h ? own + (h - laid.h - own) * k : own;
   }
   /** Where the camera stands: over the midnight meridian, or over the cameras of North America. (Nearer the pole in the south, where
    *  the oval lies in the lower half of the globe and the strip of time would hide it.) */
   const SIDES = { north: { lat: 52 }, south: { lat: -72 }, cameras: { lat: 57, lon: -102 } };
   function turnTo(k) { hemi = k; const to = k === "cameras" ? camerasFit() : 1; small = { from: smaller(), to, t0: calmQ.matches ? -1e9 : performance.now() }; scene.setLeo({ look: k === "cameras" ? { ...SIDES[k], lat: camerasLat() } : { ...SIDES[k] } }); press(true); }
-  /** On a phone the key lies over the globe's lower part, about 120 px high. The camera then stands farther south, so that the southernmost of the cameras
-   *  (IOWA, 41.7° N) is above the key, as far as the northernmost (RESU, 74.7° N) stays under the sentence. */
+  /** On a phone the camera stands farther south, so that the southernmost of the cameras (IOWA, 41.7° N) is above the sides' buttons, as far as the northernmost (RESU, 74.7° N) stays under
+   *  the rows of buttons at the top. */
   function camerasLat(k = small.to) {
     const own = SIDES.cameras.lat;
     if (!narrow()) return own;
-    const o = body.getBoundingClientRect(), say = $(".ng-say", col), f = stands(o.width, o.height, k), above = (y) => Math.asin(clamp((y - f.y) / f.r, -1, 1)) * 180 / Math.PI;
-    const keyTop = o.height - $(".ng-rows", col).clientHeight - strip.height - 8 - Math.max(120, keyEl.offsetHeight), foot = say ? say.getBoundingClientRect().bottom - o.top : 0;
-    return clamp(Math.max(74.7 + above(foot + 12), Math.min(own, 41.7 + above(keyTop - 14))), 40, 66);
+    const h = body.clientHeight, f = stands(body.clientWidth, h, k), above = (y) => Math.asin(clamp((y - f.y) / f.r, -1, 1)) * 180 / Math.PI;
+    return clamp(Math.max(74.7 + above(buttonsFoot() + 12), Math.min(own, 41.7 + above(footY(h) - 58))), 40, 66);
   }
   /** On a phone the globe is a little smaller with that side in front, as far as it takes for all of them to stand in the picture (seven tenths of its size at least): `small` is
    *  how it gets there, with the turn. */
@@ -166,8 +175,8 @@
   const smaller = () => { const u = clamp((performance.now() - small.t0) / 900, 0, 1); return small.from + (small.to - small.from) * (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2); };
   function camerasFit() {
     if (!narrow()) return 1;
-    const o = body.getBoundingClientRect(), keyTop = o.height - $(".ng-rows", col).clientHeight - strip.height - 8 - Math.max(120, keyEl.offsetHeight);
-    for (let k = 1; k > 0.7; k -= 0.02) { const f = stands(o.width, o.height, k), s = (keyTop - 12 - f.y) / f.r; if (41.7 + Math.asin(clamp(s, -1, 1)) * 180 / Math.PI >= camerasLat(k)) return k; }
+    const w = body.clientWidth, h = body.clientHeight, low = footY(h) - 56;
+    for (let k = 1; k > 0.7; k -= 0.02) { const f = stands(w, h, k), s = (low - f.y) / f.r; if (41.7 + Math.asin(clamp(s, -1, 1)) * 180 / Math.PI >= camerasLat(k)) return k; }
     return 1;                                                  // (a screen too low for both keeps its globe)
   }
   /** Where the camera stands over a place. */
@@ -187,9 +196,82 @@
   /** Once its events have come: they are asked for when the lens is picked. */
   function toEvents(to = toEvents.to) {
     if (!seek || !scene) return;
-    const o = body.getBoundingClientRect(), f = frame(o.width, o.height), foot = o.height - strip.height - (narrow() ? $(".ng-rows", col).clientHeight : 0) - 30;   // (the strip of time lies over the globe's foot)
+    const o = body.getBoundingClientRect(), f = frame(o.width, o.height), foot = (narrow() ? footY(o.height) : o.height - strip.height) - 30;   // (the strip of time lies over the globe's foot)
     const i = scene.natureInfo(), late = performance.now() - seek, m = i && i.list.length && (!i.loading || late > 2500) ? scene.nature.middle((foot - f.y) / f.r) : null;
     if (late > 9000) seek = 0; else if (m) to(m);
+  }
+  // ───────────────────────── the sheet under the globe, on a phone and an upright tablet ─────────────────────────
+  /** What is drawn, the sentence, the strip of time and the lines lie in one sheet that is drawn up and down by its top. It rests at three heights, told by how much of the lines is seen:
+   *  nothing (the globe is at its largest), the first of them, and as many as there are or have room. A press on the grip goes to the next one, the arrow keys up and down. Low or middle is kept in
+   *  this browser, and the page never opens with the globe covered. The lines scroll by themselves, and the strip keeps its own finger. */
+  const SHEET = "helios-now-sheet", RESTS = ["low", "middle", "high"], sheet = { at: 1, h: 100, rests: [0, 100, 100], held: false, gliding: 0 };
+  let laid = { on: false, h: 0, t0: -1e9 };                    // the card of a place, laid over the sheet: its height, and since when it is there or gone
+  try { sheet.at = localStorage.getItem(SHEET) === "low" ? 0 : 1; } catch (e) { /* as it opens */ }
+  const setSheet = (h) => { sheet.h = h; body.style.setProperty("--ng-sheet", `${Math.round(h)}px`); document.body.classList.toggle("ng-high", narrow() && h > sheet.rests[1] + 24); };   // (ng-high: it lies over the buttons on the globe)
+  /** Measured again when the words, the view or the screen have changed. */
+  function fitSheet() {
+    if (!narrow()) return;
+    const H0 = body.clientHeight, head = $(".ng-head", col).offsetHeight, over = head + (onGlobe() ? strip.height : 0), last = $(".ng-rows", col).lastElementChild, all = last ? last.offsetTop + last.offsetHeight + 10 : 300;
+    const mid = Math.min(all, Math.max(50, H0 * (innerWidth < 700 ? 0.5 : 0.47) - over)), high = Math.max(mid, Math.min(all, H0 - over - 54));
+    sheet.rests = [0, mid, high];
+    body.style.setProperty("--ng-head", `${head}px`);
+    if (!sheet.held && !sheet.gliding) setSheet(sheet.rests[sheet.at]);
+    grabWords();
+  }
+  function grabWords() { const g = $(".ng-grab", col), say = `The readings under the globe: ${RESTS[sheet.at]}. Press for the next height, or use the arrow keys.`; if (g.getAttribute("aria-label") !== say) g.setAttribute("aria-label", say); }
+  function toRest(k) {
+    sheet.at = clamp(k, 0, 2); cancelAnimationFrame(sheet.gliding); grabWords();
+    try { localStorage.setItem(SHEET, RESTS[sheet.at]); } catch (e) { /* this visit only */ }
+    const from = sheet.h, to = sheet.rests[sheet.at], t0 = performance.now(), end = calmQ.matches ? 0 : 240;
+    if (sheet.at < 2) $(".ng-rows", col).scrollTop = 0;
+    const step = () => { const u = end ? Math.min(1, (performance.now() - t0) / end) : 1; setSheet(from + (to - from) * (1 - (1 - u) ** 3)); sheet.gliding = u < 1 ? requestAnimationFrame(step) : 0; if (scene) scene.redraw(); };
+    step();
+  }
+  /** Drags `el` up and down: move(dy) while the finger is down, end(dy, speed [px/ms], moved). A press that hardly moves stays a press. */
+  function drags(el, may, move, end) {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.isPrimary || !may()) return;
+      const y0 = e.clientY; let on = false, was = [e.timeStamp, y0], v = 0;
+      const go = (m) => {
+        if (m.pointerId !== e.pointerId) return;
+        if (!on && Math.abs(m.clientY - y0) < 7) return;
+        if (!on) { on = true; try { el.setPointerCapture(e.pointerId); } catch (err) { /* it is gone already */ } }
+        const dt = m.timeStamp - was[0]; if (dt > 0) v = 0.6 * (m.clientY - was[1]) / dt + 0.4 * v; was = [m.timeStamp, m.clientY];
+        move(m.clientY - y0);
+      };
+      const up = (m) => {
+        if (m.pointerId !== e.pointerId) return;
+        for (const k of ["pointermove", "pointerup", "pointercancel"]) el.removeEventListener(k, k === "pointermove" ? go : up);
+        if (on) { const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; el.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => el.removeEventListener("click", stop, true), 60); }   // (a drag that ends on a button does not press it)
+        if (on) end(m.clientY - y0, m.timeStamp - was[0] > 90 ? 0 : v);
+      };
+      for (const k of ["pointermove", "pointerup", "pointercancel"]) el.addEventListener(k, k === "pointermove" ? go : up);
+    });
+  }
+  function sheetMoves() {
+    const head = $(".ng-head", col), nearest = (h) => sheet.rests.reduce((b, r, i) => (Math.abs(r - h) < Math.abs(sheet.rests[b] - h) ? i : b), 0); let from = 0;
+    drags(head, narrow, (dy) => { if (!sheet.held) { sheet.held = true; cancelAnimationFrame(sheet.gliding); sheet.gliding = 0; from = sheet.h; } setSheet(clamp(from - dy, 0, sheet.rests[2])); if (scene) scene.redraw(); },
+      (dy, v) => { sheet.held = false; toRest(nearest(clamp(from - dy - v * 160, 0, sheet.rests[2]))); });
+    const grip = $(".ng-grab", col);
+    grip.addEventListener("click", () => { const h = sheet.rests; toRest(sheet.at === 2 || (sheet.at === 1 && h[2] - h[1] < 12) ? 0 : sheet.at + 1); });
+    grip.addEventListener("keydown", (e) => { const d = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (!d) return; e.preventDefault(); toRest(sheet.at + d); });
+    // a place's card goes away downward, by its own grip
+    drags($(".ng-grip", card), sheeted, (dy) => { card.style.translate = narrow() ? `0 ${Math.max(0, dy)}px` : ""; }, (dy, v) => { card.style.translate = ""; if (narrow() && (dy > 70 || v > 0.5)) dropPlace(); });
+  }
+  /** The card of a place, laid over the sheet or gone again: the globe gets the height that is left. Where the lines have as much room as the card needs, it takes theirs alone, and the strip stays. */
+  let laidFor = null, marked = null;                           // (marked: where the place's mark stands on the figure)
+  function lay() {
+    const on = narrow() && !card.hidden && onGlobe(), h = on ? card.offsetHeight : 0, over = on && h > Math.max(sheet.rests[1], $(".ng-rows", col).offsetHeight) + 1;
+    document.body.classList.toggle("ng-over", over);
+    if (over !== laid.on) laid = { on: over, h: over ? h : laid.h, t0: calmQ.matches || !scene ? -1e9 : performance.now() };
+    else if (over) laid.h = h;
+    if (!on) { laidFor = null; return; }
+    if (laidFor === place) return;
+    laidFor = place;
+    setTimeout(() => {                                         // … and its mark is brought into sight, if it is not
+      const q = place && laidFor === place && narrow() && scene ? marked : null;
+      if (q && (!q.seen || q.y > footY(body.clientHeight) - 26 || q.y < buttonsFoot() + 22 || q.x < 14 || q.x > body.clientWidth - 14)) { scene.setLeo({ look: lookAt(place) }); press(false); }
+    }, 300);
   }
   /** The view again where the lines at the left have changed: L1 stands beside them (js/hsoview.js, cardLeft). */
   const refit = () => { if (scene && !onGlobe()) scene.redraw(); };
@@ -217,6 +299,7 @@
     key(v);
     aheadSwitch();
     fitLines(top, list);
+    fitSheet();
     body.style.setProperty("--ng-part", `${col.offsetTop + top.offsetTop + top.offsetHeight + 14}px`);   // the opened part starts under the sentence
   }
   /** While the time is moved the sentence keeps the height of the longest it can have, so that the lines under it stand still. */
@@ -286,7 +369,7 @@
     const t = W.auroraPart(m, v, v.forecast ? A.townsInSight(v.forecast, side, m.t) : [], N.data.hp, other, aheadOf(side));
     for (const k of ["time", "sight", "power", "green", "ahead"]) { const el = $(`[data-t="${k}"]`, part); el.textContent = t[k]; el.hidden = !t[k]; }
     // on a phone the part covers the place's card: its lines stand here
-    const at = $('[data-t="place"]', part), sky = place && narrow() ? skyWords() : null, p = sky ? placeWords(sky) : null;
+    const at = $('[data-t="place"]', part), sky = place && sheeted() ? skyWords() : null, p = sky ? placeWords(sky) : null;
     at.hidden = !p;
     if (p) put(at, `${p.head ? `<p><b>${esc(p.head)}</b></p>` : ""}${[p.look, p.where, sky.say, sky.fell, p.cloud, p.differ, p.light, p.moon, p.tonight].filter(Boolean).map(s => `<p>${esc(s)}</p>`).join("")}`);
   }
@@ -404,10 +487,11 @@
   };
 
   // ───────────────────────── one place ─────────────────────────
+  let toTop = false;                                           // (a card that is hidden cannot be scrolled: seat() does it, once it stands)
   function setPlace(p) {
-    if (p && p !== place) $(".ng-in", card).scrollTop = 0;      // another place is read from its top
+    if (p && p !== place) toTop = true;                         // another place is read from its top
     place = p; card.hidden = !p || card.hidden;
-    if (!p) { cloudFc.rest(); seats.close(); $(".ng-more-of", card).open = false; }
+    if (!p) { cloudFc.rest(); seats.close(); $(".ng-more-of", card).open = false; lay(); }
     render(); strip.draw();
     if (scene) scene.redraw();
   }
@@ -459,6 +543,7 @@
   }
   /** The card's words and pictures, and its place (js/now-seat.js), once a frame. q: the mark on the figure; seen: it is on the side of the globe in front. */
   function seat(q, seen, V) {
+    marked = { x: q[0], y: q[1], seen };
     if (seats.waits(place, q, seen)) { card.hidden = true; cloudFc.rest(); return; }   // (no card stands: nothing is asked, not even again after a failure)
     if (!card.hidden && !document.hidden) cloudFc.want(place.lat, place.lon);
     const sky = skyWords(), rep = reported(), t = shownMs, present = Math.abs(t - now()) < H, p = placeWords(sky), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = light.forecast(t);
@@ -486,8 +571,9 @@
     const X = f || (N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = W.skySays(drawn, t);
     if (pic.getAttribute("aria-label") !== told) pic.setAttribute("aria-label", told);
     if (window.SKY_FROM && !strip.held) SKY_FROM.draw(pic, { lat: place.lat, lon: place.lon, ms: t, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars, sky: drawn, when: W.drawnAt(sky, { t, now: now() }) });
-    card.classList.toggle("low", narrow());
-    seats.frame(place, q, seen, V);
+    card.classList.toggle("low", sheeted());
+    if (toTop) { toTop = false; $(".ng-in", card).scrollTop = 0; }
+    seats.frame(place, q, seen, V); lay();
   }
   /** Where the card may stand beside its mark: under the views' buttons, over the key, and over the Aurora card where it would reach that; on a phone on its side in all of the globe's part of the screen, and what does
    *  not fit is scrolled to. (On such a low screen it can reach up beside the View button and the one for the full screen, and hangs under them where it would lie below one: they stand over its Close button.) */
@@ -533,6 +619,7 @@
     const io = scene.ionoInfo && scene.ionoInfo(); if (io) bits[innerWidth < 700 ? "push" : "unshift"](IonoCard.keyHtml(io, innerWidth));   // (js/iono-card.js)
     const sl = scene.satellitesInfo && scene.satellitesInfo(); if (sl) bits[innerWidth < 700 ? "push" : "unshift"](SatellitesCard.keyHtml(sl, innerWidth));   // (js/satellites-card.js)
     const html = bits.join("");
+    caption({ wx, io, sl, nat });
     if (keyEl.dataset.html === html) return;
     put(keyEl, html);
     if (wx) WeatherCard.keyPaint(keyEl, wx);
@@ -540,6 +627,23 @@
     const g = $(".gl", keyEl);
     if (g) g.replaceChildren(NowLight.key(NowStrip.bigness(body.clientWidth)));
   }
+  /** On a phone the key is folded away. What stands of it, over the sentence, is one line: the scale of what is drawn, its name and its time. A press on it opens the whole key. */
+  function caption({ wx, io, sl, nat }) {
+    const cap = $(".ng-cap", col), says = [], scale = (S) => (S ? `<canvas class="sc" width="256" height="1"></canvas>` : ""), f = light.forecast(shownMs);
+    if (scene.views && scene.views.oval !== false) { const o = f ? null : scene.ovalAt(scene.time), t = W.keyText({ forecast: f }, o && { kp: o.kp, assumed: o.kpFrom === "assumed" }); says.push(t.oval ? `<span>${esc(t.oval)}</span>` : `<span><i class="gl"></i>${esc(t.short.replace(/^green: c/, "C"))}</span>`); }
+    if (wx) says.push(`<span class="wx">${scale(!wx.bad && wx.scale)}${esc(WeatherCard.caption(wx))}</span>`);
+    if (io) says.push(`<span class="io">${scale(!io.bad && io.scale)}${esc(IonoCard.caption(io))}</span>`);
+    if (nat) says.push(`<span>Marks: recent events on Earth</span>`);
+    if (sl && !sl.far) says.push(`<span>Marks: satellites, at approximate places</span>`);
+    const html = `${says.join("") || "<span>The Earth now</span>"}<b>Key<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg></b>`;
+    if (cap.dataset.html === html) return;
+    put(cap, html);
+    for (const [k, i] of [["wx", wx], ["io", io]]) { const cv = $(`.${k} canvas`, cap); if (cv && i && i.scale) WeatherCard.paint(cv, i.scale); }
+    const g = $(".gl", cap); if (g) g.replaceChildren(NowLight.key(1));
+    if (narrow() && !sheet.held) fitSheet();
+  }
+  function openKey(on) { document.body.classList.toggle("ng-keyed", on); $(".ng-cap", col).setAttribute("aria-expanded", String(on)); if (scene) scene.redraw(); }
+  const openStrip = (on) => { document.body.classList.toggle("ng-timed", on); const b = $(".ng-tl", body); if (b) b.setAttribute("aria-expanded", String(on)); if (on) strip.draw(); if (scene) scene.redraw(); };
   let rings = [];
   /** The cards at the right stand on the key, however many rows it has, and the towns' names on the globe keep off it. */
   const keyHeight = () => { const h = keyEl.offsetHeight; if (h) body.style.setProperty("--ng-key", `${h}px`); if (h && scene && onGlobe()) scene.redraw(); };
@@ -598,19 +702,23 @@
     body = $("#stage-body");
     document.body.classList.add("ng");
     col = make("section", "ng-col", "The present");
-    col.innerHTML = `<div class="ng-top" data-scene-clear></div><ul class="ng-rows" data-scene-clear></ul>`;
+    col.innerHTML = `<div class="ng-head"><button type="button" class="ng-grab"><i></i></button><button type="button" class="ng-cap" data-ng="key" aria-expanded="false" title="What the colors and marks mean"></button><div class="ng-top" data-scene-clear></div></div><ul class="ng-rows" data-scene-clear></ul>`;
+    const tl = make("button", "ng-tl"); tl.type = "button"; tl.dataset.ng = "strip"; tl.setAttribute("aria-expanded", "false"); tl.textContent = "Timeline"; tl.title = "The last 24 hours and the next three days";
     part = make("section", "now-panel ng-det", "Aurora"); part.hidden = true; part.innerHTML = AURORA_HTML;
     card = make("section", "ng-place", "The place you chose"); card.hidden = true; card.innerHTML = CARD_HTML;
     keyEl = make("p", "ng-key");
     lineEl = make("div", "ng-line");
     hemiEl = make("div", "hso-row ng-hemi", "Side of the globe"); hemiEl.setAttribute("role", "group"); hemiEl.innerHTML = HEMI_HTML;
-    body.append(col, part, card, keyEl, strip.el);
-    seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: narrow, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
+    body.append(col, part, card, keyEl, strip.el, tl);
+    seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: sheeted, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
     // the way past the bar, for the keyboard
     const skip = make("button", "ng-skip"); skip.type = "button"; skip.textContent = "Skip to the present";
     skip.addEventListener("click", () => { const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
-    settle(); narrowQ.addEventListener("change", settle);
+    sheetMoves();
+    settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); });
+    new ResizeObserver(() => { if (narrow() && !card.hidden) { lay(); if (scene) scene.redraw(); } }).observe(card);
+    window.addEventListener("pointerdown", (e) => { if (document.body.classList.contains("ng-keyed") && !e.target.closest(".ng-key, .ng-cap")) openKey(false); }, true);
     new ResizeObserver(() => render()).observe(body);           // (the lines fit the screen)
     new ResizeObserver(keyHeight).observe(keyEl);
 
@@ -621,6 +729,8 @@
       if (b && b.dataset.ng === "unsign") openSigns(false);
       if (row) open(row.dataset.row);
       if (b && b.dataset.ng === "fold") foldLines();
+      if (b && b.dataset.ng === "key") openKey(b.getAttribute("aria-expanded") !== "true");
+      if (b && b.dataset.ng === "strip") openStrip(b.getAttribute("aria-expanded") !== "true");
       if (b && b.dataset.ng === "unplace") dropPlace();
       if (b && b.dataset.ng === "shut" && opened) open(opened);
     });
@@ -685,7 +795,7 @@
       else { el.style.display = "block"; const gone = () => { el.style.display = ""; }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
     };
     // zooming through (js/zoomview.js): they change as the picture does, and the page is told once it stands still ("hso-rung")
-    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); seats.away(); } });
+    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); seats.away(); lay(); openKey(false); } });
     /** On a phone the row of views is wider than the screen: a view come to by a zoom has its button in sight. */
     const inView = () => {
       const row = $(".hso-row.rungs", body), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
@@ -705,7 +815,7 @@
       own(on);
       inView();
       hinted();
-      if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); seats.away(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
+      if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); seats.away(); lay(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
       soon();
     };
     window.addEventListener("hso-rung", rung); rung();
@@ -728,7 +838,7 @@
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || $("dialog[open]")) return;
-    if (signsEl && !signsEl.hidden) openSigns(false); else if (opened && !card.contains(document.activeElement)) open(opened); else if (place) dropPlace(); else if (opened) open(opened);
+    if (document.body.classList.contains("ng-keyed")) openKey(false); else if (signsEl && !signsEl.hidden) openSigns(false); else if (opened && !card.contains(document.activeElement)) open(opened); else if (place) dropPlace(); else if (opened) open(opened);
   });
   build();                                                     // (the page's elements stand above the scripts)
   setInterval(() => { if (!document.hidden) soon(); }, 15000);
