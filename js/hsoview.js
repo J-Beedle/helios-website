@@ -4291,8 +4291,9 @@
     // ── WEATHER (live): wind and clouds of a forecast model (js/weather-layer.js) ──
     const weather = o.ground && o.epochMs && window.WeatherLayer ? WeatherLayer.layer({ request, stage: root, after: cv, moving: () => playing || !!(leoLayer && leoLayer.moving && leoLayer.moving()) }) : null;
     // ── NATURE (live): earthquakes, volcanoes, storms, wildfires and icebergs (js/nature-layer.js) ──
+    const onStage = (which) => { const s = root.getBoundingClientRect(); return [...document.querySelectorAll(which)].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return [r.left - s.left, r.top - s.top, r.right - s.left, r.bottom - s.top]; }); };
     const nature = o.ground && o.epochMs && window.NatureLayer ? NatureLayer.layer({ request, stage: root, 
-      covers: () => { const b = [...overScene()], p = document.querySelector(".ng-place"); if (p && !p.hidden) { const r = p.getBoundingClientRect(), s = root.getBoundingClientRect(); b.push([r.left - s.left, r.top - s.top, r.right - s.left, r.bottom - s.top]); } return b; },
+      covers: () => [...overScene(), ...onStage(".ng-place, .ng-key")], floor: (W) => Math.min(...onStage(W < 700 ? ".ng-strip" : ".ng-strip, .ng-key, .hso-time").map(b => b[1])),
       look: (p) => { leoTurnTo({ lat: clamp(p.lat, -80, 80), lon: p.lon }); if (leoLayer && leoLayer.turned) leoLayer.turned(false); request(); } }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;

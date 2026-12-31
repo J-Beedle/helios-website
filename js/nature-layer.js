@@ -1,7 +1,8 @@
 /* Natural events on the LEO view's globe (2026-12-31): earthquakes from USGS, and volcanoes, severe storms, wildfires and icebergs from NASA's EONET. What is asked for and when,
  * which of them stand at the time shown, their marks, and the small card at a mark. The card in the column and the View panel's rows are js/nature-card.js.
  *
- *   NatureLayer.layer({ request (draw again), stage (the figure's element), covers: () => the page's boxes over it [x0, y0, x1, y1], look({ lat, lon }): the globe turns there }) → {
+ *   NatureLayer.layer({ request (draw again), stage (the figure's element), covers: () => the page's boxes over it [x0, y0, x1, y1], floor(width): the top of what lies along its lower edge,
+ *                       look({ lat, lon }): the globe turns there }) → {
  *     on, set({ on, kinds }), pause(on),
  *     begin(ms)                once a redraw: the moment on screen; asks for what is missing
  *     draw(ctx, view, taken)   the storms' tracks and the marks; their boxes join `taken`
@@ -193,7 +194,7 @@
 
   // ───────────────────────── the layer ─────────────────────────
   function layer(o) {
-    const st = { on: false, kinds: new Set(ALL), paused: false, ms: 0, told: "", timer: 0, version: 0, picked: null, over: null, back: null, focus: false }, S = {}, flying = new Set();
+    const st = { on: false, kinds: new Set(ALL), paused: false, ms: 0, told: "", timer: 0, version: 0, picked: null, over: null, back: null, focus: false, box: null }, S = {}, flying = new Set();
     for (const k of ALL) S[k] = { events: null, at: 0, why: null, fails: 0, until: 0 };
     let marks = [], card = null, side = 0, shown = { key: "" };
     const doc = root.document, chosen = () => ALL.filter(k => st.kinds.has(k));
@@ -255,6 +256,7 @@
       }
       for (const m of marks) { mark(ctx, m); taken.push([m.q[0] - m.r - 1, m.q[1] - m.r - 1, 2 * m.r + 2, 2 * m.r + 2]); }
       if (st.picked && !find(st.picked)) close();
+      if (st.picked && st.box && !card.hidden) taken.push(st.box);   // (no name goes under the card)
     }
     /** The way a storm has come: a line over the ground, with a dot at each day's first position. */
     function track(ctx, V, { track: l }, old, big) {
@@ -273,11 +275,12 @@
       ctx.strokeStyle = "rgba(242,242,250,0.85)"; ctx.lineWidth = 1.2 * big; ctx.stroke();
       ctx.fillStyle = "#f2f2fa"; ctx.fill(dots); ctx.restore();
     }
-    /** The names, the most important first: the one pointed at or picked, storms, earthquakes from magnitude 5.5 on, volcanoes, fires, icebergs; small earthquakes once the globe is drawn larger. */
+    /** The names, the most important first: the one pointed at, storms, earthquakes from magnitude 5.5 on, volcanoes, fires, icebergs; small earthquakes once the globe is drawn larger. */
     function wants(V) {
       if (!marks.length) return [];
+      const boxes = o.covers(), under = (m) => boxes.some(b => m.q[0] > b[0] && m.q[0] < b[2] && m.q[1] > b[1] && m.q[1] < b[3]);   // (no name for a mark that lies under a button or a card)
       const rank = (m) => (m.lit ? 0 : { storms: 1, quakes: m.x.p.size >= 5.5 ? 2 : 6, volcanoes: 3, fires: 4, ice: 5 }[m.x.e.kind]), size = V.W > 1650 ? 12.5 : 10.5;
-      return marks.filter(m => m.lit || rank(m) < 6 || V.zoom > 2).map(m => ({ m, rank: rank(m), text: label(m.x, m.old) })).filter(w => w.text).sort((a, b) => a.rank - b.rank || (b.m.x.p.size ?? 0) - (a.m.x.p.size ?? 0)).slice(0, V.W < 700 ? 8 : 20)
+      return marks.filter(m => (m.lit || rank(m) < 6 || V.zoom > 2) && m.id !== st.picked && !under(m)).map(m => ({ m, rank: rank(m), text: label(m.x, m.old) })).filter(w => w.text).sort((a, b) => a.rank - b.rank || (b.m.x.p.size ?? 0) - (a.m.x.p.size ?? 0)).slice(0, V.W < 700 ? 8 : 20)
         .map(({ m, text }) => ({ key: `nature ${m.id}`, code: m.id, text, lat: m.x.p.lat, lon: m.x.p.lon, lift: 1, off: m.r + 4, font: `600 ${size}px ${FONT}`, size, bright: true, color: m.old ? "rgba(242,242,250,0.6)" : "rgba(242,242,250,0.94)", soon: m.lit }));
     }
     /** The same where the view has no names of its own that ride on the globe: beside the mark where there is room, else not at all. */
@@ -318,7 +321,8 @@
       head.append(sign, el("b", "", a.title), off);
       const by = el("p", "nat-by");
       a.links.forEach((l, i) => { const s = el("a", "", l.text); s.href = l.url; s.target = "_blank"; s.rel = "noopener noreferrer"; if (i) by.append(" · "); by.append(s); });
-      card.replaceChildren(head, ...(a.sub ? [el("p", "nat-s", a.sub)] : []), ...a.lines.map(t => el("p", "", t)), ...(a.links.length ? [by] : []), el("p", "nat-c", a.by));
+      card.replaceChildren(head, ...(a.sub ? [el("p", "nat-s", a.sub)] : []), ...a.lines.map(t => el("p", "", t.replace(/(\d) (?=(?:h|min|days|km|kt|acres|ha)\b)/g, "$1\u00a0"))),   // (a number keeps its unit)
+         ...(a.links.length ? [by] : []), el("p", "nat-c", a.by));
       if (had) card.querySelector(".nat-x").focus({ preventScroll: true });
     }
     /** Opens an event's card. turn: the globe turns to it where it is not in front (from the list of the events). */
@@ -345,12 +349,13 @@
       if (!m || V.passing || !st.on) { card.hidden = true; return; }
       fill(m.x);
       const came = card.hidden; card.hidden = false;
-      const w = card.offsetWidth, h = card.offsetHeight, [x, y] = m.q, gap = m.r + 9, boxes = o.covers(), W = V.W, H = V.H;
+      const w = card.offsetWidth, h = card.offsetHeight, [x, y] = m.q, gap = m.r + 9, boxes = o.covers(), W = V.W, H = Math.max(120, Math.min(V.H, o.floor(V.W)));
       const spots = [[x + gap, y - 26], [x - gap - w, y - 26], [x - w / 2, y + gap], [x - w / 2, y - gap - h]].map(([a, b], i) => (i < 2 ? [a, clamp(b, 8, Math.max(8, H - h - 8))] : [clamp(a, 8, Math.max(8, W - w - 8)), b]));
       const cost = ([a, b]) => Math.max(0, 8 - a) + Math.max(0, a + w - W + 8) + Math.max(0, 8 - b) + Math.max(0, b + h - H + 8) + boxes.reduce((s, q) => s + Math.sqrt(Math.max(0, Math.min(a + w, q[2]) - Math.max(a, q[0])) * Math.max(0, Math.min(b + h, q[3]) - Math.max(b, q[1]))), 0);
       if (cost(spots[side]) > 0) { const c = spots.map(cost); side = c.indexOf(Math.min(...c)); }
-      const [a, b] = spots[side];
-      card.style.transform = `translate(${Math.round(clamp(a, 8, Math.max(8, W - w - 8)))}px, ${Math.round(clamp(b, 8, Math.max(8, H - h - 8)))}px)`;
+      const a = Math.round(clamp(spots[side][0], 8, Math.max(8, W - w - 8))), b = Math.round(clamp(spots[side][1], 8, Math.max(8, H - h - 8)));
+      card.style.transform = `translate(${a}px, ${b}px)`;
+      if (came || !st.box || Math.abs(st.box[0] - a) + Math.abs(st.box[1] - b) > 1) { st.box = [a, b, w, h]; if (!V.moving) o.request(); }
       if (came && st.focus) { st.focus = false; card.querySelector(".nat-x").focus({ preventScroll: true }); }   // (opened from the list, which can be done with the keyboard)
     }
     if (doc) {
