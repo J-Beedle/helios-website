@@ -13,8 +13,8 @@
  *     of the page's address than the site's own, and the answer is not written to the browser's store.
  *   - An answer is kept for an hour, in this page alone, and serves every place that rounds to the same one.
  *   - One request at a time, after the place has stood for a moment. Of places clicked while one runs only the last is asked for.
- *   - After a failure it waits 30 s, then 2, 5 and 15 minutes. A server that names a later time (Retry-After, js/now-rules.js, or its limit by the minute, the hour or
- *     the day) is not asked before that. A place that it cannot answer for is not asked for again for an hour.
+ *   - After a failure it waits 30 s, then 2, 5 and 15 minutes. A server that names its own time (Retry-After, js/now-rules.js, or its limit by the minute, the hour or
+ *     the day) is not asked before that. One that names a shorter time than these is asked then after its first refusal, and after the next ones when these are over. A place that it cannot answer for is not asked for again for an hour.
  *
  * How cloud is weighed. For the aurora, low and middle cloud hide what is above them. High cloud is often thin, and bright aurora can show through it, so it
  * counts half: hidden = 1 − (1 − low)(1 − middle)(1 − high / 2). Clear is up to a quarter hidden, cloudy from 70 % on, partly cloudy what lies between.
@@ -148,7 +148,7 @@
         put({ state: "ready", hours: read(await r.json()), read: now(), until: now() + KEEP });
         fails = 0; notBefore = 0;
       } catch (e) {
-        const wait = Math.max(e.wait || 0, WAITS[Math.min(fails, WAITS.length - 1)]);
+        const wait = Math.max(e.wait || 0, e.wait && !fails ? 0 : WAITS[Math.min(fails, WAITS.length - 1)]);   // (a short time that it names counts once)
         if (!e.never) { fails++; notBefore = now() + wait; }
         // (an hour of an older answer still stands, for three hours, with its time)
         put(had && had.hours && now() - had.read < 3 * H ? { ...had, until: notBefore } : { state: "failed", hours: null, read: now(), until: e.never ? now() + KEEP : notBefore });
