@@ -150,6 +150,20 @@ const PARTS = {
       ok(at.length > 10 && !off.length, `at rest every name stands on whole pixels, ${dpr} to the point: ${off.length} of ${at.length} do not, ${JSON.stringify(off.slice(0, 2))}`); await P.close();
     }
   },
+  async words(open) {                                        // a line's name is short, pointing at the line says it all; and no name stands on the solid line but its own
+    for (const [w, h] of [[1440, 813], [390, 844]]) {
+      const P = await present(open, { set: "quiet", w, h, fix: w > 800 ? rough : (p, v) => (/ovation/.test(p) ? sets.ovation(Date.parse(v["Observation Time"]) + 18e4, 52, 45, 9) : ahead(p, v)) }); await wait(700);
+      const N = await P.js(`const l = __light, V = window.__view, s = V.lat < 0 ? -1 : 1, d = l.drawn(), O = d.outline[s], on = []; for (let i = 0; i < 360; i++) if (O[i] !== null && isFinite(O[i])) { const p = V.at(s * O[i], i); if (p[2] > 0) on.push(p); }
+        return l.names ? l.names().filter(n => n.line && n.stays).map(n => ({ line: n.line, text: n.text, box: n.box, onSolid: on.some(p => p[0] > n.box[0] && p[0] < n.box[0] + n.box[2] && p[1] > n.box[1] && p[1] < n.box[1] + n.box[3]) })) : [];`);
+      ok(N.length > 0 && N.every(n => n.text.split(/\s+/).length <= 6), `${w} px: the lines' names are short: ${N.map(n => n.text).join(" | ") || "none"}`);
+      ok(N.length > 0 && N.every(n => n.line === "over" || !n.onSolid), `${w} px: only its own name stands on the solid line: ${N.filter(n => n.line !== "over" && n.onSolid).map(n => n.text)}`);
+      if (w > 800) for (const n of N) {
+        await P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: n.box[0] + n.box[2] / 2 + (await P.js("return document.querySelector('.stage-hso > canvas').getBoundingClientRect().left")), y: n.box[1] + n.box[3] / 2 + (await P.js("return document.querySelector('.stage-hso > canvas').getBoundingClientRect().top")) }); await wait(150);
+        const t = await P.js("return document.querySelector('.stage-hso > canvas').title || document.querySelector('.stage-hso').title"); ok(t.length > n.text.length + 8 && /\.$/.test(t), `pointing at "${n.text}" says: ${t || "nothing"}`);
+      }
+      await P.close();
+    }
+  },
   async dashes(open) {
     for (const [what, set] of [["sight", "storm"], ["sight", "quiet"]]) {
       const P = await present(open, { set, fix: set === "quiet" ? (p, v) => (/k-index/.test(p) ? v : rough(p, v)) : null }); await P.drag(-30, 0, 6, 900); let was = await P.js(ALONG(what)), least = 1, n = 0;

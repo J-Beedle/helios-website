@@ -297,7 +297,7 @@
         // its places: on the line's side toward the equator (under it, over it on the far side of the pole, or beside it), best where the line runs level, near the middle, and where the
         // globe is seen face on. On the poleward side of its own line a name would lie in the light
         q.seats = () => {
-          const wide = names.width(q), pole = V.at(90 * s, 0), out = [], pts = [], theirs = edge.filter(b => b[4] !== L), room = list.filter(o => o !== L).map(o => names.boxOf(o.key)).filter(Boolean);
+          const wide = names.width(q), pole = V.at(90 * s, 0), out = [], pts = [], theirs = edge.filter(b => b[4] !== L), solid = theirs.filter(b => b[4].what === "over"), room = list.filter(o => o !== L).map(o => names.boxOf(o.key)).filter(Boolean);
           for (const { x, y } of L.parts) for (let i = 0; i < x.length; i += 2) pts.push([Math.atan2(y[i] - pole[1], x[i] - pole[0]), Math.hypot(x[i] - pole[0], y[i] - pole[1])]);
           const inside = (x, y) => { const a = Math.atan2(y - pole[1], x - pole[0]); let far = NaN, off = 0.2; for (const [b, d] of pts) { const c = Math.abs(((b - a + 3 * Math.PI) % TAU) - Math.PI); if (c < off) { off = c; far = d; } } return Math.hypot(x - pole[0], y - pole[1]) < far; };
           for (let i = 0; i < 360; i++) {
@@ -305,7 +305,7 @@
             const p = V.at(s * la, i); if (p[2] < 0.25) continue;
             const lower = V.at(s * (la - 2), i), dx = lower[0] - p[0], dy = lower[1] - p[1], tilt = Math.abs(dx) / (Math.hypot(dx, dy) || 1), beside = tilt > 0.8;
             const ox = beside ? Math.sign(dx) * (wide / 2 + 13) : 0, oy = beside ? 0 : Math.sign(dy) * 14, x = p[0] + ox, y = p[1] + oy, box = [x - wide / 2 - 4, y - 8, wide + 8, 16];
-            if (Math.hypot(x - V.e[0], y - V.e[1]) > V.r || inside(x, y)) continue;
+            if (Math.hypot(x - V.e[0], y - V.e[1]) > V.r || inside(x, y) || names.meets(solid, ...box)) continue;   // (on the solid line it would read as that one's name)
             const on = names.meets(edge, ...box);
             // (rather off the lines than on them, which stand open behind it. Beside an open card a name may be left out)
             out.push({ id: `${i}${beside ? "b" : ""}${Math.sign(beside ? dx : dy)}`, at: [s * la, i], dx: ox, dy: oy, never: on && !!host.place(), cost: Math.abs(x - V.e[0]) / V.r + (beside ? 1.6 : 2 * tilt) + 1.2 * (1 - p[2]) + (dy < 0 ? 0.6 : 0) + (on ? 0.5 : 0) + (names.meets(theirs, x - wide / 2, y - 15, wide, 30) ? 0.6 : 0)   // (so close to another line it could be that one's name)
