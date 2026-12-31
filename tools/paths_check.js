@@ -95,6 +95,18 @@ const mms = kepler(1.2, 12, 0, -1), DAY = 86400;
     const q = h.subs[h.subs.length - 1][0]; ok(Math.hypot(q[0] - 500, q[1] - 300) < 1e-6, `nor into it: at ${scale} px per Earth radius the dashed line begins on the first row after it (${Math.hypot(q[0] - 500, q[1] - 300).toFixed(1)} px off)`);
   }
 }
+{ // rows too far around the Earth for a curve (#12): of two rows alone it is the straight line, and ten minutes apart at a low perigee that is under the ground
+  const lowest = (T) => { let r = Infinity; for (let t = T.t[0]; t <= T.t[T.n - 1]; t += 5) if (T.has(t)) r = Math.min(r, RE * Math.hypot(...T.at(t))); return r; }, low = kepler(1 + 300 / RE, 1 + 300 / RE), two = (f, a, b) => { const t = [a, b]; return P.track(t, t.map(f), P.gap(t)); };
+  const T = two(low, 0, 600), g = paper(); P.put(g, T, 0, 600, { right: [1, 0, 0], down: [0, 1, 0], scale: 50, x: 500, y: 300 }, BOX, 0);
+  eq([T.has(0), T.has(300), T.has(600), g.subs.length], [true, false, true, 0], "300 km up, two rows ten minutes apart: no place between them, and no line");
+  ok(two(low, 0, 420).has(200) && lowest(two(low, 0, 420)) > RE, `seven minutes apart: a curve, ${(lowest(two(low, 0, 420)) - RE).toFixed(0)} km above the ground at the lowest`); ok(two(mms, 40000, 40000 + 2100).has(41000), "far out half an hour is no way at all");
+  // the orbits of the craft here that come lowest, and the steps of a minute that SSCWeb has for them: a few rows alone, and up to two missing
+  let under = [], none = 0; for (const [name, lo, hi] of [["TRACERS", 590, 590], ["THEMIS", 320, 70000], ["Van Allen Probes", 600, 30600], ["Arase", 440, 32000], ["Cluster", 250, 120000], ["MMS", 1200, 70000]]) {
+    const f = kepler(1 + lo / RE, 1 + hi / RE);
+    for (const step of [60, 120, 180, 240, 300, 360, 480, 600, 720, 900, 1200, 1800]) for (const n of [2, 3, 5]) for (const late of [0, 0.3, 0.5]) { const t = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2 + late) * step), T = P.track(t, t.map(f), P.gap(t)); if (lowest(T) < RE) under.push(`${name} ${step} s, ${n} rows`); if (step <= 180 && T.ends.some((e, i) => e !== n - 1 && i < n)) none++; }
+  }
+  eq([under, none], [[], 0], "no curve of any craft's rows goes below the ground, whatever the step, and with a minute between them, or two of them missing, none is broken");
+}
 /** The view with the place at t in the middle of the figure. */
 const at = (T, t, scale) => { const p = T.at(t); return { right: [1, 0, 0], down: [0, 0.8, 0.6], scale, x: W / 2 - p[0] * scale, y: H / 2 - (0.8 * p[1] + 0.6 * p[2]) * scale }; };
 const seen = (v, p) => [v.x + p[0] * v.scale, v.y + (0.8 * p[1] + 0.6 * p[2]) * v.scale];

@@ -1416,6 +1416,12 @@
       if (!curves.has(R)) curves.set(R, ScenePaths.track(R.t, R.p, ScenePaths.gap(R.t)));
       return curves.get(R);
     }
+    /** A craft's way about the Moon from l.a to l.b as points [time, place], the place null where there is none: in a hole of its rows or of the Moon's (#12). */
+    function loopOf(l) {
+      const L = ScenePaths.track(l.t, l.p, ScenePaths.gap(l.t)), n = Math.max(1, Math.ceil((l.b - l.a) / 180)), t = Array.from({ length: n + 1 }, (_, i) => l.a + (l.b - l.a) * i / n);
+      for (let i = 0; i + 1 < L.n; i++) if (L.ends[i] === i) t.push(...[L.t[i], (L.t[i] + L.t[i + 1]) / 2, L.t[i + 1]].filter(x => x >= l.a && x <= l.b));
+      return { L, at: t.sort((x, y) => x - y).map(x => [x, L.has(x) ? L.at(x) : null]) };
+    }
     /** The view as js/scene-paths.js takes it. */
     const eye = () => ({ right: P.basis.right, down: P.basis.down, scale: P.scale, x: P.earth[0], y: P.earth[1] });
     /** A curve from one time to another, dashed. Its dashes stand still while its ends move. */
@@ -1446,7 +1452,7 @@
       return inFlight(S.fleet).map(f => ({ f, p: posAt(f, time) })).filter(({ f, p }) => kept(f, p, reach) && !((lunar(f) || sunward(f)) && P.hidden(p)))
         .map(x => Object.assign(x, { q: P.pt(x.p) })).filter(x => onCanvas(x.q));
     }
-    const occluded = (ctx, pts, dash) => path(ctx, pts.map(p => (P.hidden(p) ? null : p)), dash);
+    const occluded = (ctx, pts, dash) => path(ctx, pts.map(p => (p && !P.hidden(p) ? p : null)), dash);
 
     const RING = 7.5;                                       // the clickable ring about a craft; names stand off it
     // MMS1–4, one mark while they are too close to tell apart on the figure, else four, by Helios's rules (js/scene-paths.js, MMS). In a string of pearls the four go
@@ -1538,12 +1544,13 @@
         if (T && f.path && f.path.b > f.path.a && f.cat !== "artemis") { trail(ctx, T, f.path.a, f.path.b, color, 0.9, [3, 3]); continue; }
         // a de-drifted lunar loop rides the Moon while the time machine moves (FleetObject.orbitAnchor)
         let orb = f.orbit;
-        if (f.anchor != null && moon) {
+        if (f.anchor != null) {
+          if (!moon) continue;                              // (the loop is about the Moon: where the Moon has no position it has none either)
           const m1 = posAt(moon, time);
-          if (f.loop && f.loop.t.length > 1) {              // its curve about the Moon, a point every 3 minutes, and its own place now
-            if (!curves.has(f.loop)) { const L = ScenePaths.track(f.loop.t, f.loop.p, ScenePaths.gap(f.loop.t)), n = Math.ceil((f.loop.b - f.loop.a) / 180); curves.set(f.loop, Array.from({ length: n + 1 }, (_, i) => { const t = f.loop.a + (f.loop.b - f.loop.a) * i / n; return [t, L.at(t)]; })); }
-            const at = curves.get(f.loop), own = posAt(f, time), here = [time, [0, 1, 2].map(k => own[k] - m1[k])], k = at.findIndex(x => x[0] >= time);
-            orb = (k > 0 ? [...at.slice(0, k), here, ...at.slice(k)] : at).map(([, p]) => [p[0] + m1[0], p[1] + m1[1], p[2] + m1[2]]);
+          if (f.loop && f.loop.t.length > 1) {              // its curve about the Moon, a point every 3 minutes and at each end of a hole, none in it; and its own place now
+            if (!curves.has(f.loop)) curves.set(f.loop, loopOf(f.loop));
+            const { L, at } = curves.get(f.loop), own = posAt(f, time), here = [time, [0, 1, 2].map(k => own[k] - m1[k])], k = at.findIndex(x => x[0] >= time);
+            orb = (k > 0 && L.has(time) ? [...at.slice(0, k), here, ...at.slice(k)] : at).map(([, p]) => p && [p[0] + m1[0], p[1] + m1[1], p[2] + m1[2]]);
           } else { const m0 = posAt(moon, f.anchor), d = [0, 1, 2].map(k => m1[k] - m0[k]); orb = orb.map(p => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
         }
         (lunar(f) ? occluded : path)(ctx, orb, [3, 3]);
