@@ -4293,7 +4293,7 @@
     // ── NATURE (live): earthquakes, volcanoes, storms, wildfires and icebergs (js/nature-layer.js) ──
     const nature = o.ground && o.epochMs && window.NatureLayer ? NatureLayer.layer({ request, stage: root, 
       covers: () => { const b = [...overScene()], p = document.querySelector(".ng-place"); if (p && !p.hidden) { const r = p.getBoundingClientRect(), s = root.getBoundingClientRect(); b.push([r.left - s.left, r.top - s.top, r.right - s.left, r.bottom - s.top]); } return b; },
-      look: (p) => { leoTurnTo({ lat: clamp(p.lat, -80, 80), lon: p.lon }); setZoomOf("leo", 1); zoomSync(); if (leoLayer && leoLayer.turned) leoLayer.turned(false); request(); } }) : null;
+      look: (p) => { leoTurnTo({ lat: clamp(p.lat, -80, 80), lon: p.lon }); if (leoLayer && leoLayer.turned) leoLayer.turned(false); request(); } }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;
     const skyNetFor = (s) => (skyDrawn === "all" ? ((skyNow && skyNow.cams.find(c => c.site === s.code)) || { net: ["trexRGB", "smile", "themis"].find(n => s.nets.includes(n)) || "themis" }).net : skyDrawn === "red" ? "rego" : skyDrawn === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");

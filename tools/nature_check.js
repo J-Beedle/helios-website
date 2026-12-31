@@ -5,7 +5,7 @@
  *                                                       SHOTS=<folder> also writes pictures.
  */
 "use strict";
-const fs = require("fs"), path = require("path"), { run, wait, TOP } = require("./page.js"), { stage, plan } = require("./now_page_check.js");
+const fs = require("fs"), path = require("path"), { run, wait, TOP } = require("./page.js"), { stage, plan } = require("./now_page_check.js"), { bucket } = require("./weather_fixture.js");
 let passes = 0, fails = 0;
 const ok = (c, what) => { if (c) passes++; else { fails++; console.log(`  FAIL ${what}`); } };
 const eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
@@ -72,11 +72,12 @@ const { NatureLayer: L, NatureCard: K } = global, threw = (f) => { try { f(); re
 
 // ───────────────────────── 2  the page ─────────────────────────
 const HOOK = (t) => `window.__real = window.fetch.bind(window); window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => __csp.push(e.blockedURI + " " + e.violatedDirective));
-  (${stage})(${t}, 1, ${JSON.stringify(plan())}, false); { const f = window.fetch; window.fetch = (u, i) => (/earthquake\\.usgs|eonet/.test(String(u)) ? __real(u, i) : f(u, i)); }`;
+  (${stage})(${t}, 1, ${JSON.stringify(plan())}, false); { const f = window.fetch; window.fetch = (u, i) => (/earthquake\\.usgs|eonet|noaa-gfs-bdp-pds/.test(String(u)) ? __real(u, i) : f(u, i)); }`;
 /** A tab with the two servers behind it. set: DEC or AUG; answers: { usgs(), eonet(kinds) } in their place. */
 async function page(open, address, { set = DEC, answers = {}, w = 1440, h = 813, more = "" } = {}) {
-  const asked = []; let from = 0;
-  const T = await open(`app.html?${address}`, { w, h, hook: HOOK(set.t) + more, answer: (url) => {
+  const asked = [], B = bucket({ newest: Math.floor((set.t - 5 * H) / (6 * H)) * 6 * H }); let from = 0;
+  const T = await open(`app.html?${address}`, { w, h, hook: HOOK(set.t) + more, answer: (url, type, request) => {
+    if (/noaa-gfs-bdp-pds/.test(url)) return B.answer(url, request.headers);   // (the weather layer's recorded files)
     const u = new URL(url), quakes = u.host === "earthquake.usgs.gov"; if (!quakes && u.host !== "eonet.gsfc.nasa.gov") return null;
     asked.push(url); const cats = (u.searchParams.get("category") || "").split(",");
     const own = quakes ? answers.usgs && answers.usgs() : answers.eonet && answers.eonet(cats); if (own !== undefined && own !== false) return own;
@@ -151,6 +152,13 @@ const PARTS = {
     // the line of a track: light along it, on the globe
     const l = await T.js("const s = HSO_STAGE.scene, x = [...s.nature.inside.S.storms.events].find(e => /Lowell|Karina/.test(e.name)), V = s.leoSeat(), c = document.querySelector('#stage-body canvas'), g = c.getContext('2d'), k = c.width / c.clientWidth, cam = s.leoCam, D = Math.PI / 180; const out = []; for (const p of x.points.filter(p => p.t <= Date.now()).slice(0, -2)) { const a = p.lat * D, a0 = cam.lat * D, d = (p.lon - cam.lon) * D, u = V.x + V.r * Math.cos(a) * Math.sin(d), v = V.y - V.r * (Math.cos(a0) * Math.sin(a) - Math.sin(a0) * Math.cos(a) * Math.cos(d)), q = g.getImageData(Math.round(u * k) - 2, Math.round(v * k) - 2, 5, 5).data; let m = 0; for (let i = 0; i < q.length; i += 4) m = Math.max(m, Math.min(q[i], q[i + 1], q[i + 2])); out.push(m); } return out;"); ok(l.length > 5 && l.filter(v => v > 110).length >= 0.8 * l.length, `its way is drawn where it went: ${l.join(" ")}`);
     has(await T.js("return document.querySelector('.nat-key') ? document.querySelector('.nat-key').innerText.replace(/\\s+/g, ' ') : ''"), /earthquakes.*severe storms/, "the key names what is on the globe"); has(await T.js("return document.querySelector('#stage-body canvas').getAttribute('aria-label')"), /Marks on it: \d+ earthquakes, .*10 wildfires/, "and the picture's words for a screen reader"); await T.done("august");
+  },
+  async weather(open) {                                       // both layers: the marks and names lie over the wind, on the canvas that is on top
+    const T = await page(open, "t=now&nature=all&weather=wind&color=temperature"); await T.there(); ok(await T.until("const i = HSO_STAGE.scene.weatherInfo(); return i && !i.loading && i.run ? 1 : 0", 20e3), "the weather is there"); await T.look(-10, 115); await wait(600);
+    const all = await T.on(), m = all.filter(m => m.kind === "volcanoes" && m.x < 1080 && m.y < 570 && !all.some(q => q !== m && Math.hypot(q.x - m.x, q.y - m.y) < q.r + m.r)), r = await T.send("Page.captureScreenshot", { format: "png" }); await T.shot("nature-weather");
+    const seen = await T.js(`const i = new Image(); i.src = "data:image/png;base64,${r.data}"; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); return ${JSON.stringify(m.map(m => [m.x, m.y + 2]))}.map(([x, y]) => [...g.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3))`), own = [255, 127, 102];
+    ok(seen.length >= 2 && seen.every(c => c.every((v, i) => Math.abs(v - own[i]) < 26)), `a volcano's color is what one sees at its place: ${JSON.stringify(seen)}`);
+    has(await T.js("return document.querySelector('.ng-key').innerText.replace(/\\s+/g, ' ')"), /GFS.*earthquakes.*volcanoes/, "the key has both"); await T.js("document.querySelector('.hs-weather [data-weather=off]').click()"); await wait(500); ok(await T.js("return HSO_STAGE.scene.nature.on && HSO_STAGE.scene.nature.marks.length > 3 && /nature=all/.test(location.search) && !/weather/.test(location.search)"), "the weather off again: the events stay"); await T.done("weather");
   },
   async phone(open) {
     const T = await page(open, "t=now", { w: 390, h: 844 }); await T.js("document.querySelector('.hv-btn').click()"); ok(await T.js("const b = document.querySelector('.hv-panel [data-nature=on]'); return b.offsetParent !== null && document.querySelector('.nat-phone').hidden"), "on a phone the switch is in View, and the kinds wait until it is on"); await T.js("document.querySelector('.hv-panel [data-nature=on]').click()"); await T.there();

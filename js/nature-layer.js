@@ -184,8 +184,8 @@
     for (const [d, how] of list) if (how !== "hole") { ctx.strokeStyle = DARK; ctx.lineWidth = (how === "fill" ? 2.6 : 4) / k; ctx.stroke(pathOf(d)); }
     for (const [d, how] of list) {
       if (how === "fill" || how === "hole") { ctx.fillStyle = how === "hole" ? "#0b0b10" : color; ctx.fill(pathOf(d)); continue; }
-      if (how === "soft") { ctx.fillStyle = `${color}${m.lit ? "80" : "3a"}`; ctx.fill(pathOf(d)); }
-      ctx.strokeStyle = color; ctx.lineWidth = 1.5 / k; ctx.stroke(pathOf(d));
+      if (how === "soft") { ctx.fillStyle = "rgba(5,5,8,0.5)"; ctx.fill(pathOf(d)); ctx.fillStyle = `${color}${m.lit ? "a0" : "40"}`; ctx.fill(pathOf(d)); }   // (dark under it: it is seen over the weather's colors too)
+      ctx.strokeStyle = color; ctx.lineWidth = 1.7 / k; ctx.stroke(pathOf(d));
     }
     if (m.lit && list[0][1] !== "soft") { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1 / k; ctx.stroke(pathOf(list[0][0])); }
     ctx.restore();
@@ -288,14 +288,14 @@
         const s = [[p[0] + w.off, p[1] - h / 2], [p[0] - w.off - wide, p[1] - h / 2], [p[0] - wide / 2, p[1] - w.off - h], [p[0] - wide / 2, p[1] + w.off]]
           .find(([x, y]) => x > 4 && y > 4 && x + wide < V.W - 4 && y + h < V.H - 4 && !taken.some(t => x < t[0] + t[2] && x + wide > t[0] && y < t[1] + t[3] && y + h > t[1]));
         if (!s) continue;
-        ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.95)"; ctx.shadowBlur = 4; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = w.color; ctx.fillText(w.text, s[0], s[1] + h / 2); ctx.restore();
+        ctx.save(); ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(5,5,8,0.75)"; ctx.strokeText(w.text, s[0], s[1] + h / 2); ctx.fillStyle = w.color; ctx.fillText(w.text, s[0], s[1] + h / 2); ctx.restore();
         taken.push([s[0] - 2, s[1] - 1, wide + 4, h + 2]);
       }
     }
     /** The mark at (x, y), the nearest: { id, name, d } or null. A finger may be 22 px away. */
     function hit(x, y, touch) {
       let best = null;
-      if (st.on) for (const m of marks) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < Math.max(m.r + 3, touch ? 22 : 9) && (!best || d <= best.d)) best = { id: m.id, name: label(m.x, m.old) || m.x.e.name, d }; }
+      if (st.on) for (const m of marks) { const d = Math.hypot(m.q[0] - x, m.q[1] - y); if (d < Math.max(m.r + 3, touch ? 22 : 9) && (!best || d <= best.d)) best = { id: m.id, name: m.x.e.kind === "quakes" ? `Magnitude ${m.x.e.size.toFixed(1)}, ${m.x.e.name}` : m.x.e.name, d }; }
       return best;
     }
     function over(id) { if (st.over === (id || null)) return; st.over = id || null; if (st.on) o.request(); }

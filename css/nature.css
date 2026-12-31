@@ -29,6 +29,9 @@
 .nat-x:hover { background: rgba(240, 240, 250, 0.1); color: #fff; }
 .nat-card :is(a, button):focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
 @media (pointer: coarse) { .nat-x::after { content: ""; position: absolute; inset: -9px; } .nat-list button { height: 32px; } }
+body.ng .stage .nat-card { transition: opacity 0.6s; }
+body.ng.ng-rest .stage .nat-card { opacity: 0; pointer-events: none; }   /* with the page's other cards, once nobody moves */
+@media (prefers-reduced-motion: reduce) { body.ng .stage .nat-card { transition: none; } }
 /* the present's key */
 .ng-key .nat-key { flex-wrap: wrap; justify-content: flex-end; gap: 2px 11px; }
 .ng-key .nat-key .nat-sg { width: 11px; height: 11px; }
