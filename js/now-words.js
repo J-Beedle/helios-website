@@ -57,7 +57,7 @@
     const drawn = v.away ? "" : " The globe shows the night side and a typical oval.", r = reachOf(v);
     if (m.asking) return waited < 8000 ? "Asking NOAA for the present." : `NOAA has not answered yet.${drawn}`;
     if (m.silent) return `NOAA does not answer.${drawn}`;
-    const seen = r && r.low !== null && !old(m, v.forecast) ? `The aurora may be seen as far ${v.south ? "north" : "south"} as ${Math.round(r.low)}° ${v.south ? "S" : "N"}.` : "";
+    const seen = r && r.low !== null && !old(m, v.forecast) ? `The aurora may be seen as far ${v.south ? "north" : "south"} as ${A.degree(r.low)}° ${v.south ? "S" : "N"}.` : "";
     // a level of NOAA's scales leads; flares do nothing for the aurora
     const st = R.state({ kp: m.kp, G: m.G || null, S: m.S, R: m.R, answered: true });
     if (st.level) return [`${[st.head, ...st.same].join(" and ")}.`, st.kind === "R" ? "" : seen].filter(Boolean).join(" ");
@@ -110,7 +110,7 @@
     const where = no ? "" : town ? `near ${town.name}` : `near ${Math.abs(top.lat)}° ${side(top.lat)}, ${Math.abs(Math.round(top.lon))}° ${top.lon < 0 ? "W" : "E"}`;
     const late = old(m, g);
     const dark = !lit && r.any.p - top.p >= 5 ? ", in the dark" : "";   // (a higher chance stands in daylight)
-    const small = [where && `${where}${dark}.`, r.low !== null && !late && !/as far/.test(said) ? `In sight from ${Math.round(r.low)}° ${v.south ? "S" : "N"}.` : "", `${late ? "Old forecast, for" : "Forecast for"} ${utc(g.at)}`];
+    const small = [where && `${where}${dark}.`, r.low !== null && !late && !/as far/.test(said) ? `In sight from ${A.degree(r.low)}° ${v.south ? "S" : "N"}.` : "", `${late ? "Old forecast, for" : "Forecast for"} ${utc(g.at)}`];
     return { value: [no ? "none forecast" : lit ? "only in daylight" : `up to ${top.p}\u00a0% chance overhead`], small: small.filter(Boolean).join(" "), warn: late };
   }
   function windLine(m) {
@@ -420,7 +420,7 @@
           : `OVATION gives ${r.top.p} % where it is dark on this side, but it is not dark where the line would run.`)
         : `In sight of it, dark or in twilight: ${first.length ? `${first.join(", ")}${rest ? ` and ${rest} more of the page's towns` : ""}` : "none of the towns drawn"}.`,
       power: power ? `OVATION puts ${whole(power.n)} GW into the northern aurora and ${whole(power.s)} GW into the southern at ${utc(power.tf)}.` : "",
-      ahead: !ahead ? "" : `Dotted line: from about where the aurora may be seen ${threeHours(ahead.t)}, when NOAA's Kp forecast is highest (Kp ${kpLabel(ahead.kp)}, G${kpG(ahead.kp)}). It comes ${v.south ? "up" : "down"} to about ${Math.round(ahead.low)}° ${v.south ? "S" : "N"}. It lies ${A.SIGHT_DEG}° from the edge of the oval typical for that Kp. It goes by Kp alone, and can be off by several hundred kilometers.${ahead.kp >= STRONG ? ` ${FARTHER}` : ""}`,
+      ahead: !ahead ? "" : `Dotted line: from about where the aurora may be seen ${threeHours(ahead.t)}, when NOAA's Kp forecast is highest (Kp ${kpLabel(ahead.kp)}, G${kpG(ahead.kp)}). It comes ${v.south ? "up" : "down"} to about ${A.degree(ahead.low)}° ${v.south ? "S" : "N"}. It lies ${A.SIGHT_DEG}° from the edge of the oval typical for that Kp. It goes by Kp alone, and can be off by several hundred kilometers.${ahead.kp >= STRONG ? ` ${FARTHER}` : ""}`,
       green: g ? `Green: the chance of aurora overhead, NOAA SWPC's OVATION model, made from the wind measured at ${utc(g.obs)} for ${utc(g.at)}.` : "Green: that oval, brighter for a higher Kp. It is not a forecast.",
     };
   }
@@ -517,7 +517,7 @@
   /** The name of a line on the globe (js/now-light.js), about five words, and what it says in full where the pointer is on it. The solid one says how far the aurora comes down. From where
    *  it may be seen the sentence of the day says in degrees, so the dashed one has no number. what: "over", "sight" or "ahead"; low: the |latitude| to which it comes down where it is
    *  dark; typical: that of the oval for a Kp, not of OVATION's forecast; kp; t: the hours of "ahead" begin. */
-  const to = (low, south, about) => `${about ? "about " : ""}${Math.round(low)}°\u00a0${south ? "S" : "N"}`;
+  const to = (low, south, about) => `${about ? "about " : ""}${A.degree(low)}°\u00a0${south ? "S" : "N"}`;
   function lineName({ what, typical = false, low, south, kp = NaN, t = NaN }) {
     if (what === "ahead") return `may be seen ${threeHours(t)}`;
     if (what === "over") return typical ? `typical oval for Kp ${kpLabel(kp)}` : `aurora may reach ${to(low, south)}`;

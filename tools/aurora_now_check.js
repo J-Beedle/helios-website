@@ -58,7 +58,8 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
   // the outline: the forecast's own 18 %, between the cells
   const O = X.outline[1], E = X.edge[1]; let off = 0, jump = 0; for (let i = 0; i < 360; i++) if (isFinite(O[i])) { off = Math.max(off, Math.abs(O[i] - E[i])); if (isFinite(O[(i + 1) % 360])) jump = Math.max(jump, Math.abs(O[i] - O[(i + 1) % 360])); }
   ok("the outline keeps to the 18 % cells, without their steps", off < 2 && jump < 1, `at most ${off.toFixed(1)}° off, ${jump.toFixed(2)}° from one degree of longitude to the next`);
-  ok("it says how far down aurora may stand overhead", isFinite(r[1].over) && r[1].over > r[1].low + 4 && [...O].every((v, i) => !(v < r[1].over - 1e-9) || !dark(v, i)) && Y[1].over === null, `${r[1].over.toFixed(1)}° N`);
+  ok("it says how far down aurora may stand overhead: NOAA's own cell of 18 % nearest the equator, where the line is drawn and it is dark", Number.isInteger(r[1].over) && r[1].over >= r[1].low + 8 - 1e-6 && [...E].some((v, i) => v === r[1].over && isFinite(O[i]) && dark(v, i) && A.chance(g, v, i) >= A.AURORA_AT)
+    && [...E].every((v, i) => !(v < r[1].over && isFinite(O[i])) || !dark(v, i)) && Y[1].over === null, `${r[1].over}° N`);
   { const p = new Uint8Array(g.p.length); for (let i = 290; i < 296; i++) p[i * 181 + 90 + 65] = 20; const few = A.forecast({ ...g, p }); ok("a few cells at 18 % have no outline, though aurora may be seen from them", [...few.outline[1]].every(v => !isFinite(v)) && [...few.sight[1]].some(isFinite)); }
   ok("the reach is the line's lowest point in the dark", [...X.sight[1]].every((la, i) => !(la < r[1].low - 1e-9) || !dark(la, i)));
   ok("the highest chance in the dark is not above the highest at all", r[1].top.p <= r[1].any.p && r[-1].top.p <= r[-1].any.p, `${r[1].top.p} of ${r[1].any.p} %`);
