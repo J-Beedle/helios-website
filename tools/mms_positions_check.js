@@ -337,6 +337,12 @@ async function part(what, f) { console.log(what); try { await f(); } catch (e) {
     const none = await loops((id, h) => id === "moon" && h > 1 && h < 1.7), F = none.S.fleet.find(f => f.cat === "artemis").loop;
     eq([at3(none, 0)[0], at3(none, 0.99)[0], line(none, 1.4).slice(0, 3), at3(none, 1.8)[0]], [2, 2, [0, true, false], 2], "at a moment in the Moon's hole: the mark of ARTEMIS, and no loop about a Moon that is nowhere");
     ok(!F.t.some(t => t > 7200 + 1.01 * 3600 && t < 7200 + 1.69 * 3600) && F.p.every(q => Math.abs(Math.hypot(...q) - 2) < 1e-3), "the way about the Moon has rows only where the Moon has a position");
+    const two = await loops((id, h) => id === "artemisp1" && ((h > 6 && h < 9 && Math.abs(h - 7.508) > 0.008) || (h > 14 && h < 18))), L2 = two.S.fleet.find(f => f.cat === "artemis").loop;
+    eq([at3(two, 0), L2.t.filter(t => t > 7200 + 6.01 * 3600 && t < 7200 + 8.99 * 3600).length], [[4, true, false, true], 1], "two holes, and a single row within one of them: four pieces, of which one is that row");
+    for (const [gone, what] of [[(h) => true, "no row of the Moon"], [(h) => Math.abs(h) < 0.5, "a hole of the Moon's over the moment loaded"]]) {
+      const p = await loops((id, h) => (id === "moon" && gone(h)) || (id === "artemisp1" && h > 6 && h < 9)), [n, mark, error, d] = line(p, 0);
+      eq([n, mark, error, d.length > 300, Math.max(...d) < 0.5], [2, true, false, true, true], `${what}: ARTEMIS's way about the Earth, not across a hole of its rows (the longest step ${Math.max(...d).toFixed(2)} px)`);
+    }
     // a low craft with a few rows, too far around the Earth for a curve: no mark between them (js/scene-paths.js, wide)
     const day = Date.UTC(2026, 10, 9, 12), pass = kepler(6671, 6671, day), few = async (d) => { const p = await open({ at: day, mec: { all: { rows: () => false } }, ssc: (id, t) => (id === "tracers1" && Math.abs(Math.abs(t - day) - d * MIN) < MIN / 2 ? pass(t) : null) }); return p.S.fleet.map(f => f.id); };
     eq([await few(3.5), await few(5.5)], [["TRACERS-1"], []], "two rows 300 km up: seven minutes apart it stands between them, eleven minutes apart it does not");

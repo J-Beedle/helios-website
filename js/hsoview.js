@@ -1416,7 +1416,8 @@
       if (!curves.has(R)) curves.set(R, ScenePaths.track(R.t, R.p, ScenePaths.gap(R.t)));
       return curves.get(R);
     }
-    /** A craft's way about the Moon from l.a to l.b as points [time, place], the place null where there is none: in a hole of its rows or of the Moon's (#12). */
+    /** A craft's way about the Moon (or, where the Moon has no position, about the Earth) from l.a to l.b as points [time, place], the place null where there is none: in a
+     *  hole of its rows or of the Moon's (#12). */
     function loopOf(l) {
       const L = ScenePaths.track(l.t, l.p, ScenePaths.gap(l.t)), n = Math.max(1, Math.ceil((l.b - l.a) / 180)), t = Array.from({ length: n + 1 }, (_, i) => l.a + (l.b - l.a) * i / n);
       for (let i = 0; i + 1 < L.n; i++) if (L.ends[i] === i) t.push(...[L.t[i], (L.t[i] + L.t[i + 1]) / 2, L.t[i + 1]].filter(x => x >= l.a && x <= l.b));
@@ -1552,6 +1553,9 @@
             const { L, at } = curves.get(f.loop), own = posAt(f, time), here = [time, [0, 1, 2].map(k => own[k] - m1[k])], k = at.findIndex(x => x[0] >= time);
             orb = (k > 0 && L.has(time) ? [...at.slice(0, k), here, ...at.slice(k)] : at).map(([, p]) => p && [p[0] + m1[0], p[1] + m1[1], p[2] + m1[2]]);
           } else { const m0 = posAt(moon, f.anchor), d = [0, 1, 2].map(k => m1[k] - m0[k]); orb = orb.map(p => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
+        } else if (T && f.path && f.path.b > f.path.a) {    // (ARTEMIS, and the Moon has no position at the moment loaded: its way about the Earth, not across a hole either)
+          if (!curves.has(orb)) curves.set(orb, loopOf(f.path));
+          orb = curves.get(orb).at.map(x => x[1]);
         }
         (lunar(f) ? occluded : path)(ctx, orb, [3, 3]);
         stroke(ctx, color, 0.9, [3, 3]);

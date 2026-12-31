@@ -101,9 +101,9 @@ const mms = kepler(1.2, 12, 0, -1), DAY = 86400;
   eq([T.has(0), T.has(300), T.has(600), g.subs.length], [true, false, true, 0], "300 km up, two rows ten minutes apart: no place between them, and no line");
   ok(two(low, 0, 420).has(200) && lowest(two(low, 0, 420)) > RE, `seven minutes apart: a curve, ${(lowest(two(low, 0, 420)) - RE).toFixed(0)} km above the ground at the lowest`); ok(two(mms, 40000, 40000 + 2100).has(41000), "far out half an hour is no way at all");
   // the orbits of the craft here that come lowest, and the steps of a minute that SSCWeb has for them: a few rows alone, and up to two missing
-  let under = [], none = 0; for (const [name, lo, hi] of [["TRACERS", 590, 590], ["THEMIS", 320, 70000], ["Van Allen Probes", 600, 30600], ["Arase", 440, 32000], ["Cluster", 250, 120000], ["MMS", 1200, 70000]]) {
+  let under = [], none = 0; for (const [name, lo, hi] of [["TRACERS", 590, 590], ["THEMIS", 320, 70000], ["Van Allen Probes", 600, 30600], ["Arase", 440, 32000], ["Cluster", 250, 120000], ["MMS", 1200, 70000], ["300 km up", 300, 300], ["300 km to 60 Earth radii", 300, 59 * RE]]) {
     const f = kepler(1 + lo / RE, 1 + hi / RE);
-    for (const step of [60, 120, 180, 240, 300, 360, 480, 600, 720, 900, 1200, 1800]) for (const n of [2, 3, 5]) for (const late of [0, 0.3, 0.5]) { const t = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2 + late) * step), T = P.track(t, t.map(f), P.gap(t)); if (lowest(T) < RE) under.push(`${name} ${step} s, ${n} rows`); if (step <= 180 && T.ends.some((e, i) => e !== n - 1 && i < n)) none++; }
+    for (const step of [60, 120, 180, 240, 300, 360, 480, 600, 720, 900, 1200, 1800, 3600]) for (const n of [2, 3, 5, 20]) for (const late of [0, 0.3, 0.5]) { const t = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2 + late) * step), T = P.track(t, t.map(f), P.gap(t)); if (lowest(T) < RE) under.push(`${name} ${step} s, ${n} rows`); if (step <= 180 && T.ends.some((e, i) => e !== n - 1 && i < n)) none++; }
   }
   eq([under, none], [[], 0], "no curve of any craft's rows goes below the ground, whatever the step, and with a minute between them, or two of them missing, none is broken");
 }
