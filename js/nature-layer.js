@@ -373,10 +373,10 @@
       const late = s.why ? ` ${who} ${WHY[s.why]} now. This is as of ${stamp(s.at)}.` : "", first = list.length && Math.min(...list.map(x => x.p.t)), last = list.length && Math.max(...list.map(x => x.p.t)), days = list.length ? (day(first) === day(last) ? day(last) : `${day(first)} to ${day(last)}`) : "";
       const text = {
         quakes: () => (list.length ? `${count(list.length)} of magnitude 4.5 and up since ${stamp(Math.max(s.at - DAY, T - DAY))}.` : `None of magnitude 4.5 and up since ${stamp(Math.max(s.at - DAY, T - DAY))}.`),
-        volcanoes: () => (list.length ? `${count(list.length)} with activity reported, ${days}.` : `None reported in ${KIND.volcanoes.days} days.`),
-        storms: () => (list.length ? `${count(list.length)}. Last ${list.length === 1 ? "position" : "positions"}: ${days}.` : "None now."),
-        fires: () => (list.length ? `${left ? `The ${LARGEST} largest. ${plural(left, "smaller one")} left out.` : `${count(list.length)}.`} Reported ${days}.` : `None reported in ${KIND.fires.days} days.`),
-        ice: () => (list.length ? `${count(list.length)}. Last ${list.length === 1 ? "position" : "positions"}: ${days}.` : `None with a position of the last ${KIND.ice.days} days.`),
+        volcanoes: () => (list.length ? `${count(list.length)} with activity reported, ${days}.` : `EONET lists none of the last ${KIND.volcanoes.days} days.`),
+        storms: () => (list.length ? `${count(list.length)}. Last ${list.length === 1 ? "position" : "positions"}: ${days}.` : "EONET lists none now."),
+        fires: () => (list.length ? `${left ? `The ${LARGEST} largest. ${plural(left, "smaller one")} left out.` : `${count(list.length)}.`} Reported ${days}.` : `EONET lists none of the last ${KIND.fires.days} days.`),
+        ice: () => (list.length ? `${count(list.length)}. Last ${list.length === 1 ? "position" : "positions"}: ${days}.` : `EONET lists none with a position of the last ${KIND.ice.days} days.`),
       }[k]();
       return { say: text + late, bad: !!s.why };
     }

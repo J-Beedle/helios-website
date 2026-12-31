@@ -4840,6 +4840,7 @@
     } catch (e) { /* the defaults */ }
     if (scene.weather) Object.assign(st, WeatherCard.fromLink(location.search));
     if (scene.nature) Object.assign(st, NatureCard.fromLink(location.search));   // NATURE
+    const natHere = !!scene.nature && (st.nature !== "off" || T0 > Date.now() - 36 * 3600e3);   // (they are events of now: a moment opened from the past has no switch for them, but for an address that names them)
     const skySeg = `<span class="hv-seg four" role="group" aria-label="The all-sky images drawn">${SKIES.map(k => `<button data-sky="${k}" title="${SKY_CAP[k]}">${{ all: "All", white: "White light", color: "Color", red: "Red line" }[k]}</button>`).join("")}</span>`;
     const box = document.createElement("div");
     box.className = "hso-view";
@@ -4870,7 +4871,7 @@
         </div>
         ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Globe</p><label class="hv-row"><input type="checkbox" data-view="cityLights"><span>City lights<small>NASA's Black Marble 2016, a composite. Not of this moment.</small></span></label><p class="hv-note">The oval and the sky images have their own panel, Aurora, at the lower right of this view.${scene.ground ? " So do the magnetometers, under Ground." : ""}</p></div>` : ""}
         ${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><p class="hv-h">Sky images</p>${skySeg}
-        <p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p>${scene.weather ? WeatherCard.phone : ""}${scene.nature ? NatureCard.phone : ""}</div>` : ""}
+        <p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p>${scene.weather ? WeatherCard.phone : ""}${natHere ? NatureCard.phone : ""}</div>` : ""}
         ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
         ${window.Heliosphere ? `<div class="hv-grp" data-for="interstellar"><p class="hv-h">Interstellar</p>
         <label class="hv-row"><input type="checkbox" data-view="lightDay"><span>One light-day marker<small>A sphere around Earth, 173.14 AU in radius</small></span></label>
@@ -4978,7 +4979,7 @@
         <details class="hv-more"><summary>More</summary>
         <label class="hv-row"><input type="checkbox" data-view="coronaFollow"><span>Follow the time bar while it plays<small>${CORONA_FOLLOW}</small></span></label>
         <p class="hv-sub">What the discs are</p><p>${CORONA_ABOUT}</p></details>
-        </div></section>` : "") + (scene.nature ? NatureCard.html : "") + (scene.weather ? WeatherCard.html : "") + (scene.ground ? GroundCard.html : "") + aurora;
+        </div></section>` : "") + (natHere ? NatureCard.html : "") + (scene.weather ? WeatherCard.html : "") + (scene.ground ? GroundCard.html : "") + aurora;
       host.appendChild(side);
       side.addEventListener("pointerdown", (e) => e.stopPropagation());
     }
@@ -5003,7 +5004,7 @@
     let tucked = false, tuckedOn = null, shown = new Set();
     const shownOnLEO = new Set();
     const openCard = (key) => { if (tucked) shown.add(key); st[`${key}Min`] = false; };
-    const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo", ground: r === "leo" && !!scene.ground, weather: r === "leo" && !!scene.weather, nature: r === "leo" && !!scene.nature });
+    const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo", ground: r === "leo" && !!scene.ground, weather: r === "leo" && !!scene.weather, nature: r === "leo" && natHere });
     // (the Aurora card starts folded to its title where the window is too narrow for the globe and the card side by side; once opened, it stays.
     // On a tablet and a phone the other views' cards start folded too: open, they cover the figure)
     const NARROW = 1100;

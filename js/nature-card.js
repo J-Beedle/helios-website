@@ -34,7 +34,7 @@
   const listed = (st) => String(st.natKinds || "").split(".").filter(k => ALL.includes(k));
   /** g: the card or the panel's rows; i: the layer's info(), null while it is off; st: the choices. */
   function render(g, i, st) {
-    if (!g) return;
+    if (!g) return;                                          // (no card at a moment from the past)
     const on = listed(st);
     for (const k of ALL) {
       const box = g.querySelector(`[data-natkind="${k}"]`), say = g.querySelector(`[data-natsay="${k}"]`);
