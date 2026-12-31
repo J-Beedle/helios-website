@@ -1,0 +1,24 @@
+/* Satellites on the LEO view (js/satellites-card.js, js/satellites-layer.js, 2026-12-31): their card is made like the Weather card (css/weather.css), the one of a clicked satellite like that
+ * of a spacecraft (css/site.css, .craft-card). */
+.hs-satellites .hs-h b { flex: 0 0 66px; }
+.hs-satellites .hs-min { margin-left: auto; }
+.hs-satellites .hv-seg button { height: 20px; padding: 0 8px; font-size: 10.5px; }
+.hs-satellites .hs-body { margin-top: 7px; }
+.hs-satellites [hidden], .sl-phone [hidden] { display: none !important; }
+.sl-key { display: flex; flex-wrap: wrap; gap: 3px 11px; margin: 0 0 6px; color: #aeaeb6; font-size: 11px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.sl-key span, .ng-key .sl-row span { display: inline-flex; align-items: center; gap: 4px; }
+.sl-mk { flex: none; display: block; }
+.hs-satellites .hv-row { padding: 2px 0; color: #aeaeb6; font-size: 11px; line-height: 1.35; }
+.sl-list div { max-height: 118px; overflow-y: auto; overscroll-behavior: contain; }
+.sl-say { color: #aeaeb6; } .sl-say:empty { margin: 0; }
+.sl-phone { margin-top: 8px; }
+.ng-key .sl-row { flex-wrap: wrap; justify-content: flex-end; gap: 2px 9px; }
+/* the card of a clicked satellite */
+.sat-card { width: 262px; cursor: auto; }
+.sat-card .cc-h { gap: 6px; }
+.sat-card .cc-h b { flex: 1; } .sat-card .cc-h span { display: none; }
+.sat-card .sc-w { margin-bottom: 6px; color: #c9c9d2; font: 400 11.5px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+.sat-card .cc-n { font: 400 11px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; color: #aeaeb6; }
+.sat-card .cc-k b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.sat-card .cc-x { min-width: 22px; min-height: 22px; }
+@media (max-width: 699px) { .sat-card { width: min(262px, calc(100% - 12px)); } }

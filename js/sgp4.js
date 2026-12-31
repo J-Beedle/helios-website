@@ -141,21 +141,23 @@
   }
 
   // ───────────────────────── many at once ─────────────────────────
+  /** How far from its elements' own time a satellite is computed [ms]. */
+  const REACH = 7 * 864e5;
   /** All satellites of a table whose highest point is under `low` km. fill(ms, out, a, b): the ones from a to b (all of them, if it is not said), six numbers each as in onGlobe; one that
-   *  cannot be computed stands at the Earth's center, where nothing is seen. */
+   *  cannot be computed, or whose elements are too old, stands at the Earth's center, where nothing is seen. → how many those are. */
   function Flock(csv, low = 2000) {
     const all = parse(csv), of = all.map(start).filter(o => o && o.apogee < low), st = new Float64Array(6), epochs = of.map(o => o.el.epoch).sort((a, b) => a - b);
     return {
       n: of.length, all: all.length, of, epochs: [epochs[0], epochs[epochs.length >> 1], epochs[epochs.length - 1]],
       fill(ms, out, a = 0, b = of.length) {
         const g = turn(ms); let lost = 0;
-        for (let k = a; k < b; k++) { const o = of[k]; if (at(o, (ms - o.el.epoch) / 60e3, st)) onGlobe(st, g, out, 6 * k); else { out.fill(0, 6 * k, 6 * k + 6); lost++; } }
+        for (let k = a; k < b; k++) { const o = of[k]; if (Math.abs(ms - o.el.epoch) <= REACH && at(o, (ms - o.el.epoch) / 60e3, st)) onGlobe(st, g, out, 6 * k); else { out.fill(0, 6 * k, 6 * k + 6); lost++; } }
         return lost;
       },
     };
   }
 
-  const API = { parse, start, at, place, turn, onGlobe, Flock, GLOBE, LONGEST };
+  const API = { parse, start, at, place, turn, onGlobe, Flock, GLOBE, LONGEST, REACH };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (typeof root.importScripts !== "function") { root.SGP4 = API; return; }
 
