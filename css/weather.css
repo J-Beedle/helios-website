@@ -17,7 +17,7 @@
 /* in the View panel of a phone */
 .wx-phone { margin-top: 8px; } .wx-phone .ac-skyrow { margin: 0 0 5px; } .wx-phone .ac-skyrow { gap: 4px; } .wx-phone .ac-lbl { flex: 0 0 48px; letter-spacing: 0.04em; } .wx-phone .ac-skyrow .hv-seg button { padding: 0 6px; font-size: 11px; } .wx-phone .wx-level, .wx-phone .wx-clouds { margin: 0 0 8px; }
 /* the line at the pointer */
-.wx-tip { position: absolute; z-index: 2; left: 0; top: 0; margin: 0; padding: 4px 8px; border-radius: 7px; background: rgba(14, 14, 17, 0.86); color: #e3e3eb; font: 500 11.5px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.wx-tip { position: absolute; z-index: 9; left: 0; top: 0; margin: 0; padding: 4px 8px; border-radius: 7px; background: rgba(14, 14, 17, 0.86); color: #e3e3eb; font: 500 11.5px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .wx-tip[hidden] { display: none; }
 /* the present's key */
 .ng-key .ng-wx { flex-wrap: wrap; justify-content: flex-end; gap: 2px 9px; }

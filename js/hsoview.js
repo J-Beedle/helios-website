@@ -5145,7 +5145,7 @@
       const h = hit(was.px, was.py);
       if (!h) {
         const g = ((leoLayer && leoLayer.ground) || (weather && weather.on)) && groundAt(was.px, was.py);
-        if (g && weather && e.pointerType === "touch") weather.show(g, was.px, was.py, true);   // WEATHER: a finger points by touching
+        if (weather) { if (g && e.pointerType === "touch") weather.show(g, was.px, was.py, true); else weather.away(); }   // WEATHER: a finger points by touching; a click opens the place's card, and the line makes room for it
         if (g && leoLayer && leoLayer.ground) leoLayer.ground(g);
         return;
       }
@@ -5222,7 +5222,7 @@
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") craftCard.hidden = true; });
       cv.addEventListener("pointerdown", () => { craftCard.hidden = true; });
     }
-    cv.addEventListener("pointerleave", () => { if (weather) weather.away(); if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
+    cv.addEventListener("pointerleave", (e) => { if (weather && e.pointerType !== "touch") weather.away(); if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
 
     // ── the view presets (Top · XY, Side · XZ, Front · YZ, 3D), eased like the app's ──
     const PRESETS = { top: [0, 0], side: [0, Math.PI / 2], front: [Math.PI / 2, Math.PI / 2], "3d": [-0.5, 0.95] };
