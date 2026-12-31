@@ -5,7 +5,7 @@
     "pairs": { "most": 0, "says": "buttons that share ground" },
     "cut": { "most": 0, "says": "words cut off" },
     "words": { "most": 0, "says": "words over words" },
-    "clash": { "most": 1, "says": "drawn words over others (one may: a far planet's name can pass a button)" },
+    "clash": { "most": 2, "says": "drawn words over others (two may: the other views stand whole in the free part of the screen, and names of spacecraft near one another touch)" },
     "safe": { "most": 0, "says": "things under the cutout or the home bar" },
     "fields": { "most": 0, "says": "fields with type under 16 px (Safari enlarges the page and leaves it so)" },
     "noend": { "most": 0, "says": "scrollers whose end cannot be seen" },
@@ -21,16 +21,17 @@
     "barePlace": { "least": 25, "says": "% of the globe bare with a place open" },
     "card": { "least": 90, "says": "% of a place's card in sight without scrolling" },
     "small": { "most": 0, "says": "words under 11 px" },
-    "ink": { "least": 9, "says": "px, the smallest type drawn" }
+    "ink": { "least": 8, "says": "px, the smallest type drawn (the charts of a reading keep the figure format of Helios: numbers at 8, names at 9)" }
   },
   "side": {
+    "clash": { "most": 3, "says": "drawn words over others (three may: on so low a screen the Moon view's names of spacecraft touch)" },
     "bare": { "least": 55, "says": "% of the globe that nothing covers, in the worst lens" },
     "overAurora": { "most": 20, "says": "% of the globe covered under Aurora" },
     "over": { "most": 20, "says": "% of the globe covered, in the worst lens" },
     "barePlace": { "least": 35, "says": "% of the globe bare with a place open" },
     "card": { "least": 75, "says": "% of a place's card in sight without scrolling" },
     "small": { "most": 0, "says": "words under 11 px" },
-    "ink": { "least": 9, "says": "px, the smallest type drawn" }
+    "ink": { "least": 8, "says": "px, the smallest type drawn (the charts of a reading keep the figure format of Helios: numbers at 8, names at 9)" }
   },
   "ipad": {
     "bare": { "least": 69, "says": "% of the globe that nothing covers, in the worst lens" },
@@ -55,7 +56,7 @@
     "barePlace": { "least": 40, "says": "% of the globe bare with a place open" },
     "card": { "least": 90, "says": "% of a place's card in sight without scrolling" },
     "small": { "most": 0, "says": "words under 11 px" },
-    "ink": { "least": 9, "says": "px, the smallest type drawn" }
+    "ink": { "least": 8, "says": "px, the smallest type drawn (the charts of a reading keep the figure format of Helios: numbers at 8, names at 9)" }
   },
   "320x568": { "bare": { "least": 50, "says": "% of the globe that nothing covers, in the worst lens" }, "over": { "most": 35, "says": "% of the globe covered, in the worst lens" }, "overAurora": { "most": 35, "says": "% of the globe covered under Aurora" }, "barePlace": { "least": 15, "says": "% of the globe bare with a place open" }, "card": { "least": 75, "says": "% of a place's card in sight without scrolling" }, "globe": { "least": 265, "says": "px, the globe's width" } },
   "375x553": { "card": { "least": 75, "says": "% of a place's card in sight without scrolling" }, "globe": { "least": 260, "says": "px, the globe's width" } },

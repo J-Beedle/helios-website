@@ -282,7 +282,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   :is(body.ng, body.ng-wait).ng-when .la-bar { height: 140px; } :is(body.ng, body.ng-wait).ng-when .la-pick select#live-event { order: 4; flex: 1 0 100%; }   /* the events on a line of their own */
 }
 @media (max-width: 699px), (max-width: 900px) and (orientation: portrait) {
-  body.ng { --ng-strip: 138px; --ng-mid: 0px; } body.ng.ng-leo { --ng-mid: var(--ng-strip); }
+  body.ng { --ng-strip: 138px; --ng-mid: 0px; --ng-end: env(safe-area-inset-bottom); } body.ng.ng-leo { --ng-mid: var(--ng-strip); }
   /* --ng-sheet: the height of the lines, --ng-head: of what stands over the strip (js/now-globe.js, fitSheet). rest: not less than the home bar takes. foot: where the sheet begins */
   body.ng #stage-body { --ng-rest: max(var(--ng-sheet, 100px), env(safe-area-inset-bottom)); --ng-foot: calc(var(--ng-rest) + var(--ng-mid) + var(--ng-head, 100px)); }
   body.ng .hso-title, body.ng .hv-dots, body.ng .ng-fold, body.ng .ng-at, body.ng .ng-col::before, body.ng .ng-strip::before { display: none; }
@@ -310,15 +310,14 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .ng-head { position: absolute; z-index: 7; left: 0; right: 0; bottom: calc(var(--ng-rest) + var(--ng-mid)); border-top: 1px solid rgba(240, 240, 250, 0.14); border-radius: 14px 14px 0 0; background: #0b0b0e; pointer-events: auto; touch-action: none; }
   .ng-grab { position: relative; display: block; width: 100%; height: 22px; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; }
   .ng-grab i { display: block; width: 36px; height: 5px; margin: -6px auto 0; border-radius: 3px; background: rgba(240, 240, 250, 0.38); }
-  .ng-grab::after { content: ""; position: absolute; inset: -13px 0 -1px; } .ng-grab:focus-visible { outline: 2px solid #ffc44d; outline-offset: -3px; border-radius: 12px; }
+  .ng-grab::after { content: ""; position: absolute; inset: -14px 0 -1px; } .ng-grab:focus-visible { outline: 2px solid #ffc44d; outline-offset: -3px; border-radius: 12px; }
   .ng-cap { position: relative; display: flex; align-items: center; gap: 2px 12px; width: 100%; min-height: 22px; padding: 0 16px; border: 0; background: none; color: #aeaeb6; font: 400 12px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; text-align: left; cursor: pointer; }
   .ng-cap::after { content: ""; position: absolute; inset: 0 0 -16px; }
   body.ng .ng-top { position: static; padding: 3px 16px 9px; }
   body.ng .ng-say { min-height: 2.5em; font-size: 17px; line-height: 1.25; text-wrap: pretty; }
-  body.ng .ng-strip { bottom: var(--ng-rest); background: #0b0b0e; }
-  body.ng .ng-play { left: 7px; top: 3px; height: 22px; } body.ng .ng-play::after { content: ""; position: absolute; inset: -10px; } body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
+  body.ng .ng-strip { z-index: 8; bottom: var(--ng-rest); background: #0b0b0e; }
+  body.ng .ng-play { left: 7px; top: 3px; height: 22px; } body.ng .ng-play::after { content: ""; position: absolute; inset: -14px -10px 0; } body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
   body.ng .ng-rows { position: absolute; z-index: 7; left: 0; right: 0; bottom: 0; height: var(--ng-rest); margin: 0; padding: 0 14px; box-sizing: border-box; overflow-y: auto; border-top: 1px solid rgba(240, 240, 250, 0.12); background: #0b0b0e; }
-  body.ng .ng-rows li:last-child { padding-bottom: 8px; }
   body.ng .ng-col.open .ng-rows { display: block; }
   body.ng .ng-rows, body.ng .now-panel, body.ng .ng-in { touch-action: pan-y; }
 
@@ -330,7 +329,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng-high .stage-hso :is(.ng-hemi, .hso-view, .hso-zchip) { visibility: hidden; }
 
   /* a line opened, and the key of the events: sheets of their own */
-  body.ng .now-panel, body.ng.ng-leo .now-panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 78%; background: #0e0e11; border-radius: 14px 14px 0 0; z-index: 9; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  body.ng .now-panel, body.ng.ng-leo .now-panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 78%; background: #0e0e11; border-radius: 14px 14px 0 0; z-index: 9; padding-bottom: var(--ng-end); }
   body.ng .ng-signs, body.ng.ng-leo .ng-signs { left: 0; bottom: 0; max-height: 78%; z-index: 10; }
   body.ng .np-h.np-one { height: 44px; } body.ng .np-h.np-one .np-wide { display: none; } body.ng .np-h.np-one .np-fold { width: 44px; height: 44px; margin-right: -9px; outline-offset: -5px; font-size: 22px; }
   body.ng .ng-form :is(input, button) { height: 40px; }
@@ -338,18 +337,18 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .hso-side.leo, body.ng .hv-grp[data-for="leo"] .hv-note { display: none; }
 
   /* View: a sheet as wide as the screen. What it changes stays in sight above it */
-  body.ng .hv-panel { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 60%; padding: 0 16px max(20px, env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 14px 14px 0 0; }
+  body.ng .hv-panel { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 60%; padding: 0 16px var(--ng-end); border-width: 1px 0 0; border-radius: 14px 14px 0 0; }
 
   /* the cards of the other views: over the time bar, not behind the lines */
   body.helios-app.ng .stage :is(.hso-side, .hso-far, .hso-jupbox) { right: 12px; bottom: calc(var(--ng-foot) + 62px); }
   body.ng .stage .hso-side { max-height: calc(100% - var(--ng-foot) - 170px); }
   body.ng .stage :is(.hso-far, .hso-jup) { max-width: calc(100vw - 24px); max-height: calc(100% - var(--ng-foot) - 170px); overflow-y: auto; overscroll-behavior: contain; }
   body.ng.ng-leo #stage-loading { display: none; }             /* the lines say what is asked for */
-  body.ng:not(.ng-leo) .hso-time { bottom: calc(var(--ng-foot) + 12px); left: 12px; right: 12px; width: auto; translate: none; }
+  body.ng:not(.ng-leo) .hso-time { bottom: calc(var(--ng-foot) + 17px); left: 12px; right: 12px; width: auto; translate: none; }
 
   /* the card of a place lies over the sheet, as high as its words need; where the lines have that much room it takes theirs, and the strip with its nights stays in sight */
   body.ng .ng-place.low { left: 0; right: 0; bottom: 0; width: auto; min-height: var(--ng-rest); max-height: 62%; border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: none; font-size: 13px; }
-  body.ng .ng-place.low .ng-in { padding: 0 16px max(8px, env(safe-area-inset-bottom)); } body.ng .ng-place.low .ng-tab { position: static; margin: 0 -16px; padding: 0 16px 1px; cursor: auto; touch-action: auto; }
+  body.ng .ng-place.low .ng-in { padding: 0 16px var(--ng-end); } body.ng .ng-place.low .ng-tab { position: static; margin: 0 -16px; padding: 0 16px 1px; cursor: auto; touch-action: auto; }
   body.ng .ng-place.low .ng-sky { width: calc(100% + 32px); height: 64px; margin: 0 -16px 5px; }
   body.ng .ng-place.low .ng-ph b { font-size: 16px; } body.ng .ng-place.low .ng-hrs li span { font-size: 12px; }
   body.ng-over :is(.ng-head, .ng-rows, .ng-strip) { visibility: hidden; }
@@ -358,12 +357,16 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng { --ng-strip: 172px; }
   body.ng .ng-say { min-height: 0; font-size: 22px; }
   body.ng .ng-top, body.ng .ng-cap { padding-left: 26px; padding-right: 26px; } body.ng .ng-rows { padding: 0 26px; }
-  body.ng .stage .hso-view { right: 12px; }
+  body.ng .stage .hso-view { right: 12px; } body.ng .stage .hso-row:not(.rungs) { margin-right: 46px; } body.ng .stage-fs { top: 10px; }
 }
-@media (max-width: 699px) { body.ng .stage-fs { display: none; } }
+@media (max-width: 699px) { body.ng .stage-fs { display: none; } body.ng-when .la-pick #live-day { width: 38px; } }
+@media (max-width: 699px) and (max-height: 600px) { body.ng { --ng-strip: 127px; } body.ng .ng-top { padding: 1px 16px 7px; } body.ng .ng-grab { height: 18px; } .ng-grab::after { inset: -14px 0 -5px; } }
+@media (max-width: 374px) { body.ng .ng-say { font-size: 16px; } }   /* (a low screen: its height goes to the globe) */
 
 /* ── fingers: what a phone and a tablet have in common ── */
 @media (pointer: coarse) {
+  body.ng, body.ng-wait { touch-action: manipulation; }                                         /* (two quick presses enlarged the page) */
+  body.ng :is(.la-bar, .hso-head, .ng-head, .ng-strip, .ng-tl, .np-h, .hv-top, .hso-time) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } body.ng .ng-say { -webkit-user-select: text; user-select: text; }
   body.ng :is(.now-panel, .ng-place, .hv-panel) canvas { touch-action: pan-y; }                 /* (a finger that starts on a figure scrolls what it stands in) */
   body.ng .ng-form input, body.ng .hv-panel input[type="number"] { font-size: 16px; }            /* (under 16 px Safari enlarges the page) */
   .ng-rows button:hover { background: none; }                                                    /* (after a touch the line stayed lit) */
@@ -374,16 +377,24 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 @media (max-width: 699px), (max-width: 900px) and (orientation: portrait), (min-width: 700px) and (max-height: 559px) and (pointer: coarse) {
   body.ng .hv-panel { box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; background: #0e0e11; box-shadow: none; font-size: 13px; }
   body.ng .hv-top { display: flex; margin: 0 -16px 10px; padding-left: 16px; }
+  /* what scrolls fades at its foot as long as it goes on */
+  body.ng :is(.ng-rows, .now-panel, .hv-panel, .ng-place.low .ng-in, .ng-signs)::after { content: ""; position: sticky; z-index: 2; bottom: calc(-1 * var(--ng-end, 0px)); display: block; height: 22px; background: linear-gradient(transparent, var(--ng-card, #0e0e11)); pointer-events: none; }
+  /* a finger's width about what is small */
+  .la-bar .wordmark { position: relative; } .la-bar .wordmark::after { content: ""; position: absolute; inset: -14px -3px; } .la-x { position: relative; } .la-x::after { content: ""; position: absolute; inset: -7px; }
+  .hso-time .ht-play { position: relative; } .hso-time .ht-play::after { content: ""; position: absolute; inset: -11px -8px; } .hso-time .ht-speed::after { inset: -13px -5px; } .hso-time .ht-event::after { inset: -13px -7px; } .hso-again { font-size: 11px; } .hso-again::after { content: ""; position: absolute; inset: -9px -4px; }
+  body.ng .np-sec > summary { min-height: 40px; align-items: center; } body.ng .ng-place .ng-grip::after { content: ""; position: absolute; inset: 0 -20px -22px; }
+  body.ng .ng-events { padding-left: 0; font-size: 11px !important; } body.ng .ng-events i { font-size: 1em; } body.ng .ng-events::after { inset: 0 -2px -20px -8px; }
+  body.ng .wx-scale p { font-size: 11px; } body.ng .wx-range { min-height: 40px; } body.ng .wx-range input { width: 52px; height: 36px; } body.ng .wx-range .wx-usual { min-width: 44px; height: 36px; } body.ng .hs-onoff button::after { inset: -9px -2px; }
   /* the planets stand in the row itself: a list that drops from it would be cut off where the row scrolls */
   body.ng .hso-row.rungs .hp-pill { display: none; } body.ng .hso-planets, body.ng .hso-row.rungs .hp-menu, body.ng .hso-row.rungs .hp-menu[hidden] { display: contents; }
   body.ng .hso-row.rungs .hp-menu button { border-radius: 999px; background: rgba(27, 27, 31, 0.9); color: #cdcdd5; } body.ng .hso-row.rungs .hp-menu button::before { content: none; } body.ng .hso-row.rungs .hp-menu button.on { background: #ffc44d; color: #16161a; }
-  body.ng .hv-panel :is(.hv-h, .hv-cap, .hv-note, .hv-ms, .hv-mg, .hv-sub, .hv-key, .hv-more, .ac-lbl, small, .hv-cme-status, .hv-corona-status, .hv-cme-src, .cme-t b, .cme-t small, .cme-sub) { font-size: 11px; }
+  body.ng .hv-panel :is(.hv-h, .hv-cap, .ac-cap, .hv-note, .hv-ms, .hv-mg, .hv-sub, .hv-key, .hv-more, .ac-lbl, small, .hv-cme-status, .hv-corona-status, .hv-cme-src, .cme-t b, .cme-t small, .cme-sub) { font-size: 11px; }
   body.ng .hv-panel :is(.hv-seg button, .hs-chips button, .hv-mb button) { height: 38px; padding-left: 10px; padding-right: 10px; font-size: 13px; } body.ng .hv-panel :is(.hv-seg, .hs-chips) button::after { inset: -2px 0; }
   body.ng .hv-panel .hs-chips { gap: 6px; }
   body.ng .hv-panel .hv-row { min-height: 40px; align-items: center; box-sizing: border-box; font-size: 13px; } body.ng .hv-panel .hv-row input, body.ng .hv-panel .hv-mi input, body.ng .ng-ck input { width: 18px; height: 18px; margin: 0; flex: none; }
   body.ng .hv-panel :is(.hv-mh, .hv-mi) { min-height: 40px; } body.ng .hv-panel .hv-mi { font-size: 13px; } body.ng .ng-ck { min-height: 40px; }
   body.ng .ng-more-of summary { padding: 11px 12px 11px 4px; font-size: 13px; } body.ng .ng-by, body.ng .ng-more-of .ng-ps, body.ng .ng-more-of .ng-ps ~ p { font-size: 11.5px; }
-  .ng-cap > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; } .ng-cap .gl canvas { display: block; } .ng-cap .sc { width: 34px; height: 6px; border-radius: 2px; }
+  .ng-cap > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; } .ng-cap .gl { margin: 0; } .ng-cap .gl canvas { display: block; border-radius: 2px; } body.ng:not(.ng-leo) .ng-cap { display: none; } .ng-cap .sc { width: 34px; height: 6px; border-radius: 2px; }
   .ng-cap b { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: #e3e3eb; font-weight: 500; } .ng-cap b svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; rotate: 180deg; } .ng-cap[aria-expanded="true"] b svg { rotate: none; }
   .ng-cap:focus-visible { outline: 2px solid #ffc44d; outline-offset: -2px; border-radius: 6px; }
 }
@@ -402,7 +413,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   :is(body.ng, body.ng-wait) :is(.la-btn#la-about-btn, .la-now, .la-when, .hv-btn) { position: relative; } :is(body.ng, body.ng-wait) :is(.la-btn#la-about-btn, .la-now, .la-when, .hv-btn)::after { content: ""; position: absolute; inset: -4px -3px; } body.ng .hv-btn { height: 34px; }
   body.ng .la-bar .rungs { flex: 1 1 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; min-width: 0; height: 43px; margin-left: 6px; padding-right: 22px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); } body.ng .la-bar .rungs::-webkit-scrollbar { display: none; }
   body.ng .la-bar .rungs button { position: relative; flex: none; height: 30px; padding: 0 10px; font-size: 12px; white-space: nowrap; } body.ng .la-bar .rungs button::after { content: ""; position: absolute; inset: -6px -2px; }
-  body.ng-when .la-bar { flex-wrap: wrap; height: 92px; align-content: space-around; } body.ng-when .la-bar::after { content: ""; order: 5; flex: 0 0 100%; } body.ng-when .la-pick > :is(select, .la-date, #live-time, .la-go) { order: 6; } body.ng-when .la-pick select { max-width: 280px; }
+  body.ng-when .la-bar { flex-wrap: wrap; row-gap: 0; height: 92px; align-content: space-around; } body.ng-when .stage :is(.ng-lens, .ng-hemi) { visibility: hidden; } body.ng-when .la-bar::after { content: ""; order: 5; flex: 0 0 100%; } body.ng-when .la-pick > :is(select, .la-date, #live-time, .la-go) { order: 6; } body.ng-when .la-pick select { max-width: 280px; }
   body.ng-when .la-pick :is(select, input, .dd-btn, .la-go) { height: 40px; } body.ng-when .la-pick :is(select, input) { font-size: 16px; } body.ng-when .la-pick #live-time { width: 66px; } body.ng-when .dd-list li { height: 38px; } body.ng-when .la-pick .la-cal { display: none; }
   body.ng .stage .hso-head { inset: 0; padding: 0; z-index: 7; }
   body.ng .stage .hso-chips, body.ng.ng-leo .stage .hso-chips { left: var(--ng-colw); right: 0; top: 0; bottom: 0; width: auto; translate: none; display: block; }
@@ -412,13 +423,13 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   .ng-line { position: absolute; inset: 0; display: block; }
   body.ng .stage .ng-line .hso-row { position: absolute; flex-direction: column; align-items: flex-start; gap: 5px; padding: 6px 0; }
   body.ng .stage .ng-line .ng-hemi { left: 10px; top: 0; }
-  body.ng .stage .ng-line .ng-lens { right: 0; top: 0; bottom: 0; padding: 6px max(10px, var(--ng-r)) max(8px, var(--ng-b)) 10px; box-sizing: border-box; align-items: stretch; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; }
+  body.ng .stage .ng-line .ng-lens { right: 0; top: 0; bottom: 0; gap: 4px; padding: 4px max(10px, var(--ng-r)) max(4px, var(--ng-b)) 10px; box-sizing: border-box; align-items: stretch; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; }
   body.ng .stage-hso > .hso-zchip, body.ng .stage .hso-chips .hso-zchip { position: absolute; left: 10px; bottom: calc(52px + var(--ng-b)); margin: 0; }
   /* the column: the key in one line, the sentence, the lines */
-  body.ng .ng-col { top: 0; bottom: 0; width: var(--ng-colw); padding: 8px 10px max(8px, var(--ng-b)) calc(14px + var(--ng-l)); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; background: #08080a; border-right: 1px solid rgba(240, 240, 250, 0.1); }
+  body.ng .ng-col { top: 0; bottom: 0; width: var(--ng-colw); padding: 8px 10px 0 calc(14px + var(--ng-l)); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; background: #08080a; border-right: 1px solid rgba(240, 240, 250, 0.1); }
   .ng-cap { position: relative; display: flex; align-items: center; gap: 2px 8px; width: 100%; min-height: 36px; margin: -6px 0 0; padding: 0; border: 0; background: none; color: #aeaeb6; font: 400 11.5px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; text-align: left; }
-  .ng-cap .gl { width: 34px; height: 7px; margin: 0; overflow: hidden; } .ng-cap .gl canvas { width: 34px !important; }
   body.ng .ng-say { font-size: 16px; } body.ng .ng-top { padding: 0; } body.ng .ng-rows { margin-top: 8px; overflow: visible; }
+  body.ng .ng-rows::after { content: none; } body.ng .ng-col::after { content: ""; position: sticky; bottom: 0; display: block; height: 22px; background: linear-gradient(rgba(8, 8, 10, 0), #08080a); pointer-events: none; }
   body.ng .ng-rows button { grid-template-columns: minmax(0, 1fr); gap: 0; min-height: 44px; padding: 5px 22px 5px 8px; } body.ng .ng-rows small { grid-column: 1; }
   body.ng.ng-leo .ng-key { display: none; } body.ng.ng-leo.ng-keyed .ng-key { display: flex; z-index: 8; left: calc(var(--ng-colw) + 8px); right: auto; top: 8px; bottom: auto; width: max-content; max-width: 330px; flex-flow: column nowrap; align-items: flex-start; gap: 7px; padding: 11px 14px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 12px; background: #131317; font-size: 12px; text-shadow: none; pointer-events: auto; }
   body.ng .ng-key > span { padding: 0; background: none; } body.ng .ng-key :is(.ng-air, .ng-mags, .nat-key, .sl-row, .ng-cams) { flex-wrap: wrap; justify-content: flex-start; }
@@ -426,16 +437,18 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng.ng-leo .ng-tl { position: absolute; z-index: 6; display: block; left: calc(var(--ng-colw) + 10px); bottom: calc(8px + var(--ng-b)); height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(27, 27, 31, 0.9); color: #cdcdd5; font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; } .ng-tl::after { content: ""; position: absolute; inset: -5px; }
   body.ng.ng-leo.ng-timed .ng-tl { bottom: calc(var(--ng-strip) + var(--ng-b) + 6px); background: #f0f0fa; color: #0b0b0e; } .ng-tl:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
   body.ng .ng-strip { left: var(--ng-colw); right: 0; bottom: 0; height: calc(var(--ng-strip) + var(--ng-b)); padding: 0 var(--ng-r) var(--ng-b) 0; background: #08080a; } body.ng.ng-leo:not(.ng-timed) .ng-strip { display: none; } body.ng .ng-strip::before { display: none; } body.ng .ng-track { right: var(--ng-r); bottom: var(--ng-b); }
-  body.ng .ng-play::after { content: ""; position: absolute; inset: -8px; } body.ng .ng-back { right: calc(14px + var(--ng-r)); } body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
+  body.ng .ng-play::after { content: ""; position: absolute; inset: -14px -8px 0; } body.ng .ng-back { right: calc(14px + var(--ng-r)); } body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
   body.ng.ng-timed .stage :is(.ng-hemi, .ng-lens), body.ng.ng-timed .hso-zchip { visibility: hidden; }   /* (the strip lies where they stand: its button closes it) */
   /* what is opened lies over the column: a reading, the key of the events, a place, View. Never over the globe's middle */
-  body.ng .now-panel, body.ng.ng-leo .now-panel, body.ng .ng-signs, body.ng.ng-leo .ng-signs, body.ng .ng-place.low { left: 0; top: 0; bottom: 0; width: var(--ng-colw); max-height: none; border-width: 0 1px 0 0; border-radius: 0; box-shadow: none; z-index: 9; background: #0e0e11; }
-  body.ng .now-panel { padding-left: calc(12px + var(--ng-l)); padding-bottom: max(10px, var(--ng-b)); } body.ng .np-h.np-one { height: 40px; margin-left: calc(-12px - var(--ng-l)); padding-left: calc(12px + var(--ng-l)); } body.ng .np-h.np-one .np-wide { display: none; } body.ng .np-h.np-one .np-fold { width: 44px; height: 40px; margin-right: -9px; font-size: 22px; outline-offset: -5px; }
+  body.ng .now-panel, body.ng.ng-leo .now-panel, body.ng .ng-signs, body.ng.ng-leo .ng-signs, body.ng .ng-place.low { left: 0; top: 0; bottom: 0; width: var(--ng-colw); max-height: none; border-width: 0 1px 0 0; border-radius: 0; box-shadow: none; z-index: 9; --ng-card: #0e0e11; background: #0e0e11; }
+  body.ng .now-panel { padding-left: calc(12px + var(--ng-l)); padding-bottom: 0; } body.ng .np-h.np-one { height: 40px; margin-left: calc(-12px - var(--ng-l)); padding-left: calc(12px + var(--ng-l)); } body.ng .np-h.np-one .np-wide { display: none; } body.ng .np-h.np-one .np-fold { width: 44px; height: 40px; margin-right: -9px; font-size: 22px; outline-offset: -5px; }
   body.ng .ng-form :is(input, button) { height: 38px; } body.ng .ng-list li > button { min-height: 44px; } body.ng .ng-more button { height: 38px; }
-  body.ng .ng-place.low .ng-in { padding: 0 12px max(8px, var(--ng-b)) calc(14px + var(--ng-l)); } body.ng .ng-place.low .ng-tab { position: static; margin: 0 -12px 0 calc(-14px - var(--ng-l)); padding: 0 12px 1px calc(14px + var(--ng-l)); touch-action: auto; } body.ng .ng-place.low .ng-sky { width: calc(100% + 26px + var(--ng-l)); height: 48px; margin: 0 -12px 4px calc(-14px - var(--ng-l)); } body.ng .ng-place.low .ng-grip { display: none; }
-  body.ng .hv-panel { position: fixed; left: 0; top: 44px; bottom: 0; width: calc(var(--ng-colw) + 40px); max-height: none; padding: 0 16px max(10px, var(--ng-b)) calc(16px + var(--ng-l)); border-width: 0 1px 0 0; border-radius: 0; }
+  body.ng .ng-place.low .ng-in { padding: 0 12px 0 calc(14px + var(--ng-l)); } body.ng .ng-place.low .ng-tab { position: static; margin: 0 -12px 0 calc(-14px - var(--ng-l)); padding: 0 12px 1px calc(14px + var(--ng-l)); touch-action: auto; } body.ng .ng-place.low .ng-sky { width: calc(100% + 26px); height: 48px; margin: 0 -12px 4px -14px; } body.ng .ng-place.low .ng-grip { display: none; }
+  body.ng .hv-panel { position: fixed; left: 0; top: 44px; bottom: 0; width: calc(var(--ng-colw) + 40px); max-height: none; padding: 0 16px 0 calc(16px + var(--ng-l)); border-width: 0 1px 0 0; border-radius: 0; }
   body.ng .hv-panel .ac-skyrow { flex-wrap: wrap; }
-  body.ng:not(.ng-leo) .hso-time { left: calc(var(--ng-colw) + 10px); right: calc(10px + var(--ng-r)); bottom: calc(6px + var(--ng-b)); width: auto; translate: none; }
+  body:has(#la-bar .hv-btn[aria-expanded="true"]) :is(.ng-hemi, .ng-tl) { visibility: hidden; }   /* (View reaches over them) */
+  body.ng .stage .hso-side, body.ng .hv-side-note { display: none; }   /* (View has the switches of these cards, as on a phone held upright) */
+  body.ng:not(.ng-leo) .hso-time { left: calc(var(--ng-colw) + 10px); right: calc(10px + var(--ng-r)); bottom: calc(10px + var(--ng-b)); width: auto; translate: none; }
 }
 /* a low window on a computer (a laptop at 200 %): the words at the left, the globe and its strip at the right. A phone on its side has its own (above) */
 @media (min-width: 700px) and (max-height: 559px) and (not (pointer: coarse)) {

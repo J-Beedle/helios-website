@@ -756,10 +756,12 @@
         const f = leoFrame(W, H), g = f.whole, u = g && leoCam.zoom < 1 ? clamp((1 - leoCam.zoom) / Math.max(1e-6, 1 - g.r / f.r), 0, 1) : 0;   // zoomed out below 1 it moves to where all of it has room
         return { w: W, h: Math.max(100, H - top), ox: u ? f.x + (g.x - f.x) * u : f.x, oy: u ? f.y + (g.y - f.y) * u : f.y, r: f.r };
       }
-      const h = Math.max(100, H - top - (H < 420 ? 48 : 0));   // a phone on its side: the scene stands above the time bar
-      const left = k === "l1" ? cardLeft(W) : 0;             // L1's monitors would lie under the present's open panel: the view fits beside it
+      const room = roomOf(H), h = Math.max(100, H - top - (room.foot || (H < 420 ? 48 : 0)));   // a phone on its side: the scene stands above the time bar
+      const left = room.left || (k === "l1" ? cardLeft(W) : 0);   // L1's monitors would lie under the present's open panel: the view fits beside it
       return { w: W - left, h, ox: (W + left) / 2, oy: h / 2 + top };
     }
+    /** What the present's words take of the figure's foot and left side on a phone and a tablet (js/now-globe.js, frame.room). */
+    const roomOf = (H) => (leoFrame && leoFrame.room ? leoFrame.room(H) : { foot: 0, left: 0 });
     /** [zoom] `cam`: given for the view zoomed out of or in from, while it is still drawn: its camera { scale, c, basis } and its sky's { basis, c }. */
     function project(W, H, top, cam = null) {
       const seat = seatOf(rung, W, H, top), { ox, oy } = seat;
@@ -4575,10 +4577,11 @@
 
     // ── the axes gizmo and the GSE rulers ──
     function axisDir(v) { return [dot(v, P.basis.right), dot(v, P.basis.down), dot(v, P.basis.toward)]; }
+    const FINE = window.HsoDevice && HsoDevice.hand ? 9 : 8;   // the smallest type of the figure: a little larger on a phone and a tablet
     const AXES = [[[1, 0, 0], "+X☉", 0xff7b72], [[0, 1, 0], "+Y", 0x7fd6a0], [[0, 0, 1], "+Z", 0x8fb7ff]];
     function drawAxes(ctx, AXES_ = AXES, name = "GSE") {
       const AXES = AXES_;
-      const ox = 46, L = 16, reach = L + 7, oy = P.H - (reach + 11), f = 0.58;
+      const room = roomOf(P.H), ox = 46 + room.left, L = 16, reach = L + 7, oy = P.H - room.foot - (reach + 11), f = 0.58;
       const planes = [[0, 1], [0, 2], [1, 2]].sort((p, q) =>
         (axisDir(AXES[p[0]][0])[2] + axisDir(AXES[p[1]][0])[2]) - (axisDir(AXES[q[0]][0])[2] + axisDir(AXES[q[1]][0])[2]));
       for (const [i, j] of planes) {
@@ -4597,9 +4600,9 @@
         ctx.moveTo(...tip); ctx.lineTo(tip[0] - ux * 5 - uy * 3, tip[1] - uy * 5 + ux * 3);
         ctx.moveTo(...tip); ctx.lineTo(tip[0] - ux * 5 + uy * 3, tip[1] - uy * 5 - ux * 3);
         stroke(ctx, rgba(col, a), 1.3);
-        if (inPlane > 0.18) text(ctx, lab, ox + d[0] * (L + 7), oy + d[1] * (L + 7), `600 8px ${MONO}`, rgba(col, Math.min(1, a + 0.15)));
+        if (inPlane > 0.18) text(ctx, lab, ox + d[0] * (L + 7), oy + d[1] * (L + 7), `600 ${FINE}px ${MONO}`, rgba(col, Math.min(1, a + 0.15)));
       }
-      text(ctx, name, ox, oy - (reach + 10), `8px ${MONO}`, "rgba(255,255,255,0.40)");
+      text(ctx, name, ox, oy - (reach + 10), `${FINE}px ${MONO}`, "rgba(255,255,255,0.40)");
     }
     function niceStep(raw) {
       if (!(raw > 0) || !isFinite(raw)) return 1;
@@ -4628,7 +4631,7 @@
      *  Sun and 1 AU, as in Helios; elsewhere the center and 1. */
     function drawRulers(ctx, unit, from = [0, 0, 0], per = 1) {
       const at = (v, k) => [from[0] + v[0] * k * per, from[1] + v[1] * k * per, from[2] + v[2] * k * per];
-      const W = P.W, H = P.H, c = P.pt(from), leftSkipX = 46 + 42, bottomSkipY = 76, font = `500 8.5px ${MONO}`, over = overScene();
+      const room = roomOf(P.H), W = P.W, H = P.H - room.foot, c = P.pt(from), leftSkipX = 46 + 42 + room.left, bottomSkipY = 76, font = `500 ${Math.max(8.5, FINE)}px ${MONO}`, over = overScene();
       // no number under the title, the buttons or a card
       const clear = (x, y, w) => !over.some(b => x + w > b[0] && x - w < b[2] && y + 5 > b[1] && y - 5 < b[3]);
       const px = (v, horiz) => { const p = P.pt(at(v, 1)); return Math.abs(horiz ? p[0] - c[0] : p[1] - c[1]); };
@@ -4658,7 +4661,7 @@
       for (let i = 0; i < 3; i++) if (i !== hIdx && (vIdx < 0 || px(axes[i].v, false) > px(axes[vIdx].v, false))) vIdx = i;
       const vA = axes[vIdx], perV = px(vA.v, false), stepV = step(perV, 44);
       if (stepV) {
-        const xL = 9, minorPx = stepV * perV / 2;
+        const xL = 9 + room.left, minorPx = stepV * perV / 2;
         for (const [k, p, s] of rulerTicks(vA.v, stepV, 1, H, at)) {
           {
             ctx.beginPath(); ctx.moveTo(xL, p[1]); ctx.lineTo(xL + 5, p[1]); stroke(ctx, rgba(vA.col, 0.6), 1);

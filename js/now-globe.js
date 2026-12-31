@@ -140,6 +140,8 @@
     if (r < f.r) f.whole = { x: clamp(f.x, left + r / 0.94, Math.max(left + r / 0.94, w - cards - r / 0.94)), y: (top + low) / 2, r: Math.max(r, f.r * 0.3) };
     return f;
   }
+  /** For the other views: what the sheet and the time bar take of the figure's foot, and the column of its left side (phones, upright tablets). */
+  frame.room = (h) => (narrow() ? { foot: h - footY(h) + 54, left: 0 } : sideQ.matches ? { foot: 66, left: col.offsetWidth } : { foot: 0, left: 0 });
   /** Its own place there: large, its night side in the free part of the screen, behind the strip of time. */
   function stands(w, h, k = smaller()) {
     const foot = strip.height || 120;
@@ -211,8 +213,8 @@
   /** Measured again when the words, the view or the screen have changed. */
   function fitSheet() {
     if (!narrow()) return;
-    const H0 = body.clientHeight, head = $(".ng-head", col).offsetHeight, over = head + (onGlobe() ? strip.height : 0), last = $(".ng-rows", col).lastElementChild, all = last ? last.offsetTop + last.offsetHeight + 10 : 300;
-    const mid = Math.min(all, Math.max(50, H0 * (innerWidth < 700 ? 0.5 : 0.47) - over)), high = Math.max(mid, Math.min(all, H0 - over - 54));
+    const H0 = body.clientHeight, head = $(".ng-head", col).offsetHeight, over = head + (onGlobe() ? strip.height : 0), last = $(".ng-rows", col).lastElementChild, all = last ? last.offsetTop + last.offsetHeight + 22 : 300;
+    const mid = Math.min(all, Math.max(46, H0 * (innerWidth < 700 ? 0.5 : 0.47) - over)), high = Math.max(mid, Math.min(all, H0 - over - 54));
     sheet.rests = [0, mid, high];
     body.style.setProperty("--ng-head", `${head}px`);
     if (!sheet.held && !sheet.gliding) setSheet(sheet.rests[sheet.at]);
@@ -639,7 +641,7 @@
     if (cap.dataset.html === html) return;
     put(cap, html);
     for (const [k, i] of [["wx", wx], ["io", io]]) { const cv = $(`.${k} canvas`, cap); if (cv && i && i.scale) WeatherCard.paint(cv, i.scale); }
-    const g = $(".gl", cap); if (g) g.replaceChildren(NowLight.key(1));
+    const g = $(".gl", cap); if (g) g.replaceChildren(NowLight.key(1, true));
     if (narrow() && !sheet.held) fitSheet();
   }
   function openKey(on) { document.body.classList.toggle("ng-keyed", on); $(".ng-cap", col).setAttribute("aria-expanded", String(on)); if (scene) scene.redraw(); }
@@ -828,7 +830,7 @@
     window.addEventListener("hso-rung", rung); rung();
     takeUp();
     if (window.Lens) face(Lens.fromLink(location.search), true);
-    { const b = $(".ng-lens [aria-pressed=true]", body); if (b) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }   // (a phone's row is wider than its screen)
+    { const b = $(".ng-lens [aria-pressed=true]", body), row = b && b.parentElement; if (row && row.scrollWidth > row.clientWidth + 2) row.scrollLeft = b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2; else if (b) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }   // (a phone's row is wider than its screen)
     if (window.CME) {
       sun = CME.model(soon); sun.want(now());
       setInterval(() => { if (!document.hidden) sun.want(now()); }, 10 * MIN);   // (that file asks DONKI again only when it is due)

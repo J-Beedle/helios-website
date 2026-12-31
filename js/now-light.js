@@ -425,14 +425,15 @@
       named: () => names.shown().filter(n => n.line && n.stays).map(n => ({ what: n.line, text: n.text, box: n.box })), towns: () => names.shown().filter(n => n.stays && /^town /.test(n.key)).map(n => n.text),
       /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
   }
-  /** The key of the light, painted into a canvas: 0 to 100 %, marked at 10, 50 and 90. big: larger letters across a room. */
-  function key(big = 1) {
-    const w = 124, h = 19, d = Math.min(root.devicePixelRatio || 1, 2) * big, cv = document.createElement("canvas"), c = cv.getContext("2d");
+  /** The key of the light, painted into a canvas: 0 to 100 %, marked at 10, 50 and 90. big: larger letters across a room. bare: only its colors, for a line of words. */
+  function key(big = 1, bare = false) {
+    const w = bare ? 34 : 124, h = bare ? 6 : 19, d = Math.min(root.devicePixelRatio || 1, 2) * big, cv = document.createElement("canvas"), c = cv.getContext("2d");
     cv.width = w * d; cv.height = h * d; cv.style.width = `${w * big}px`; cv.style.height = `${h * big}px`; c.scale(d, d);
     c.fillStyle = "#0a0c12"; c.fillRect(0, 0, w, 7);
     const run = c.createLinearGradient(0, 0, w, 0);
     for (let p = 0; p <= 100; p += 4) run.addColorStop(p / 100, `rgba(${LIGHT[p].join()})`);
     c.fillStyle = run; c.fillRect(0, 0, w, 7);
+    if (bare) return cv;
     c.font = `500 9.5px ${FONT}`; c.textBaseline = "alphabetic"; c.textAlign = "center";
     for (const p of [10, 50, 90]) {
       const x = p / 100 * (w - 1);

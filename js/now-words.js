@@ -478,7 +478,7 @@
     const by = m.cmes, since = m.l1 ? hm(m.l1.t) : "", still = !!m.comes && m.fresh("rtsw");   // still: none is at Earth, and what L1 measures now is on its way
     return {
       past: ["Measured, the last 24 hours", "Last 24 hours"],
-      next: onItsWay(m) ? [`Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} min`, `Measured at L1, at Earth within ${Math.round(m.ahead / MIN)} min`, `On its way from L1, ${Math.round(m.ahead / MIN)} min`, `From L1, ${Math.round(m.ahead / MIN)} min`, "On its way"] : ["Next hour"],
+      next: onItsWay(m) ? [`Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} min`, `Measured at L1, at Earth within ${Math.round(m.ahead / MIN)} min`, `On its way from L1, ${Math.round(m.ahead / MIN)} min`, `From L1, ${Math.round(m.ahead / MIN)} min`, "On its way", "From L1"] : ["Next hour"],
       days: ["NOAA's forecast, the next three days", "Forecast, next three days", "Next three days"],
       kp: m.asked("kp") || m.asked("kpEst") ? [""] : ["NOAA's Kp does not answer", "no Kp"], fc: m.asked("kpFc") ? [""] : ["NOAA's Kp forecast does not answer", "no forecast"], ahead: "forecast",
       bz: ["Bz is missing from the L1 data", "Bz is missing"],
