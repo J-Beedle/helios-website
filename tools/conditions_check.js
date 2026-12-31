@@ -424,11 +424,11 @@ const TEXTS = {
   Date.now = clock;
 
   // ───────────────────────── 4  the page ─────────────────────────
-  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), scripts = [...html.matchAll(/<script src="([^"?]+)\?v=(\d+)"/g)].map(x => x[1]), order = ["now-rules", "aurora-now", "sky-from", "hso-now", "now-state", "now-words", "now-clouds", "now-light", "now-events", "now-strip", "now-globe", "hso-live"].map(f => scripts.indexOf(`js/${f}.js`));
+  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), scripts = [...html.matchAll(/<script src="([^"?]+)\?v=(\d+)"/g)].map(x => x[1]), order = ["now-rules", "aurora-now", "sky-from", "hso-now", "now-state", "now-words", "now-clouds", "now-weather", "now-seat", "now-light", "now-events", "now-strip", "now-globe", "hso-live"].map(f => scripts.indexOf(`js/${f}.js`));
   ok(order.every((i, k) => i >= 0 && (!k || i > order[k - 1])), `app.html loads the present's scripts, each after those it needs (${order.join()})`);
   ok(scripts.every(f => fs.existsSync(path.join(ROOT, f))), "every script of app.html is there");
   ok(!/conditions_sets/.test(html) && scripts.every(f => !/conditions_sets/.test(fs.readFileSync(path.join(ROOT, f), "utf8"))), "no test data in the page or its scripts");
-  const own = ["now-state", "now-words", "now-clouds", "now-light", "now-events", "now-strip", "now-globe"].map(f => fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")).join("\n");
+  const own = ["now-state", "now-words", "now-clouds", "now-weather", "now-seat", "now-light", "now-events", "now-strip", "now-globe"].map(f => fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")).join("\n");
   ok(!/geolocation|navigator\.|sendBeacon|XMLHttpRequest|eval\(|new Function/.test(own), "the present's own files never ask for the reader's location");
   const links = ["doi.org", "www.spaceweather.gov", "open-meteo.com", "ccmc.gsfc.nasa.gov"], hosts = [...new Set([...own.matchAll(/https:\/\/([\w.]+)/g)].map(x => x[1]))].filter(h => !links.includes(h)), csp = (/Content-Security-Policy" content="([^"]+)"/.exec(html) || [])[1] || "";
   ok(hosts.length && hosts.every(h => csp.includes(h)), `the hosts they ask are in the page's policy: ${hosts.join(", ")}`);

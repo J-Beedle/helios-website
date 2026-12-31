@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* The card of a chosen place at the present (app.html?t=now), its cloud forecast and the lines on the globe, in a real browser with made-up answers: the ways to
- * close the card, what is asked of Open-Meteo and when, what a failure leaves, and the dotted line with its switch.
+/* The card of a chosen place at the present (app.html?t=now), its weather forecast and the lines on the globe, in a real browser with made-up answers: the ways to
+ * close the card and to move it, the line to its mark, what is asked of Open-Meteo and when, what a failure leaves, and the dotted line with its switch.
  *   node tools/now_place_check.js [a part's name]          needs Chrome (else it says so and passes). No request leaves this computer.
  */
 "use strict";
@@ -8,7 +8,9 @@ const { run, wait } = require("./page.js"), sets = require("./conditions_sets.js
 let passes = 0, fails = 0;
 const ok = (c, what) => { if (c) passes++; else { fails++; console.log(`  FAIL ${what}`); } };
 const ahead = (p, v) => (/k-index-forecast/.test(p) ? v.map((r, i) => ({ 23: { ...r, kp: 4.67 }, 24: { ...r, kp: 6 }, 25: { ...r, kp: 5.33 } })[i] || r) : v);
-const cloudy = (now) => { const t0 = Math.floor(now / 864e5) * 864e5 - 864e5, t = Array.from({ length: 120 }, (_, i) => t0 / 1000 + i * 3600), all = (v) => t.map(() => v); return { hourly_units: { time: "unixtime", cloud_cover: "%", cloud_cover_low: "%", cloud_cover_mid: "%", cloud_cover_high: "%" }, hourly: { time: t, cloud_cover: all(97), cloud_cover_low: all(95), cloud_cover_mid: all(30), cloud_cover_high: all(10) } }; };
+/** An answer of Open-Meteo's: cloudy at all hours, or as f(hours from now) has it: [total, low, mid, high, WMO code, °C, mm]. */
+const cloudy = (now, f = () => [97, 95, 30, 10, 3, -7, 0]) => { const t0 = Math.floor(now / 864e5) * 864e5 - 864e5, t = Array.from({ length: 120 }, (_, i) => t0 / 1000 + i * 3600), c = t.map(x => f((x * 1000 - now) / H)), of = (i) => c.map(v => v[i]);
+  return { hourly_units: { time: "unixtime", cloud_cover: "%", cloud_cover_low: "%", cloud_cover_mid: "%", cloud_cover_high: "%", weather_code: "wmo code", temperature_2m: "°C", precipitation: "mm" }, hourly: { time: t, cloud_cover: of(0), cloud_cover_low: of(1), cloud_cover_mid: of(2), cloud_cover_high: of(3), weather_code: of(4), temperature_2m: of(5), precipitation: of(6) } }; };
 /** The present on a set of answers. meteo(url) → an answer of Open-Meteo's. → the tab, with asked: what was asked of it. */
 async function present(open, { set = "storm", w = 1440, h = 813, fix = null, meteo = null }) {
   const start = Date.parse("2026-12-28T03:10:20Z"), shift = start - real(), asked = []; Date.now = () => start; const a = sets.open(set); Date.now = real;
@@ -20,6 +22,12 @@ async function present(open, { set = "storm", w = 1440, h = 813, fix = null, met
   P.asked = asked; P.place = async (name) => { await P.js(`const f = document.querySelector('#ng-place'); f.value = ${JSON.stringify(name)}; f.form.requestSubmit();`); await P.until("return !document.querySelector('.ng-place').hidden", 8000); await wait(1800); };
   P.card = () => P.js(`const c = document.querySelector('.ng-place'), x = c.querySelector('.ng-off').getBoundingClientRect(), r = c.getBoundingClientRect(), a = getComputedStyle(c.querySelector('.ng-off'), '::after');
     return { open: !c.hidden, text: c.innerText.replace(/\\s+/g, ' '), name: c.querySelector('.ng-ph b').textContent, x: [x.x, x.y, x.width, x.height], card: [r.x, r.y, r.width, r.height], touch: [parseFloat(a.width), parseFloat(a.height)], hit: !!(document.elementFromPoint(x.x + x.width / 2, x.y + x.height / 2) || document.body).closest('.ng-off') }`);
+  /** Where the card and its line are, in px of the page: at: the card's box; d: the line's two ends (the dots); see: how strongly it is drawn, 0 for not at all; on: whether its end lies on the place's mark. */
+  P.seat = () => P.js(`const c = document.querySelector('.ng-place'), r = c.getBoundingClientRect(), b = document.querySelector('#stage-body').getBoundingClientRect(), l = document.querySelector('.ng-link'), n = (e, k) => +e.getAttribute(k), cv = document.querySelector('.stage-hso > canvas').getBoundingClientRect();
+    if (!l) return { at: [r.x, r.y, r.width, r.height], d: null, see: 0 }; const [A, B] = l.querySelectorAll('circle'), d = [n(A, 'cx') + b.x, n(A, 'cy') + b.y, n(B, 'cx') + b.x, n(B, 'cy') + b.y];
+    return { at: [r.x, r.y, r.width, r.height], d, see: getComputedStyle(l).display === 'none' ? 0 : n(l.firstChild, 'opacity'), on: window.__light.layer.onPin(d[2] - cv.x, d[3] - cv.y), catches: getComputedStyle(l).pointerEvents, moved: c.classList.contains('moved') }`);
+  P.drag = async (x0, y0, x1, y1, o = {}) => { const m = (type, x, y) => P.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }); await m("mousePressed", x0, y0); for (let i = 1; i <= 10; i++) await m("mouseMoved", x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10); if (o.held) await o.held(); await m("mouseReleased", x1, y1); await wait(250); };
+  P.key = async (key, code = key, k = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, Enter: 13 }[key], o = {}) => { for (const type of ["keyDown", "keyUp"]) await P.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: k, ...o }); };
   /** A point of the figure on the place's mark. */
   P.pin = () => P.js(`const cv = document.querySelector('.stage-hso > canvas'), b = cv.getBoundingClientRect(); for (let y = 90; y < ${h} * 0.7; y += 5) for (let x = 60; x < ${w} - 10; x += 5) { const e = document.elementFromPoint(x, y); if (e !== cv) continue; if (window.__light.layer.onPin(x - b.x, y - b.y)) return [x, y]; } return null;`);
   return P;
@@ -31,7 +39,7 @@ const PARTS = {
     ok(c.open && c.x[2] >= 30 && c.x[3] >= 30 && c.touch.every(v => v >= 44), `the button is 30 px or more, 44 to a finger: ${c.x.slice(2)}, ${c.touch}`);
     ok(c.card[0] + c.card[2] - c.x[0] - c.x[2] <= 12 && c.x[1] - c.card[1] <= 12 && c.hit, `at the card's top right corner, with nothing over it: ${c.x} in ${c.card}`);
     await P.until("return !document.querySelector('.ng-hrs').hidden", 8000); c = await P.card();
-    await P.js("document.querySelector('.ng-in').scrollTop = 9999"); const d = await P.card(), down = await P.js("return document.querySelector('.ng-in').scrollTop"); ok(Math.abs(d.x[1] - d.card[1] - c.x[1] + c.card[1]) < 1 && d.hit && down > 20, `it stays there when the card is scrolled: ${d.x[1] - d.card[1]} of ${c.x[1] - c.card[1]}, ${down} px down`);
+    await P.js("document.querySelector('.ng-more-of').open = true; document.querySelector('.ng-in').scrollTop = 9999"); const d = await P.card(), down = await P.js("return document.querySelector('.ng-in').scrollTop"); ok(Math.abs(d.x[1] - d.card[1] - c.x[1] + c.card[1]) < 1 && d.hit && down > 3, `it stays there when the card is scrolled: ${d.x[1] - d.card[1]} of ${c.x[1] - c.card[1]}, ${down} px down`);
     await P.click(".ng-off"); ok(!(await P.card()).open, "a click on it closes the card");
     await P.place("Winnipeg"); await P.js("document.querySelector('.ng-off').focus()"); for (const type of ["keyDown", "keyUp"]) await P.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await wait(200); ok(!(await P.card()).open, "so does Esc");
     await P.place("Winnipeg"); const pin = await P.pin(); ok(!!pin, "the place's mark is on the figure"); if (pin) { await P.mouse(...pin); await wait(400); ok(!(await P.card()).open, "so does a click on the place's mark"); }
@@ -42,7 +50,8 @@ const PARTS = {
   async phone(open) {
     const P = await present(open, { w: 390, h: 844 }); await P.place("Winnipeg"); const c = await P.card();
     ok(c.open && c.x[2] >= 30 && c.touch.every(v => v >= 44) && c.card[0] + c.card[2] - c.x[0] - c.x[2] <= 12 && c.x[1] - c.card[1] <= 12 && c.hit, `on a phone the button is at the sheet's top right: ${c.x} in ${c.card}`);
-    ok(/forecast cloudy/i.test(c.text), "and the sheet has the cloud forecast"); await P.click(".ng-off"); ok(!(await P.card()).open, "it closes the sheet"); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+    ok(/Cloudy tonight/.test(c.text) && /likely behind cloud\./.test(c.text), "and the sheet has the weather"); const l = await P.seat(); ok(l.see === 0, "the sheet has no line");
+    const y = c.card[1] + 20; await P.drag(200, y, 200, y - 200); const e = await P.seat(); ok(Math.abs(e.at[1] - c.card[1]) < 1 && !e.moved, "nor is it moved"); await P.click(".ng-off"); ok(!(await P.card()).open, "it closes the sheet"); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
   async low(open) {
     for (const [w, h] of [[720, 406], [844, 390], [667, 375], [932, 430]]) for (const name of ["Winnipeg", "Berlin", "Hobart"]) {   // a laptop's page at 200 %, and phones on their side
@@ -54,15 +63,51 @@ const PARTS = {
     const P = await present(open, {}); await P.place("49.93, -97.06"); let c = await P.card();
     ok(P.asked.length === 1 && P.asked[0].url.searchParams.get("latitude") === "50" && P.asked[0].url.searchParams.get("longitude") === "-97", `one request, for the rounded place: ${P.asked.map(a => a.url.search)}`);
     ok(!/49\.9|97\.06/.test(P.asked[0].url.href) && !Object.entries(P.asked[0].rq.headers).some(([k, v]) => /^cookie$/i.test(k) || (/^referer$/i.test(k) && !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(v))), "nothing of the exact place, no cookie, no more than the site's own address");
-    ok(/but the sky is forecast cloudy\./.test(c.text) && /Forecast cloudy until it gets light\./.test(c.text) && /Open-Meteo\.com, read 03:1\d.UTC/.test(c.text), "the judgment, the sentence, and whose it is and when");
-    const s = await P.js("const v = document.querySelector('.ng-hrs svg'); return v && { about: v.getAttribute('aria-label'), role: v.getAttribute('role'), link: document.querySelector('.ng-by a').href }"); ok(s && s.role === "img" && /Cloud by the hour, forecast/.test(s.about) && s.link === "https://open-meteo.com/", "the row has words of its own, and the link stands beside it");
+    ok(["cloud_cover", "cloud_cover_low", "weather_code", "temperature_2m", "precipitation"].every(k => P.asked[0].url.searchParams.get("hourly").split(",").includes(k)), "with the weather, the temperature and what falls in the same request");
+    ok(/Aurora may be overhead, likely behind cloud\./.test(c.text) && /Cloudy tonight/.test(c.text) && /Little chance tonight/.test(c.text) && c.text.length < 330, `the card is short: the weather, the judgment, when to look (${c.text.length} letters)`);
+    const more = await P.js("const d = document.querySelector('.ng-more-of'), was = d && d.open; if (d) d.open = true; return { was, text: d && d.innerText.replace(/\\s+/g, ' ') }"); ok(more.was === false && ["OVATION gives", "Forecast cloudy until it gets light", "Dark until", "The Moon is", "by NOAA's Kp alone", "not a picture", "forecast, read 03:1", "Sent to it: 50.00° N, 97.00° W, rounded"].every(t => more.text.includes(t)), `the rest is one click away, all of it: ${more.text}`);
+    const s = await P.js("const v = document.querySelector('.ng-hrs'); return v && { about: v.getAttribute('aria-label'), role: v.getAttribute('role'), n: v.querySelectorAll('li svg').length, words: [...v.querySelectorAll('li')].map(e => e.title), link: document.querySelector('.ng-by a').href, seen: document.querySelector('.ng-by').innerText }");
+    ok(s && s.role === "img" && /^The weather by the hour, forecast: cloudy from/.test(s.about) && /UTC/.test(s.about) && s.n >= 5 && s.n <= 8 && s.words.every(w => /cloudy/.test(w) && /°C/.test(w)), `five to eight signs, with words of their own: ${s && s.n}, ${s && s.about}`); ok(s && s.link === "https://open-meteo.com/" && /Sky drawn from forecasts/.test(s.seen), "whose forecast it is stands in sight, and that the sky is drawn from it");
     await P.place("50.02, -96.95"); ok(P.asked.length === 1, "a neighboring place asks nothing more"); await P.place("Edmonton"); ok(P.asked.length === 2, "another place asks once");
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
+  async moving(open) {
+    const P = await present(open, {}), look = (lat, lon) => P.js(`HSO_STAGE.scene.setLeo({ look: { lat: ${lat}, lon: ${lon} }, still: true })`), edge = ({ at: [x, y, w, h], d }) => Math.max(x - d[0], d[0] - x - w, y - d[1], d[1] - y - h), same = (a, b) => Math.abs(a.at[0] - b.at[0]) < 1.5 && Math.abs(a.at[1] - b.at[1]) < 1.5;
+    await P.place("Winnipeg"); await wait(700); const a = await P.seat(), X = a.at[0], Y = a.at[1]; ok(a.see === 1 && a.on && !a.moved, `beside its mark, with a short line to it: ${JSON.stringify(a)}`);
+    await P.drag(X + 60, Y + 60, X + 230, Y + 40, { held: async () => { const h = await P.seat(); ok(h.see === 1 && h.on && edge(h) > -1 && edge(h) < 5, `the line stretches while the card is held: ${JSON.stringify(h)}`); } });
+    let b = await P.seat(); ok(Math.abs(b.at[0] - X - 170) < 2 && Math.abs(b.at[1] - Y + 20) < 2 && b.moved, `dragged by its sky it goes with the mouse: ${a.at} to ${b.at}`); ok(b.catches === "none", "the line takes no click");
+    let ends = [], still = true, tied = true; for (let i = 1; i <= 6; i++) { await look(57, -102 + 7 * i); await wait(120); const c = await P.seat(); still = still && same(b, c); tied = tied && c.see === 1 && c.on && edge(c) > -1 && edge(c) < 5; ends.push(Math.round(c.d[2])); }
+    ok(still, "it stays where it was put while the globe turns"); ok(tied && new Set(ends).size === 6, `and the line holds on to the mark: ${ends}`);
+    let fades = []; for (const lon of [130, 115, 95]) { await look(20, lon); await wait(150); const c = await P.seat(); fades.push(c.see); still = still && same(b, c); } ok(fades[0] < 1 && fades[2] < 0.05 && fades[0] >= fades[1] && fades[1] >= fades[2] && still && (await P.card()).open, `behind the Earth the line fades, and the card stays: ${fades}`);
+    await P.place("Edmonton"); await wait(900); b = await P.seat(); ok(b.moved && Math.abs(b.at[0] - X - 170) < 2 && b.on && b.see === 1, `the next place's card stands where the reader put it: ${b.at}`);
+    await P.send("Emulation.setDeviceMetricsOverride", { width: 1000, height: 640, deviceScaleFactor: 1, mobile: false, screenWidth: 1000, screenHeight: 640 }); await wait(700); let c = await P.card(); ok(c.card[0] >= 0 && c.card[0] + c.card[2] <= 1000 && c.card[1] + c.card[3] <= 640 && c.hit, `in a smaller window it is moved in, with its Close button: ${c.card}`);
+    await P.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 813, deviceScaleFactor: 1, mobile: false, screenWidth: 1440, screenHeight: 813 }); await wait(700); ok(same(b, await P.seat()), "and goes back out with the window");
+    for (const [x, y] of [[3000, -2000], [-3000, 3000], [1435, 60]]) { b = await P.seat(); await P.drag(b.at[0] + 60, b.at[1] + 60, x, y); c = await P.card(); ok(c.hit && c.card[0] >= 0 && c.card[1] >= 0 && c.card[0] + c.card[2] <= 1440 && c.card[1] + c.card[3] <= 813, `dragged to ${x}, ${y} it stays in the window, and nothing lies over its Close button: ${c.card}`); }
+    b = await P.seat(); for (let i = 0; i < 2; i++) { for (const type of ["mousePressed", "mouseReleased"]) await P.send("Input.dispatchMouseEvent", { type, x: b.at[0] + 60, y: b.at[1] + 60, button: "left", clickCount: i + 1 }); } await wait(700); c = await P.seat(); ok(!c.moved && c.on && Math.hypot(c.d[0] - c.d[2], c.d[1] - c.d[3]) < 60, `a double-click on its top puts it back beside its mark: ${JSON.stringify(c)}`);
+    // never by accident
+    const v = await P.js("const r = document.querySelector('.ng-pv').getBoundingClientRect(); return [r.x, r.y + 8, r.width]"); await P.drag(v[0] + 2, v[1], v[0] + 120, v[1]); ok(same(c, await P.seat()) && (await P.js("return String(getSelection())")).length > 5, "text can be marked without moving the card");
+    const x = (await P.card()).x; await P.drag(x[0] + 10, x[1] + 10, x[0] - 120, x[1] + 60); ok((await P.card()).open && !(await P.seat()).moved, "a press on Close that is drawn away moves nothing");
+    // the keyboard
+    c = await P.seat(); await P.js("document.querySelector('.ng-grip').focus()"); for (let i = 0; i < 5; i++) await P.key("ArrowRight"); await P.key("ArrowDown"); await wait(500); b = await P.seat(); ok(b.moved && Math.abs(b.at[0] - c.at[0] - 60) < 2 && Math.abs(b.at[1] - c.at[1] - 12) < 2 && b.on, `the arrow keys move it while its grip has the keyboard: ${c.at} to ${b.at}`);
+    await P.key("Home"); await wait(700); b = await P.seat(); ok(!b.moved && same(b, c), "and Home puts it back"); ok(await P.js("const g = document.querySelector('.ng-grip'); return g.tagName === 'BUTTON' && g.getAttribute('aria-label').length > 5 && getComputedStyle(g).outlineStyle !== 'none'"), "the grip is a button with a name, and shows that it has the keyboard");
+    // a finger
+    await P.send("Emulation.setTouchEmulationEnabled", { enabled: true }); const T = (type, x, y) => P.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] }); await T("touchStart", b.at[0] + 60, b.at[1] + 60); for (let i = 1; i <= 8; i++) await T("touchMove", b.at[0] + 60 + 15 * i, b.at[1] + 60 + 3 * i); await T("touchEnd"); await wait(300); const f = await P.seat(); ok(f.moved && Math.abs(f.at[0] - b.at[0] - 120) < 3 && f.on, `and a finger does: ${b.at} to ${f.at}`); await P.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    // closed: the next one is beside its mark again
+    await P.click(".ng-off"); ok((await P.seat()).see === 0, "no line is left when it is closed"); await P.place("Winnipeg"); await wait(700); b = await P.seat(); ok(!b.moved && Math.hypot(b.d[0] - b.d[2], b.d[1] - b.d[3]) < 60, `after Close the next card is beside its mark: ${JSON.stringify(b)}`);
+    ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+  },
+  async calm(open) {   // a card that nobody has moved, while the globe turns: it keeps its side of the mark, and goes no farther at once than the mark does
+    const P = await present(open, {}); await P.place("Winnipeg"); await wait(700);
+    const r = await P.js(`const c = document.querySelector('.ng-place'), cv = document.querySelector('.stage-hso > canvas'), b = cv.getBoundingClientRect(), out = []; let pin = null;
+      const find = () => { const [x0, y0] = pin || [b.width / 2, b.height / 2], R = pin ? 40 : 600; for (let s = 0; s <= R; s += 4) for (let i = -s; i <= s; i += 4) for (const [x, y] of [[x0 + i, y0 - s], [x0 + i, y0 + s], [x0 - s, y0 + i], [x0 + s, y0 + i]]) if (window.__light.layer.onPin(x, y)) return [x, y]; return null; };
+      for (let i = 0; i <= 60; i++) { HSO_STAGE.scene.setLeo({ look: { lat: 57, lon: -102 + (i < 30 ? i : 60 - i) * 1.6 }, still: true }); await new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f))); pin = find(); const k = c.getBoundingClientRect(); if (pin) out.push([Math.round(k.x), Math.round(k.y), Math.round(pin[0] + b.x), Math.round(pin[1] + b.y), k.width]); } return out;`);
+    let hops = 0, jump = 0; r.forEach((v, i) => { const w = r[i - 1]; if (!w) return; const side = (q) => Math.sign(q[0] + q[4] / 2 - q[2]); if (side(v) !== side(w)) hops++; jump = Math.max(jump, Math.hypot(v[0] - w[0], v[1] - w[1]) - Math.hypot(v[2] - w[2], v[3] - w[3])); });
+    ok(r.length > 50 && hops === 0, `it does not hop from side to side: ${hops} times in ${r.length} steps`); ok(jump < 40, `nor jumps: at most ${Math.round(jump)} px more than its mark in one step`); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+  },
   async late(open) {
     let n = 0; const P = await present(open, { meteo: async () => { const v = cloudy(Date.parse("2026-12-28T03:10:20Z")); if (++n === 1) { await wait(5000); for (const k of Object.keys(v.hourly)) if (k !== "time") v.hourly[k] = v.hourly[k].map(() => 0); } return { body: JSON.stringify(v), type: "application/json" }; } });
-    await P.place("Winnipeg"); await P.place("Edmonton"); let c = await P.card(); ok(c.name === "Edmonton" && !/sky is forecast clear/.test(c.text), "the first place's answer is still on its way when another is chosen"); await wait(6000); c = await P.card();
-    ok(c.name === "Edmonton" && /but the sky is forecast cloudy\./.test(c.text) && /Sent to it: 53\.50/.test(c.text), "a late answer is not taken for the other place's"); await P.place("Winnipeg"); c = await P.card(); ok(/and the sky is forecast clear\./.test(c.text) && P.asked.length === 2, "and is kept for its own"); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+    await P.place("Winnipeg"); await P.place("Edmonton"); let c = await P.card(); ok(c.name === "Edmonton" && !/sky should be clear/.test(c.text), "the first place's answer is still on its way when another is chosen"); await wait(6000); c = await P.card();
+    ok(c.name === "Edmonton" && /likely behind cloud\./.test(c.text) && /Sent to it: 53\.50/.test(await P.js("return document.querySelector('.ng-place').textContent")), "a late answer is not taken for the other place's"); await P.place("Winnipeg"); c = await P.card(); ok(/and the sky should be clear\./.test(c.text) && P.asked.length === 2, "and is kept for its own"); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
   async away(open) {   // a second place waits for the time the server named; the card goes before it
     for (const [how, leave] of [["another view in front", "HSO_STAGE.scene.setRung('mag')"], ["the card closed", "document.querySelector('.ng-off').click()"], ["the card left standing", ""]]) {
@@ -72,7 +117,7 @@ const PARTS = {
   },
   async failure(open) {
     const P = await present(open, { meteo: () => ({ status: 503, body: "{}", type: "application/json" }) }); await P.place("Winnipeg"); await wait(6000); const c = await P.card();
-    ok(c.open && /The cloud forecast did not come\./.test(c.text) && /Aurora may be overhead\. /.test(c.text) && await P.js("return document.querySelector('.ng-hrs').hidden && document.querySelector('.ng-by').hidden"), "a failure is one short sentence, and the card stays"); ok(P.asked.length === 1, `and is not asked for again at once: ${P.asked.length}`);
+    ok(c.open && /No cloud forecast/.test(c.text) && /Aurora may be overhead\. /.test(c.text) && /Its cloud is not known\./.test(c.text) && await P.js("return document.querySelector('.ng-hrs').hidden && !document.querySelector('.ng-by a')"), `a failure is said in short, and the card stays: ${c.text}`); ok(P.asked.length === 1, `and is not asked for again at once: ${P.asked.length}`);
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
   async lines(open) {

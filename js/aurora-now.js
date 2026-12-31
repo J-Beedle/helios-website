@@ -347,7 +347,7 @@
   function tonight(lat, lon, ms, kpAt, starkov) {
     const N = nightOf(lat, lon, ms);
     if (!N) return null;
-    const { from, to } = N, rank = { far: 0, faint: 1, sight: 2, over: 3 }, rings = new Map(), out = { ...N, best: null, kp: NaN };
+    const { from, to } = N, rank = { far: 0, faint: 1, sight: 2, over: 3 }, rings = new Map(), out = { ...N, best: null, kp: NaN, hours: [] };   // hours: the times looked at when it may be overhead or in sight
     let run = null;                                            // the stretch of hours with one answer; of the best answer's the longest stands
     for (let t = from, half = 30 * 60e3; t <= to; t = (Math.floor(t / half) + 1) * half) {
       const k = kpAt(t);
@@ -355,6 +355,7 @@
       if (!rings.has(k.kp)) rings.set(k.kp, ring(k.kp, starkov));
       const o = { ...ovalPlace(lat, lon, t, k.kp, starkov, rings.get(k.kp)), kp: k.kp };
       if (!(out.kp >= k.kp)) out.kp = k.kp;
+      if (rank[o.state] > 1) out.hours.push(t);
       if (run && rank[run.state] === rank[o.state]) { run.b = t; if (o.kp > run.kp) run.kp = o.kp; } else run = { state: o.state, kp: o.kp, a: t, b: t };
       const was = out.best;
       if (!was || rank[run.state] > rank[was.state] || (rank[run.state] === rank[was.state] && run.b - run.a > was.b - was.a)) out.best = run;

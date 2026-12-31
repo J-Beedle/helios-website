@@ -9,11 +9,12 @@
  *   js/now-rules.js   levels, changes in the wind, the day's list    js/now-words.js   every text
  *   js/aurora-now.js  where the aurora is and who can see it         js/now-light.js   the light, the line, the towns
  *   js/now-strip.js   the strip of time                              js/sky-from.js    the drawn sky of a place
- *   js/now-clouds.js  the cloud forecast for a place
+ *   js/now-clouds.js  the weather forecast for a place               js/now-weather.js its signs
+ *   js/now-seat.js    where the card of a place stands, how it is moved, and the line to its mark
  *   js/now-events.js  the signs of the last day's events, and what each is
  *   js/cme.js         DONKI's CMEs and which come to Earth           js/hsoview.js     the globe
  *
- * What is sent of a place: one request depends on the place that a reader clicks or types, that for its cloud forecast (js/now-clouds.js, Open-Meteo). It goes
+ * What is sent of a place: one request depends on the place that a reader clicks or types, that for its weather forecast (js/now-clouds.js, Open-Meteo). It goes
  * out only while the card of that place is on show, and has its latitude and longitude rounded to 0.25°. No other request depends on it. The browser's own
  * location is never asked for.
  *
@@ -23,7 +24,7 @@
 (function () {
   "use strict";
   const N = window.HSO_NOW, A = window.AURORA_NOW, R = window.NowRules, W = window.NowWords, E = window.NowEvents;
-  if (!N || !A || !R || !W || !E || !window.NowState || !window.NowLight || !window.NowStrip || !window.NowClouds || new URLSearchParams(location.search).has("solo") || !document.getElementById("stage-body")) return;
+  if (!N || !A || !R || !W || !E || !window.NowState || !window.NowLight || !window.NowStrip || !window.NowClouds || !window.NowWeather || !window.NowSeat || new URLSearchParams(location.search).has("solo") || !document.getElementById("stage-body")) return;
   window.NOW_GLOBE = true;                                     // js/hso-now.js, js/hso.js and js/hso-live.js ask whether this view is on
   const MIN = 60e3, H = 3600e3, DAY = 24 * H;
   const $ = (s, el = document) => el.querySelector(s);
@@ -95,7 +96,7 @@
   const light = NowLight.create({
     scene: () => scene, now, shown: () => shownMs, grid: () => N.data.aurora, phone: narrow, calm: () => calmQ.matches, place: () => place, seat,
     /** The name of the place asked about, and the side of its mark where its card does not hang. */
-    placeName: () => { const t = place.name ? place : A.townNear(place.lat, place.lon, 60, true); return { text: t ? t.name : A.degText(place.lat, place.lon), left: !narrow() && hung.side === "right" }; },
+    placeName: () => { const t = place.name ? place : A.townNear(place.lat, place.lon, 60, true); return { text: t ? t.name : A.degText(place.lat, place.lon), left: !narrow() && seats.side === "right" }; },
     ahead: (s) => (aheadOn ? aheadOf(s) : null),
     /** The boxes of the page over the globe. */
     covers() {
@@ -253,7 +254,7 @@
     // on a phone the part covers the place's card: its lines stand here
     const at = $('[data-t="place"]', part), sky = place && narrow() ? skyWords() : null, p = sky ? placeWords(sky) : null;
     at.hidden = !p;
-    if (p) put(at, `${p.head ? `<p><b>${esc(p.head)}</b></p>` : ""}${[p.where, sky.say, p.cloud, p.differ, p.light, p.moon, p.tonight].filter(Boolean).map(s => `<p>${esc(s)}</p>`).join("")}`);
+    if (p) put(at, `${p.head ? `<p><b>${esc(p.head)}</b></p>` : ""}${[p.look, p.where, sky.say, sky.fell, p.cloud, p.differ, p.light, p.moon, p.tonight].filter(Boolean).map(s => `<p>${esc(s)}</p>`).join("")}`);
   }
 
   // ── what the sections of the Now panel do not hold: the last day's list, the CMEs on their way, the Sun's picture ──
@@ -370,7 +371,7 @@
   function setPlace(p) {
     if (p && p !== place) $(".ng-in", card).scrollTop = 0;      // another place is read from its top
     place = p; card.hidden = !p || card.hidden;
-    if (!p) cloudFc.rest();
+    if (!p) { cloudFc.rest(); seats.close(); $(".ng-more-of", card).open = false; }
     render(); strip.draw();
     if (scene) scene.redraw();
   }
@@ -391,7 +392,7 @@
       night = { place, m, fc: N.data.kpFc, kp: kp && kp.kp, is: A.tonight(place.lat, place.lon, now(), N.kpAt, scene.starkov) };
     return night.is;
   }
-  /** The cloud forecast for the place, in words and hours (js/now-words.js, clouds): asked for by seat(), while the card is on show. */
+  /** The weather forecast for the place, in words and hours (js/now-words.js, clouds): asked for by seat(), while the card is on show. */
   const cloudFc = NowClouds.create({ now, changed: () => soon() });
   let nightHere = { key: "", is: null };                       // the night at the place for the time shown, worked out every five minutes of it
   function skyWords() {
@@ -400,31 +401,19 @@
     const w = W.clouds(sky, { t: shownMs, now: now(), night: nightHere.is, clock });
     return w && { ...w, sky };
   }
-  /** The row of hours under that sentence: from the time shown to the end of the night, an hour a cell. A cell is as light as the sky is covered: whole by low and
-   *  middle cloud, its upper part alone by high cloud. The hours of day have a blue ground, and a line under the row marks the dark ones. */
-  function cloudRow({ from, to, hours, dark, about }, w) {
-    const h = 15, x = (ms) => Math.round(clamp((ms - from) / (to - from), 0, 1) * w), n1 = (v) => v.toFixed(1), box = (a, b, y, t, fill) => `<rect x="${n1(a)}" y="${y}" width="${n1(Math.max(0, b - a))}" height="${t}" fill="${fill}"/>`;
-    let s = box(0, w, 0, h, "#24344f") + (dark ? box(x(dark[0]), x(dark[1]), 0, h, "#0b0e18") : "");
-    for (const q of hours) {
-      const a = x(q.t - H / 2), b = x(q.t + H / 2), high = 0.55 * q.high;
-      s += box(a, b, 0, h, `rgba(214,218,228,${(q.near * 0.92).toFixed(2)})`) + (high > 0.03 ? box(a, b, 0, 5, `rgba(214,218,228,${(high * (1 - q.near)).toFixed(2)})`) : "");
-    }
-    // the hours: every third or sixth, of UTC, none where "now" stands
-    const long = to - from > 14 * H, step = (long ? 6 : 3) * H, moment = Math.abs(from - now()) < 2 * MIN, first = moment ? "now" : R.hm(from), marks = [];
-    for (let t = Math.ceil(from / step) * step; t < to; t += step) if (x(t) > (moment ? 34 : 42) && x(t) < w - 30) marks.push(t);
-    const last = marks.length - 1, word = (t, i) => `<text x="${n1(x(t))}" y="${h + 14}" text-anchor="middle">${R.hm(t).slice(0, 2)}${i === last ? " UTC" : ""}</text>`;
-    if (dark) s += `<path d="M${n1(x(dark[0]))} ${h + 2.5}H${n1(x(dark[1]))}" stroke="#a9c8ff" stroke-width="1.6"/>`;
-    return `<svg viewBox="0 0 ${w} ${h + 17}" role="img" aria-label="${esc(about)}"><g shape-rendering="crispEdges">${s}</g><rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="none" stroke="rgba(235,238,248,0.3)"/><text x="0" y="${h + 14}">${first}</text>${marks.map(word).join("")}</svg>`;
-  }
   function placeWords(sky = null) {
     const f = light.forecast(shownMs);
     return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f ? null : typical(), night: tonight(), sky });
   }
-  // (the button stands on the card, not in what is scrolled: it is always at the top right)
-  const CARD_HTML = `<button type="button" class="ng-off" data-ng="unplace" aria-label="Close this place" title="Close (Esc)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button>
-    <div class="ng-in"><canvas class="ng-sky" role="img" aria-label="The sky of this place, drawn, not a picture"></canvas>
-    <p class="ng-ph"><b></b></p>
-    <div aria-live="polite"><p class="ng-pv"></p><p data-t="where"></p><p data-t="sky"></p></div><div class="ng-hrs" hidden></div><p class="ng-by" hidden></p><p data-t="cloud"></p><p data-t="differ"></p><p data-t="light"></p><p data-t="moon"></p><p data-t="tonight"></p><p class="ng-ps"></p></div>`;
+  /** Whether the reader's language region measures in Fahrenheit: the United States, its territories, and the few others. (By the browser's own way to write numbers; nothing is asked.) */
+  const inF = /-(US|PR|GU|VI|AS|MP|UM|BS|BZ|KY|PW|FM|MH|LR)\b/i.test(new Intl.NumberFormat().resolvedOptions().locale);
+  // (the buttons stand on the card, not in what is scrolled: they are always at its top)
+  const CARD_HTML = `<button type="button" class="ng-grip" aria-label="Move this card" title="Drag the card by its top. With the keyboard: the arrow keys. Home or a double-click puts it back beside its place."><i></i></button>
+    <button type="button" class="ng-off" data-ng="unplace" aria-label="Close this place" title="Close (Esc)"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button>
+    <div class="ng-in"><div class="ng-tab"><canvas class="ng-sky" role="img"></canvas><p class="ng-ph"><b></b></p></div>
+    <div aria-live="polite"><p class="ng-wl"><i></i><span></span><em></em></p><p class="ng-pv"></p></div>
+    <div class="ng-hrs" role="img" hidden></div><p class="ng-look"></p><p data-t="differ"></p><p class="ng-by"></p>
+    <details class="ng-more-of"><summary>Details</summary><p data-t="where"></p><p data-t="sky"></p><p data-t="fell"></p><p data-t="cloud"></p><p data-t="light"></p><p data-t="moon"></p><p data-t="tonight"></p><p data-t="marks"></p><p class="ng-ps"></p><p data-t="sent"></p></details></div>`;
   /** Takes the place away: its button, Esc, a click on its mark, or on the dark beside the globe. The keyboard goes back to the line of the aurora. */
   function dropPlace() {
     const on = card.contains(document.activeElement);
@@ -432,53 +421,51 @@
     const to = on && $('[data-row="aurora"]', col);
     if (to && to.offsetWidth) to.focus({ preventScroll: true });
   }
-  /** Hangs the card beside its mark, once a frame. q: the mark on the figure; seen: it is on the side of the globe in front. */
+  /** The card's words and pictures, and its place (js/now-seat.js), once a frame. q: the mark on the figure; seen: it is on the side of the globe in front. */
   function seat(q, seen, V) {
-    if (!seen && !narrow()) { card.hidden = true; cloudFc.rest(); return; }   // (no card stands: nothing is asked, not even again after a failure)
+    if (seats.waits(place, q, seen)) { card.hidden = true; cloudFc.rest(); return; }   // (no card stands: nothing is asked, not even again after a failure)
     if (!card.hidden && !document.hidden) cloudFc.want(place.lat, place.lon);
-    const sky = skyWords(), p = placeWords(sky), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = light.forecast(shownMs);
-    const say = (s, text) => { const el = $(s, card); if (el.textContent !== text) el.textContent = text; el.hidden = !text; };
+    const sky = skyWords(), rep = reported(), t = shownMs, present = Math.abs(t - now()) < H, p = placeWords(sky), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = light.forecast(t);
+    const say = (s, text) => { const el = $(s, card); if (el.textContent !== text) el.textContent = text; el.hidden = !text; }, title = (el, text) => { if (el.title !== text) el.title = text; };
     $("[aria-live]", card).setAttribute("aria-live", strip.held ? "off" : "polite");
     say(".ng-ph b", town ? town.name : where); say(".ng-pv", p.head);
-    const hrs = $(".ng-hrs", card), by = $(".ng-by", card), line = sky && sky.line;
-    say('[data-t="sky"]', sky ? sky.say : ""); say('[data-t="differ"]', p.differ);
-    hrs.hidden = by.hidden = !line;
-    if (line) {
-      hrs.title = line.about;
-      put(hrs, cloudRow(line, Math.round(hrs.clientWidth) || 246));
-      const [before, name, after] = W.cloudsBy(sky.sky);
-      put(by, `${esc(before)}<a href="https://open-meteo.com/" ${LINK}>${esc(name)}</a>${esc(after)}`);
+    // the weather: in a sign and a few words, by the hour, and over the drawn sky
+    const drawn = NowWeather.sky(sky.sky.hours, rep, W.reads(rep), t), g = W.glance(sky, { t, clock, rep, present }), T = W.cold(sky, inF), wl = $(".ng-wl", card), hrs = $(".ng-hrs", card), day = (ms) => A.sunHeight(place.lat, place.lon, ms) > A.SET;
+    put($("i", wl), g.sign ? NowWeather.svg(g.sign, sky.night ? !sky.night.dark && day(t) : day(t)) : ""); say(".ng-wl span", g.say); say(".ng-wl em", T ? T.say : "");
+    title($("span", wl), g.title); title($("em", wl), T ? T.title : "");
+    const row = W.row(sky, { t, now: now(), clock, sun: day, us: inF, rep });
+    hrs.hidden = !row && !sky.asked; hrs.classList.toggle("wait", !row);
+    if (row) {
+      const C = row.cells, x = (ms) => { const i = C.findIndex(c => ms < c.to); return i < 0 ? C.length : i + clamp((ms - C[i].from) / (C[i].to - C[i].from), 0, 1); }, b = p.best;
+      hrs.setAttribute("aria-label", `${row.about}${p.look ? ` ${p.look}` : ""}`);
+      put(hrs, NowWeather.row({ cells: C, best: b && { from: x(b.from), to: x(b.to), title: p.look } }));
     }
-    say('[data-t="where"]', p.where); say('[data-t="cloud"]', p.cloud); say('[data-t="light"]', p.light); say('[data-t="moon"]', p.moon); say('[data-t="tonight"]', p.tonight);
-    say(".ng-ps", p.note + (town ? ` ${where}.` : ""));
+    say(".ng-look", p.look); say('[data-t="differ"]', p.differ);
+    const [before, name, after] = W.smallLine(drawn && drawn.from, sky, { t, now: now(), own: !!clock(t) });
+    put($(".ng-by", card), name ? `${esc(before)}<a href="https://open-meteo.com/" ${LINK}>${esc(name)}</a>${esc(after)}` : esc(before));
+    say('[data-t="where"]', p.where); say('[data-t="sky"]', sky.say); say('[data-t="fell"]', sky.fell); say('[data-t="cloud"]', p.cloud); say('[data-t="light"]', p.light); say('[data-t="moon"]', p.moon); say('[data-t="tonight"]', p.tonight);
+    say('[data-t="marks"]', p.best && row ? W.MARKED : ""); say(".ng-ps", `${p.note}${drawn ? ` ${W.DRAWN}` : ""}`); say('[data-t="sent"]', `${town ? `This place: ${where}. ` : ""}${sky.sky.hours ? W.cloudsBy(sky.sky) : ""}`.trim());
     if (card.hidden) { card.hidden = false; requestAnimationFrame(() => scene.redraw()); }   // the names on the globe keep off it, too
-    const X = f || (N.kpAt(shownMs) ? light.typical(V) : null);
-    if (window.SKY_FROM && !strip.held) SKY_FROM.draw($(".ng-sky", card), { lat: place.lat, lon: place.lon, ms: shownMs, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars });
+    const X = f || (N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = `The sky of this place, drawn, not a picture: ${g.say.toLowerCase()}`;
+    if (pic.getAttribute("aria-label") !== told) pic.setAttribute("aria-label", told);
+    if (window.SKY_FROM && !strip.held) SKY_FROM.draw(pic, { lat: place.lat, lon: place.lon, ms: t, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars, sky: drawn });
     card.classList.toggle("low", narrow());
-    if (narrow()) { card.style.left = card.style.top = card.style.maxHeight = ""; return; }   // at the foot of the screen
-    // beside the mark, over the key, and over the Aurora card where it would reach that; on a phone on its side in all of the globe's
-    // part of the screen, and what does not fit is scrolled to
-    const low = lowQ.matches, w = card.offsetWidth, side = $(".hso-side.leo", body), L = low ? 306 : 8, o = body.getBoundingClientRect();
-    // (on a low screen the card can reach up beside the View button and the one for the full screen, and hangs under them where it would lie below one: they stand over its Close button)
-    const bar = low ? [...body.querySelectorAll(".hso-view, .stage-fs")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()) : [];
-    const headOf = (left) => (low ? Math.max(6, ...bar.filter(r => r.left - o.left < left + w + 6 && r.right - o.left > left - 6).map(r => r.bottom - o.top + 6)) : 96);
-    const footOf = (left) => (side && side.offsetWidth && left + w > side.offsetLeft - 8 ? side.offsetTop - 8 : V.H - strip.height - (low ? 6 : keyEl.offsetHeight + 9));
-    card.style.maxHeight = "";
-    const h = card.offsetHeight, at = (name, left, top) => { left = Math.round(left); const foot = footOf(left), head = headOf(left); return { name, left, foot, head, top: Math.round(top ?? Math.max(head, Math.min(q[1] - 26, foot - h))) }; };
-    // the side where it hides least: the cameras, the edge of the aurora, and the lines at the left. It stays on its side while the globe
-    // turns, and until another is clearly better
-    const words = o.left, column = low ? 0 : Math.max(0, ...[...col.querySelectorAll(".ng-rows, .ng-top"), ...body.querySelectorAll(".now-panel")].map(e => (e.offsetWidth ? e.getBoundingClientRect().right - words : 0)));
-    const things = [...(scene.stationMarks || []).map(s => [s.x, s.y, 1]), ...light.edgePoints(V).map(s => [s[0], s[1], 0.4])];
-    const seats = [at("right", q[0] + 22), at("left", q[0] - 22 - w), at("below", q[0] - w / 2, q[1] + 26), at("above", q[0] - w / 2, q[1] - 34 - h)]
-      .filter(s => s.left >= L && s.left + w <= V.W - 10 && s.top >= s.head && (s.name !== "below" || s.top + h <= s.foot));
-    for (const [i, s] of seats.entries()) s.cost = i * 0.3 + (s.left < column ? 6 : 0) + things.reduce((n, [x, y, much]) => n + (x > s.left - 6 && x < s.left + w + 6 && y > s.top - 6 && y < s.top + h + 6 ? much : 0), 0);
-    const best = seats.slice().sort((a, b) => a.cost - b.cost)[0], kept_ = seats.find(s => s.name === hung.side && hung.place === place);
-    const s = kept_ && (V.moving || kept_.cost < best.cost + 1.5) ? kept_ : best || at("right", Math.max(L, q[0] + 22 + w < V.W - 10 ? q[0] + 22 : q[0] - 22 - w));
-    hung = { place, side: s.name };
-    card.style.maxHeight = `${Math.max(s.foot - s.head, 120)}px`;
-    card.style.left = `${s.left}px`; card.style.top = `${s.top}px`;
+    seats.frame(place, q, seen, V);
   }
-  let hung = { place: null, side: "right" };                   // the side of its mark the card hangs on (js/now-light.js: the place's name takes the other)
+  /** Where the card may stand beside its mark: under the views' buttons, over the key, and over the Aurora card where it would reach that; on a phone on its side in all of the globe's part of the screen, and what does
+   *  not fit is scrolled to. (On such a low screen it can reach up beside the View button and the one for the full screen, and hangs under them where it would lie below one: they stand over its Close button.) */
+  function roomFor(left, w) {
+    const low = lowQ.matches, side = $(".hso-side.leo", body), o = body.getBoundingClientRect(), bar = low ? [...body.querySelectorAll(".hso-view, .stage-fs")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()) : [];
+    return { edge: low ? 306 : 8, column: low ? 0 : Math.round(Math.max(0, ...[...col.querySelectorAll(".ng-rows, .ng-top"), ...body.querySelectorAll(".now-panel")].map(e => (e.offsetWidth ? e.getBoundingClientRect().right - o.left : 0)))),
+      head: low ? Math.max(6, ...bar.filter(r => r.left - o.left < left + w + 6 && r.right - o.left > left - 6).map(r => r.bottom - o.top + 6)) : 96,
+      foot: side && side.offsetWidth && left + w > side.offsetLeft - 8 ? side.offsetTop - 8 : body.clientHeight - strip.height - (low ? 6 : keyEl.offsetHeight + 9) };
+  }
+  /** What a card there hides: the cameras, the edge of the aurora, and the lines at the left. */
+  function hides([x, y, w, h], V) {
+    const things = [...(scene.stationMarks || []).map(s => [s.x, s.y, 1]), ...light.edgePoints(V).map(s => [s[0], s[1], 0.4])];
+    return (x < roomFor(x, w).column ? 6 : 0) + things.reduce((n, [a, b, much]) => n + (a > x - 6 && a < x + w + 6 && b > y - 6 && b < y + h + 6 ? much : 0), 0);
+  }
+  let seats = null;
 
   // ───────────────────────── the key beside the globe ─────────────────────────
   /** One key for every mark on the globe, and only for what is on it now: what the light is, the networks of the cameras by their colors, the minute of their
@@ -574,6 +561,7 @@
     keyEl = make("p", "ng-key");
     hemiEl = make("div", "hso-row ng-hemi", "Side of the globe"); hemiEl.setAttribute("role", "group"); hemiEl.innerHTML = HEMI_HTML;
     body.append(col, part, card, keyEl, strip.el);
+    seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: narrow, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
     // the way past the bar, for the keyboard
     const skip = make("button", "ng-skip"); skip.type = "button"; skip.textContent = "Skip to the present";
     skip.addEventListener("click", () => { const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
@@ -650,7 +638,7 @@
       else { el.style.display = "block"; const gone = () => { el.style.display = ""; }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
     };
     // zooming through (js/zoomview.js): they change as the picture does, and the page is told once it stands still ("hso-rung")
-    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); } });
+    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); seats.away(); } });
     /** On a phone the row of views is wider than the screen: a view come to by a zoom has its button in sight. */
     const inView = () => {
       const row = $(".hso-row.rungs", body), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
@@ -663,7 +651,7 @@
       own(on);
       inView();
       if (hint) hint.textContent = on ? "Click a place or a camera" : said;
-      if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
+      if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); seats.away(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
       soon();
     };
     window.addEventListener("hso-rung", rung); rung();
