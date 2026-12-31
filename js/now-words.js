@@ -192,7 +192,7 @@
    *  dark, the next twelve. sky: { state, hours, read } of js/now-clouds.js, or null where nothing is asked; night: js/aurora-now.js's nightOf() for t, the
    *  time shown; now: the present; clock(ms).
    *  → { say, fell: what falls in those hours, or "", now: the kind of cloud forecast at t, or null, also for what is past, during(a, b): the kind that most of those hours have, "mixed" where some of
-   *  them are cloudy, "part" where it has no numbers for some of them, "none" where it has none for all, or null; and where there is a forecast for them, for glance(), row() and best() below: night: { F: all hours, R: their stretches, from, to, span, past, present, cut: it ends before
+   *  them are cloudy, "part" where it has no numbers for some of them or ends before them, "none" where it has none for all, or null; and where there is a forecast for them, for glance(), row() and best() below: night: { F: all hours, R: their stretches, from, to, span, past, present, cut: it ends before
    *  they do, gaps: when it has no numbers (js/now-clouds.js) }, else null }, or null where nothing is asked */
   function clouds(sky, { t, now, night, clock = () => "" }) {
     if (!sky) return null;
@@ -200,7 +200,7 @@
     if (sky.state === "asked") return none("Asking Open-Meteo for the cloud forecast.", true);
     if (!sky.hours) return none("The cloud forecast did not come.");
     const F = sky.hours, dark = night ? [night.from, night.to] : null, [a, b] = dark || [t, t + 12 * H], all = C().between(F, a, b), gaps = C().gaps(F, a, b), end = C().spanOf(F)[1] + H / 2, past = t < now - H;
-    const near = C().at(F, t), is = near && !past ? (C().falling(F, t).falls ? "cloudy" : near.kind) : null, during = (from, to) => { const Q = C().between(F, from, to), of = (k) => Q.filter(q => q.kind === k).length / Q.length; return C().gaps(F, from, to).length ? (Q.length ? "part" : "none") : !Q.length ? null : Object.keys(SKYIS).find(k => of(k) > 0.7) || (of("cloudy") + of("fog") > 0.15 ? "mixed" : of("high") > of("partly") ? "high" : "partly"); };
+    const near = C().at(F, t), is = near && !past ? (C().falling(F, t).falls ? "cloudy" : near.kind) : null, during = (from, to) => { const Q = C().between(F, from, to), of = (k) => Q.filter(q => q.kind === k).length / Q.length; const no = C().gaps(F, from, to).length; return !Q.length ? (no ? "none" : null) : no || end < to - MIN ? "part" : Object.keys(SKYIS).find(k => of(k) > 0.7) || (of("cloudy") + of("fog") > 0.15 ? "mixed" : of("high") > of("partly") ? "high" : "partly"); };
     if (!all.length) return { ...none(`The cloud forecast ${gaps.length ? "has no numbers for" : "does not reach"} ${near ? "the next night" : "this time"}.`), now: is };
     const R = C().stretches(all), localDay = (ms) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms)), present = Math.abs(t - now) < H;
     const hours = (n) => (present ? `for the next ${n} hours` : `in the ${n} hours that follow`), span = !night ? hours(12) : night.now && night.all ? hours(24) : night.now ? "" : !present ? "in the night that follows" : localDay(night.from) === localDay(t) ? "tonight" : "in the next night";
@@ -238,9 +238,9 @@
   const hour = (ms, clock) => (clock(ms) ? clock(ms).replace(/^24/, "00") : utc(ms)), span = (a, b, clock) => (clock(a) ? `${clock(a)}–${clock(b)}` : `${hm(a)}–${utc(b)}`);
   const SHORT = { clear: "Clear", partly: "Some cloud", cloudy: "Cloudy", high: "High cloud", fog: "Fog", rain: "Rain", snow: "Snow" };
   /** The full hours from one time to another, each for the hour that it begins: [{ a, b: the part of it that counts, is: the kind of sky, or what falls, hid, k: 2 clear, 1 with some or with high cloud, 0 cloudy, fog, rain or snow, null not
-   *  known }]. An hour that a gap begins or ends in comes in its parts. Both the short words (glance) and the hours that are best (best) go by them. */
+   *  known }]. An hour that a gap or the end of the forecast lies in comes in its parts. Both the short words (glance) and the hours that are best (best) go by them. */
   function hoursOf(F, from, to) {
-    const out = [], gaps = C().gaps(F, from, to);
+    const out = [], end = F.length ? C().spanOf(F)[1] + H / 2 : to, gaps = [...C().gaps(F, from, to), ...(end < to ? [{ from: Math.max(end, from), to }] : [])];
     for (let h = Math.floor(from / H) * H; h < to; h += H) {
       const L = [Math.max(h, from), ...gaps.flatMap(g => [g.from, g.to]).filter(x => x > Math.max(h, from) && x < Math.min(h + H, to)), Math.min(h + H, to)];
       for (let i = 1; i < L.length; i++) {
