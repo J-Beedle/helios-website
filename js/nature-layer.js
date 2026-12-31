@@ -14,7 +14,8 @@
  * What is asked for, only while the layer is on, the globe is on the screen and the time shown is of the last day or later
  *   - earthquake.usgs.gov: one file, magnitude 4.5 and up of the past day, again after 15 minutes.
  *   - eonet.gsfc.nasa.gov: the open events of the kinds that are switched on, again after an hour. One request at a time.
- *   - After a failure: 1 minute, then twice as long each time, 30 minutes at most. A refusal: 30 minutes. What came before stays, with its time.
+ *   - After a failure: 1 minute, then twice as long each time, 30 minutes at most. A refusal: 30 minutes. What came before stays, with its time. Where the server names a
+ *     later time (Retry-After, js/now-rules.js), nothing at all is asked of it before that.
  *
  * Which of them are drawn
  *   - They are events of now. At a time of the last day: only what had happened by then, each at its last position by then. Ahead of now: those known now, and the card says so.
@@ -195,12 +196,14 @@
   // ───────────────────────── the layer ─────────────────────────
   function layer(o) {
     const st = { on: false, kinds: new Set(ALL), paused: false, ms: 0, told: "", timer: 0, version: 0, picked: null, over: null, back: null, focus: false, box: null }, S = {}, flying = new Set();
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js"), rests = new Map(), hostOf = (k) => (k === "quakes" ? USGS : EONET);   // rests: a server → { until: the time that it named, why }
     for (const k of ALL) S[k] = { events: null, at: 0, why: null, fails: 0, until: 0 };
     let marks = [], card = null, side = 0, shown = { key: "" };
     const doc = root.document, chosen = () => ALL.filter(k => st.kinds.has(k));
 
     // ── what is asked for ──
-    const due = (k, now) => st.kinds.has(k) && now >= S[k].until && (!S[k].events || now - S[k].at >= KIND[k].fresh);
+    const old = (k, now) => !S[k].events || now - S[k].at >= KIND[k].fresh, held = (k, now) => { const r = rests.get(hostOf(k)); return r && restLeft(r.until, now) ? r : null; };
+    const due = (k, now) => st.kinds.has(k) && now >= S[k].until && !held(k, now) && old(k, now);
     function pump() {
       const now = Date.now();
       if (!st.on || st.paused || doc.hidden || standsFor(st.ms, now).T === null) return;
@@ -209,15 +212,15 @@
       const rest = ["volcanoes", "storms", "ice"].filter(k => due(k, now)), kinds = rest.length ? rest : due("fires", now) ? ["fires"] : [];
       if (kinds.length && !flying.has(EONET)) ask(kinds, EONET, `${EONET}?status=open&category=${kinds.map(k => KIND[k].cat).join(",")}&days=${Math.max(...kinds.map(k => KIND[k].days))}`, (j) => parseEonet(j, kinds));
       clearTimeout(st.timer);
-      const next = Math.min(...chosen().map(k => Math.max(S[k].until, S[k].events ? S[k].at + KIND[k].fresh : 0)).filter(t => t > now));
-      if (Number.isFinite(next)) st.timer = setTimeout(() => o.request(), next - now + 200);
+      const next = Math.min(...chosen().map(k => Math.max(S[k].until, (held(k, now) || S[k]).until, S[k].events ? S[k].at + KIND[k].fresh : 0)).filter(t => t > now));
+      if (Number.isFinite(next)) st.timer = setTimeout(() => o.request(), Math.min(next - now + 200, 2 ** 31 - 1));
     }
     async function ask(kinds, host, url, parse) {
       flying.add(host); tell();
       let why = null;
       try {
         const r = await root.fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(25e3) });
-        if (!r.ok) throw Object.assign(new Error(`status ${r.status}`), { why: [401, 403, 429].includes(r.status) ? "refused" : "busy" });
+        if (!r.ok) throw Object.assign(new Error(`status ${r.status}`), { why: [401, 403, 429].includes(r.status) ? "refused" : "busy", named: retryAfter(r.headers, Date.now()) });
         let j; try { j = await r.json(); } catch (e) { throw e.name === "TimeoutError" || e.name === "AbortError" ? e : bad(e.message); }
         const got = parse(j);
         for (const k of kinds) S[k] = { events: got[k], at: Date.now(), why: null, fails: 0, until: 0 };
@@ -225,6 +228,7 @@
       } catch (e) {
         why = e.why || (e.name === "TimeoutError" || e.name === "AbortError" ? "slow" : "none");
         if (why === "bad") console.warn("[nature]", e.message);
+        if (e.named) { const t = Date.now(), r = rests.get(host); rests.set(host, { until: t + Math.max(r ? restLeft(r.until, t) : 0, e.named), why }); }
         for (const k of kinds) { const s = S[k]; s.why = why; s.fails++; s.until = Date.now() + (why === "refused" ? 30 * MIN : Math.min(30 * MIN, MIN * 2 ** (s.fails - 1))); }
       }
       flying.delete(host);
@@ -367,11 +371,11 @@
     // ── words for the card in the column ──
     const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
     function says(k, n) {
-      const s = S[k], who = k === "quakes" ? "USGS" : "EONET", T = n.is.T, { list, left } = n[k];
+      const s = S[k], who = k === "quakes" ? "USGS" : "EONET", T = n.is.T, { list, left } = n[k], t = Date.now(), why = s.why || (old(k, t) && held(k, t) || s).why;   // (held back with the kind that was refused)
       if (!st.kinds.has(k)) return { say: "", bad: false };
       if (T === null) return { say: "", bad: false };
-      if (!s.events) return { say: s.why ? `${who} ${WHY[s.why]}.` : "Loading.", bad: !!s.why };
-      const late = s.why ? ` ${who} ${WHY[s.why]} now. This is as of ${stamp(s.at)}.` : "", first = list.length && Math.min(...list.map(x => x.p.t)), last = list.length && Math.max(...list.map(x => x.p.t)), days = list.length ? (day(first) === day(last) ? day(last) : `${day(first)} to ${day(last)}`) : "";
+      if (!s.events) return { say: why ? `${who} ${WHY[why]}.` : "Loading.", bad: !!why };
+      const late = why ? ` ${who} ${WHY[why]} now. This is as of ${stamp(s.at)}.` : "", first = list.length && Math.min(...list.map(x => x.p.t)), last = list.length && Math.max(...list.map(x => x.p.t)), days = list.length ? (day(first) === day(last) ? day(last) : `${day(first)} to ${day(last)}`) : "";
       const text = {
         quakes: () => (list.length ? `${count(list.length)} of magnitude 4.5 and up since ${stamp(Math.max(s.at - DAY, T - DAY))}.` : `None of magnitude 4.5 and up since ${stamp(Math.max(s.at - DAY, T - DAY))}.`),
         volcanoes: () => (list.length ? `${count(list.length)} with activity reported, ${days}.` : `EONET lists none of the last ${KIND.volcanoes.days} days.`),
@@ -379,7 +383,7 @@
         fires: () => (list.length ? `${left ? `The ${LARGEST} largest. ${plural(left, "smaller one")} left out.` : `${count(list.length)}.`} Reported ${days}.` : `EONET lists none of the last ${KIND.fires.days} days.`),
         ice: () => (list.length ? `${count(list.length)}. Last ${list.length === 1 ? "position" : "positions"}: ${days}.` : `EONET lists none with a position of the last ${KIND.ice.days} days.`),
       }[k]();
-      return { say: text + late, bad: !!s.why };
+      return { say: text + late, bad: !!why };
     }
     /** What the present state is, for the card, the key and the picture's words; null while the layer is off. */
     function info() {
