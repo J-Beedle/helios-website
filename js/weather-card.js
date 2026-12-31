@@ -62,7 +62,7 @@
   /** The weather's part of the present's key: the scale with its quantity and unit, the model's start and the time it is for. "" while it is off. short: for a phone. */
   function keyHtml(i, short) {
     if (!i) return "";
-    const S = i.scale, about = i.bad || (i.say && !i.run) ? i.say : i.loading && !i.run ? "weather: loading" : `${i.seen && !i.wind ? "" : `${short ? "" : "NOAA's "}GFS model of ${i.run ? `${day(i.run)}, ${hm(i.run)}, for ${when(i.ms, i.run)}` : ""} UTC`}${i.seen ? `${i.wind ? "; clouds" : "Clouds"} in the satellites' infrared picture of ${when(i.seen, i.run || i.ms)} UTC` : ""}${i.loading ? " (loading)" : ""}`;
+    const S = i.scale, about = i.bad || (i.say && !i.run) ? i.say : i.loading && !i.run ? "weather: loading" : `${i.seen && !i.wind ? "" : `${short ? "" : "NOAA's "}GFS model of ${i.run ? `${day(i.run)}, ${hm(i.run)}, for ${when(i.ms, i.run)}` : ""} UTC`}${i.seen ? `${i.wind ? "; clouds" : "Clouds"} in the satellites' infrared picture of ${when(i.seen, i.run || i.ms)} UTC` : i.wind && i.cloudy && !short ? "; white: its clouds" : ""}${i.loading ? " (loading)" : ""}`;
     return `<span class="ng-wx">${S && !i.bad ? `<span>${S.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf(S)}</span></span>` : !i.wind && !i.bad && !i.seen ? "<span>Clouds</span>" : ""}<span>${about}</span></span>`;
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".ng-wx canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
