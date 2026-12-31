@@ -56,7 +56,9 @@ const PARTS = {
   async low(open) {
     for (const [w, h] of [[720, 406], [844, 390], [667, 375], [932, 430]]) for (const name of ["Winnipeg", "Berlin", "Hobart"]) {   // a laptop's page at 200 %, and phones on their side
       const P = await present(open, { w, h }); await P.place(name); const c = await P.card();
-      ok(c.open && c.hit, `${w} x ${h}, ${name}: nothing lies over the Close button (${c.x} in ${c.card})`); await P.click(".ng-off"); ok(!(await P.card()).open, `${w} x ${h}, ${name}: and it closes the card`); await P.close();
+      ok(c.open && c.hit, `${w} x ${h}, ${name}: nothing lies over the Close button (${c.x} in ${c.card})`);
+      for (const [x, y] of [[w + 300, -300], [w - 60, 60]]) { const at = (await P.card()).card; await P.drag(at[0] + 40, at[1] + 30, x, y); const d = await P.card(); ok(d.hit && d.card[0] >= 0 && d.card[1] >= 0 && d.card[0] + d.card[2] <= w && d.card[1] + d.card[3] <= h + 1, `${w} x ${h}, ${name}: nor when it is dragged to the View button (${d.x} in ${d.card})`); }
+      await P.click(".ng-off"); ok(!(await P.card()).open, `${w} x ${h}, ${name}: and it closes the card`); await P.close();
     }
   },
   async clouds(open) {
