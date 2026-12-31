@@ -559,11 +559,14 @@
       }
     } catch (e) { /* kept for this visit only */ }
   }
+  let restUntil = 0;                                         // the time that DONKI named with a refusal (Retry-After): it is not asked before that
   async function getText(url) {
+    const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js");
+    if (restLeft(restUntil, Date.now())) throw new Error("DONKI is left alone for now");
     const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 60000);
     try {
       const r = await fetch(url, { headers: { Accept: "application/json" }, signal: ac.signal });
-      if (!r.ok) throw new Error(`DONKI: HTTP ${r.status}`);
+      if (!r.ok) { restUntil = Date.now() + Math.max(restLeft(restUntil, Date.now()), retryAfter(r.headers, Date.now())); throw new Error(`DONKI: HTTP ${r.status}`); }
       return await r.text();
     } finally { clearTimeout(timer); }
   }
