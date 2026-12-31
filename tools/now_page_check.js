@@ -155,10 +155,10 @@ const PARTS = {
     const T = await now(open, "13:30", "mag: () => ({ after: 1e9, of: () => [] }), hour: () => ({ fail: true }),", { rate: 4, hold: true }); await T.ready(); await wait(300); const s = await see(T);
     eq([s.dp, s.bz, s.windTask], [2.43, 0, "ok ✓"], "at ten seconds the plasma that has come is used"); has(s.wind, /Bz and the field strength are missing/, "and the panel says what is missing");
   },
-  async fieldStops(open) {                                   // the field's file came at the opening, and is refused from the half-hourly refresh on, until 14:20
-    const T = await now(open, "13:30", `mag: (now, n) => (n > 1 && now < ${D("14:20")} ? { fail: true } : Array.from({ length: 180 }, (_, i) => ({ t: Math.floor(now / MIN) * MIN - (180 - i) * MIN }))),`); await T.ready();
-    await T.to("14:18", 60, 60e3); let s = await see(T); eq([s.warn, s.dp, s.bz], [[], 2.43, -4], "the last hour's file goes on: no wind grows stale"); has(s.feed, /newest sample 14:1[3-7] .* · the day's field file failed/, "its line"); const n = s.asked.mag; ok(n >= 8 && n <= 10, `the refused file is asked for again after 5, 10, 20 s and so on, to 5 minutes: ${n - 2} times by 14:18`);
-    await T.to("14:40", 60, 60e3); s = await see(T); eq(s.warn, [], "nor later"); has(s.feed, /newest sample 14:3[5-9] \([^·]*$/, "and the line is clean once it has come");
+  async fieldStops(open) {                                   // the field's file came at the opening, and is refused from the next refresh on, until 14:00
+    const T = await now(open, "13:30", `mag: (now, n) => (n > 1 && now < ${D("14:00")} ? { fail: true } : Array.from({ length: 180 }, (_, i) => ({ t: Math.floor(now / MIN) * MIN - (180 - i) * MIN }))),`); await T.ready();
+    await T.to("13:58", 60, 60e3); let s = await see(T); eq([s.warn, s.dp, s.bz], [[], 2.43, -4], "the last hour's file goes on: no wind grows stale"); has(s.feed, /newest sample 13:5[3-7] .* · the day's field file failed/, "its line"); const n = s.asked.mag; ok(n >= 8 && n <= 10, `the refused file is asked for again after 5, 10, 20 s and so on, to 5 minutes: ${n - 2} times by 13:58`);
+    await T.to("14:20", 60, 60e3); s = await see(T); eq(s.warn, [], "nor later"); has(s.feed, /newest sample 14:1[5-9] \([^·]*$/, "and the line is clean once it has come");
   },
   async rises(open) {
     // Kp 1 for the block before; the estimate goes from 0.67 to 7 at 13:40; the page has been open since 13:31.
