@@ -368,9 +368,11 @@
     if (signs.length) bits.push(`<span class="ng-air"><span>${W.RINGS.what}</span>${signs.map(k => `<span>${AirSky.svg(k)}${W.RINGS[k]}</span>`).join("")}</span>`);
     const mag = scene.ground && scene.ground.keyWords();
     if (mag) bits.push(`<span class="ng-mags">${mag.any ? arrow(mag) : ""}<span>${esc(mag.any ? `${mag.says[0].toLowerCase()}${mag.says.slice(1)} ${mag.from}` : `magnetometers: ${mag.from[0].toLowerCase()}${mag.from.slice(1)}`)}</span>${mag.any && mag.none ? `<span><i class="gc-mk off"></i>without a value</span>` : ""}</span>`);
+    const wx = scene.weatherInfo && scene.weatherInfo(); if (wx) bits[innerWidth < 700 ? "push" : "unshift"](WeatherCard.keyHtml(wx));   // (js/weather-card.js)
     const html = bits.join("");
     if (keyEl.dataset.html === html) return;
     put(keyEl, html);
+    if (wx) WeatherCard.keyPaint(keyEl, wx);
     const g = $(".gl", keyEl);
     if (g) g.replaceChildren(NowLight.key(NowStrip.bigness(body.clientWidth)));
   }
@@ -528,7 +530,7 @@
   window.addEventListener("hso-now", soon);                    // an answer of NOAA's, or a feed's state
   window.addEventListener("hso-time", (e) => { shownMs = e.detail.t * 1000 + (stage ? stage.epoch : N.at - 2 * H); moved = e.detail.scrub; strip.draw(); render(); });
   window.addEventListener("hso-aurora", () => key());
-  window.addEventListener("hso-ground", () => key());
+  window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key());
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
   document.addEventListener("keydown", (e) => {

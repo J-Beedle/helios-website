@@ -3751,11 +3751,14 @@
       const at = o.epochMs ? o.epochMs(time) : 0;          // (the moment itself: the stations and their pictures stay those of the present where it lies ahead)
       if (ground) ground.begin({ ctx, dpr, W: P.W, H: P.H, ms: at, e, r, basis: P.basis, geo: frameAt("geo", time), zoom: leoCam.zoom, hovered: hover && hover.mag });   // GROUND
       if (air) air.begin(at);                              // GROUND
+      if (weather) weather.begin(at);                      // WEATHER
       // live: the all-sky mosaic over the map, under the oval and the marks (Helios lays it in the globe's own pass)
       // (the present: OVATION's forecast or the statistical oval as light, under the cameras' pictures)
-      const layerView = leoLayer && leoView(e, r);
+      const layerView = (leoLayer || (weather && weather.on)) && leoView(e, r);
+      if (weather && weather.on) weather.ground(ctx, layerView, dpr);   // WEATHER
       if (leoLayer) leoLayer.under(ctx, layerView, show.oval !== false);
       const mosaicOn = leoLayer && leoLayer.noSky() ? skyRest() : drawMosaic(ctx, dpr);
+      if (weather && weather.on) ctx = weather.wind(layerView, dpr) || ctx;   // WEATHER: the trails move on a canvas of their own over all this; what follows lies on another over them
       if (globeLight) GlobeLight.rim(ctx, e, r, sunOn(P.basis), (a) => rgba(0x9fd0ff, a), 0.6, 0.26, 0.8);
       // the auroral oval at the minute's AL, or Kp, both hemispheres, in the dipole's own frame (off when the Aurora card
       // says Off or Observed)
@@ -4015,6 +4018,7 @@
           }
         }
       }
+      return ctx;
     }
 
     // ── the spacecraft footpoints (live), as Helios's FieldLineGlobeLayer draws them: each craft inside Shue's (1998)
@@ -4265,6 +4269,8 @@
     // ── GROUND (live): magnetometers (js/ground.js), and the sky at each camera by the nearest airport's report (js/airsky.js) ──
     const ground = o.ground && o.epochMs && window.Ground ? Ground.layer({ request, span: o.ground.span, playing: () => playing || !!(leoLayer && leoLayer.moving()), canOpen: !!o.onMagnetometer }) : null;
     const air = o.ground && o.epochMs && window.AirSky ? AirSky.layer({ request, span: o.ground.span, playing: () => playing || !!(leoLayer && leoLayer.moving()), verdict: (at) => (skyShown && window.LeoSkyData ? LeoSkyData.cloudHour(at) : null) }) : null;
+    // ── WEATHER (live): wind and clouds of a forecast model (js/weather-layer.js) ──
+    const weather = o.ground && o.epochMs && window.WeatherLayer ? WeatherLayer.layer({ request, stage: root, after: cv, moving: () => playing || !!(leoLayer && leoLayer.moving && leoLayer.moving()) }) : null;
     // the line drawn: the one chosen, or white light on a day the chosen line has no camera (LeoSky.update's `line`)
     let skyDrawn = skyLine;
     const skyNetFor = (s) => (skyDrawn === "all" ? ((skyNow && skyNow.cams.find(c => c.site === s.code)) || { net: ["trexRGB", "smile", "themis"].find(n => s.nets.includes(n)) || "themis" }).net : skyDrawn === "red" ? "rego" : skyDrawn === "color" ? (s.nets.includes("trexRGB") ? "trexRGB" : "smile") : "themis");
@@ -4748,7 +4754,7 @@
           drawView(over, dpr); drawFurniture(over);
           ctx.globalAlpha = through.glide.mix; ctx.drawImage(mixCv, 0, 0, W, H); ctx.globalAlpha = 1;
         }
-      } else { drawView(ctx, dpr); drawFurniture(ctx); }
+      } else drawFurniture(drawView(ctx, dpr) || ctx);
       updateSW();
       if (through.glide) { through.drawWay(ctx, (str, x, y, color) => text(ctx, str, x, y, `9px ${MONO}`, color)); through.drawn(); }   // [zoom]
     }
@@ -4783,11 +4789,11 @@
       drawSkyPlanets(ctx);
       if (rung === "leo") {
         seedsApart(hasMMS && mmsSpread(time) > FEET_KM);
-        drawLEO(ctx, dpr);
+        ctx = drawLEO(ctx, dpr) || ctx;
         if (o.feet && window.FieldLines && fieldModel !== "off") for (const c of feetSeeds(time, true)) if (c.p && len3(c.p) > 1.05 && insideShue(c.p, B)) saw(c.m);
         if (sun) text(ctx, "☀ Sun", sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6, `600 10px ${MONO}`, "#FFE08A");
         namesEnd(ctx);
-        return;
+        return ctx;
       }
 
       // the magnetosheath between the shock and the magnetopause, the magnetosphere's body, the shock and the
@@ -5022,7 +5028,7 @@
       card.style.top = `${clamp(m.q[1] - h / 2, 8, Math.max(8, P.H - h - 8))}px`;
     }
     /** GROUND: nothing is asked for while another view is on, nor while views are only being passed. */
-    function restGround(on) { if (ground) ground.pause(on); if (air) air.pause(on); }
+    function restGround(on) { if (ground) ground.pause(on); if (air) air.pause(on); if (weather) weather.pause(on); }
     /** GROUND: the hover card of a magnetometer (js/ground.js), in the camera card's style and place. */
     function groundCard(code) {
       const m = ground.drawn.find(m => m.code === code), s = ground.stationOf(code);
@@ -5101,6 +5107,7 @@
         return;
       }
       if (!P || e.pointerType === "touch") return;
+      if (weather && weather.on) { const g = rung === "leo" && !hit(x, y) && groundAt(x, y); if (g) weather.show(g, x, y); else weather.away(); }   // WEATHER: what it is like under the pointer
       if (clicked) { if (Math.hypot(x - clicked[0], y - clicked[1]) < 6) return; clicked = null; }   // its window has opened: no card until the pointer moves on
       hoverAt = [x, y];
       const h = hit(x, y);
@@ -5136,7 +5143,12 @@
       if (dragging) { dragging = false; request(); }
       if (was.moved || e.type === "pointercancel") return;
       const h = hit(was.px, was.py);
-      if (!h) { const g = leoLayer && leoLayer.ground && groundAt(was.px, was.py); if (g) leoLayer.ground(g); return; }
+      if (!h) {
+        const g = ((leoLayer && leoLayer.ground) || (weather && weather.on)) && groundAt(was.px, was.py);
+        if (g && weather && e.pointerType === "touch") weather.show(g, was.px, was.py, true);   // WEATHER: a finger points by touching
+        if (g && leoLayer && leoLayer.ground) leoLayer.ground(g);
+        return;
+      }
       if (h.link) { window.open(h.link.url, "_blank", "noopener"); return; }
       if (h.ring && (h.ring.kind === "jup" || h.ring.kind === "mars" || h.ring.kind === "mercury")) { if (h.ring.act) h.ring.act(); return; }
       if (h.ring && h.ring.kind === "cme") { window.dispatchEvent(new CustomEvent("hso-cme-pick", { detail: h.ring.id })); return; }
@@ -5210,7 +5222,7 @@
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") craftCard.hidden = true; });
       cv.addEventListener("pointerdown", () => { craftCard.hidden = true; });
     }
-    cv.addEventListener("pointerleave", () => { if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
+    cv.addEventListener("pointerleave", () => { if (weather) weather.away(); if (!drag) { card.hidden = true; card.classList.remove("st"); stationKey = ""; if (hover) { hover = null; request(); } cmeLook("", true); } });
 
     // ── the view presets (Top · XY, Side · XZ, Front · YZ, 3D), eased like the app's ──
     const PRESETS = { top: [0, 0], side: [0, Math.PI / 2], front: [Math.PI / 2, Math.PI / 2], "3d": [-0.5, 0.95] };
@@ -5479,6 +5491,10 @@
       get ground() { return ground; },
       setGround(on, arrows) { if (ground) ground.set(on, arrows); },
       groundInfo() { return ground ? ground.info() : null; },
+      /** WEATHER: wind and clouds (js/weather-layer.js), or null where the page has none; what is drawn ({ mode, level, color, pressure, clouds }); and what the card and the key say. */
+      get weather() { return weather; },
+      setWeather(p) { if (weather) weather.set(p); },
+      weatherInfo() { return weather ? weather.info() : null; },
       openMagnetometer(code) { if (ground && o.onMagnetometer) o.onMagnetometer(code); },
       /** GROUND: whether the sky at each camera is marked from the airport reports (js/airsky.js). */
       setAirSky(on) { if (air) air.set(on); },

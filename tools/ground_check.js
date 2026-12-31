@@ -713,7 +713,7 @@ const siteMul = new Function(`${/const mul = \(m, v\) => .*;/.exec(fs.readFileSy
     // and no host is allowed that no script asks. (HiRISE's pictures have their addresses in the Orbital Data Explorer's answer, the typefaces theirs in Google's style sheet)
     const dir = path.join(__dirname, "../js"), every = fs.readdirSync(dir).filter(f => f.endsWith(".js")).map(f => fs.readFileSync(path.join(dir, f), "utf8")).join("\n"), given = ["hirise.lpl.arizona.edu", "fonts.gstatic.com"];
     for (const h of new Set([...csp.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map(m => m[1]))) ok(given.includes(h) || every.includes(`https://${h}`), `${h}, which the page's policy allows, is asked by a script`);
-    ok(!/gibs|nowcoast/i.test(js + csp), "no cloud picture"); ok(["airsky", "ground-data", "ground", "ground-window", "ground-card"].every(f => new RegExp(`js/${f}\\.js\\?v=\\d+`).test(html)), "the scripts are loaded, with a stamp");
+    ok(!/gibs/i.test(js + csp) && !/nowcoast/i.test(js), "no cloud picture in the ground's own files (the weather's has its own: js/weather-data.js)"); ok(["airsky", "ground-data", "ground", "ground-window", "ground-card"].every(f => new RegExp(`js/${f}\\.js\\?v=\\d+`).test(html)), "the scripts are loaded, with a stamp");
   }
   console.log(`${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
