@@ -221,6 +221,9 @@ const noon = at("2026-12-25T13:30:00Z"), B0 = at("2026-12-25T09:00:00Z");
     for (const [gone, what] of [[[70, 71, 72, 90], "four minutes missing"], [all.slice(50, 70), "20 missing"]]) {
       const less = (f) => (t) => f(t).filter((_, a) => !gone.includes(a)), one1 = await see({ wind: day("ACE"), mag: less(day("ACE")), eph: both }, 1), two = await see({ wind: day("ACE"), mag: less(day("DSCOVR")), eph: both }, 1), lack = (p) => p.N.rows().filter(q => isFinite(q.v) && !isFinite(q.bz) && q.t > noon - 110 * MIN && q.t < noon - 10 * MIN).length, used = two.N.rows().filter(q => q.tB).map(q => q.tB);
       eq([lack(one1), lack(two), used.length - new Set(used).size], [gone.length, gone.length, 0], `the field of another monitor with ${what}: as many minutes of plasma are without one as where the two are one monitor's`); }
+    { // the field turns southward, and of the ten minutes after it five are measured, every second one: an event needs six (js/now-rules.js, fronts)
+      const T = noon - 30 * MIN, field = (t) => day("DSCOVR")(t).filter(r => { const k = (at(`${r.time_tag}Z`) - T) / MIN; return k < 0 || (k < 10 && k % 2 === 1); }).map(r => ({ ...r, bz_gsm: at(`${r.time_tag}Z`) < T ? 6 : -14 }));
+      for (const [who, x] of [["ACE", 1400], ["DSCOVR", 1412]]) { const p = await see({ wind: day("ACE"), mag: (t) => field(t).map(r => ({ ...r, source: who })), eph: places({ ACE: [1400, false], DSCOVR: [1412, true] }) }, 1); eq(p.w.NowRules.fronts(p.N.rows(), noon).filter(f => f.t >= T).length, 0, `five measured minutes are no event, with the field of ${who}`); } }
   }
   // ───────────────────────── one minute twice in an answer (#35) ─────────────────────────
   { const T = Math.floor(noon / MIN) * MIN, of = (t, src, o) => ({ time_tag: iso(t), active: true, overall_quality: 0, source: src, proton_sample_size: 1, sample_size: 60, ...o });
