@@ -458,21 +458,24 @@
     if (narrow()) { card.style.left = card.style.top = card.style.maxHeight = ""; return; }   // at the foot of the screen
     // beside the mark, over the key, and over the Aurora card where it would reach that; on a phone on its side in all of the globe's
     // part of the screen, and what does not fit is scrolled to
-    const low = lowQ.matches, w = card.offsetWidth, side = $(".hso-side.leo", body), L = low ? 306 : 8, head = low ? 6 : 96;
+    const low = lowQ.matches, w = card.offsetWidth, side = $(".hso-side.leo", body), L = low ? 306 : 8, o = body.getBoundingClientRect();
+    // (on a low screen the card can reach up beside the View button and the one for the full screen, and hangs under them where it would lie below one: they stand over its Close button)
+    const bar = low ? [...body.querySelectorAll(".hso-view, .stage-fs")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()) : [];
+    const headOf = (left) => (low ? Math.max(6, ...bar.filter(r => r.left - o.left < left + w + 6 && r.right - o.left > left - 6).map(r => r.bottom - o.top + 6)) : 96);
     const footOf = (left) => (side && side.offsetWidth && left + w > side.offsetLeft - 8 ? side.offsetTop - 8 : V.H - strip.height - (low ? 6 : keyEl.offsetHeight + 9));
     card.style.maxHeight = "";
-    const h = card.offsetHeight, at = (name, left, top) => { left = Math.round(left); const foot = footOf(left); return { name, left, foot, top: Math.round(top ?? Math.max(head, Math.min(q[1] - 26, foot - h))) }; };
+    const h = card.offsetHeight, at = (name, left, top) => { left = Math.round(left); const foot = footOf(left), head = headOf(left); return { name, left, foot, head, top: Math.round(top ?? Math.max(head, Math.min(q[1] - 26, foot - h))) }; };
     // the side where it hides least: the cameras, the edge of the aurora, and the lines at the left. It stays on its side while the globe
     // turns, and until another is clearly better
-    const words = body.getBoundingClientRect().left, column = low ? 0 : Math.max(0, ...[...col.querySelectorAll(".ng-rows, .ng-top"), ...body.querySelectorAll(".now-panel")].map(e => (e.offsetWidth ? e.getBoundingClientRect().right - words : 0)));
+    const words = o.left, column = low ? 0 : Math.max(0, ...[...col.querySelectorAll(".ng-rows, .ng-top"), ...body.querySelectorAll(".now-panel")].map(e => (e.offsetWidth ? e.getBoundingClientRect().right - words : 0)));
     const things = [...(scene.stationMarks || []).map(s => [s.x, s.y, 1]), ...light.edgePoints(V).map(s => [s[0], s[1], 0.4])];
     const seats = [at("right", q[0] + 22), at("left", q[0] - 22 - w), at("below", q[0] - w / 2, q[1] + 26), at("above", q[0] - w / 2, q[1] - 34 - h)]
-      .filter(s => s.left >= L && s.left + w <= V.W - 10 && s.top >= head && (s.name !== "below" || s.top + h <= s.foot));
+      .filter(s => s.left >= L && s.left + w <= V.W - 10 && s.top >= s.head && (s.name !== "below" || s.top + h <= s.foot));
     for (const [i, s] of seats.entries()) s.cost = i * 0.3 + (s.left < column ? 6 : 0) + things.reduce((n, [x, y, much]) => n + (x > s.left - 6 && x < s.left + w + 6 && y > s.top - 6 && y < s.top + h + 6 ? much : 0), 0);
     const best = seats.slice().sort((a, b) => a.cost - b.cost)[0], kept_ = seats.find(s => s.name === hung.side && hung.place === place);
     const s = kept_ && (V.moving || kept_.cost < best.cost + 1.5) ? kept_ : best || at("right", Math.max(L, q[0] + 22 + w < V.W - 10 ? q[0] + 22 : q[0] - 22 - w));
     hung = { place, side: s.name };
-    card.style.maxHeight = `${Math.max(s.foot - head, 120)}px`;
+    card.style.maxHeight = `${Math.max(s.foot - s.head, 120)}px`;
     card.style.left = `${s.left}px`; card.style.top = `${s.top}px`;
   }
   let hung = { place: null, side: "right" };                   // the side of its mark the card hangs on (js/now-light.js: the place's name takes the other)

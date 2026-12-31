@@ -44,6 +44,12 @@ const PARTS = {
     ok(c.open && c.x[2] >= 30 && c.touch.every(v => v >= 44) && c.card[0] + c.card[2] - c.x[0] - c.x[2] <= 12 && c.x[1] - c.card[1] <= 12 && c.hit, `on a phone the button is at the sheet's top right: ${c.x} in ${c.card}`);
     ok(/forecast cloudy/i.test(c.text), "and the sheet has the cloud forecast"); await P.click(".ng-off"); ok(!(await P.card()).open, "it closes the sheet"); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
+  async low(open) {
+    for (const [w, h] of [[720, 406], [844, 390], [667, 375], [932, 430]]) for (const name of ["Winnipeg", "Berlin", "Hobart"]) {   // a laptop's page at 200 %, and phones on their side
+      const P = await present(open, { w, h }); await P.place(name); const c = await P.card();
+      ok(c.open && c.hit, `${w} x ${h}, ${name}: nothing lies over the Close button (${c.x} in ${c.card})`); await P.click(".ng-off"); ok(!(await P.card()).open, `${w} x ${h}, ${name}: and it closes the card`); await P.close();
+    }
+  },
   async clouds(open) {
     const P = await present(open, {}); await P.place("49.93, -97.06"); let c = await P.card();
     ok(P.asked.length === 1 && P.asked[0].url.searchParams.get("latitude") === "50" && P.asked[0].url.searchParams.get("longitude") === "-97", `one request, for the rounded place: ${P.asked.map(a => a.url.search)}`);
