@@ -69,7 +69,7 @@ const PARTS = {
     ok(/Aurora may be overhead, likely behind cloud\./.test(c.text) && /Cloudy tonight/.test(c.text) && /Little chance tonight/.test(c.text) && c.text.length < 330, `the card is short: the weather, the judgment, when to look (${c.text.length} letters)`);
     const more = await P.js("const d = document.querySelector('.ng-more-of'), was = d && d.open; if (d) d.open = true; return { was, text: d && d.innerText.replace(/\\s+/g, ' ') }"); ok(more.was === false && ["OVATION gives", "Forecast cloudy until it gets light", "Dark until", "The Moon is", "by NOAA's Kp alone", "not a picture", "forecast, read 03:1", "Sent to it: 50.00° N, 97.00° W, rounded"].every(t => more.text.includes(t)), `the rest is one click away, all of it: ${more.text}`);
     const s = await P.js("const v = document.querySelector('.ng-hrs'); return v && { about: v.getAttribute('aria-label'), role: v.getAttribute('role'), n: v.querySelectorAll('li svg').length, words: [...v.querySelectorAll('li')].map(e => e.title), link: document.querySelector('.ng-by a').href, seen: document.querySelector('.ng-by').innerText }");
-    ok(s && s.role === "img" && /^The weather by the hour, forecast: cloudy from/.test(s.about) && /UTC/.test(s.about) && s.n >= 5 && s.n <= 8 && s.words.every(w => /cloudy/.test(w) && /°C/.test(w)), `five to eight signs, with words of their own: ${s && s.n}, ${s && s.about}`); ok(s && s.link === "https://open-meteo.com/" && /Sky drawn from forecasts/.test(s.seen), "whose forecast it is stands in sight, and that the sky is drawn from it");
+    ok(s && s.role === "img" && /^The weather by the hour, forecast: cloudy from/.test(s.about) && /UTC/.test(s.about) && s.n >= 5 && s.n <= 8 && s.words.every(w => /cloudy/.test(w) && /°C/.test(w)), `five to eight signs, with words of their own: ${s && s.n}, ${s && s.about}`); ok(s && s.link === "https://open-meteo.com/" && /^Weather by Open-Meteo\.com, (on your clock|in UTC)\.$/.test(s.seen.trim()), `whose forecast it is stands in sight: ${s && s.seen}`);
     await P.place("50.02, -96.95"); ok(P.asked.length === 1, "a neighboring place asks nothing more"); await P.place("Edmonton"); ok(P.asked.length === 2, "another place asks once");
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
@@ -100,6 +100,14 @@ const PARTS = {
     await P.click(".ng-off"); ok((await P.seat()).see === 0, "no line is left when it is closed"); await P.place("Winnipeg"); await wait(700); b = await P.seat(); ok(!b.moved && Math.hypot(b.d[0] - b.d[2], b.d[1] - b.d[3]) < 60, `after Close the next card is beside its mark: ${JSON.stringify(b)}`);
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
+  async broken(open) {   // a drag that ends otherwise than by letting go, and a menu that is opened under the card
+    const P = await present(open, {}), m = (type, x, y) => P.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }); await P.place("Winnipeg"); await wait(500); let a = (await P.seat()).at;
+    await m("mousePressed", a[0] + 60, a[1] + 50); for (let i = 1; i < 8; i++) await m("mouseMoved", a[0] + 60 - 20 * i, a[1] + 50 + 8 * i); await P.key("Escape", "Escape", 27); await wait(100); ok(!(await P.card()).open && await P.js("return !HSO_NOW.busy()"), "Esc in the middle of a drag closes the card, and ends the drag");
+    for (let i = 8; i < 12; i++) await m("mouseMoved", a[0] + 60 - 20 * i, a[1] + 50 + 8 * i); await m("mouseReleased", a[0] - 180, a[1] + 140); await P.place("Edmonton"); let b = await P.seat(); ok(!b.moved && b.see === 1 && Math.hypot(b.d[0] - b.d[2], b.d[1] - b.d[3]) < 60, `and the next place's card is beside its mark: ${JSON.stringify(b)}`);
+    for (const [btn, menu, x, y] of [[".hv-btn", ".hv-panel", 1260, 150], [".hp-pill", ".hp-menu", 960, 150]]) { a = (await P.seat()).at; await P.drag(a[0] + 60, a[1] + 50, x, y); await P.js(`document.querySelector("${btn}").click()`); await wait(200);
+      const on = await P.js(`const m = document.querySelector("${menu}").getBoundingClientRect(), c = document.querySelector(".ng-place").getBoundingClientRect(), l = Math.max(m.left, c.left), r = Math.min(m.right, c.right), t = Math.max(m.top, c.top), b = Math.min(m.bottom, c.bottom), e = document.elementFromPoint((l + r) / 2, (t + b) / 2); return [r - l > 20 && b - t > 20, !!e && !!e.closest("${menu}")];`); ok(on[0] && on[1], `a menu that is opened lies over the card: ${btn} ${on}`); await P.js(`document.querySelector("${btn}").click()`); }
+    ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+  },
   async calm(open) {   // a card that nobody has moved, while the globe turns: it keeps its side of the mark, and goes no farther at once than the mark does
     const P = await present(open, {}); await P.place("Winnipeg"); await wait(700);
     const r = await P.js(`const c = document.querySelector('.ng-place'), cv = document.querySelector('.stage-hso > canvas'), b = cv.getBoundingClientRect(), out = []; let pin = null;
@@ -121,7 +129,7 @@ const PARTS = {
   },
   async failure(open) {
     const P = await present(open, { meteo: () => ({ status: 503, body: "{}", type: "application/json" }) }); await P.place("Winnipeg"); await wait(6000); const c = await P.card();
-    ok(c.open && /No cloud forecast/.test(c.text) && /Aurora may be overhead\. /.test(c.text) && /Its cloud is not known\./.test(c.text) && await P.js("return document.querySelector('.ng-hrs').hidden && !document.querySelector('.ng-by a')"), `a failure is said in short, and the card stays: ${c.text}`); ok(P.asked.length === 1, `and is not asked for again at once: ${P.asked.length}`);
+    ok(c.open && /No cloud forecast/.test(c.text) && /Aurora may be overhead\. /.test(c.text) && /The sky is drawn without cloud\./.test(c.text) && await P.js("return document.querySelector('.ng-hrs').hidden && !document.querySelector('.ng-by a')"), `a failure is said in short, and the card stays: ${c.text}`); ok(P.asked.length === 1, `and is not asked for again at once: ${P.asked.length}`);
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
   async lines(open) {

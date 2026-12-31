@@ -109,7 +109,7 @@
     function frame(p, q, seen, V) {
       last = { q, seen, V };
       const w = card.offsetWidth, room = host.room(0, w), box = `${V.W}|${V.H}|${w}|${room.edge}`, is = `${box}|${room.column}`, fresh = hung.place !== p, before = hung.q, other = !!at && !was.startsWith(`${box}|`);
-      if (host.sheet()) { hung = { place: p, side: "right", seen }; card.style.left = card.style.top = card.style.maxHeight = ""; at = null; draw(); return; }
+      if (host.sheet()) { letGo(); hung = { place: p, side: "right", seen }; card.style.left = card.style.top = card.style.maxHeight = ""; at = null; draw(); return; }
       const goes = !!before && (Math.abs(before[0] - q[0]) > 0.4 || Math.abs(before[1] - q[1]) > 0.4 || (before[2] > 0.02) !== seen);
       if (fresh) hung = { place: p, side: hung.side, seen: false };
       hung.q = q;
@@ -146,6 +146,7 @@
       if (last.seen) { hung.seen = true; take(choose(last.q, last.V, false), true); } else go(at, false);
       host.redraw();
     }
+    let letGo = () => {};                                      // ends a drag that is on: the card goes (Esc), becomes a sheet, or another view comes in front
     let tap = { t: -Infinity, x: 0, y: 0 };                     // the last press that did not move it: two in a short time put it back
     for (const top of host.tops) top.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || !e.isPrimary || host.sheet() || !at || e.target.closest("a, .ng-off")) return;
@@ -158,16 +159,17 @@
         wish = wished([from[0] + dx, from[1] + dy]);
         put(wish);
       };
+      const EV = [["pointermove", (m) => move(m)], ["pointerup", (m) => up(m)], ["pointercancel", (m) => up(m)], ["lostpointercapture", (m) => up(m)]];
+      const off = letGo = () => { for (const [k, f] of EV) top.removeEventListener(k, f); if (top.hasPointerCapture(e.pointerId)) top.releasePointerCapture(e.pointerId); card.classList.remove("held"); held = false; letGo = () => {}; if (on) mark(); };
       const up = (m) => {
-        for (const [k, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", up]]) top.removeEventListener(k, f);
-        card.classList.remove("held"); held = false;
-        if (on) { mark(); host.redraw(); return; }
+        off();
+        if (on) { host.redraw(); return; }
         if (m.type !== "pointerup") return;
         const now = performance.now();
         if (now - tap.t < 420 && Math.hypot(m.clientX - tap.x, m.clientY - tap.y) < 12) { tap.t = -Infinity; back(); } else tap = { t: now, x: m.clientX, y: m.clientY };
       };
       top.setPointerCapture(e.pointerId);
-      for (const [k, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", up]]) top.addEventListener(k, f);
+      for (const [k, f] of EV) top.addEventListener(k, f);
     });
     grip.addEventListener("keydown", (e) => {
       const to = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -183,9 +185,9 @@
     return {
       frame, waits, back,
       /** The card is closed: the next one stands beside its mark again. */
-      close() { wish = null; at = last = null; hung = { place: null, side: "right", seen: false }; clearTimeout(still); still = 0; cancelAnimationFrame(gliding); gliding = 0; mark(); draw(); },
+      close() { letGo(); wish = null; at = last = null; hung = { place: null, side: "right", seen: false }; clearTimeout(still); still = 0; cancelAnimationFrame(gliding); gliding = 0; mark(); draw(); },
       /** Another view is in front: neither card nor line. */
-      away() { cancelAnimationFrame(gliding); gliding = 0; link.style.display = "none"; },
+      away() { letGo(); cancelAnimationFrame(gliding); gliding = 0; link.style.display = "none"; },
       get moved() { return !!wish; }, get wish() { return wish; }, set wish(v) { wish = v; mark(); },
       /** The side of its mark where it stands, for the place's name to take the other. */
       get side() { return wish && at && last ? (at[0] + card.offsetWidth / 2 < last.q[0] ? "left" : "right") : hung.side === "left" ? "left" : hung.side === "right" ? "right" : "none"; },

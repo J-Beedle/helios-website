@@ -19,6 +19,8 @@ body.ng .stage .hso-head { z-index: 7; }
 /* a data window lies over the words at the left, where it is moved there: its bar and its buttons are never covered */
 body.ng .stage-wins { z-index: 9; }
 body.ng .stage .hso-toast { z-index: 10; }
+/* a menu that is opened lies over the card of a place, wherever that was moved */
+body.ng .stage .hso-view:has(> .hv-btn[aria-expanded="true"]), body.ng .stage .hso-head:has(.hp-pill[aria-expanded="true"]) { z-index: 9; }
 
 /* the state of the day: words over the dark beside the globe, in the Now panel's place */
 .ng-col { position: absolute; z-index: 6; left: 0; top: 78px; width: 348px; box-sizing: border-box; padding: 14px 18px 0 18px; color: #e3e3eb; pointer-events: none;
@@ -157,7 +159,8 @@ body.ng:has(.ng-signs:not([hidden])) .hso-title { visibility: hidden; }
 .ng-ph b { color: #f2f2fa; font-size: 14px; font-weight: 600; }
 /* the weather: the night in a sign and a few words, and its hours in signs */
 .ng-wx { display: block; width: 24px; height: 24px; }
-.ng-place .ng-wl { display: flex; align-items: center; gap: 8px; min-height: 26px; margin: 0 0 4px; color: #f2f2fa; font-size: 14px; font-weight: 500; }
+/* (where the words are long the temperature gives way: it wraps, and is not seen) */
+.ng-place .ng-wl { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; height: 26px; overflow: hidden; margin: 0 0 4px; color: #f2f2fa; font-size: 14px; font-weight: 500; line-height: 26px; } .ng-wl span { white-space: nowrap; }
 .ng-wl i:empty { display: none; } .ng-wl .ng-wx { width: 26px; height: 26px; }
 .ng-wl em { margin-left: auto; color: #aeaeb6; font-size: 11.5px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ng-pv { color: #f2f2fa; font-weight: 600; }
@@ -168,7 +171,7 @@ body.ng:has(.ng-signs:not([hidden])) .hso-title { visibility: hidden; }
 .ng-hrs ul > i { position: absolute; bottom: 0; height: 2px; border-radius: 1px; background: rgba(242, 242, 250, 0.85); }
 .ng-hrs.wait { border-radius: 7px; background: rgba(240, 240, 250, 0.05); }   /* (it keeps its room while the forecast is asked for) */
 .ng-look { color: #e3e3eb; }
-.ng-by { margin: 6px 0 0 !important; color: #919199; font-size: 11px; line-height: 1.34; } .ng-by a { color: #cdcdd5; }
+.ng-by { margin: 6px 0 0 !important; color: #919199; font-size: 11px; line-height: 1.34; } .ng-by a { color: #cdcdd5; white-space: nowrap; }
 .ng-more-of { margin-top: 5px; }
 .ng-more-of summary { width: fit-content; margin-left: -4px; padding: 1px 5px 1px 4px; border-radius: 5px; color: #aeaeb6; font-size: 11.5px; cursor: pointer; } .ng-more-of summary:hover { color: #f2f2fa; }
 .ng-more-of summary:focus-visible, .ng-by a:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }

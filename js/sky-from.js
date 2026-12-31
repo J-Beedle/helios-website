@@ -82,11 +82,11 @@
 
   /** o: { lat, lon, ms, F (js/aurora-now.js's field, or null), id (of the forecast), toward (degrees east of north), geo (the
    *  frame GEO → GSE, rows), stars (ArrayBuffer: GSE, 10 bytes a star), sky: the weather { near: the share of the sky with low and middle cloud, high: with
-   *  high cloud, fog, falls: "snow", "rain" or null, mm: in an hour }, or null where nobody has said }. */
+   *  high cloud, fog, falls: "snow", "rain" or null, mm: in an hour }, or null where nobody has said, when: the time that stands on it, or "" }. */
   function draw(cv, o) {
     const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(root.devicePixelRatio || 1, 2);
     if (!W || !H) return;
-    const { lat, lon, ms, F } = o, az0 = o.toward * DEG, key = [W, H, dpr, lat, lon, o.id, Math.floor(ms / 120e3), Math.round(o.toward), !!o.stars, o.sky ? [o.sky.near.toFixed(2), o.sky.high.toFixed(2), o.sky.fog, o.sky.falls, (o.sky.mm || 0).toFixed(1)] : "none"].join("|");
+    const { lat, lon, ms, F } = o, az0 = o.toward * DEG, key = [W, H, dpr, lat, lon, o.id, Math.floor(ms / 120e3), Math.round(o.toward), !!o.stars, o.sky ? [o.sky.near.toFixed(2), o.sky.high.toFixed(2), o.sky.fog, o.sky.falls, (o.sky.mm || 0).toFixed(1)] : "none", o.when || ""].join("|");
     if (cv.dataset.key === key) return;
     cv.dataset.key = key; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     const g = cv.getContext("2d"), base = H - 16, sunH = A.sunHeight(lat, lon, ms), turn = (d) => Math.atan2(Math.sin(d), Math.cos(d));
@@ -146,8 +146,11 @@
     }
     // the ground, and the directions
     g.fillStyle = "#07080b"; g.fillRect(0, base, W, H - base); g.fillStyle = "rgba(240,240,250,0.3)"; g.fillRect(0, base, W, 0.8);
-    g.font = `600 9.5px ${FONT}`; g.textBaseline = "middle"; g.textAlign = "center";
-    for (let k = 0; k < 8; k++) { if (Math.abs(turn(k * Math.PI / 4 - az0)) > 1.45) continue; g.fillStyle = k % 2 ? "#9a9aa2" : "#d6d6de"; g.fillText(["N", "NE", "E", "SE", "S", "SW", "W", "NW"][k], sx(k * Math.PI / 4), base + 8.5); }
+    g.textBaseline = "middle";
+    // (at its left end what this is, at its right the time, where that is not the card's)
+    g.font = `400 9px ${FONT}`; g.textAlign = "left"; g.fillStyle = "#8d8d96"; g.fillText("drawing", 7, base + 8.5); g.textAlign = "right"; if (o.when) g.fillText(o.when, W - 7, base + 8.5);
+    const from = 7 + g.measureText("drawing").width + 10, to = W - 7 - (o.when ? g.measureText(o.when).width + 10 : 6); g.font = `600 9.5px ${FONT}`; g.textAlign = "center";
+    for (let k = 0; k < 8; k++) { const x = sx(k * Math.PI / 4); if (Math.abs(turn(k * Math.PI / 4 - az0)) > 1.45 || x - 7 < from || x + 7 > to) continue; g.fillStyle = k % 2 ? "#9a9aa2" : "#d6d6de"; g.fillText(["N", "NE", "E", "SE", "S", "SW", "W", "NW"][k], x, base + 8.5); }
   }
   root.SKY_FROM = { draw };
 })(window);

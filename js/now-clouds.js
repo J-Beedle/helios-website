@@ -59,17 +59,17 @@
   function at(F, ms) { let best = null; for (const q of F) if (Math.abs(q.t - ms) <= H / 2 && (!best || Math.abs(q.t - ms) < Math.abs(best.t - ms))) best = q; return best; }
   /** The hours from one time to another, each that stands for a part of it (from half an hour before it to half an hour after). */
   const between = (F, a, b) => F.filter(q => q.t + H / 2 > a && q.t - H / 2 < b);
-  /** What falls at a time: that of the hour it lies in, { falls, mm, thunder }. */
-  const falling = (F, ms) => { const q = F.find(r => r.t >= ms && r.t - H < ms); return q ? { falls: q.falls, mm: q.mm || 0, thunder: q.thunder } : { falls: null, mm: 0, thunder: false }; };
+  /** What falls at a time: that of the hour it lies in, { falls, mm, thunder, near: the cloud at that hour's end }. */
+  const falling = (F, ms) => { const q = F.find(r => r.t >= ms && r.t - H < ms); return q ? { falls: q.falls, mm: q.mm || 0, thunder: q.thunder, near: q.near } : { falls: null, mm: 0, thunder: false, near: NaN }; };
   /** The time from one moment to another in at most `most` equal steps of whole hours: [{ from, to, near, high, kind, falls, thunder, temp: [lowest, highest] or null, hours: how many stand for it }].
-   *  A step's sky is the mean of its hours; it has fog, snow or rain where at least half of them have it. */
+   *  A step's sky is that of most of its hours, else their mean; it has fog, snow or rain where at least half of them have it. */
   function steps(F, from, to, most = 8) {
     const a0 = Math.floor(from / H) * H, n = Math.max(1, Math.round((to - a0) / H)), step = [1, 2, 3, 4, 6].find(s => Math.ceil(n / s) <= most) || Math.ceil(n / most), out = [];
     for (let a = a0; a < a0 + n * H; a += step * H) {
       const b = Math.min(a + step * H, a0 + Math.ceil(n / step) * step * H), start = Math.max(a, from), Q = F.filter(q => q.t >= a && q.t < b && q.t > from - H / 2), A = Q.length ? Q : [at(F, start)].filter(Boolean), wet = F.filter(q => q.t > start && q.t <= b), some = wet.filter(q => q.falls);
       if (!A.length) continue;
       const mean = (k) => A.reduce((v, q) => v + q[k], 0) / A.length, T = A.map(q => q.temp).filter(isFinite), snow = some.filter(q => q.falls === "snow").length, falls = some.length && some.length * 2 >= wet.length ? (snow * 2 >= some.length ? "snow" : "rain") : null;
-      out.push({ from: start, to: b, near: mean("near"), high: mean("high"), kind: A.filter(q => q.fog).length * 2 >= A.length ? "fog" : kindOf(mean("near"), mean("high")), falls, thunder: !!falls && some.some(q => q.thunder), temp: T.length ? [Math.min(...T), Math.max(...T)] : null, hours: A.length });
+      out.push({ from: start, to: b, near: mean("near"), high: mean("high"), kind: A.filter(q => q.fog).length * 2 >= A.length ? "fog" : (A.find(q => A.filter(r => r.kind === q.kind).length * 2 > A.length) || { kind: kindOf(mean("near"), mean("high")) }).kind, falls, thunder: !!falls && some.some(q => q.thunder), temp: T.length ? [Math.min(...T), Math.max(...T)] : null, hours: A.length });
     }
     return out;
   }

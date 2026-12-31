@@ -47,7 +47,8 @@
   function sky(F, report, said, t) {
     const C = root.NowClouds || require("./now-clouds.js"), q = F ? C.at(F, t) : null, wet = F ? C.falling(F, t) : { falls: null, mm: 0 };
     if (said) return { near: SHARE[report.state], high: report.limit && q && report.state !== "ovc" ? q.high : 0, fog: report.state === "hidden" && !report.falls, falls: report.falls || null, mm: wet.falls === report.falls ? wet.mm : 0, from: "report" };
-    return q ? { near: q.near, high: q.high, fog: !!q.fog, falls: wet.falls, mm: wet.mm, from: "forecast" } : null;
+    // (snow or rain does not come out of the clear sky of the full hour before it: its own hour's cloud stands then, and the least that is called cloudy)
+    return q ? { near: wet.falls ? Math.max(q.near, wet.near || 0, 0.75) : q.near, high: q.high, fog: !!q.fog, falls: wet.falls, mm: wet.mm, from: "forecast" } : null;
   }
 
   const api = { SIGNS, SHARE, svg, signOf, row, sky };

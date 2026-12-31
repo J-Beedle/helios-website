@@ -441,14 +441,15 @@
       put(hrs, NowWeather.row({ cells: C, best: b && { from: x(b.from), to: x(b.to), title: p.look } }));
     }
     say(".ng-look", p.look); say('[data-t="differ"]', p.differ);
-    const [before, name, after] = W.smallLine(drawn && drawn.from, sky, { t, now: now(), own: !!clock(t) });
+    const [before, name, after] = W.smallLine(drawn && drawn.from, sky, { own: !!clock(t) });
+    $(".ng-by", card).hidden = !before;
     put($(".ng-by", card), name ? `${esc(before)}<a href="https://open-meteo.com/" ${LINK}>${esc(name)}</a>${esc(after)}` : esc(before));
     say('[data-t="where"]', p.where); say('[data-t="sky"]', sky.say); say('[data-t="fell"]', sky.fell); say('[data-t="cloud"]', p.cloud); say('[data-t="light"]', p.light); say('[data-t="moon"]', p.moon); say('[data-t="tonight"]', p.tonight);
     say('[data-t="marks"]', p.best && row ? W.MARKED : ""); say(".ng-ps", `${p.note}${drawn ? ` ${W.DRAWN}` : ""}`); say('[data-t="sent"]', `${town ? `This place: ${where}. ` : ""}${sky.sky.hours ? W.cloudsBy(sky.sky) : ""}`.trim());
     if (card.hidden) { card.hidden = false; requestAnimationFrame(() => scene.redraw()); }   // the names on the globe keep off it, too
     const X = f || (N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = W.skySays(drawn, t);
     if (pic.getAttribute("aria-label") !== told) pic.setAttribute("aria-label", told);
-    if (window.SKY_FROM && !strip.held) SKY_FROM.draw(pic, { lat: place.lat, lon: place.lon, ms: t, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars, sky: drawn });
+    if (window.SKY_FROM && !strip.held) SKY_FROM.draw(pic, { lat: place.lat, lon: place.lon, ms: t, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars, sky: drawn, when: W.drawnAt(sky, { t, now: now() }) });
     card.classList.toggle("low", narrow());
     seats.frame(place, q, seen, V);
   }
