@@ -9,6 +9,7 @@
  *     density, or the position of the L1 monitor. The rows and the strip of time (js/now-state.js, js/now-words.js) say the same as the panel, the view and the list.
  *   - No request to an address before the time that its refusal names, whoever asks and in whatever order the answers come (#32).
  *   - Plasma and field each keep whose they are, and are carried from there; the same answers give the same wind in every order (#33).
+ *   - A minute that an answer holds twice is the same in every order of its rows: an empty row takes nothing away, and of two that contradict each other one rule takes one (#35).
  *
  *   node tools/now_feeds_check.js
  */
@@ -212,6 +213,44 @@ const noon = at("2026-12-25T13:30:00Z"), B0 = at("2026-12-25T09:00:00Z");
     for (const [who, what, cut] of [[(a) => (a > 62 ? "ACE" : a > 58 ? "DSCOVR" : a > 54 ? "IMAP" : "SOLAR1"), "three changes in ten minutes", 58], [(a) => (a <= 60 && a > 52 ? "DSCOVR" : "ACE"), "one that comes back", 52], [(a) => (a > 60 ? "DSCOVR" : "ACE"), "a nearer one", 60], [(a) => (a > 60 ? "ACE" : "DSCOVR"), "a farther one", 60]])
       for (const [a0, b0, w] of [[400, 800, "a shock"], [800, 400, "slower wind"], [450, 450, "steady wind"]]) eq(course(await see(by(who, (a) => (a > cut ? a0 : b0)), 1)), [true, a0 === b0 ? 0 : 1, true], `${what}, ${w}: at Earth in the order of measurement, one step of the speed, each from its own place at its own speed`);
     { const p = await see(by((a) => (a === 60 ? "DSCOVR" : "ACE"), (a) => (a === 60 ? 2400 : 400)), 1); eq(p.N.rows().length, 120, "one stray minute of another monitor takes no measured wind away"); }
+    // ── each minute of the field once ──
+    { // the case of the comment: plasma of ACE at the nose at 10 and 11 minutes, one field of DSCOVR half a minute after the first
+      const t1 = noon - 40 * MIN, lone = (t) => [t1, t1 + MIN].map(q => ({ ...day("ACE")(t)[0], time_tag: iso(q) })), field = (t) => [{ ...day("DSCOVR")(t)[0], time_tag: iso(t1), bz_gsm: -20 }];
+      for (const back of [false, true]) { const p = await see({ wind: (t) => (back ? lone(t).reverse() : lone(t)), mag: field, eph: places({ ACE: [1400, false], DSCOVR: [1412, true] }) }, 1), r = p.N.rows(), w = r.filter(q => isFinite(q.v)), f = w.filter(q => isFinite(q.bz));
+        eq([w.length, f.length, f[0].t - t1, f[0].tB - t1, Math.round((w[0].arr + way(1412) - way(1400) - f[0].tB - way(1412)) / 1e3)], [2, 1, 0, 0, 0], "two minutes of plasma and one of the field, 30 s from both: one of them has it"); } }
+    for (const [gone, what] of [[[70, 71, 72, 90], "four minutes missing"], [all.slice(50, 70), "20 missing"]]) {
+      const less = (f) => (t) => f(t).filter((_, a) => !gone.includes(a)), one1 = await see({ wind: day("ACE"), mag: less(day("ACE")), eph: both }, 1), two = await see({ wind: day("ACE"), mag: less(day("DSCOVR")), eph: both }, 1), lack = (p) => p.N.rows().filter(q => isFinite(q.v) && !isFinite(q.bz) && q.t > noon - 110 * MIN && q.t < noon - 10 * MIN).length, used = two.N.rows().filter(q => q.tB).map(q => q.tB);
+      eq([lack(one1), lack(two), used.length - new Set(used).size], [gone.length, gone.length, 0], `the field of another monitor with ${what}: as many minutes of plasma are without one as where the two are one monitor's`); }
+  }
+  // ───────────────────────── one minute twice in an answer (#35) ─────────────────────────
+  { const T = Math.floor(noon / MIN) * MIN, of = (t, src, o) => ({ time_tag: iso(t), active: true, overall_quality: 0, source: src, proton_sample_size: 1, sample_size: 60, ...o });
+    const W = (v, n, temp, vx = v === null ? null : -v) => ({ proton_speed: v, proton_vx_gse: vx, proton_density: n, proton_temperature: temp }), F = (bx, by, bz, bt) => ({ bx_gsm: bx, by_gsm: by, bz_gsm: bz, bt }), NOT = null;
+    const around = (src, o) => [...Array(60)].map((_, a) => a).filter(a => a !== 20).map(a => of(T - a * MIN, src, o)), t20 = T - 20 * MIN, posn = (t) => ["SOLAR1", "ACE", "DSCOVR"].map((source, i) => ({ time_tag: iso(t), active: !i, source, x_gse: [1480, 1400, 1500][i] * 1e3 }));
+    const plain = { wind: around("SOLAR1", W(380, 6, 1e5)), mag: around("SOLAR1", F(1, 2, -3, 5)) }, turns = (l) => (l.length < 2 ? [l] : l.flatMap((x, i) => turns(l.filter((_, k) => k !== i)).map(r => [x, ...r])));
+    /** The minute twice: `list`: its rows in the one file, in every order, at the head, in the middle and at the end of it. → what the page makes of it, each result once. */
+    const got = async (k, list, more = {}) => { const all = new Set(); for (const l of turns(list)) for (const cut of [0, 20, 59]) { const rows = [...plain[k].slice(0, cut), ...l.map(o => of(t20, "SOLAR1", o)), ...plain[k].slice(cut)], p = await page(noon, { ...Object.fromEntries(["wind", "mag"].map(n => [n, () => (n === k ? rows : plain[n])])), eph: posn, ...more }); p.open(); await p.go(100);
+      const q = p.N.minutes().find(x => x.t === t20) || {}; all.add(JSON.stringify(k === "wind" ? [q.v, q.vx, q.n, q.temp, q.src] : [q.bx, q.by, q.bz, q.bt, q.srcB])); } return [...all].map(x => JSON.parse(x)); };
+    const E = W(NOT, NOT, NOT), M = W(381.7, 7.17, 122865, -380.1);
+    eq(await got("wind", [E, M]), [[381.7, -380.1, 7.17, 122865, "SOLAR1"]], "NOAA's two rows of 2026-12-29 03:44, one of them empty: the measured one, in either order");
+    eq(await got("mag", [F(NOT, NOT, NOT, NOT), F(1, -2, -7, 8)]), [[1, -2, -7, 8, "SOLAR1"]], "the same of the field");
+    eq([await got("wind", [M, M]), await got("wind", [E, M, E])], [[[381.7, -380.1, 7.17, 122865, "SOLAR1"]], [[381.7, -380.1, 7.17, 122865, "SOLAR1"]]], "equal ones are one"); eq(await got("wind", [E, E]), [[NOT, NOT, NOT, NOT, NOT]], "two empty ones are none");
+    eq(await got("wind", [W(400, NOT, NOT), W(NOT, 8, 9e4), E]), [[400, -400, 8, 90000, "SOLAR1"]], "two that hold different quantities are one row together");
+    eq(await got("wind", [W(400, NOT, NOT), W(500, 9, 9e4)]), [[500, -500, 9, 90000, "SOLAR1"]], "two speeds: the fuller row, and nothing of the other");
+    eq(await got("wind", [W(500, 9, NOT), W(400, 9, NOT), W(400, NOT, 8e4)]), [[400, -400, 9, 80000, "SOLAR1"]], "two speeds, as full as each other: the lower one, with what agrees with it");
+    eq(await got("wind", [{ ...W(400, 9, 9e4), proton_sample_size: 1 }, { ...W(500, 9, 9e4), proton_sample_size: 6 }]), [[500, -500, 9, 90000, "SOLAR1"]], "the one of more samples before that");
+    eq(await got("mag", [F(1, 1, 4, 6), F(1, 1, -4, 6)]), [[1, 1, -4, 6, "SOLAR1"]], "two fields: the same rule");
+    eq(await got("wind", [{ ...W(700, 20, 3e5), source: "ACE" }, W(400, 9, NOT)]), [[400, -400, 9, NOT, "SOLAR1"]], "two monitors called active for one minute: that of the rest of the file, and nothing of the other's is put into it");
+    eq(await got("wind", [{ ...W(700, 20, 3e5), source: "ACE" }, W(NOT, 9, NOT)]), [[700, -700, 20, 300000, "ACE"]], "but the one that has a speed, where only one has");
+    eq(await got("wind", [{ ...W(700, 20, 3e5), overall_quality: 1 }, { ...W(600, 20, 3e5), active: false }, M]), [[381.7, -380.1, 7.17, 122865, "SOLAR1"]], "a flagged row and one that is not active count for nothing");
+    { // the last hour's file
+      const HEAD = ["time_tag", "speed", "density", "temperature", "bx", "by", "bz", "bt", "vx", "propagated_time_tag"], row = (t, v, n, bz, x = 1480) => [iso(t), v, n, 1e5, 0, 1, bz, 9, v === null ? null : -v, v === null ? null : iso(t + Math.floor((x * 1e3 - 32 * 6378.137) / v) * 1000)];
+      const hourly = async (list) => { const all = new Set(); for (const l of turns(list)) { const p = await page(noon, { wind: () => null, mag: () => null, eph: posn, hour: () => [HEAD, ...l, ...[...Array(58)].map((_, a) => a).filter(a => a !== 20).map(a => row(T - a * MIN, 400, 8, -2))] }); p.open(); await p.go(100); const q = p.N.minutes().find(x => x.t === t20) || {}; all.add(JSON.stringify([q.v, q.n, q.bz, q.src, isFinite(q.tSwpc)])); } return [...all].map(x => JSON.parse(x)); };
+      eq(await hourly([row(t20, 410, 9, -6), [iso(t20), ...Array(9).fill(null)]]), [[410, 9, -6, "SOLAR1", true]], "the last hour's file: an empty row takes nothing away"); eq(await hourly([row(t20, null, null, -6), [iso(t20), 410, 9, 1e5, null, null, null, null, -410, row(t20, 410)[9]]]), [[410, 9, -6, "SOLAR1", true]], "one with the field and one with the plasma: both");
+      eq(await hourly([row(t20, 410, 9, -6), row(t20, 700, 9, 6, 1400)]), [[410, 9, -6, "SOLAR1", true]], "two that contradict each other: one as a whole, with its own time"); }
+    { // a newer answer, within the hour
+      const later = async (second) => { const p = await page(noon, { wind: (t, n) => [...(n ? [of(T + 30 * MIN, "SOLAR1", W(380, 6, 1e5)), second].filter(Boolean) : [of(t20, "SOLAR1", M)]), ...plain.wind], mag: () => plain.mag, eph: posn }); p.open(); await p.go(100); await p.go(75 * MIN); const q = p.N.minutes().find(x => x.t === t20) || {}; return [p.times("wind").length > 1, q.v, q.n]; };
+      eq(await later(of(t20, "SOLAR1", W(390, 8, 1e5))), [true, 390, 8], "a newer answer replaces an older one"); eq(await later(of(t20, "SOLAR1", E)), [true, NOT, NOT], "also where NOAA has taken the values out"); eq(await later({ ...of(t20, "SOLAR1", M), overall_quality: 1 }), [true, NOT, NOT], "or has flagged them since");
+      eq([await later(null), await later({ ...of(t20, "ACE", W(700, 20, 3e5)), overall_quality: 1 })], [[true, 381.7, 7.17], [true, 381.7, 7.17]], "a minute that it does not have, or has flagged for another monitor alone, stays"); }
   }
   { // the last day's list and the row of the satellites say the same of a storm with a gap of two hours (#34)
     const day = (skip) => (t) => Array.from({ length: 1440 }, (_, i) => 1440 - i).filter(a => !skip(a)).map(a => { const s = a <= 600 && a > 200; return { time_tag: iso(Math.floor(t / MIN) * MIN - a * MIN), active: true, overall_quality: 0, source: "Test", proton_speed: 700, proton_vx_gse: -700, proton_density: s ? 30 : 4, proton_temperature: 1e5, bx_gsm: 0, by_gsm: 0, bz_gsm: s ? -20 : 2, bt: 20 }; });

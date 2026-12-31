@@ -151,20 +151,42 @@
     let m = minutes.get(t); if (!m) minutes.set(t, m = { day: {}, hour: {} });
     if (!m[product][part] || of >= m[product][part].of) m[product][part] = { ...q, of };
   }
+  /** The rows of one answer, one a minute, whatever their order in it (#35). An answer can hold a minute twice: NOAA's day of plasma of 2026-12-29 has 03:44 once measured and
+   *  once empty, both SOLAR1's, active, of quality 0 and of one sample, so that nothing of NOAA's own tells the two apart. The first is, in this order: the row that has what the
+   *  page needs (lead: the speed, Bz); the monitor that has more such minutes in the answer, then its name; the row with more quantities; with more samples; and of two that still
+   *  contradict each other the one with the lower values, from the first quantity on. That last step is a rule and no judgment: it makes every reading of the file the same.
+   *  What the first lacks is taken from the other rows of its monitor that agree with it in all that both have. A row that contradicts it, or another monitor's, adds nothing.
+   *  got: [t, its quantities with src and samples] of each row. */
+  function settle(got, keys, lead) {
+    const by = new Map(), often = new Map(), has = (q, k) => isFinite(q[k]), count = (q, of) => of.filter(k => has(q, k)).length;
+    for (const [t, q] of got) { if (by.has(t)) by.get(t).push(q); else by.set(t, [q]); if (count(q, lead)) often.set(q.src, (often.get(q.src) || 0) + 1); }
+    const order = (a, b) => count(b, lead) - count(a, lead) || (often.get(b.src) || 0) - (often.get(a.src) || 0) || (a.src === b.src ? 0 : String(a.src) < String(b.src) ? -1 : 1)
+      || count(b, keys) - count(a, keys) || b.samples - a.samples || keys.reduce((d, k) => d || (has(a, k) && has(b, k) ? a[k] - b[k] : has(b, k) - has(a, k)), 0);
+    return [...by].map(([t, list]) => {
+      const [first, ...more] = list.sort(order), q = { ...first };
+      for (const o of more) if (o.src === q.src && keys.every(k => !has(o, k) || !has(q, k) || o[k] === q[k])) for (const k of keys) if (!has(q, k)) q[k] = o[k];
+      return [t, q];
+    });
+  }
   /** The full day (rtsw_wind_1m + rtsw_mag_1m, either of them or both): the active source's rows only, flagged rows
    *  (overall_quality ≠ 0) left out. → how many rows that was. */
   function takeDay(wind, mag) {
     let n = 0;
     for (const [part, list, read] of [
-      ["wind", wind, (r) => ({ v: num(r.proton_speed, 50, 3500), vx: num(r.proton_vx_gse, -3500, 500), n: num(r.proton_density, 0, 1000), temp: num(r.proton_temperature, 0, 1e9) })],
-      ["mag", mag, (r) => ({ bx: num(r.bx_gsm, -1000, 1000), by: num(r.by_gsm, -1000, 1000), bz: num(r.bz_gsm, -1000, 1000), bt: num(r.bt, 0, 1000) })]]) {
-      const got = [];
+      ["wind", wind, (r) => ({ samples: num(r.proton_sample_size, 0, 1e6) || 0, v: num(r.proton_speed, 50, 3500), vx: num(r.proton_vx_gse, -3500, 500), n: num(r.proton_density, 0, 1000), temp: num(r.proton_temperature, 0, 1e9) })],
+      ["mag", mag, (r) => ({ samples: num(r.sample_size, 0, 1e6) || 0, bx: num(r.bx_gsm, -1000, 1000), by: num(r.by_gsm, -1000, 1000), bz: num(r.bz_gsm, -1000, 1000), bt: num(r.bt, 0, 1000) })]]) {
+      const got = [], flagged = []; let of = -Infinity;
       for (const r of Array.isArray(list) ? list : []) {
-        if (!r || r.active !== true || (r.overall_quality ?? 0) !== 0) continue;
-        const t = tagMs(r.time_tag); if (isFinite(t)) got.push([t, { ...read(r), src: name(r.source), tSwpc: NaN }]);
+        const t = tagMs(r && r.time_tag); if (!isFinite(t)) continue;
+        of = Math.max(of, t);
+        if (r.active !== true) continue;
+        if ((r.overall_quality ?? 0) !== 0) { flagged.push([t, name(r.source)]); continue; }
+        got.push([t, { ...read(r), src: name(r.source), tSwpc: NaN }]);
       }
-      const of = got.reduce((a, [t]) => Math.max(a, t), -Infinity);
-      for (const [t, q] of got) put(t, "day", part, q, of);
+      const day = new Map(settle(got, PART[part], part === "wind" ? ["v"] : ["bz"]));
+      // a minute held from an earlier answer that NOAA has flagged since: this answer is the newer one, and it has no value of it
+      for (const [t, src] of flagged) { const m = minutes.get(t); if (!day.has(t) && m && m.day[part] && m.day[part].src === src) day.set(t, { ...Object.fromEntries(PART[part].map(k => [k, NaN])), src, tSwpc: NaN }); }
+      for (const [t, q] of day) put(t, "day", part, q, of);
       n += got.length;
     }
     propagate();
@@ -177,12 +199,11 @@
     const H = tab[0].map(String), c = (k) => H.indexOf(k);
     const need = ["time_tag", "speed", "density", "temperature", "bx", "by", "bz", "bt", "vx", "propagated_time_tag"];
     if (need.some(k => c(k) < 0)) throw new Error("columns changed");
-    const got = tab.slice(1).filter(r => Array.isArray(r) && isFinite(tagMs(r[c("time_tag")]))).map(r => [tagMs(r[c("time_tag")]), r]), of = got.reduce((a, [t]) => Math.max(a, t), -Infinity);
-    for (const [t, r] of got) {
-      const own = { src: null, tSwpc: tagMs(r[c("propagated_time_tag")]) }, vx = num(r[c("vx")], -3500, 500);
-      put(t, "hour", "wind", { v: num(r[c("speed")], 50, 3500), vx, n: num(r[c("density")], 0, 1000), temp: num(r[c("temperature")], 0, 1e9), ...own }, of);
-      put(t, "hour", "mag", { bx: num(r[c("bx")], -1000, 1000), by: num(r[c("by")], -1000, 1000), bz: num(r[c("bz")], -1000, 1000), bt: num(r[c("bt")], 0, 1000), ...own }, of);
-    }
+    const got = tab.slice(1).filter(r => Array.isArray(r) && isFinite(tagMs(r[c("time_tag")]))).map(r => [tagMs(r[c("time_tag")]), {
+      v: num(r[c("speed")], 50, 3500), vx: num(r[c("vx")], -3500, 500), n: num(r[c("density")], 0, 1000), temp: num(r[c("temperature")], 0, 1e9),
+      bx: num(r[c("bx")], -1000, 1000), by: num(r[c("by")], -1000, 1000), bz: num(r[c("bz")], -1000, 1000), bt: num(r[c("bt")], 0, 1000),
+      src: null, samples: 0, tSwpc: tagMs(r[c("propagated_time_tag")]) }]), of = got.reduce((a, [t]) => Math.max(a, t), -Infinity);
+    for (const [t, q] of settle(got, [...PART.wind, ...PART.mag, "tSwpc"], ["v", "bz"])) for (const part of ["wind", "mag"]) put(t, "hour", part, { ...Object.fromEntries(PART[part].map(k => [k, q[k]])), src: null, tSwpc: q.tSwpc }, of);
     propagate();
   }
   // the L1 spacecraft's positions (rtsw_ephemerides_1h.json: hourly, GSE, km), of all that it has, the active one or not
@@ -282,16 +303,22 @@
     activeSrc = p && b && p.src !== b.srcB ? `${p.src} (plasma) and ${b.srcB} (field)` : p ? p.src : b ? b.srcB : null;
     return rows;
   }
-  /** Gives the plasma that has no field of its own monitor the field of another: that of the minute nearest to it at the nose, within a minute. */
+  /** Gives the plasma that has no field of its own monitor the field of another: that of the minute nearest to it at the nose, within a minute. Each minute of the field goes to one
+   *  minute of plasma, the nearest pair first: what counts measured minutes or takes their mean (js/now-rules.js, fronts) counts none twice (#33). A minute of plasma that is
+   *  left over has no field, as one of a single monitor whose field is missing. (A field may arrive up to a minute after its plasma: both are means over a minute.) */
   function join(all) {
     const isB = (r) => PART.mag.some(k => isFinite(r[k])), isP = (r) => PART.wind.some(k => isFinite(r[k])), at = all.filter(r => isFinite(r.arr));
-    const fields = at.filter(r => isB(r) && !isP(r)).sort((a, b) => a.arr - b.arr);
+    const fields = at.filter(r => isB(r) && !isP(r)).sort((a, b) => a.arr - b.arr), pairs = [];
     for (const r of at.filter(q => isP(q) && !isB(q))) {
       let lo = 0, hi = fields.length;
       while (lo < hi) { const k = (lo + hi) >> 1; if (fields[k].arr < r.arr - MIN) lo = k + 1; else hi = k; }
-      let f = null;
-      for (let k = lo; k < fields.length && fields[k].arr <= r.arr + MIN; k++) if (fields[k].via !== r.via && (!f || Math.abs(fields[k].arr - r.arr) < Math.abs(f.arr - r.arr))) f = fields[k];
-      if (f) { for (const k of PART.mag) r[k] = f[k]; r.srcB = f.srcB; r.tB = f.t; r.xB = f.xL1; r.lentB = f.lent; f.joined = true; }
+      for (let k = lo; k < fields.length && fields[k].arr <= r.arr + MIN; k++) if (fields[k].via !== r.via) pairs.push([Math.abs(fields[k].arr - r.arr), r, fields[k]]);
+    }
+    pairs.sort((a, b) => a[0] - b[0] || a[1].arr - b[1].arr || a[2].arr - b[2].arr);
+    for (const [, r, f] of pairs) {
+      if (f.joined || isB(r)) continue;
+      for (const k of PART.mag) r[k] = f[k];
+      r.srcB = f.srcB; r.tB = f.t; r.xB = f.xL1; r.lentB = f.lent; f.joined = true;
     }
   }
   /** The panel's words where a minute, or its field, travels at another monitor's speed. lent: { by } or null; who: whose the minute is. */
