@@ -59,6 +59,17 @@ const PARTS = {
     await P.place("50.02, -96.95"); ok(P.asked.length === 1, "a neighboring place asks nothing more"); await P.place("Edmonton"); ok(P.asked.length === 2, "another place asks once");
     ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
   },
+  async late(open) {
+    let n = 0; const P = await present(open, { meteo: async () => { const v = cloudy(Date.parse("2026-12-28T03:10:20Z")); if (++n === 1) { await wait(5000); for (const k of Object.keys(v.hourly)) if (k !== "time") v.hourly[k] = v.hourly[k].map(() => 0); } return { body: JSON.stringify(v), type: "application/json" }; } });
+    await P.place("Winnipeg"); await P.place("Edmonton"); let c = await P.card(); ok(c.name === "Edmonton" && !/sky is forecast clear/.test(c.text), "the first place's answer is still on its way when another is chosen"); await wait(6000); c = await P.card();
+    ok(c.name === "Edmonton" && /but the sky is forecast cloudy\./.test(c.text) && /Sent to it: 53\.50/.test(c.text), "a late answer is not taken for the other place's"); await P.place("Winnipeg"); c = await P.card(); ok(/and the sky is forecast clear\./.test(c.text) && P.asked.length === 2, "and is kept for its own"); ok(!P.errors.length, `no error: ${P.errors}`); await P.close();
+  },
+  async away(open) {   // a second place waits for the time the server named; the card goes before it
+    for (const [how, leave] of [["another view in front", "HSO_STAGE.scene.setRung('mag')"], ["the card closed", "document.querySelector('.ng-off').click()"], ["the card left standing", ""]]) {
+      const P = await present(open, { meteo: () => ({ status: 429, body: "{}", type: "application/json", headers: { "retry-after": "9", "access-control-expose-headers": "retry-after" } }) }); await P.place("Winnipeg"); await P.place("Edmonton"); const n = P.asked.length;
+      await P.js(leave); await wait(10000); ok(n === 1 && (leave ? P.asked.length === 1 : P.asked.length === 2), `${how}: asked ${n}, then ${P.asked.length}`); await P.close();
+    }
+  },
   async failure(open) {
     const P = await present(open, { meteo: () => ({ status: 503, body: "{}", type: "application/json" }) }); await P.place("Winnipeg"); await wait(6000); const c = await P.card();
     ok(c.open && /The cloud forecast did not come\./.test(c.text) && /Aurora may be overhead\. /.test(c.text) && await P.js("return document.querySelector('.ng-hrs').hidden && document.querySelector('.ng-by').hidden"), "a failure is one short sentence, and the card stays"); ok(P.asked.length === 1, `and is not asked for again at once: ${P.asked.length}`);

@@ -204,14 +204,14 @@
     const word = (r) => SKYIS[r.kind], then = (r) => (r.kind === "clear" ? "clearing" : r.kind === "high" ? "only high cloud" : word(r)), lead = past ? "By the forecast model:" : "Forecast";
     // (a number of hours stands only beside one kind of sky, and nothing is said up to dawn where the forecast ends before it)
     const cut = end < b - H, counted = !night || (night.now && night.all), with_ = span && !(counted && (cut || R.length > 1)) ? ` ${span}` : "", light = with_ || counted || cut ? with_ : " until it gets light";
-    const own = (...ms) => (clock(ms[0]) ? ` (${ms.map(x => clock(x)).join(" and ")} on your clock)` : "");
+    const own = (...ms) => (clock(ms[0]) ? ` (${ms.map(x => clock(x)).join(" and ")} on your clock)` : ""), span2 = (a, b) => own(a, b).replace(" and ", " to ");
     let say;
     if (R.length === 1) say = R[0].kind === "high" ? `${lead} high cloud${light}, with little below it. Bright aurora can show through.` : `${lead} ${word(R[0])}${light}.`;
     else if (R.length === 2) say = `${lead} ${word(R[0])}${with_} until about ${utc(R[1].from)}${own(R[1].from)}, then ${then(R[1])}.`;
     else if (R.length === 3) say = `${lead} ${word(R[0])}${with_} until about ${hm(R[1].from)}, ${word(R[1])} until about ${utc(R[2].from)}, then ${then(R[2])}${own(R[1].from, R[2].from)}.`;
     else {                                                     // the stretch with the least cloud, from when to when
       const k = R.reduce((x, r, i) => (r.hid < R[x].hid ? i : x), 0), from = k > 0 && R[k].from, to = k < R.length - 1 && R[k + 1].from;
-      say = `${lead} changeable${with_}, ${R[k].kind === "high" ? "with only high cloud" : "clearest"} ${from && to ? `from about ${hm(from)} to ${utc(to)}${own(from, to)}` : from ? `from about ${utc(from)}${own(from)}` : `until about ${utc(to)}${own(to)}`}.`;
+      say = `${lead} changeable${with_}, ${R[k].kind === "high" ? "with only high cloud" : "clearest"} ${from && to ? `from about ${hm(from)} to ${utc(to)}${span2(from, to)}` : from ? `from about ${utc(from)}${own(from)}` : `until about ${utc(to)}${own(to)}`}.`;
     }
     if (cut) say += ` The forecast ends at ${utc(end - H / 2)}, ${day(end - H / 2)}.`;
     const row = C().between(F, t, b), said = C().stretches(row).map(r => `${SKYIS[r.kind]} from ${hm(Math.max(r.from, t))}`).join(", ");
