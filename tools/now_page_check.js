@@ -231,6 +231,12 @@ const PARTS = {
     await T.run("return window.HSO_STAGE.S.kp === 7;", 120); s = await see(T); eq([s.view, s.scrubbed, s.model, s.rung, s.cap], ["12:31", true, "t89", "mag", CAP("7.0")], "Kp 7 comes: the time, the view and the model stay the reader's"); await shot(T, "scrub-2");
     ok(await T.click(".ht-event"), "Back to now is there"); await wait(200); s = await see(T); eq([s.view, s.scrubbed, s.kp], [s.clock.slice(0, 5), false, 7], "and goes back to the present"); await shot(T, "scrub-3-now");
   },
+  async sun(open) {                                          // the Sun's picture: NOAA's list of them refuses and names an hour (helios-website issue 36)
+    const T = await now(open, "13:31", "", { view: "#rung=leo" }); ok(await T.until("return !!document.querySelector('.ng-rows [data-row=sun]');"), "the globe's lines are there");
+    await T.js("const ask = window.fetch, L = window.__suvi = []; window.fetch = (u, o) => (/suvi-primary-195\\.json/.test(String(u)) ? (L.push(Date.now()), Promise.resolve(new Response('no', { status: 503, headers: { 'Retry-After': '3600' } }))) : ask(u, o)); document.querySelector('.ng-rows [data-row=sun]').click();");
+    ok(await T.until("return window.__suvi.length === 1;"), "asked for once its part is open"); await T.to("13:40", 60); const few = await T.js("return window.__suvi.length;"); eq(few, 1, "not asked again nine minutes later");
+    await T.to("14:28", 240); eq(await T.js("return window.__suvi.length;"), 1, "nor before its hour is over"); await T.to("14:40", 120); const L = await T.js("return window.__suvi.map(t => t - window.__suvi[0]);"); ok(L.length >= 2 && L[1] >= 3600e3, `then asked again: ${L}`);
+  },
   async models(open) {
     const plan = `est: (now) => minutes(now, (t) => (t < ${D("13:40")} ? 1 : 7)),`, [T, U] = await Promise.all([now(open, "13:31", plan, { model: "igrf" }), now(open, "13:31", plan, { model: null })]);
     await Promise.all([T.ready(), U.ready()]); const a = await pic(T, "mag", 7100), b = await pic(U, "mag", 7100); eq((await see(U)).model, "off", "no field lines until they are asked for");

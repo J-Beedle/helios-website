@@ -379,16 +379,18 @@
       : `<figure class="ng-sun"><img src="${esc(url)}" alt="The Sun in extreme ultraviolet"><figcaption>${t ? `The Sun at 19.5 nm, ${R.when(t, m.t)} UTC. GOES SUVI, NOAA.` : "The Sun at 19.3 nm. SDO, NASA."}</figcaption></figure>`;
   }
   /** The newest picture of the Sun that NOAA lists (GOES SUVI, 19.5 nm, about 700 kB), else SDO's (19.3 nm, 46 kB). Asked for only
-   *  while its part is open, every 15 minutes at most; after a failure of both again after one. */
+   *  while its part is open, every 15 minutes at most; after a failure of both again after one. Where NOAA refuses and names a time (Retry-After, js/now-rules.js), its list is not asked for before that. */
   const sunPicture = {
-    url: "", t: null, failed: false, asked: -Infinity,
+    url: "", t: null, failed: false, asked: -Infinity, rest: 0,
     async want() {
       if (document.hidden || now() - this.asked < 15 * MIN) return;
       this.asked = now();
       const SWPC = "https://services.swpc.noaa.gov", LISTED = /^\/images\/animations\/suvi\/primary\/195\/or_suvi-l2-ci195_g\d\d_s(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z_e[\dTZ]+_v[\d-]+\.png$/;
       const load = (url, t) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok({ url, t, failed: false }); im.onerror = no; im.src = url; });
       try {
+        if (R.restLeft(this.rest, now())) throw new Error("NOAA is left alone for now");
         const r = await fetch(`${SWPC}/products/animations/suvi-primary-195.json`, { credentials: "omit", cache: "no-cache", signal: AbortSignal.timeout(15000) });
+        if (!r.ok) this.rest = now() + R.retryAfter(r.headers, now());
         const last = (r.ok ? await r.json() : []).map(x => LISTED.exec(x && x.url)).filter(Boolean).pop();
         if (!last) throw new Error("NOAA lists no picture");
         const [path, y, mo, d, h, mi, s] = last;
