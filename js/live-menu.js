@@ -13,7 +13,7 @@
   const GROUPS = [
     { name: "Now, on the globe", items: [
       ["Space weather", "Kp, solar wind, forecasts", NOW], ["Aurora", "Forecast and sky cameras", lens("aurora")], ["Weather", "Modeled wind and clouds", lens("weather")],
-      ["Earth events", "Earthquakes and volcanoes", lens("events")], ["Satellites", "Approximate positions", lens("satellites")]] },
+      ["Earth events", "Earthquakes, tectonic plates", lens("events")], ["Satellites", "Approximate positions", lens("satellites")]] },
     { name: "Now, farther out", two: true, items: [
       ["Magnetosphere", "Orbits, model boundaries", far("mag")], ["Moon", "Orbit and magnetotail", far("moon")], ["L1", "Solar wind monitors", far("l1")], ["Sun", "CMEs and the planets", far("sun")],
       ["Mercury", "Modeled magnetosphere", far("mercury")], ["Mars", "Orbiters and rovers", far("mars")], ["Jupiter", "Large moons and Juno", far("jupiter")], ["Interstellar", "Voyagers, New Horizons", far("interstellar")]] },
