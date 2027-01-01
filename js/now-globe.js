@@ -315,12 +315,14 @@
       (dx, v) => { flank.held = false; flank.to = -1; toSide(off0 > 0.5 ? !(dx > 24 || v > 0.3) : dx / wide() + v * 0.7 < -0.35); }, () => { flank.held = false; flank.to = -1; fitSide(); }, true);
     edge.addEventListener("click", () => toSide(flank.off < 0.5));
     edge.addEventListener("keydown", (e) => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); toSide(e.key === "ArrowLeft"); });
+    /** A card let go far enough down goes the rest of its way, then it is put away. */
+    const leave = (el, then) => { const from = el.style.translate || "0 0", end = () => { el.style.translate = ""; then(); }; if (calmQ.matches || !el.animate) return end(); el.style.translate = `0 ${el.offsetHeight}px`; el.animate([{ translate: from }, { translate: el.style.translate }], { duration: 140, easing: "ease-in" }).finished.then(end, end); };
     // a place's card goes away downward, by its own grip
-    drags($(".ng-grip", card), sheeted, (dy) => { card.style.translate = narrow() ? `0 ${Math.max(0, dy)}px` : ""; }, (dy, v) => { card.style.translate = ""; if (narrow() && (dy > 70 || v > 0.5)) dropPlace(); }, () => { card.style.translate = ""; });
+    drags($(".ng-grip", card), sheeted, (dy) => { card.style.translate = narrow() ? `0 ${Math.max(0, dy)}px` : ""; }, (dy, v) => { if (narrow() && (dy > 70 || v > 0.5)) leave(card, dropPlace); else card.style.translate = ""; }, () => { card.style.translate = ""; });
     // … and so does the card of a mark (a satellite, an event, a spacecraft), by its head
     let mark = null;
     drags(body, (e) => { const h = narrow() && e.target.closest(".cc-h, .nat-h"); mark = h && !e.target.closest("button, a") ? h.parentElement : null; return !!mark; }, (dy) => { mark.style.translate = `0 ${Math.max(0, dy)}px`; },
-      (dy, v) => { mark.style.translate = ""; if (dy > 60 || v > 0.5) $(".cc-x, .nat-x", mark).click(); }, () => { mark.style.translate = ""; });
+      (dy, v) => { const m = mark; if (dy > 60 || v > 0.5) leave(m, () => $(".cc-x, .nat-x", m).click()); else m.style.translate = ""; }, () => { mark.style.translate = ""; });
   }
   /** The card of a place, laid over the sheet or gone again: the globe gets the height that is left. Where the lines have as much room as the card needs, it takes theirs alone, and the strip stays. */
   let laidFor = null, marked = null;                           // (marked: where the place's mark stands on the figure)
@@ -843,6 +845,7 @@
     if (!window.HSO_STAGE) document.body.classList.add("ng-wait");
     document.body.classList.toggle("ng-leo", !/rung=(?!leo)/.test(location.hash));   // the strip is there from the first moment
     // the globe that stands there until the view does takes this view's place and camera (js/stage-wait.js)
+    fitSheet(); fitSide();
     if (window.StageWait && StageWait.night) StageWait.night(frame, SIDES.north.lat);
     render(); strip.draw();
   }
