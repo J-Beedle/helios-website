@@ -57,7 +57,7 @@
     if (solo || atNow || waved || !little()) return false;
     held.push(then); if (!gate.hidden) return true;
     say("Data windows are built for a larger screen", "They need at least 700 by 540 points: an iPad or a computer. This screen fits the views of the moment and the spacecraft in them.");
-    homeA.hidden = true; stay.hidden = goA.hidden = gate.hidden = false; stay.focus({ preventScroll: true });
+    homeA.hidden = true; stay.hidden = goA.hidden = gate.hidden = false; gate.tabIndex = -1; (window.matchMedia("(pointer: coarse)").matches ? gate : stay).focus({ preventScroll: true });   // (no keyboard's ring before a finger)
     return true;
   };
   const answer = (yes) => { if (gate.hidden) return; gate.hidden = true; const all = held.splice(0); if (yes) { wave(); for (const f of all) f(); } };
@@ -469,6 +469,8 @@
   const openAbout = () => { if (!about.open) about.showModal(); };
   $("#la-about-btn").addEventListener("click", openAbout);
   $("#la-info").addEventListener("click", openAbout);
+  // (a small screen has neither button at a past moment: View's sheet ends with one. css/app.css shows it there)
+  window.addEventListener("hso-ready", () => { const v = $(".hv-panel"); if (!v || atNow) return; const b = document.createElement("button"); b.type = "button"; b.className = "hv-about"; b.textContent = "About the data"; b.addEventListener("click", openAbout); v.append(b); });
   about.addEventListener("click", (e) => { if (e.target === about) about.close(); });   // a click on the backdrop
   moment.addEventListener("click", () => { if (canCalendar) toggleCalendar(); else yearDD.btn.focus(); });
   $("#la-hso").addEventListener("click", () => {           // the screen as it opens: the top view, at the magnetosphere's scale

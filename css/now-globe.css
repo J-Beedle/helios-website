@@ -357,6 +357,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng { --ng-strip: 172px; }
   body.ng .ng-say { min-height: 0; font-size: 22px; }
   body.ng .ng-top, body.ng .ng-cap { padding-left: 26px; padding-right: 26px; } body.ng .ng-rows { padding: 0 26px; }
+  body.ng .hv-panel { left: 52px; padding-left: 26px; padding-right: 26px; }   /* (beside the rail) */
   body.ng .stage .hso-view { right: 12px; } body.ng .stage .hso-row:not(.rungs) { margin-right: 46px; } body.ng .stage-fs { top: 10px; }
 }
 @media (max-width: 699px) { body.ng .stage-fs { display: none; } body.ng-when .la-pick #live-day { width: 38px; } }

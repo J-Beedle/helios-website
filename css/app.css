@@ -150,7 +150,7 @@ body.helios-app .rail .ri:hover { background: rgba(240, 240, 250, 0.14); color: 
 
 /* ── held back: a small screen, or a browser missing a piece ── */
 .la-gate { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: #050507; -webkit-user-select: text; user-select: text; }
-.la-gate[hidden], .la-gate .btn[hidden] { display: none; }
+.la-gate[hidden], .la-gate .btn[hidden] { display: none; } .la-gate:focus { outline: none; }
 .la-gate-in { max-width: 460px; text-align: center; }
 .la-gate-in .wordmark { display: inline-flex; margin-bottom: 26px; font-size: 20px; }
 .la-gate-in h1 { margin: 0 0 12px; color: #f2f2fa; font: 600 24px/1.2 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0; text-transform: none; }
@@ -835,6 +835,10 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 }
 @media (pointer: coarse) and (max-width: 699px) { .fw-bar { gap: 2px; padding: 0 4px 0 12px; } .tl { margin-right: 4px; } .fw .fw-ic { width: 32px; } }
 
+.la-touch { display: none; } @media (pointer: coarse) { .la-about .la-touch { display: block; } .la-about form button { background: #26262b; } }
+.hv-about { display: none; width: 100%; height: 40px; margin-top: 12px; border: 1px solid rgba(240, 240, 250, 0.18); border-radius: 8px; background: none; color: #e3e3eb; font-weight: 500; font-size: 13px; font-family: inherit; cursor: pointer; }
+@media (pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 539px) { .hv-about { display: block; } }
+
 /* ── a phone held upright, at a past moment: the rows a finger high, the views in one row that scrolls, View as a sheet (at the present: css/now-globe.css) ── */
 @media (pointer: coarse) and (max-width: 699px) {
   body.helios-app:not(.ng) .stage .hso-chips { left: 0; right: 0; justify-items: stretch; gap: 0; } body.helios-app:not(.ng) .stage .hso-row { flex-wrap: nowrap; align-items: center; gap: 5px; height: 40px; padding: 0 10px; }
@@ -843,10 +847,10 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
   body.helios-app:not(.ng) .hso-row.rungs .hp-pill { display: none; } body.helios-app:not(.ng) .hso-planets, body.helios-app:not(.ng) .hso-row.rungs .hp-menu, body.helios-app:not(.ng) .hso-row.rungs .hp-menu[hidden] { display: contents; }
   body.helios-app:not(.ng) .hso-row.rungs .hp-menu button { height: 38px; min-height: 0; border: 4px solid transparent; border-radius: 999px; background: rgba(27, 27, 31, 0.9) padding-box; color: #cdcdd5; } body.helios-app:not(.ng) .hso-row.rungs .hp-menu button::before { content: none; } body.helios-app:not(.ng) .hso-row.rungs .hp-menu button.on { background: #ffc44d padding-box; color: #16161a; }
   body.helios-app:not(.ng) .hso-view .hv-btn { position: relative; } body.helios-app:not(.ng) .hv-btn::after, .stage-fs::after { content: ""; position: absolute; inset: -6px -4px; } .stage-fs::after { inset: -6px -10px -6px -4px; }
+  .stage:has(.stage-fs[hidden]) .hso-view { right: 10px; }   /* (an iPhone has no full screen) */
   body.helios-app:not(.ng) .hv-panel { position: fixed; left: 0; right: 0; bottom: 0; box-sizing: border-box; width: auto; max-height: 62%; padding: 14px 16px calc(12px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: #0e0e11; box-shadow: none; font-size: 13px; }
   body.helios-app:not(.ng) .hv-panel :is(.hv-seg button, .hs-chips button) { height: 36px; font-size: 13px; } body.helios-app:not(.ng) .hv-panel .hv-seg button::after { inset: -2px 0; } body.helios-app:not(.ng) .hv-panel .hv-row { min-height: 40px; box-sizing: border-box; align-items: center; } body.helios-app:not(.ng) .hv-panel :is(.hv-row, .hv-mi) input { width: 18px; height: 18px; margin: 0; flex: none; } body.helios-app:not(.ng) .hv-panel :is(.hv-mh, .hv-mi) { min-height: 40px; }
   body.helios-app:not(.ng) .hv-panel :is(.hv-h, .hv-note, .hv-cap, .hv-sub, .hv-key, .hv-more, small) { font-size: 11px; }
-  body.helios-app:not(.ng) .hv-top { display: flex; top: -14px; height: 44px; margin: -14px -16px 10px; padding-left: 16px; background: #0e0e11; } body.helios-app:not(.ng) .hv-top .np-fold { width: 44px; height: 44px; margin-left: auto; font-size: 22px; }
   body.helios-app:not(.ng) .hs-card { padding: 5px 10px 6px; } body.helios-app:not(.ng) .hs-card :is(.hs-onoff, .hv-seg) button { height: 26px; font-size: 11.5px; } body.helios-app:not(.ng) .hs-card :is(.hs-onoff, .hv-seg) button::after { inset: -5px 0; } body.helios-app:not(.ng) .hs-card .hs-min { width: 26px; height: 26px; } body.helios-app:not(.ng) .hs-card .hs-min::after { inset: -8px -10px -4px -6px; }
   body.helios-app:not(.ng) .la-bar :is(.la-pick select, .la-pick input:not(#live-date), .dd-btn, .la-go, .la-now, .la-status) { height: 36px; } .hso-time .ht-play { position: relative; } .hso-time .ht-play::after { content: ""; position: absolute; inset: -11px -8px; }
 }

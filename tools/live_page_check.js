@@ -7,6 +7,7 @@
  *   - A new window leaves the play button and the time slider in reach. A long name gives way to its bar's buttons.
  *   - At the present a small screen has View, a phone the date too, and the larger ones full screen.
  *   - An iPad opens the past and its data windows without a question, held either way. A phone held upright has the past's views, and is asked before a data window opens.
+ *   - A finger reads a figure's values with a tap, zooms across it, and opens a subplot's editor by resting on it. A mouse beside it works as on a computer.
  *   - The loading pill in the bar never lies over a field or a button of the bar, whatever it says. Its list opens on the screen.
  *   - On a phone a camera's window with four networks can be closed. The + of a folded card opens that card alone, and the cards cover none of the view
  *     buttons. At the present a phone, and a window as small, has no such cards, so View has a switch for the sky images and one for the magnetometers. The keyboard's ring on that window comes with the keyboard alone. The oval's note stands clear of the
@@ -139,6 +140,20 @@ CHECKS["a small screen's question"] = async (open) => {
   const L = await open(`app.html?t=${AT}`, { answer: none, asks: true, w: 844, h: 340 }); await L.until(`return !document.querySelector("#la-gate").hidden`);
   eq(await L.js(GATE), [true, 0, "Helios Live is built for a larger screen", ["See the present", "Open it anyway", "Back to the Helios site"]], "a phone on its side is asked before the past opens");
   ok(await L.js(`return [...document.querySelectorAll("#la-gate .btn")].filter(b => b.offsetWidth).every(b => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })`), "and its buttons are on the screen"); await L.close();
+};
+
+CHECKS["a finger on a data window"] = async (open) => {
+  const P = await open(`app.html?t=${AT}`, { answer: none, hook: GIVE, w: 820, h: 1090 }); await P.until(HAS);
+  await P.send("Emulation.setDeviceMetricsOverride", { width: 820, height: 1090, deviceScaleFactor: 1, mobile: true }); await P.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await P.js(`location.search = "?t=${AT}&open=tha"`).catch(() => {}); await wait(1500); await P.until(`return document.querySelectorAll(".fw").length === 1`); await P.js(`__give("tha");`); await wait(1200);
+  const touch = (type, x, y) => P.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] }), tap = async (x, y, ms = 60) => { await touch("touchStart", x, y); await wait(ms); await touch("touchEnd"); await wait(250); };
+  const read = () => P.js(`const c = document.querySelector(".fw .fw-over"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n`), box = await P.js(`const r = document.querySelector(".fw .fw-over").getBoundingClientRect(); return [r.x, r.y, r.width, r.height]`), range = () => P.js(`return document.querySelector(".fw .fw-rb").textContent`);
+  eq(await P.js(`return matchMedia("(pointer: coarse)").matches`), true, "the page is told of a finger"); const clear = await read(), x = box[0] + box[2] / 2, y = box[1] + box[3] / 3;
+  await tap(x, y); const held = await read(); ok(held > clear + 100, `a tap on a figure reads its values, and they stay: ${held} points drawn, ${clear} before`); eq(await range(), "±30m", "and the time range stands");
+  await P.mouse(x + 30, y); await P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 810, y: 1000 }); await wait(250); near(await read(), clear, 40, "a mouse on the same screen takes them along when it leaves, as on a computer");
+  await tap(x, y, 750); ok(await P.js(`return !!document.querySelector(".sp-ed")`), "a finger that rests on a subplot opens its editor"); await P.js(`document.querySelector(".sp-x").click()`);
+  await touch("touchStart", x - 80, y); for (let i = 1; i <= 8; i++) { await touch("touchMove", x - 80 + 20 * i, y); await wait(20); } await touch("touchEnd"); await wait(400); ok((await range()) !== "±30m", `a finger across the figure zooms: ${await range()}`); eq(await P.js(`return !!document.querySelector(".sp-ed")`), false, "and opens no editor");
+  const small = await P.js(`return [...document.querySelectorAll(".fw-bar button")].filter(b => b.offsetWidth).filter(b => { const r = b.getBoundingClientRect(), x = (r.x + r.right) / 2, y = (r.y + r.bottom) / 2, mine = (dx, dy) => { const o = document.elementFromPoint(x + dx, y + dy); return o === b || b.contains(o); }; return ![[-17, 0], [17, 0], [0, -17], [0, 17]].every(([a, c]) => mine(a, c)); }).map(b => b.className)`); eq(small, [], "every button of its bar has a finger's width"); await P.close();
 };
 
 CHECKS["a new window and the time bar"] = async (open) => {
