@@ -758,7 +758,8 @@
       }
       const room = roomOf(H), h = Math.max(100, H - top - (room.foot || (H < 420 ? 48 : 0)));   // a phone on its side: the scene stands above the time bar
       const left = room.left || (k === "l1" ? cardLeft(W) : 0);   // L1's monitors would lie under the present's open panel: the view fits beside it
-      return { w: W - left, h, ox: (W + left) / 2, oy: h / 2 + top };
+      const up = k === "leo" && W >= 600 && H > W * 1.1 && (window.HsoDevice || {}).hand ? Math.min(H * 0.08, 90) : 0;   // (an upright iPad: the cards at the globe's foot reach over less of it)
+      return { w: W - left, h, ox: (W + left) / 2, oy: h / 2 + top - up };
     }
     /** What the present's words take of the figure's foot and left side on a phone and a tablet (js/now-globe.js, frame.room). */
     const roomOf = (H) => (leoFrame && leoFrame.room ? leoFrame.room(H) : { foot: 0, left: 0 });
@@ -929,6 +930,7 @@
         if (!move || (move > 0 ? y > P.H / 2 : y - tall < P.H / 2)) { if (link) askBtn.hidden = true; return; }
       }
       const top = y - tall;
+      if (rung === "leo" && HAND.hand) { ctx.fillStyle = "rgba(5,5,7,0.72)"; ctx.beginPath(); ctx.roundRect(x - 7, top - 9, far - x + 14, tall + 18, 6); ctx.fill(); }   // (read over land and cloud, on a tablet and a phone)
       rows.forEach((r, i) => text(ctx, r, x, top + 13 * i, font, "rgba(255,255,255,0.7)", "left"));
       if (link) { asked = true; askBtn.style.left = `${Math.round(own ? x - 5 : end + 3)}px`; askBtn.style.top = `${Math.round(y - askBtn.offsetHeight / 2)}px`; }
       names.block([x - 4, top - 7, far + 4, y + 7]);

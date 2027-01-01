@@ -797,6 +797,7 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
   body.helios-app .hs-card .hs-h b, body.helios-app .hs-card .ac-lbl { font-size: 11px; letter-spacing: 0.06em; }
   body.helios-app .hs-card :is(.hs-onoff, .hv-seg) button { height: 26px; font-size: 12px; } body.helios-app .hs-card :is(.hs-onoff, .hv-seg) button::after { inset: -5px 0; } .hs-onoff { width: 98px; }
   body.helios-app .hs-card .hs-chips { gap: 9px 8px; margin: 4px 0 8px; } body.helios-app .hs-card .hs-chips button { height: 28px; padding: 0 10px; font-size: 12px; } body.helios-app .hs-card .hs-chips button::after { inset: -4px -3px; }
+  body.helios-app .hs-card.hs-satellites .hv-seg button { padding: 0 6px; } body.helios-app .hs-satellites .hs-h { gap: 6px; }   /* (four words and a long name: the card's + fits beside them) */
   body.helios-app .hs-min { width: 26px; height: 26px; font-size: 15px; } body.helios-app .hs-card .hs-min::after { inset: -8px -10px -4px -6px; }
   body.helios-app .hs-card .hv-row { min-height: 36px; box-sizing: border-box; align-items: center; font-size: 12px; } body.helios-app .hs-card .hv-row input { width: 17px; height: 17px; margin: 0; flex: none; } body.helios-app .hs-card .nat-row .nat-sg { margin-top: 0; }
   body.helios-app .hs-card summary { padding: 10px 0; }
