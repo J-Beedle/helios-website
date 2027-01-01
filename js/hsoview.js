@@ -885,7 +885,7 @@
     }
     // What stands over the scene, whose place no name takes: the title and the view buttons, the cards, the time bar, the
     // folded windows, and whatever else carries data-scene-clear. Measured again twice a second at most, and after a click.
-    const OVER = ".hso-title, .hso-chips > *, .hso-zchip, .stage-fs, .hv-btn, .hso-time, .hs-card, .hso-far, .hso-jmoon, .hso-jup, .hso-mars, .hso-mercury, .now-panel, #stage-dock > *, [data-scene-clear]";
+    const OVER = ".hso-title, .hso-chips > *, .hso-zchip, .stage-fs, .hv-btn, .hso-time, .hs-card, .hso-far, .hso-jmoon, .hso-jup, .hso-mars, .hso-mercury, .now-panel, .ng-edge, #stage-dock > *, [data-scene-clear]";
     const frameEl = (root.closest && root.closest("#stage")) || root;
     let over = [], overAt = -1e9, barY = Infinity;          // barY: the time bar's top, px
     function overScene() {
@@ -908,7 +908,7 @@
       noteTop = Infinity;
       names.begin(P.W, P.H, [34, 6, 6, 30]);
       for (const b of overScene()) names.block(b);
-      names.block([0, P.H - 78, 92, P.H]);                  // the axes
+      const room = roomOf(P.H); names.block([room.left, P.H - room.foot - 78, 92 + room.left, P.H]);   // the axes, beside the present's column where it has one
     }
     /** After its marks: the names go down, and another frame follows while one still glides. */
     function namesEnd(ctx) { if (names.flush(ctx, performance.now())) request(); }
