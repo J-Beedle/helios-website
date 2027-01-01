@@ -4,7 +4,7 @@
  * each spin from its tag to the next, half a spin late. Here a made-up step at a known time must stand at that time to
  * within a pixel, at every zoom; spins meet without a seam; one after a hole is not painted before its start, the last
  * one not after its end; a spin reaches as far before and after its tag as the file says, each side by its own width; a
- * window between two tags keeps its PEACE row, as does one in a hole where the spin before it is still held; the CSV keeps ESA's tags; and a set tagged at the start of its records is
+ * window between two tags keeps its PEACE row; the CSV keeps ESA's tags; and a set tagged at the start of its records is
  * painted as before. A saved file of PEACE has a table beside it with how much of the pitch angles each of its values has (issue 29). The page's own code, cut from js/hso-live.js and js/hso.js; no requests.
  * With ESA's deliveries in a folder (PEACE_FIXTURES, or `peace` beside the folder SKYMAP_FIXTURES names) as
  * C2_20070411.tgz, C4_midnight.tgz …, every spin of them is checked too.
@@ -110,10 +110,10 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     for (let i = 1; i < n; i++) if (tag[i] - tag[i - 1] < 5) ok(!c.slice(Math.ceil((tag[i - 1] - a) / (b - a) * W), Math.floor((tag[i] - a) / (b - a) * W)).includes(-1), `${craft}: no seam between spins ${i} and ${i + 1}`);
     ok(at(tag[0] - spins[0].half[0] - 0.05) === -1, `${craft}: nothing before the first spin`);
     ok(at(tag[n - 1] + spins[n - 1].half[1] + 0.05) === -1 && !c.slice(Math.ceil((tag[n - 1] + 2.2 - a) / (b - a) * W)).some(v => v >= 0), `${craft}: nothing after the end of the last spin`);
-    // a hole: the last spin is carried on no longer than before (three spacings, 8 s at least), the next one begins at its own start
+    // a hole: the last spin ends with its measurement, the next one begins at its own start
     const k = tag.findIndex((t, i) => i > 1 && t - tag[i - 1] > 8);
     if (k > 0) {
-      const s0 = tag[k] - spins[k].half[0], cap = Math.max(3 * (tag[k - 1] - tag[k - 2]), 8), e0 = tag[k - 1] - spins[k - 1].half[0] + cap;
+      const s0 = tag[k] - spins[k].half[0], e0 = tag[k - 1] + spins[k - 1].half[1];
       ok((s0 < e0 ? Math.abs(at(s0 - 0.05) - codeOf(k - 1)) <= EPS : at(s0 - 0.05) === -1) && Math.abs(at(s0 + 0.05) - codeOf(k)) <= EPS, `${craft}: the spin after the ${(tag[k] - tag[k - 1]).toFixed(0)} s hole begins at its own start`);
       if (e0 < s0) ok(at(e0 + 0.1) === -1 && at(s0 - 0.1) === -1 && at(e0 - 0.1) !== -1, `${craft}: white in the hole from ${(e0 - tag[k - 1]).toFixed(1)} s after the last tag`);
     }
@@ -138,17 +138,16 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     const worst = (x, y) => Math.max(...x.map((v, i) => Math.abs(v - y[i])));
     ok(worst(Array.from(S.begin || S.t), begins) < 0.002 && worst(Array.from(S.end || S.t), ends) < 0.002, `widths of 1.00 and 3.18 s: a spin begins ${LO} s before its tag and ends ${HI} s after it`);
     for (const W of [700, 2400]) {
-      const a = 90, b = 260, px = (b - a) / W, run = painted(paint(P, D, a, b, W, WIN), a, b), hold = begins[11] + 3 * SPIN;   // the gap rule: three spacings from the spin's start
+      const a = 90, b = 260, px = (b - a) / W, run = painted(paint(P, D, a, b, W, WIN), a, b), hold = ends[11];   // (the one before the hole ends with its measurement too)
       ok(run.length === n && run.every((r, i) => Math.abs(r.code - codeOf(i)) <= EPS), `widths of 1.00 and 3.18 s on ${W} px: ${run.length} spins drawn of ${n}`);
       if (run.length !== n) continue;
       ok(worst(run.map(r => r.from), begins) <= px, `widths of 1.00 and 3.18 s on ${W} px: drawn from the spin's start, to ${worst(run.map(r => r.from), begins).toFixed(3)} s (a pixel is ${px.toFixed(3)} s)`);
       ok(worst(run.map(r => r.to), ends.map((t, i) => (i === 11 ? hold : t))) <= px, `widths of 1.00 and 3.18 s on ${W} px: drawn to the spin's end, the last one too, which ends ${(run[n - 1].to - tag[n - 1]).toFixed(2)} s after its tag`);
     }
-    // the rows of a 1 s window: PEACE's stays between two tags, where one spin fills the window, and in a hole as long as the
-    // spin before it is held (three spacings from its start, 8.36 s after its end); it goes where nothing is painted
+    // the rows of a 1 s window: PEACE's stays between two tags, where one spin fills the window, and it goes where nothing is painted, as in a hole
     const rows = [{ key: "b", lines: [{ ds: "fgm", v: "b" }] }, { key: "elecSpec", spec: "esp" }], In = (a, b) => P.api.rowsIn(D, a, b, rows);
-    for (const [a, what] of [[tag[5] + 0.2, "just after a tag"], [tag[5] + 1.6, "between two tags"], [tag[0] - 1.5, "before the first tag, in its spin"], [tag[n - 1] + 2.5, "after the last tag, in its spin"], [tag[5] - 0.5, "about a tag"], [ends[11] + 5, "in a hole, in the held spin"]]) same(In(a, a + 1), ["b", "elecSpec"], `the rows of a 1 s window ${what}`);
-    for (const [a, what] of [[begins[0] - 1.1, "before the first spin"], [ends[11] + 8.5, "in a hole, after the held spin"], [ends[n - 1] + 0.1, "after the last spin"]]) same(In(a, a + 1), ["b"], `the rows of a 1 s window ${what}`);
+    for (const [a, what] of [[tag[5] + 0.2, "just after a tag"], [tag[5] + 1.6, "between two tags"], [tag[0] - 1.5, "before the first tag, in its spin"], [tag[n - 1] + 2.5, "after the last tag, in its spin"], [tag[5] - 0.5, "about a tag"]]) same(In(a, a + 1), ["b", "elecSpec"], `the rows of a 1 s window ${what}`);
+    for (const [a, what] of [[begins[0] - 1.1, "before the first spin"], [ends[11] + 0.1, "in a hole, after the spin before it"], [ends[n - 1] + 0.1, "after the last spin"]]) same(In(a, a + 1), ["b"], `the rows of a 1 s window ${what}`);
   }
 
   // ── 4. no widths in the file and every third spin only: a spin still lasts 4.2 s, not a half of the 12.5 s to the next on either side ──
@@ -181,8 +180,8 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     const ALSO = "A sample whose time lies outside the range is drawn too, and is not saved.", ONLY = "Not saved, as the times of the samples lie outside the range: PEACE e⁻.";
     const said = (a, b) => { const f = files(P, D, a, b), whole = P.api.dataFiles(); return [f.slice(1).flatMap(x => x.text.trim().split("\n").slice(1)).length, f[0].text.includes(ALSO), f[0].text.includes(ONLY), whole.held, paint(P, D, a, b, 200, WIN).some(c => c >= 0)]; };
     same(said(107, 107.4), [0, false, true, true, true], "in a sample whose time is just before the range: drawn, not saved, and said");
-    same(said(107.6, 108.4), [0, false, true, true, true], "where a sample is only carried on: the same");
-    same(said(107.6, 196.2), [1, true, false, false, true], "one sample saved, another drawn before it: said beside it");
+    same(said(107.6, 108.4), [0, false, false, false, false], "behind its end nothing is drawn, and nothing said");
+    same(said(107, 196.2), [1, true, false, false, true], "one sample saved, another drawn before it: said beside it");
     same(said(98, 103.4), [2, false, false, false, true], "every sample drawn is saved: nothing is said");
     same(said(150, 160), [0, false, false, false, false], "nothing drawn, nothing said of it");
     // THEMIS: a sample whose energies are not known is drawn nowhere, so nothing is said of it either

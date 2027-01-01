@@ -170,7 +170,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     ok(!D.sv.fgm.begin && Math.abs(D.sv.fgm.t[7] - fgm[7]) <= 0.001, "THEMIS: B stands at its tags");
   }
 
-  const HELD = "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer. The first of the loaded samples has no spacing before it, and takes the usual spacing of the loaded samples. The last of them is drawn to its own end.";
+  const HELD = "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record. Where only one record of many is sent, it is as long as the spacing before it. The last of the loaded samples is drawn to its own end.";
   // ── 2. full mode: every 32nd spin, then every 128th; a sample is still one spin long, begins half a spin before its tag
   //       and stands until the next; the last one in the window has its next one from after the window ──
   for (const [SPIN, withB] of [[2.741, true], [3.36, true], [3.0, false]]) {
@@ -178,8 +178,8 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     const begins = number.map(k => k * SPIN), ions = begins.map((t, i) => ({ t: t + SPIN / 2, f: FLUX[i % 3] })), fgm = withB && upTo(Math.floor(4 * HOUR / SPIN), i => i * SPIN + 1.1);
     const P = page(T0, themisCSV(T0, "full", ions, [], fgm)), D = await open(P, "thd"), what = `THEMIS full mode, spins of ${SPIN} s${withB ? "" : ", no FGM"}`;
     const a = 0, b = 4 * HOUR, W = 7200, c = paint(P, D, "isp", a, b, W), run = painted(c, a, b), k0 = begins.findIndex(t => t > a);
-    // (the gap rule as before: a sample is held for three spacings to the one before it, so 96 of the first 128 spins)
-    const j = number.findIndex((k, i) => i && k - number[i - 1] === 128) - 1, held = begins[j] + 96 * SPIN;
+    // (before a gap a sample stands for as many spins as the one before it: 32 of the first 128)
+    const j = number.findIndex((k, i) => i && k - number[i - 1] === 128) - 1, held = begins[j] + 32 * SPIN;
     ok(c.every((v, x) => (v < 0) === ((t) => t > held && t < begins[j + 1])((x + 0.5) * 2)), `${what}: the window is painted from edge to edge but for ${(begins[j + 1] - held).toFixed(0)} s (${c.filter(v => v < 0).length} white columns of 2 s)`);
     const drawn = run.slice(1), due = begins.slice(k0).filter(t => t < b);
     ok(drawn.length === due.length && drawn.every((r, i) => Math.abs(r.from - due[i]) <= 2.01 && Math.abs(r.code - codeOf(k0 + i)) <= EPS), `${what}: ${drawn.length} samples drawn of ${due.length}, each from its start to the next one's`);
@@ -297,7 +297,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     same(In(begins[150] - 6, begins[150] - 4).filter(k => k !== "b"), [], "the rows of a window in a hole");
     const A = 90, B = begins[n - 1] + 30, W = 8000, px = (B - A) / W, run = painted(paint(P, D, "isp", A, B, W), A, B);
     ok(run.length === n && run.every((r, i) => Math.abs(r.from - begins[i]) <= px + 0.002), `each spin is drawn from its start, the one after a hole too (${run.length} of ${n})`);
-    ok(Math.abs(run[149].to - (begins[149] + 3 * SPIN)) <= px + 0.002, "the last spin before a hole is held as before, three spacings");
+    ok(Math.abs(run[149].to - (begins[149] + SPIN)) <= px + 0.002, "the last spin before a hole ends with its measurement");
     ok(Math.abs(run[n - 1].to - (begins[n - 1] + SPIN)) <= px + 0.002, `the last spin of the data ends with its measurement (${(run[n - 1].to - begins[n - 1]).toFixed(2)} s long)`);
     for (const [ds, label, name] of [["isp", "Ions", "Ion"], ["esp", "Electrons", "Electron"]]) {
       const got = files(P, D, ds, label, 200, 300);
@@ -736,20 +736,23 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       ok(S && Math.abs(S.dt - 3.36) < 0.01 && S.until[0] === S.begin[1], `the first of ${t.length} samples is painted to the next one's start (${S ? `${S.until[0].toFixed(1)} of ${S.begin[1].toFixed(1)}` : "?"} s)`);
       ok(S && paint(P, D, "esp", 0, 280, 560).every(v => Math.abs(v - codeOf(0)) <= EPS), "and the window begins with it, not white");
       const { D: E } = await make("thd", { src: "full", e: upTo(400, i => ({ t: (i ? 300 : 0) + 3.36 * i, v: row(32, 1e6) })) });
-      ok(E.sv.esp && Math.abs(E.sv.esp.until[0] - E.sv.esp.begin[0] - 3 * 3.36) < 0.01, "a first sample among steady ones is held three of their spacings, as in Helios");
+      ok(E.sv.esp && Math.abs(E.sv.esp.until[0] - E.sv.esp.begin[0] - 3.36) < 0.01, "a first sample among steady ones, before a gap, ends with its own record, as in Helios");
     }
     // the first sample before a gap, in a set of few: the gap is not its own spacing. A mode's spacings are, and what was drawn of them stays
     {
       const { P } = await make("thd", {}), held = (mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[0] - starts[0]; };
       const steady = (n, from, dt) => upTo(n, i => from + dt * i), FULL = 384, L1 = [[6, 96, 99, 102, 105, 108], [6, 96, 99, 102, 192, 195, 198], [6, 96, 99], [6, 96, 99, 200, 203, 206]];
-      for (const mid of [3, 0]) same(L1.map(t => held(mid, ...t)), [9, 9, 9, 9], `the first before a gap is held three of the spacings after it (${mid ? "a set that knows its ends" : "one that does not"})`);
-      same([held(3, 0, 1, 40, 41, 42), held(3, 0, 40, 41, 42)], [1, 8], "to the next one where it is near, and 8 s at least");
+      for (const mid of [3, 0]) same(L1.map(t => held(mid, ...t)), [3, 3, 3, 3], `the first before a gap is as long as the ones after it (${mid ? "a set that knows its ends" : "one that does not"})`);
+      same([held(3, 0, 1, 40, 41, 42), held(0, 0, 40, 41, 42)], [1, 1], "to the next one where it is near, and as long as the next ones where it is not");
       same([held(3, 0, FULL), held(3, 0, FULL, 2 * FULL), held(3, 0, FULL, 2 * FULL, ...steady(12, 2 * FULL + 3, 3)), held(3, 0, ...steady(100, FULL, 3), ...steady(12, 3000, FULL)), held(3, 0, FULL, 2 * FULL, 9 * FULL, 10 * FULL)], [FULL, FULL, FULL, FULL, FULL], "THEMIS's full mode, alone, before a faster one and after it: to the next");
-      same([held(96, 0, 3120), held(96, 0, 3120, 3216, 3312), held(96, 0, 96, 192)], [3120, 288, 96], "Geotail's: two records as before, and three records' length before a gap");
+      same([held(96, 0, 3120), held(96, 0, 3120, 3216, 3312), held(96, 0, 96, 192)], [3120, 96, 96], "Geotail's: two records as before, and its own length before a gap");
       same([held(3, 0), held(0, 0)], [3, 8], "one record: its own end, or 8 s");
       // the last one: as long as the last spacing that is no gap, in a set that has no ends of its own (it was held to three spacings, past the end of its data)
       const ends = (mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[starts.length - 1] - starts[starts.length - 1]; };
       same([ends(0, 0, 4.5, 9, 13.5), ends(0, 0, 4.5, 9, 300), ends(0, 0, 260, 520), ends(0, 0, 4.5), ends(3, 0, 3, 6)], [4.5, 4.5, 260, 4.5, 3], "the last one is as long as the spacing before it, behind a gap as the one before the gap, as in Helios");
+      // before a gap too (the owner, 2026-12-31): it was carried three spacings into it, 8 s at least
+      const at = (k, mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[k] - starts[k]; };
+      same([at(2, 0, 0, 4.5, 9, 300, 304.5), at(4, 0, 0, 0.15, 0.3, 0.45, 0.6, 60), at(2, 3, 0, 3, 6, 60, 63), at(3, 0, 0, 4.5, 9, 300, 2000, 2004.5), at(2, 3, 0, FULL, 2 * FULL, 9 * FULL, 10 * FULL)].map(v => +v.toFixed(6)), [4.5, 0.15, 3, 4.5, FULL], "one before a gap is as long as the spacing before it, alone between two gaps too; full mode's stands for its 32 spins");
     }
     // what a window keeps: its drawn records and the flag of the sweep (it is not asked for again), and none of the answers they were made from
     if (gc) {

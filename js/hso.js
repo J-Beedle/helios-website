@@ -226,10 +226,10 @@
    *  the spacing, or half of its nth part in a set that holds one spin of n (Helios's stampedAtSpinMiddle). Tags that mark
    *  the start (S.starts, with S.mid: THEMIS's GMOM) are where each record begins, and it lasts one spin. The widths
    *  are rounded, so two spins that meet to within a tenth of a spin share one edge. Every other set begins at its tags.
-   *  A set with spectra also gets the time to which each record is painted (S.until): to where the next one begins, but into
-   *  a gap no further than three of the spacings before it, 8 s at least; the last one of a set that knows its ends stops at
-   *  its own, and in every other set it is as long as the last spacing that is no gap (Helios's lastStep; it was held to three spacings, past the end of
-   *  its data). The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
+   *  A set with spectra also gets the time to which each record is painted (S.until): to where the next one begins. The last one,
+   *  and one before a gap, ends with its own record: in a set that knows its ends at its own, and in every other set it is as long as the last spacing before it that is no
+   *  gap, or the first one after it (Helios's `alone`, 2026-12-31; it was held to three spacings, 8 s at least, past the end of its data). A gap is longer than three of
+   *  the spacings before it, and than 8 s. The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
    *  (Helios's capOfAll), in every other set S.dt. In a set of few records that can be the gap after it, which was painted over whole. So it takes no
    *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
    *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns). */
@@ -254,8 +254,12 @@
       if (last > 1) usual = Math.min(usual, step.reduce((m, s, i) => (s > m && s <= 3 * beside(i) ? s : m), 0));
     }
     const held = (i) => Math.max(3 * (i > 0 ? tt[i] - tt[i - 1] : usual), 8);
-    S.until = Float64Array.from(tt, (from, i) => (i < last ? Math.min(from + held(i), tt[i + 1]) : S.end ? S.end[i] : from + held(i)));
-    if (last > 0 && !S.end) for (let i = last - 1; i >= 0; i--) if (tt[i + 1] - tt[i] <= held(i)) { S.until[last] = tt[last] + Math.min(tt[i + 1] - tt[i], held(last)); break; }
+    const joined = (i) => i >= 0 && i < last && tt[i + 1] - tt[i] <= held(i);
+    let own = null; for (let i = 0; i < last && own === null; i++) if (joined(i)) own = tt[i + 1] - tt[i];   // (before the first of them: the first one after)
+    // one record of many is sent (THEMIS's full mode, every 32nd spin): before a gap it stands for as many as the one before it, as in Helios
+    const many = (i) => i < last && joined(i - 1) && tt[i] - tt[i - 1] > 16 * (S.end[i] - S.begin[i]);
+    S.until = new Float64Array(t.length);
+    for (let i = 0; i <= last; i++) { if (joined(i)) { S.until[i] = tt[i + 1]; own = tt[i + 1] - tt[i]; } else S.until[i] = S.end ? Math.max(S.end[i], many(i) ? tt[i] + tt[i] - tt[i - 1] : 0) : tt[i] + (own === null ? held(i) : Math.min(own, held(i))); }
   }
   /** Energy-bin edges (log10 eV) for each energy table of the given record sets, and the axis they span. */
   function edges(list) {
@@ -3821,7 +3825,7 @@
         const long = Array.from(S.end, (t, i) => t - S.begin[i]).sort((p, q) => p - q);
         readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n${S.energies ? `${S.energies}\n` : ""}`;
       }
-      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it is drawn for three times the spacing before it, or for 8 s if that is longer. The first of the loaded samples has no spacing before it, and takes the usual spacing of the loaded samples. The last of them is drawn to its own end.\n";
+      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record. Where only one record of many is sent, it is as long as the spacing before it. The last of the loaded samples is drawn to its own end.\n";
       if (T.fpi) readme += "FPI's times mark the start of each record (CMAD §4.3.1.1), and these files keep them. A record lasts 4.5 s in fast survey. In burst it lasts 150 ms for ions and 30 ms for electrons. V⊥ and −V×B are at the middle of each record.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;
