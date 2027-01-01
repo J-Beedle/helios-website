@@ -726,11 +726,11 @@
     body = $("#stage-body");
     document.body.classList.add("ng");
     col = make("section", "ng-col", "The present");
-    col.innerHTML = `<div class="ng-head"><button type="button" class="ng-grab"><i></i></button><button type="button" class="ng-cap" data-ng="key" aria-expanded="false" title="What the colors and marks mean"></button><div class="ng-top" data-scene-clear></div></div><ul class="ng-rows" data-scene-clear></ul>`;
+    col.innerHTML = `<div class="ng-head"><button type="button" class="ng-grab"><i></i></button><button type="button" class="ng-cap" data-ng="key" aria-expanded="false" aria-controls="ng-key" title="What the colors and marks mean"></button><div class="ng-top" data-scene-clear></div></div><ul class="ng-rows" data-scene-clear></ul>`;
     const tl = make("button", "ng-tl"); tl.type = "button"; tl.dataset.ng = "strip"; tl.setAttribute("aria-expanded", "false"); tl.textContent = "Timeline"; tl.title = "The last 24 hours and the next three days";
     part = make("section", "now-panel ng-det", "Aurora"); part.hidden = true; part.innerHTML = AURORA_HTML;
     card = make("section", "ng-place", "The place you chose"); card.hidden = true; card.innerHTML = CARD_HTML;
-    keyEl = make("p", "ng-key");
+    keyEl = make("p", "ng-key"); keyEl.id = "ng-key";
     lineEl = make("div", "ng-line");
     hemiEl = make("div", "hso-row ng-hemi", "Side of the globe"); hemiEl.setAttribute("role", "group"); hemiEl.innerHTML = HEMI_HTML;
     body.append(col, part, card, keyEl, strip.el, tl);

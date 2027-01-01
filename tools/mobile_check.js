@@ -6,6 +6,7 @@
  *   node tools/mobile_check.js [sizes]        under two minutes for all, about half a minute for a group; needs Chrome (else it says so and passes). sizes: names as "393x660", with commas, or a group: phone, side, ipad, ipadside, split
  *   SITE=<another copy of the site>           measures that one, with its own files
  *   LIMITS=<file> | none                      the limits it holds to (tools/mobile_limits.json where nothing is named)
+ *   HANDS=1                                   with sizes: the movements of a finger too (without sizes they always are)
  *   DAY=quiet                                 a day without a storm        STATES=<names, commas>   only these       JSON=<file> writes every number       SHOTS=<folder> writes pictures
  *   LIST=1                                    names every fault, not the first few
  *
@@ -256,6 +257,28 @@ const STATES = {
     for (const S of list) { await T.send("Emulation.setDeviceMetricsOverride", { width: S.w, height: S.h, deviceScaleFactor: 1, mobile: true }); await T.send("Page.navigate", { url: (await T.js("return location.origin")) + "/app.html?t=2024-05-11T04:00:00Z" }); await wait(120); past[S.name] = await T.until("if (!document.body || !document.querySelector('#la-gate') || document.body.classList.contains('ng-wait')) return null; return window.HSO_GATED ? 'gate' : 'opens'", 8000); }
     await T.close();
   };
+  const hands = [0, 0], is = (good, what) => { hands[good ? 0 : 1]++; if (!good) console.log(`  FAIL ${what}`); };
+  if (!only.length && !want.length || process.env.HANDS) parts.hands = async (open) => {       // what a finger does on a phone: each movement once
+    const S0 = SCREENS.find(s => s.name === "402x714"), T = await page(open, S0), touch = (type, x, y) => T.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+    const drag = async (x, y, dx, dy, end = "touchEnd") => { await touch("touchStart", x, y); for (let i = 1; i <= 10; i++) { await touch("touchMove", x + dx * i / 10, y + dy * i / 10); await wait(25); } await touch(end); await wait(450); };
+    const see = () => T.js("const r = (s) => { const e = [...document.querySelectorAll(s)].find(e => e.checkVisibility()); if (!e) return null; const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2, b.y]; }; return { grip: r('.ng-grab'), head: r('.ng-head'), strip: r('.ng-track'), time: document.querySelector('.ng-track').getAttribute('aria-valuetext'), high: document.body.classList.contains('ng-high'), key: document.body.classList.contains('ng-keyed'), lens: (document.querySelector('.ng-lens .on, .ng-lens [aria-pressed=true]') || { dataset: {} }).dataset.lens };");
+    const a = await see(); await drag(a.strip[0], a.strip[1], 2, -130); const b = await see(); is(b.head[2] < a.head[2] - 40 && b.time === a.time, `a finger up over the strip of time draws the sheet up, and the time stays: top ${Math.round(a.head[2])} to ${Math.round(b.head[2])}, ${b.time}`);
+    await drag(b.strip[0], b.strip[1], 2, 130); const c = await see(); is(Math.abs(c.head[2] - a.head[2]) < 3 && c.time === a.time, `and down again: ${Math.round(c.head[2])}`);
+    await drag(c.grip[0], c.grip[1], 0, -120, "touchCancel"); const d = await see(); is(Math.abs(d.head[2] - c.head[2]) < 3, `a movement that the system takes over leaves the sheet where it was: ${Math.round(d.head[2])}`);
+    await drag(c.strip[0], c.strip[1], -90, 3); const e = await see(); is(e.time !== a.time && Math.abs(e.head[2] - a.head[2]) < 3, `a finger along the strip moves the time, and the sheet stays: ${e.time}`); await T.press(".ng-back"); await wait(300);
+    await T.press(".ng-cap"); await wait(300); const k = await see(), at = await T.js("const b = document.querySelector('.ng-lens [data-lens=weather]').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];"); await T.finger(at[0], at[1]); await wait(900); const l = await see(); is(k.key && !l.key && l.lens === "weather", `with the key open the first touch of a lens chooses it and puts the key away: ${l.lens}`);
+    await lens("events")(T); await wait(900); const m = await T.js("const c = document.querySelector('#stage-body > canvas'), o = c.getBoundingClientRect(), m = HSO_STAGE.scene.nature.marks.find(m => document.elementFromPoint(m.x + o.left, m.y + o.top) === c); return m && [m.x + o.left, m.y + o.top, m.name];");
+    if (m) {
+      await T.finger(m[0], m[1]); await wait(700); const card = () => T.js("const e = document.querySelector('.nat-card'); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(), b = document.querySelector('#stage-body').getBoundingClientRect(); return [Math.round(r.x), Math.round(b.right - r.right), Math.round(b.bottom - r.bottom), r.x + r.width / 2, r.y + 14, r.height];"), n = await card();
+      is(n && n[0] <= 1 && n[1] <= 1 && n[2] <= 1, `an event's card lies at the foot, from edge to edge: ${n && n.slice(0, 3)}`); if (n) { await drag(n[3] - 60, n[4], 0, 120); const gone = await card(), f = await see(); is(!gone && Math.abs(f.head[2] - a.head[2]) < 3, "drawn down it is gone, and the sheet is back"); }
+    } else is(false, "no event to touch");
+    if (T.errors.length) is(false, `errors in the page: ${T.errors.slice(0, 2).join(" | ")}`); await T.close();
+    // a moment of the past: the phone is turned on its side and back
+    const P = await open("tools/omni_cases.json", { w: 402, h: 714, hook: HOOK, answer: () => null, asks: true }), turn = (w, h) => P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: true, screenWidth: w, screenHeight: h }), gate = () => P.js("const g = document.querySelector('#la-gate'); return g.hidden ? '' : document.querySelector('#la-gate-h').textContent;");
+    await turn(402, 714); await P.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }); await P.send("Page.navigate", { url: (await P.js("return location.origin")) + "/app.html?t=2024-05-11T04:00:00Z" }); await wait(300); await P.until("return !!(document.querySelector('#la-gate') && window.HSO_STAGE && HSO_STAGE.scene)", 15e3); await wait(400);
+    const up = await gate(); await turn(874, 292); await wait(500); const side = await gate(); await turn(402, 714); await wait(500); const back = await gate(); is(up === "" && side === "Turn your phone upright" && back === "", `a past moment asks for an upright phone once it is on its side, and no longer upright: "${up}", "${side}", "${back}"`);
+    await P.close();
+  };
   if (!await run(parts, (name, e) => broke.push(`${name} broke: ${e && e.stack || e}`), 170e3)) return;
 
   // ───────────────────────── the table ─────────────────────────
@@ -283,6 +306,7 @@ const STATES = {
     const L = JSON.parse(fs.readFileSync(file, "utf8")); console.log("");
     for (const r of rows) for (const [k, lim] of Object.entries({ ...L.all, ...L[r.group], ...L[r.screen] })) { if (r[k] === null || r[k] === undefined) continue; const good = "is" in lim ? r[k] === lim.is : r[k] >= (lim.least ?? -Infinity) && r[k] <= (lim.most ?? Infinity); if (good) passes++; else { fails++; console.log(`  FAIL ${r.screen}: ${lim.says || k}: ${r[k]}, ${"is" in lim ? `should be ${lim.is}` : lim.least !== undefined ? `at least ${lim.least}` : `at most ${lim.most}`}`); } }
   } else console.log("\nno limits: nothing is held to them");
+  passes += hands[0]; fails += hands[1];
   for (const b of broke) { fails++; console.log(`  FAIL ${b}`); }
   console.log(`mobile_check: ${passes} passed, ${fails} failed`); process.exitCode = fails ? 1 : 0;
 })();

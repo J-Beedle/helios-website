@@ -432,7 +432,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .stage .hso-chips, body.ng.ng-leo .stage .hso-chips { left: var(--ng-colw); right: 0; top: 0; bottom: 0; width: auto; translate: none; display: block; }
   body.ng .stage .hso-row { flex-wrap: nowrap; justify-content: flex-start; } body.ng .stage .hso-row button { position: relative; flex: none; height: 34px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; } body.ng .stage .hso-row button::after { content: ""; position: absolute; inset: -2.5px; }
   body.ng.ng-leo .stage .hso-chips > .hso-row:not(.rungs):not(.ng-hemi):not(.ng-lens), body.ng:not(.ng-leo) .stage .ng-hemi { display: none; }
-  body.ng:not(.ng-leo) .stage .hso-chips > .hso-row:not(.rungs) { margin: 6px calc(10px + var(--ng-r)) 6px 12px; overflow-x: auto; scrollbar-width: none; }
+  body.ng:not(.ng-leo) .stage .hso-chips > .hso-row:not(.rungs) { margin: 1px calc(10px + var(--ng-r)) 1px 12px; padding: 5px 0; overflow-x: auto; scrollbar-width: none; }
   .ng-line { position: absolute; inset: 0; display: block; }
   body.ng .stage .ng-line .hso-row { position: absolute; flex-direction: column; align-items: flex-start; gap: 5px; padding: 6px 0; }
   body.ng .stage .ng-line .ng-hemi { left: 10px; top: 0; }
