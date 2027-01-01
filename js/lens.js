@@ -3,9 +3,9 @@
  * the same globe without the readings. A lens sets the layers of js/hso.js (viewOptions, `st`) and whether the readings stand, and nothing else: the layers' own files ask, draw and explain. js/hso.js has
  * the button, its panel and the cards that belong to a lens.
  *
- * Which lens is on is read from what is shown, and never remembered: where one layer is drawn it is that one's, and the aurora's is Space weather where the readings stand. Where more are drawn, the button
- * says how many, and the one picked last leads: the readings are away then, and back with the last layer that is put away. What was last picked within a lens (the wind alone, another map of the
- * ionosphere) is there again when the reader comes back to it.
+ * Which lens is on is read from what is shown: where one layer is drawn it is that one's, and the aurora's is Space weather where the readings stand. Where more are drawn, the button says how many, and the one
+ * picked last leads. The readings are Space weather's: they stay with every layer that is put beside it ("Also show", an address from before the lenses such as ?t=now&weather=both), and go when another
+ * lens is picked. What was last picked within a lens (the wind alone, another map of the ionosphere) is there again when the reader comes back to it.
  *
  *   Lens.of(st)            the lens that fits what is shown, or null
  *   Lens.quiet(search)     whether the page opens without the readings at this address (js/now-globe.js and js/hso-now.js ask it before the view is there: this file loads before them)
@@ -19,11 +19,13 @@
  *   Lens.search(search)    an address's search part with the lens it names written out as its layer; Lens.fromLink(search), Lens.toLink(url, st)
  *   Lens.beside(key, st)   the changes for a moment of the past, which has no lenses: the lens's layer beside the aurora, for there only the Aurora card could bring the aurora back
  *   Lens.leave(url, ms)    the address of another moment, from the present's: the layers go along that have something of that moment; none of them with { bare: true }
+ *   Lens.left(from, t, to) notes, for this tab alone, which lens the present had when the reader went from it (from: its search part, t: "now") to another moment (to: its ?t=); Lens.back(t) is that lens, for the
+ *                          button Now of a moment reached in that way, or null. Somebody who looks at the weather of yesterday comes back to the weather and not to the readings
  *
  * In the address: ?lens=aurora | weather | radio | ionosphere | events | satellites (Space weather is the one without a name there, and lens=space opens it too; "none" is a globe without any), beside the
  * layers' own words where they are not the lens's usual ones: ?t=now&lens=weather&weather=wind&level=850.
  *
- * st.readings: the readings and their charts belong to what was picked. They stand while no layer but the aurora is on, also once its card's switch has put it off.
+ * st.readings: the readings and their charts stand. Space weather sets it, every other lens takes it away, and no layer's switch changes it.
  * st.lensed: the aurora was put away by a lens and not by its own switch. Then the cameras' marks go too (but while the button Cameras is pressed), and the aurora is back at the next
  * opening of the page. st.auroraPick, st.groundPick, st.wxPick, st.satPick: what was last on.
  */
@@ -81,14 +83,14 @@
 
   // ── the address ──
   const fromLink = (search) => { const k = new URLSearchParams(search).get("lens"); return BY[k] || k === "none" ? k : null; };
-  const quiet = (search) => { const k = fromLink(search), q = new URLSearchParams(search); return (k !== null && k !== "space") || LAYERS.some(l => l.word && q.has(l.word[0]) && q.get(l.word[0]) !== "off"); };
+  const quiet = (search) => { const k = fromLink(search); return k !== null && k !== "space"; };
   function written(search) {
     const q = new URLSearchParams(search), l = BY[q.get("lens")]; if (!l || !l.word || q.has(l.word[0])) return search;
     q.set(...l.word); return `?${q}`;
   }
   /** Writes the lens into an address (a URL) that has the layers' own words already, and leaves out the word that says no more than the lens. */
   function toLink(url, st) {
-    const q = url.searchParams, k = of(st), on = layers(st), v = k ? (k === "space" ? null : k) : on.aurora ? (st.readings ? null : "aurora") : "none";   // (several layers with the aurora among them: whose readings come back with the last that goes)
+    const q = url.searchParams, v = st.readings ? null : of(st) || (layers(st).aurora ? "aurora" : "none");   // (with the readings it is Space weather, whatever lies beside it)
     if (v === null) { if (!q.has("lens")) return url; q.delete("lens"); }
     else { if (q.get("lens") !== v) q.set("lens", v); const w = BY[v] && BY[v].word; if (w && q.get(w[0]) === w[1]) q.delete(w[0]); }
     if (url.search.includes("%3A")) url.search = url.search.replaceAll("%3A", ":");
@@ -105,7 +107,17 @@
     return to;
   }
 
-  const Lens = { LENSES, CARDS, says, also, besides, of, quiet, set, beside, keep, layers, flip, html, fromLink, search: written, toLink, leave };
+  // (by the moments' own words in the address: one reached in another way, from the site's list of events, has nothing to go back to)
+  const LEFT = "helios-live-left", noted = () => { try { const o = JSON.parse(root.sessionStorage.getItem(LEFT)); return o && Array.isArray(o.at) ? o : null; } catch (e) { return null; } };
+  function left(from, t, to) {
+    const o = t === "now" ? { lens: fromLink(from), at: [] } : noted();
+    if (!o || (t !== "now" && !o.at.includes(t))) return;
+    o.at = [...o.at, to].slice(-40);
+    try { root.sessionStorage.setItem(LEFT, JSON.stringify(o)); } catch (e) { /* the browser keeps nothing: Now opens with Space weather */ }
+  }
+  const back = (t) => { const o = noted(); return o && o.at.includes(t) && fromLink(`?lens=${o.lens}`) || null; };
+
+  const Lens = { LENSES, CARDS, says, also, besides, of, quiet, set, beside, keep, layers, flip, html, fromLink, search: written, toLink, leave, left, back };
   if (typeof module !== "undefined" && module.exports) module.exports = Lens;
   root.Lens = Lens;
 })(typeof window === "undefined" ? globalThis : window);

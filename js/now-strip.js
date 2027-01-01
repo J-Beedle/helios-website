@@ -16,7 +16,8 @@
  *
  * It is a slider: dragged, clicked, played or moved with the keys it sets the time of the globe. Near the present it holds on to it.
  *
- * Under a lens without the readings (js/lens.js) it is one thin line: the same span of time on the same three parts, the present, the time shown, and a few hours and days under it. No charts, no events.
+ * Under a lens without the readings (js/lens.js) it is one thin line: the same span of time, the present, the time shown, and a few hours and days under it. No charts, no events. And one scale from end to end: the
+ * part in the middle is the wind on its way from L1, which is not there then. (The line had it all the same: played, it stood still for four seconds at the present and then ran through three days of weather in six.)
  *
  *   NowStrip.create(host) → { el, draw(), stop(), busy(), height }
  *     host.state()  js/now-state.js's m          host.data()    the feeds' answers      host.kpAt(ms)  { kp, what } or null
@@ -46,20 +47,23 @@
 
   // ───────────────────────── the scale ─────────────────────────
   /** Three parts on a strip `width` px wide at the present t: { t, width, phone, parts: [past, next, days] }, each part { key, a, b (ms), x0,
-   *  x1 (px) }. ahead: how far ahead the wind is measured [ms]; under ten minutes the middle part is the next hour. thin: the line alone, between the play button and the way back to now. */
+   *  x1 (px) }. ahead: how far ahead the wind is measured [ms]; under ten minutes the middle part is the next hour. thin: the line alone, between the play button and the way back to now; it has two parts on one scale, [past, days]. */
   function scale(t, ahead, width, thin = false) {
-    const phone = width < 700, x0 = thin ? (phone ? 56 : 60) : phone ? 64 : 88, gap = phone ? 11 : 18, room = width - (thin ? (phone ? 74 : 132) : phone ? 22 : 38) - x0 - 2 * gap;
+    const phone = width < 700;
+    if (thin) { const a = phone ? 56 : 60, b = width - (phone ? 74 : 132), x = a + (b - a) / 4; return { t, width, phone, thin, parts: [{ key: "past", a: t - DAY, b: t, x0: a, x1: x }, { key: "days", a: t, b: t + 3 * DAY, x0: x, x1: b }] }; }
+    const x0 = phone ? 64 : 88, gap = phone ? 11 : 18, room = width - (phone ? 22 : 38) - x0 - 2 * gap;
     const mid = ahead > 10 * MIN ? ahead : 60 * MIN, w = [phone ? 0.44 : 0.48, phone ? 0.21 : 0.19], at = [t - DAY, t, t + mid, t + 3 * DAY];
     const x1 = x0 + room * w[0], x2 = x1 + gap, x3 = x2 + room * w[1], x4 = x3 + gap;
-    return { t, width, phone, parts: [{ key: "past", a: at[0], b: at[1], x0, x1 }, { key: "next", a: at[1], b: at[2], x0: x2, x1: x3 }, { key: "days", a: at[2], b: at[3], x0: x4, x1: x0 + room + 2 * gap }] };
+    return { t, width, phone, thin, parts: [{ key: "past", a: at[0], b: at[1], x0, x1 }, { key: "next", a: at[1], b: at[2], x0: x2, x1: x3 }, { key: "days", a: at[2], b: at[3], x0: x4, x1: x0 + room + 2 * gap }] };
   }
+  const last = (Z) => Z.parts[Z.parts.length - 1];
   const inPart = (p, ms) => p.x0 + (ms - p.a) / (p.b - p.a) * (p.x1 - p.x0);
   /** Where a time stands on the strip [px]; a time outside it at its end. */
-  function xAt(Z, ms) { const p = Z.parts.find(q => ms <= q.b) || Z.parts[2]; return inPart(p, clamp(ms, p.a, p.b)); }
+  function xAt(Z, ms) { const p = Z.parts.find(q => ms <= q.b) || last(Z); return inPart(p, clamp(ms, p.a, p.b)); }
   /** Where a CME's line stands in the three days [px]; null where its hour is not in them: past, still in the middle part, or later. */
   const cmeAt = (Z, x) => { const p = Z.parts[2]; return x.arrival < p.a || x.arrival > p.b ? null : inPart(p, x.arrival); };
   /** The time at a place on the strip [ms]. */
-  function tAt(Z, x) { const p = Z.parts.find(q => x <= q.x1 + 6) || Z.parts[2]; return p.a + clamp((x - p.x0) / (p.x1 - p.x0), 0, 1) * (p.b - p.a); }
+  function tAt(Z, x) { const p = Z.parts.find(q => x <= q.x1 + (Z.thin ? 0 : 6)) || last(Z); return p.a + clamp((x - p.x0) / (p.x1 - p.x0), 0, 1) * (p.b - p.a); }
   /** Kp as bars [{ a, b (ms), k, observed, full (what of it is reached) }]. blocks: js/now-rules.js's kpBlocks, the one that has ended and the
    *  one that runs with them; own: the present's Kp (kpNow), to which the running one stands open; forecast: [{ t, k }]. */
   function bars(blocks, own, forecast, t) {
@@ -131,6 +135,11 @@
   function ticks(Z) {
     const [P, N, D] = Z.parts, out = [], hh = (t) => R.hm(t), per = (p, ms) => ms / (p.b - p.a) * (p.x1 - p.x0);
     const add = (p, t, long, forms = null, first = 1) => out.push({ t, x: inPart(p, t), long, forms, first });
+    if (Z.thin) {                                              // (each day at its first hour, and the hours between where there is room)
+      const by = [3, 6, 12].map(h => h * H).find(h => per(P, h) >= 50) || DAY, small = [1, 3, 6, 12].map(h => h * H).find(h => per(P, h) >= 9) || DAY;
+      for (let t = Math.ceil(P.a / small) * small; t < N.b; t += small) { const p = t <= P.b ? P : N, day = t % DAY === 0; add(p, t, t % by === 0, day ? (Z.phone ? [R.day(t)] : [`${DOW[new Date(t).getUTCDay()]} ${R.day(t)}`, R.day(t)]) : t % by ? null : [hh(t)], day ? 0 : 1); }
+      return out;
+    }
     const midnight = (p) => Math.ceil(p.a / DAY) * DAY;
     { const by = (per(P, 3 * H) >= 46 ? 3 : 6) * H, small = per(P, H) >= 5 ? H : by, day0 = midnight(P), seen = P.x1 - inPart(P, day0) > 60 && inPart(P, day0) - P.x0 > 18;
       let dated = seen;
@@ -347,17 +356,15 @@
     taken[0][0] -= 5; taken[0][1] += 5;
     for (const k of T.filter(k => k.forms).sort((a, b) => a.first - b.first || a.t - b.t)) for (const s of k.forms) { const at = put(s, k.x, 10, 500); if (at !== null) { text(s, at, y, { align: "center", size: 10 }); break; } }
   }
-  /** The thin line: the three parts of the strip in one line, with a gap where the scale of time changes; the last day stronger than what is to come. The present in green, the time shown as a white knob with its
+  /** The thin line, on one scale of time; the last day stronger than what is to come. The present in green, the time shown as a white knob with its
    *  flag. q: { m, h, clock, moved, shown, hover } as paint's. */
   function paintLine(c, Z, q) {
-    const [P, N, D] = Z.parts, y = q.h - 25, now = nowX(Z), T = ticks(Z), flagY = y - 18;
+    const [P, D] = Z.parts, y = q.h - 25, now = nowX(Z), T = ticks(Z), flagY = y - 18;
     const text = (s, x, at, { color = SOFT, align = "left", size = 10.5, weight = 500 } = {}) => { c.font = `${weight} ${size}px ${FONT}`; c.fillStyle = color; c.textAlign = align; c.textBaseline = "middle"; c.fillText(s, x, at); };
     const width = (s, size = 10.5, weight = 500) => { c.font = `${weight} ${size}px ${FONT}`; return c.measureText(s).width; };
     const line = (x0, y0, x1, y1, color, w = 1) => { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); }, crisp = (v) => Math.round(v) + 0.5;
     const knob = (x, r, color) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = color; c.fill(); c.strokeStyle = "rgba(5,5,7,0.9)"; c.lineWidth = 2; c.stroke(); };
-    c.lineCap = "round";
-    for (const p of Z.parts) line(p.x0 + 1.5, y, p.x1 - 1.5, y, p === P ? "rgba(226,227,234,0.72)" : "rgba(226,227,234,0.34)", 3);
-    c.lineCap = "butt";
+    line(P.x0, y, P.x1, y, "rgba(226,227,234,0.72)", 3); line(D.x0, y, D.x1, y, "rgba(226,227,234,0.34)", 3);
     for (const k of T) if (k.long) line(crisp(k.x), y + 4, crisp(k.x), y + 7, FRAME);
     clock(Z, T, q.h - 10, text, width);
     line(now, y - 7, now, y + 7, GREEN, 2);
@@ -378,6 +385,8 @@
     + `<div class="ng-track" role="slider" tabindex="0" aria-label="Time: the last day, the present and the next three days" aria-valuemin="${-24 * 60}" aria-valuemax="${3 * 24 * 60}" aria-valuenow="0" aria-describedby="ng-about"><canvas aria-hidden="true"></canvas></div><p class="ng-about" id="ng-about"></p>`
     + `<button type="button" class="ng-back" aria-label="Back to now">Back to now</button>`
     + `<button type="button" class="ng-events" aria-haspopup="dialog" aria-expanded="false" title="What do these marks mean?" aria-label="Events: what do these marks mean?">Events<i aria-hidden="true">?</i></button><div class="ng-marks" role="group" aria-label="Events of the last 24 hours, the newest first"></div>`;
+  /** How long the thin line plays [ms]: its four days go by as quickly on a phone as on a wide screen, since a storm has to be followed on both. */
+  const THIN_PLAY = 22e3;
   function create(host) {
     const el = document.createElement("div");
     el.className = "ng-strip"; el.setAttribute("role", "group"); el.setAttribute("aria-label", "Time"); el.dataset.sceneClear = "";
@@ -457,13 +466,15 @@
       if (!Z) return;
       const me = playing = {}, first = Z.parts[0].x0;
       play.classList.add("on"); play.setAttribute("aria-label", "Pause");
-      let x = host.moved() ? xAt(Z, host.shown()) : first, was = performance.now();
-      if (x >= Z.parts[2].x1 - 2) x = first;
+      let x = host.moved() ? xAt(Z, host.shown()) : first, was = performance.now(), on = Z;
+      if (x >= last(Z).x1 - 2) x = first;
       const step = (t) => {
         if (playing !== me) return;
-        x += clamp(t - was, 0, 60) * (Z.phone ? 0.026 : 0.055); was = t;
-        for (const i of [0, 1]) if (x > Z.parts[i].x1 && x < Z.parts[i + 1].x0) x = Z.parts[i + 1].x0;
-        if (x >= Z.parts[2].x1) return home();
+        if (Z.thin !== on.thin || Z.width !== on.width) x = xAt(Z, host.shown());   // (another lens, or the window: it runs on from the time it has come to)
+        on = Z;
+        x += clamp(t - was, 0, 60) * (Z.thin ? (last(Z).x1 - first) / THIN_PLAY : Z.phone ? 0.026 : 0.055); was = t;
+        for (let i = 1; i < Z.parts.length; i++) if (x > Z.parts[i - 1].x1 && x < Z.parts[i].x0) x = Z.parts[i].x0;
+        if (x >= last(Z).x1) return home();
         go(tAt(Z, x));
         requestAnimationFrame(step);
       };
@@ -473,7 +484,7 @@
     /** The pointer's place on the strip, and the time there; close to the green line it is the present. */
     const pointer = (e) => (e.clientX - track.getBoundingClientRect().left) / bigness(cv.clientWidth);
     const under = (e) => (host.thin() ? null : markAt(Z, host.state().events, pointer(e), (e.clientY - cv.getBoundingClientRect().top) / bigness(cv.clientWidth), e.pointerType === "touch"));
-    const timeAt = (x) => (Math.abs(x - nowX(Z)) < 9 ? host.state().t : tAt(Z, x));
+    const timeAt = (x) => (Math.abs(x - nowX(Z)) < (Z.thin ? 5 : 9) ? host.state().t : tAt(Z, x));
     track.addEventListener("pointerdown", (e) => {
       if (e.button || !Z) return;
       e.preventDefault(); track.classList.add("held"); track.setPointerCapture(e.pointerId);
@@ -514,7 +525,7 @@
       if (e.key === " " || e.key === "Enter") start();
       else if (/^[1-9]$/.test(e.key) && !host.thin() && !e.metaKey && !e.ctrlKey && !e.altKey && Z && host.state().events[e.key - 1]) pick(host.state().events[e.key - 1]);
       else if (e.key === "Home") home();
-      else if (e.key === "End") { const b = (host.data().kpFc || []).slice(-1)[0], t = host.state().t; stop(); go(clamp(b ? b.t + 1.5 * H : t + 3 * DAY, t, t + 3 * DAY)); }   // the last hours of NOAA's forecast
+      else if (e.key === "End") { const b = host.thin() ? null : (host.data().kpFc || []).slice(-1)[0], t = host.state().t; stop(); go(clamp(b ? b.t + 1.5 * H : t + 3 * DAY, t, t + 3 * DAY)); }   // the last hours of NOAA's forecast; on the thin line its end
       else if (by) {
         const t = host.state().t, to = clamp(host.shown() + by, t - DAY, t + 3 * DAY);
         stop();

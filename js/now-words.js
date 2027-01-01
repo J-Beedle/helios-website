@@ -373,10 +373,12 @@
   }
   /** What the sky holds for a place. q: js/aurora-now.js's place(); at: the forecast's time, or null without one; t: the time shown;
    *  clock(ms); rep: as cloud(). Without a forecast typical = { kp, what, o: js/aurora-now.js's ovalPlace } speaks, by Kp alone.
-   *  night: js/aurora-now.js's tonight(), at the present. sky: clouds() of the cloud forecast, or null.
+   *  night: js/aurora-now.js's tonight(), at the present. sky: clouds() of the cloud forecast, or null. aurora: false where no aurora is on the globe (the lens Weather, js/lens.js): then the place's weather,
+   *  its daylight and its Moon are told, and nothing of the aurora.
    *  → { head, look: when to look up, best: those hours { from, to, fair } or null, where, cloud (a report alone), differ: that the report and the forecast do not agree, light, moon, tonight, note, toward }: a
    *  sentence or two each, and the way to look [degrees east of north] */
-  function place(q, { at, t, clock = () => "", rep = null, then = false, typical = null, night = null, sky = null }) {
+  function place(q, { at, t, clock = () => "", rep = null, then = false, typical = null, night = null, sky = null, aurora = true }) {
+    if (!aurora) { at = typical = night = null; q = { ...q, near: null, aurora: null }; }
     const pole = q.lat < 0 ? "south" : "north", o = at === null && typical ? typical.o : null, state = o ? o.state : at === null ? null : q.aurora, some = at !== null && q.chance >= SOME;
     const high = (h) => (h < 1 ? "on the horizon" : `up to ${Math.round(h)}° above the horizon`);
     const time = (ms) => `${utc(ms)}${Math.abs(ms - t) > 18 * H ? `, ${day(ms)}` : ""}${clock(ms) ? `, ${clock(ms)} on your clock` : ""}`;
@@ -411,6 +413,7 @@
     out.look = b ? b.say : !then && lit && !dark ? "It does not get dark there in the next two days." : "";
     out.note = `The sky above is drawn from ${at !== null ? `the forecast for ${utc(at)}` : o ? `the typical oval for Kp ${kpLabel(typical.kp)}` : "the stars and the Moon alone"}, not a picture.${rep || (sky && sky.night) ? "" : ` ${cloud(null, then)}`}`;
     out.cloud = rep ? cloud(rep) : "";
+    if (!aurora) Object.assign(out, { head: "", where: "", look: "", best: null, moon: out.moon.replace(" Faint aurora is lost in its light.", "") });
     const look = o || (q.near && { state: q.aurora, km: q.near.km, bearing: q.near.bearing });
     out.toward = look && look.state !== "far" && look.km > 150 ? look.bearing : q.lat < 0 ? 180 : 0;
     return out;

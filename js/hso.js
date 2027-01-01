@@ -15,6 +15,8 @@
   // live.html sets HSO_SOURCE (hso-live.js): the same screens on data fetched from the archives for any moment
   const SRC = window.HSO_SOURCE || null, LIVE = !!SRC;
   const LENS_ASKED = window.Lens ? Lens.fromLink(location.search) : null;   // the lens that the address names, before the page writes there itself (js/lens.js)
+  /** Goes to another moment: `u` is this address with the new ?t= in it. (js/lens.js notes the present's lens, for the button Now there.) */
+  const goTo = (u) => { if (window.Lens) Lens.left(location.search, SRC.now ? "now" : new URLSearchParams(location.search).get("t"), u.searchParams.get("t")); location.assign(u); };
   // live: a window opened in a tab of its own (?solo=mms1 …, the green button), or the HSO screen alone (?solo=hso)
   const SOLO = LIVE ? new URLSearchParams(location.search).get("solo") : null;
   // app.html: the HSO screen as the whole page (no workspace below it, no page to scroll)
@@ -3008,7 +3010,7 @@
         const bh = SRC.burstHalf || 600;                       // the middle of a short stretch; in a long one, the reach nearest the view
         const tc = Math.round(seg[1] - seg[0] <= 2 * bh ? (seg[0] + seg[1]) / 2 : clamp(c, seg[0] + bh, seg[1] - bh));
         out.action = { label: `Load ${hms(tc)} UTC as the moment`, note: "The page reloads on that moment, with burst ten minutes either side of it.",
-                       go: () => { const u = new URL(location.href); u.searchParams.set("t", new Date(T0 + tc * 1000).toISOString().replace(/\.\d+Z$/, "Z")); location.assign(u); } };
+                       go: () => { const u = new URL(location.href); u.searchParams.set("t", new Date(T0 + tc * 1000).toISOString().replace(/\.\d+Z$/, "Z")); goTo(u); } };
       }
       return out;
     }
@@ -5052,7 +5054,7 @@
     /** The lens that leads: the one picked last, as long as it is on; else the first that is. */
     let led = null;
     const leader = () => {
-      const on = Lens.layers(st), leads = (k) => (k === "space" ? st.readings && (on.aurora || Lens.of(st) === "space") : k === "aurora" ? on.aurora && !st.readings : on[k] || (k === "events" && st.nature === "on"));
+      const on = Lens.layers(st), leads = (k) => (k === "space" ? st.readings : k === "aurora" ? on.aurora && !st.readings : on[k] || (k === "events" && st.nature === "on"));
       if (!leads(led)) led = (Lens.LENSES.find(l => leads(l.key)) || {}).key || null;
       return led;
     };
@@ -5349,7 +5351,7 @@
       const ground = side && side.querySelector('[data-for="ground"]');   // (where its card is on the screen, the magnetometers' switch is there)
       for (const b of box.querySelectorAll(".hv-also [data-layer]")) b.hidden = !beside.includes(b.dataset.layer) || (b.dataset.layer === "magnetometers" && !!ground && !!ground.offsetParent);
       each("[data-layer]", b => b.setAttribute("aria-pressed", String(on[b.dataset.layer])));
-      const is = Lens.of(st), k = JSON.stringify([on, is]); if (k !== drawnNow) { drawnNow = k; window.dispatchEvent(new CustomEvent("hso-layers", { detail: is })); }   // (the key under the globe, and whether the readings stand: js/now-globe.js)
+      const k = JSON.stringify([on, lead, st.readings]); if (k !== drawnNow) { drawnNow = k; window.dispatchEvent(new CustomEvent("hso-layers", { detail: { lead, readings: !!st.readings, aurora: on.aurora } })); }   // (the key under the globe, and whether the readings stand: js/now-globe.js)
     };
     let drawnNow = "";
     let sentHidden = null;
@@ -6119,7 +6121,7 @@
         const u = new URL(location.href);
         u.searchParams.set("t", new Date(Math.round(ms / 1000) * 1000).toISOString().replace(/\.\d+Z$/, "Z"));
         u.searchParams.set("keogram", cam ? `${site.code}:${cam}` : site.code);
-        location.assign(u);
+        goTo(u);
       } : null,
       lists: S && S.keoLists, listsDay: S && S.asiDay,
     });
@@ -6135,7 +6137,7 @@
         const u = new URL(location.href);
         u.searchParams.set("t", new Date(Math.round(ms / 1000) * 1000).toISOString().replace(/\.\d+Z$/, "Z"));
         u.searchParams.set("magnetometer", code);
-        location.assign(u);
+        goTo(u);
       } : null,
     });
   }

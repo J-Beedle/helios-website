@@ -673,10 +673,10 @@
     // ── the present's globe (js/now-globe.js): where the globe stands on the figure, the layers drawn on it, and a camera
     //    that keeps the night side in front as the Earth turns, until the reader turns the globe ──
     let leoFrame = null, leoLayer = null, leoLook = null, leoTurn = null, leoHeld = null;   // leoHeld: the side let go of by a zoom into it, taken again with the whole globe
-    /** The camera of the night view: over the meridian where it is midnight, `lat` north or south. */
+    /** The camera of the night view: over the meridian where it is midnight, `lat` north or south. look.at(): the time [s] whose midnight it is where that is not the one shown (js/now-globe.js, hold), or null. */
     function leoFollow() {
       if (!leoLook) return;
-      const M = frameAt("geo", time), night = () => { const v = Math.atan2(-M[1], -M[0]) / DEG; return leoMoving() ? v : Math.round(v * 4) / 4; };   // midnight: GEO's −X̂(GSE). At rest by the minute, so that a sharp globe is worked out once a minute
+      const M = frameAt("geo", (leoLook.at && leoLook.at()) ?? time), night = () => { const v = Math.atan2(-M[1], -M[0]) / DEG; return leoMoving() ? v : Math.round(v * 4) / 4; };   // midnight: GEO's −X̂(GSE). At rest by the minute, so that a sharp globe is worked out once a minute
       const lon = leoLook.lon ?? night(), lat = leoLook.lat;
       if (!leoTurn) { leoCam.lat = lat; leoCam.lon = lon; }
       else {

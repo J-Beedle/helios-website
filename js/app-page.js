@@ -217,6 +217,7 @@
   const go = (t, view = true) => {
     const h = new URLSearchParams(location.hash.slice(1)); let u = new URL(location.href);
     if (NOW && window.Lens) u = Lens.leave(u, Date.parse(/Z$/.test(t) ? t : `${t}Z`), { bare: !view });
+    if (window.Lens) Lens.left(location.search, NOW ? "now" : raw, t);
     u.searchParams.set("t", t); if (!view) { h.delete("rung"); u.hash = h.toString(); }
     location.assign(u);
   };
@@ -347,7 +348,7 @@
                        : "Real time: the present, following the clock, with NOAA's real-time solar wind";
     nowBtn.addEventListener("click", () => {                 // (no data windows in real time: ?open= is dropped)
       if (NOW) { window.dispatchEvent(new CustomEvent("hso-to-now")); return; }   // (the strip of time may have been moved: js/now-globe.js)
-      const u = new URL(location.href); u.searchParams.set("t", "now"); u.searchParams.delete("open"); location.assign(u);
+      const u = new URL(location.href), lens = window.Lens ? Lens.back(raw) : null; u.searchParams.set("t", "now"); u.searchParams.delete("open"); if (lens) u.searchParams.set("lens", lens); location.assign(u);   // (to the lens that the present was left with)
     });
   }
   if (NOW) {

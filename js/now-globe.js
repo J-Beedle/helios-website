@@ -175,7 +175,12 @@
   /** Where the camera stands: over the midnight meridian, or over the cameras of North America. (Nearer the pole in the south, where
    *  the oval lies in the lower half of the globe and the strip of time would hide it.) */
   const SIDES = { north: { lat: 52 }, south: { lat: -72 }, cameras: { lat: 57, lon: -102 } };
-  function turnTo(k) { hemi = k; const to = k === "cameras" ? camerasFit() : 1; small = { from: smaller(), to, t0: calmQ.matches ? -1e9 : performance.now() }; scene.setLeo({ look: k === "cameras" ? { ...SIDES[k], lat: camerasLat() } : { ...SIDES[k] } }); press(true); }
+  /** Under the lens Weather the ground stays in front while the time is moved or played, and the night goes over it: the camera keeps the meridian of the present's midnight. With the night side in front, as
+   *  under the other lenses, the ground went round once a day, and no storm could be followed on it. */
+  let ground = false;
+  const nightOf = () => (ground && moved ? (now() - window.HSO_STAGE.epoch) / 1000 : null);
+  function hold(on) { if (ground === on) return; ground = on; if (moved && scene && sideHeld && scene.leoCam.follow) turnTo(hemi); }
+  function turnTo(k) { hemi = k; const to = k === "cameras" ? camerasFit() : 1; small = { from: smaller(), to, t0: calmQ.matches ? -1e9 : performance.now() }; scene.setLeo({ look: k === "cameras" ? { ...SIDES[k], lat: camerasLat() } : { ...SIDES[k], at: nightOf } }); press(true); }
   /** On a phone the camera stands farther south, so that the southernmost of the cameras (IOWA, 41.7° N) is above the sides' buttons, as far as the northernmost (RESU, 74.7° N) stays under
    *  the rows of buttons at the top. */
   function camerasLat(k = small.to) {
@@ -616,9 +621,11 @@
     const w = W.clouds(sky, { t: shownMs, now: now(), night: nightHere.is, clock });
     return w && { ...w, sky };
   }
+  /** Whether the card speaks of the aurora: where the readings stand, and where the aurora is on the globe. Somebody who came for the weather reads the weather of the place. */
+  let lit = true;
   function placeWords(sky = null) {
-    const f = light.forecast(shownMs);
-    return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f ? null : typical(), night: tonight(), sky });
+    const f = lit ? light.forecast(shownMs) : null;
+    return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f || !lit ? null : typical(), night: lit ? tonight() : null, sky, aurora: lit });
   }
   /** Whether the reader's language region measures in Fahrenheit: the United States, its territories, and the few others. (By the browser's own way to write numbers; nothing is asked.) */
   const inF = /-(US|PR|GU|VI|AS|MP|UM|BS|BZ|KY|PW|FM|MH|LR)\b/i.test(new Intl.NumberFormat().resolvedOptions().locale);
@@ -641,7 +648,7 @@
     marked = { x: q[0], y: q[1], seen };
     if (seats.waits(place, q, seen)) { card.hidden = true; cloudFc.rest(); return; }   // (no card stands: nothing is asked, not even again after a failure)
     if (!card.hidden && !document.hidden) cloudFc.want(place.lat, place.lon);
-    const sky = skyWords(), rep = reported(), t = shownMs, present = Math.abs(t - now()) < H, p = placeWords(sky), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = light.forecast(t);
+    const sky = skyWords(), rep = reported(), t = shownMs, present = Math.abs(t - now()) < H, p = placeWords(sky), town = place.name ? place : A.townNear(place.lat, place.lon, 60, true), where = A.degText(place.lat, place.lon), f = lit ? light.forecast(t) : null;
     const say = (s, text) => { const el = $(s, card); if (el.textContent !== text) el.textContent = text; el.hidden = !text; }, title = (el, text) => { if (el.title !== text) el.title = text; };
     $("[aria-live]", card).setAttribute("aria-live", strip.held ? "off" : "polite");
     say(".ng-ph b", town ? town.name : where); say(".ng-pv", p.head);
@@ -663,10 +670,10 @@
     say('[data-t="where"]', p.where); say('[data-t="sky"]', sky.say); say('[data-t="fell"]', sky.fell); say('[data-t="cloud"]', p.cloud); say('[data-t="light"]', p.light); say('[data-t="moon"]', p.moon); say('[data-t="tonight"]', p.tonight);
     say('[data-t="marks"]', p.best && row ? W.MARKED : ""); say(".ng-ps", `${p.note}${drawn ? ` ${W.DRAWN}` : ""}`); say('[data-t="sent"]', `${town ? `This place: ${where}. ` : ""}${sky.sky.hours ? W.cloudsBy(sky.sky) : ""}`.trim());
     if (card.hidden) { card.hidden = false; requestAnimationFrame(() => scene.redraw()); }   // the names on the globe keep off it, too
-    const X = f || (N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = W.skySays(drawn, t);
+    const X = f || (lit && N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = W.skySays(drawn, t);
     if (pic.getAttribute("aria-label") !== told) pic.setAttribute("aria-label", told);
     if (window.SKY_FROM && !strip.held) SKY_FROM.draw(pic, { lat: place.lat, lon: place.lon, ms: t, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars, sky: drawn, when: W.drawnAt(sky, { t, now: now() }) });
-    card.classList.toggle("low", sheeted());
+    card.classList.toggle("low", sheeted()); card.classList.toggle("wx", !lit);
     if (toTop) { toTop = false; $(".ng-in", card).scrollTop = 0; }
     seats.frame(place, q, seen, V); lay();
     if (touchQ.matches) { const a = card.getBoundingClientRect(), b = keyEl.getBoundingClientRect(); document.body.classList.toggle("ng-offkey", !sheeted() && a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom); }
@@ -756,7 +763,7 @@
   function keySoon() { if (!keyLater) keyLater = setTimeout(() => { keyLater = 0; key(); }, 250); }
 
   // ───────────────────────── a quiet lens: the globe, its key and one thin line of time ─────────────────────────
-  /** js/hso.js says which lens the picture is of ("hso-layers"). With any but Space weather the sentence, the lines and the charts go, and what they had opened with them. They stay in the page as they are and are
+  /** js/hso.js says whether the readings stand ("hso-layers"). With any lens but Space weather the sentence, the lines and the charts go, and what they had opened with them. They stay in the page as they are and are
    *  only asked for again when they are due, once they are back (js/hso-now.js, rest). Nothing of them comes up over the globe meanwhile. */
   function setQuiet(on) {
     if (quiet.on === on) return;
@@ -947,7 +954,7 @@
     if (!scene) return;
     settle();
     if (!$(".hv-lens", document)) setQuiet(false);             // (the lenses did not load: then nothing could bring the readings back)
-    scene.setLeo({ frame, look: { ...SIDES.north }, still: true, layer: {   // (it stands there at once: the globe that waited has this place already)
+    scene.setLeo({ frame, look: { ...SIDES.north, at: nightOf }, still: true, layer: {   // (it stands there at once: the globe that waited has this place already)
       ...light.layer, over: (...a) => { light.layer.over(...a); keySoon(); }, noSky, newest: now, moving: () => strip.held,
       forecast: (t) => !!light.forecast(stage.epoch + t * 1000),   // the light of the forecast stands in the place of the view's own oval
       words: () => `OVATION, NOAA SWPC · the chance of aurora overhead, ${W.keyText({ forecast: light.forecast(shownMs) }).time}`,
@@ -1009,7 +1016,7 @@
   window.addEventListener("hso-aurora", () => key());
   window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => { key(); toEvents(); }); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
   window.addEventListener("hso-lens", (e) => { face(e.detail); });   // (js/hso.js: a lens was picked)
-  window.addEventListener("hso-layers", (e) => { setQuiet(e.detail !== "space"); key(); });   // (a layer went on or off, or the readings came or went)
+  window.addEventListener("hso-layers", (e) => { setQuiet(!e.detail.readings); lit = e.detail.readings || e.detail.aurora; hold(e.detail.lead === "weather" && !e.detail.readings); key(); });   // (a layer went on or off, or the readings came or went)
   window.addEventListener("hso-to-now", () => { if (moved) strip.home(); });   // (the bar's button Now: js/app-page.js)
   window.addEventListener("hso-ready", start);
   window.addEventListener("hso-now-shut", () => { if (opened) open(opened); });
