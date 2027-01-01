@@ -47,7 +47,7 @@
     const L = m.cmes, n = L.length, line = { key: "cmes", name: "Solar eruptions", opens: "cmes" };
     if (!n) return m.donki === "ready" ? { ...line, value: ["none known on the way"], small: `NASA's DONKI lists no CME due at Earth in five days${isFinite(m.donkiRead) ? `. Read at ${when(m.donkiRead, m.t)}\u00a0UTC` : ""}` }
       : { ...line, value: [m.donki === "unreachable" ? "no answer" : "–"], small: m.donki === "unreachable" ? "NASA's DONKI, which lists CMEs, does not answer" : "asking NASA's DONKI for CMEs", wait: true };
-    const g = L.filter(x => x.glancing).length, x = L[0], give = `± ${x.band_h} hours`, whose = x.runs ? "A model's estimate, NASA DONKI" : "By its speed and drag, no model run yet, NASA DONKI";
+    const g = L.filter(x => x.glancing).length, x = L[0], give = `±\u00a0${x.band_h}\u00a0hours`, whose = x.runs ? "A model's estimate, NASA DONKI" : "By its speed and drag, no model run yet, NASA DONKI";
     const at = x.arrival > m.t ? `about ${ownTime(x.arrival, m.t, d.own, true)}, ${give}` : `due ${ownTime(x.arrival, m.t, d.own, true)}, ${give}, and not seen yet`;
     return { ...line, value: [g && g < n ? `${n}\u00a0CMEs: ${n - g} may reach, ${g} may graze Earth` : `${n}\u00a0CME${n > 1 ? "s" : ""} ${may(L)}`], small: said(`${n > 1 ? "the first " : ""}${at}`, whose), title: `${upper(n > 1 ? "the first " : "")}${day(x.arrival)}, ${utc(x.arrival)}` };
   }
