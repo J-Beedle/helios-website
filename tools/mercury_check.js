@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Checks js/mercury.js and assets/data/mercury.json against values read on 2026-11-27 (and Helios's MercuryFrameTests,
+/* Checks js/mercury.js and assets/data/mercury.json against values read on 2026-11-27, BepiColombo's orbit on 2027-01-01 (and Helios's MercuryFrameTests,
    MercuryBoundariesTests and docs/MERCURY.md, read 2026-11-05). Run: node tools/mercury_check.js (no network).
 
    - Mercury's orbit: JPL Horizons, Mercury (199) from the Sun's center (500@10), ecliptic J2000: the distance, MSO +X
@@ -12,7 +12,8 @@
    - The boundaries: Winslow et al. 2013's Table 2 noses and text, Korth et al. 2015 (KT14) eq. 17, Sun et al. 2020's
      compressed magnetopause and MESSENGER's regions on the 2011-11-23 CME pass (Helios's MercuryBoundariesTests).
    - The bundled table: the page's flight between its states against fresh Horizons states at instants that are not on
-     Horizons' 10-minute grid (BepiColombo −121, MESSENGER's flybys −236). */
+     Horizons' 10-minute grid (BepiColombo −121, MESSENGER's flybys −236). BepiColombo's from 2026-11-03 on are from the
+     trajectory bc_mpo_fcp_00253, fitted to tracking through 2026-12-14; its flybys were the same in it, to the meter. */
 const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
 (0, eval)(fs.readFileSync(path.join(root, "js/mercury.js"), "utf8"));
 const M = globalThis.Mercury;
@@ -135,14 +136,16 @@ ok("KT14 standoff on 2011-11-23 08:30 (0.34583 AU)", M.rssOf(K, D("2011-11-23T08
 // The bundled table, flown, against fresh Horizons states (km, ecliptic, about Mercury's center)
 const BEPI = [[1633131317000,2074.899,1086.653,-1243.157],[1655977481000,1818.743,1750.296,-779.933],[1687203247000,1574.914,1950.051,938.739],
   [1725486573000,-1646.021,1433.492,1430.878],[1733063049000,-25695.157,-30648.741,2390.407],[1736315991000,-970.116,-1473.740,2100.143],
-  [1736528609000,270397.713,323777.114,13109.840],[1793690021000,11791.770,-207486.044,11294.513],[1795318153000,-5491.575,-32895.802,11861.798],
-  [1795916843000,-1549.060,-11722.022,9637.407],[1796613467000,-2348.946,-12562.299,3229.284],[1797724800000,-2576.092,-9293.228,-5187.598],
-  [1799840599000,428.903,2768.167,-1539.591],[1802605411000,-1030.307,-6102.111,2589.666],[1804457885000,-875.500,-3780.716,-606.735],
-  [1807360200000,-223.149,641.224,-3343.958]];
-for (const [t, x, y, z] of BEPI) {
-  const s = M.bepi(t), tag = `BepiColombo ${new Date(t).toISOString().slice(0, 19)}`;
+  [1736528609000,270397.713,323777.114,13109.840],[1793688960000,11609.850,-207380.449,11281.728],[1795522680000,-8167.708,-31887.752,-15017.523],
+  [1796264160000,562.324,2940.532,-710.450],[1796856900000,-2434.785,-8135.646,-6285.365],[1797724920000,-2715.330,-10212.981,-4675.656],
+  [1798830000000,-2857.557,-11889.617,-2769.970],[1799840580000,-1037.205,-6866.149,4073.510],[1802604480000,-25.643,-2286.411,4369.674],
+  [1804458180000,-911.820,-3629.192,-1231.188],[1807359720000,-487.553,-499.515,-3523.605]];
+// while an engine burns, where the flight knows no thrust: the burn into orbit, and two that are planned to lower it
+const BURNS = [[1795287900000,826.748,1253.150,4210.723],[1803583500000,599.686,2903.234,-179.130],[1804122300000,670.953,2715.893,849.559]];
+for (const [t, x, y, z, tol = 2.5] of BEPI.concat(BURNS.map(b => b.concat(3.5)))) {
+  const s = M.bepi(t), tag = `BepiColombo ${new Date(t).toISOString().slice(0, 19)}${tol > 2.5 ? ", its engine on" : ""}`;
   if (!s) { n++; bad++; console.log(`FAIL ${tag}: no position`); continue; }
-  ok(`${tag} (${Math.round(len([x, y, z])).toLocaleString("en-US")} km out) from Horizons`, len(sub(s.r, [x, y, z])), 0, 2.5, " km");
+  ok(`${tag} (${Math.round(len([x, y, z])).toLocaleString("en-US")} km out) from Horizons`, len(sub(s.r, [x, y, z])), 0, tol, " km");
 }
 for (const [t, x, y, z] of [[1200337500000, 2035.875, 1666.739, -265.463], [1223282400000, 1548.828, 2137.170, -123.038], [1254261300000, 421.148, 2628.818, 162.006]]) {
   const s = M.tabled("messenger", t), tag = `MESSENGER's flyby ${new Date(t).toISOString().slice(0, 16)}`;
@@ -153,6 +156,20 @@ yes("the table holds BepiColombo's six flybys and its arrival", M.segments("bepi
 yes("and MESSENGER's three flybys", M.segments("messenger").length === M.MES_WINDOWS.length);
 yes("outside them BepiColombo is not placed (2023-01-01)", M.bepi(D("2023-01-01T00:00:00Z")) === null && /not near Mercury/.test(M.bepiAbsence(D("2023-01-01T00:00:00Z"))));
 yes("after Horizons' trajectory ends it says so (2027-05-01)", /ends on 2027-04-10/.test(M.bepiAbsence(D("2027-05-01T00:00:00Z"))));
+{ // what the craft drawn is: the stack until Mio left it, then ESA's MPO; and which part of its trajectory is a prediction
+  const at = (s) => M.scene(D(s)), before = at("2026-12-09T22:40:00Z"), after = at("2026-12-09T22:50:00Z"), now = at("2027-01-01T19:00:00Z");
+  yes("before Mio left, the craft is BepiColombo and nothing is said of Mio", before.bepi.name === "BepiColombo" && before.mioNote === null);
+  yes("after that it is BepiColombo's MPO, and the card says why Mio is not drawn", after.bepi.name === "BepiColombo MPO" && /Mio separated from MPO on 2026-12-09.*no trajectory for Mio/.test(after.mioNote));
+  yes("where MPO is not drawn, nothing is said of Mio (2027-05-01)", at("2027-05-01T00:00:00Z").bepi === null && at("2027-05-01T00:00:00Z").mioNote === null);
+  yes("tracked through 2026-12-14, ESA's prediction after it", at("2026-12-14T23:00:00Z").bepi.predicted === false && at("2026-12-15T01:00:00Z").bepi.predicted === true && now.bepi.fit === "2026-12-14");
+  // the orbit by its two-body elements: bound from the burn of 2026-11-21 on, and drawn as an ellipse from then
+  const el = (s) => { const k = M.bepi(D(s)), r = len(k.r), a = 1 / (2 / r - dot(k.v, k.v) / M.MU); return { ap: M.apoapsis(k.r, k.v) - M.RM, pe: 2 * a - M.apoapsis(k.r, k.v) - M.RM, h: 2 * Math.PI * Math.sqrt(a ** 3 / M.MU) / 3600 }; };
+  ok("its first orbit takes 75 hours (ESA's page)", el("2026-11-24T12:00:00Z").h, 75, 1, " h");
+  ok("where Mio left it, 590 km from the surface at the nearest (Horizons' notes on Mio's orbit)", el("2026-12-09T22:47:00Z").pe, 590, 10, " km");
+  ok("and 11,640 km at the farthest", el("2026-12-09T22:47:00Z").ap, 11640, 20, " km"); ok("in 9.3 hours", el("2026-12-09T22:47:00Z").h, 9.3, 0.05, " h");
+  ok("in March 2027, MPO's orbit for science: 480 km (Horizons' notes)", el("2027-03-10T00:00:00Z").pe, 480, 15, " km"); ok("by 1,500 km", el("2027-03-10T00:00:00Z").ap, 1500, 15, " km"); ok("in 2.3 hours", el("2027-03-10T00:00:00Z").h, 2.3, 0.1, " h");
+  yes("the line: a track over two days before the burn into orbit, one ellipse after it", at("2026-11-21T12:00:00Z").bepiOrbit[0].length < 360 && at("2026-11-21T19:30:00Z").bepiOrbit[0].length === 361);
+}
 yes("MESSENGER in cruise says so (2010-06-01)", /cruise/.test(M.messengerAbsence(D("2010-06-01T00:00:00Z"))));
 yes("after the impact it says so (2016-01-01)", /struck Mercury/.test(M.messengerAbsence(D("2016-01-01T00:00:00Z"))));
 console.log(bad ? `${bad} of ${n} FAILED` : `all ${n} passed`);

@@ -3211,7 +3211,7 @@
         `<div class="jc-b"></div><p class="jc-z"><button data-hgzoom="1" title="Frame Mercury and its boundaries (±4.2 Mercury radii)">Mercury</button><button data-hgzoom="0.4" title="Frame MESSENGER's and BepiColombo's orbits (±10 Mercury radii)">Orbits</button></p>` +
         `<p class="jc-n">The blue rim is the magnetopause. The dashed outline is the bow shock. The magnetosheath lies between them. ` +
         `Both are drawn about the dipole, 479 km north of Mercury's center. Both are turned into the wind that Mercury's orbital motion makes. ` +
-        `The dotted line on the globe is the magnetic equator, 11.3° north. In orbit, MESSENGER's line is its measured path over one orbit. BepiColombo's line is its orbit at the moment. During a flyby, or while BepiColombo is being captured, a line is the path over two days.</p>` +
+        `The dotted line on the globe is the magnetic equator, 11.3° north. In orbit, MESSENGER's line is its measured path over one orbit. BepiColombo's line is its orbit at the moment. During a flyby, or before BepiColombo went into orbit on 2026-11-21, a line is the path over two days.</p>` +
         `<p class="jc-f">Globe: MESSENGER's MDIS mosaic (NASA/JHUAPL/Carnegie Institution of Washington, via USGS). MESSENGER in orbit: the PDS trajectory, via CDPP/AMDA. BepiColombo and MESSENGER's flybys: JPL Horizons, bundled with the page, because Horizons does not answer a web page directly.</p></div>`;
       root.appendChild(mercuryBox);
       mercuryBox.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -3292,7 +3292,7 @@
       if (sc.bepi || sc.bepiOrbit.length) saw("bepi");
       const out = Object.assign({}, sc);
       if (!shows("messenger")) Object.assign(out, { messenger: null, messengerPath: [], messengerNote: sc.messenger ? "MESSENGER is off in View ▸ Missions." : sc.messengerNote });
-      if (!shows("bepi")) Object.assign(out, { bepi: null, bepiOrbit: [], bepiNote: sc.bepi ? "BepiColombo is off in View ▸ Missions." : sc.bepiNote });
+      if (!shows("bepi")) Object.assign(out, { bepi: null, bepiOrbit: [], mioNote: null, bepiNote: sc.bepi ? "BepiColombo is off in View ▸ Missions." : sc.bepiNote });
       return out;
     };
     function drawMercury(ctx, dpr) {
@@ -3405,7 +3405,7 @@
       }
       // the craft and their names, then the boundaries'
       const craft = [];
-      if (sc.bepi) craft.push({ c: sc.bepi, name: "BepiColombo", color: HGC.bepi,
+      if (sc.bepi) craft.push({ c: sc.bepi, name: sc.bepi.name, color: HGC.bepi,
         what: `${Math.round(sc.bepi.alt).toLocaleString("en-US")} km above the surface · JPL Horizons${sc.bepi.predicted ? ", ESA's predicted trajectory" : ""}`,
         act: () => say("BepiColombo's window is in the Helios app. ESA has not yet released BepiColombo's data from Mercury.") });
       if (sc.messenger) craft.push({ c: sc.messenger, name: "MESSENGER", color: HGC.messenger,
@@ -3475,7 +3475,7 @@
       let m = "";
       if (sc.messenger) m += line("MESSENGER", sc.messenger, sc.messenger.source === "pds" ? "the PDS trajectory, through CDPP/AMDA" : "JPL Horizons, from the page's table");
       else if (sc.messengerNote) m += `<p class="jc-d">${sc.messengerNote}</p>`;
-      if (sc.bepi) m += line("BepiColombo", sc.bepi, sc.bepi.predicted ? "JPL Horizons, from the page's table. After 2026-11-17 it is ESA's predicted trajectory" : "JPL Horizons, from the page's table");
+      if (sc.bepi) m += line(sc.bepi.name, sc.bepi, sc.bepi.predicted ? `JPL Horizons, from the page's table. After ${sc.bepi.fit} it is ESA's predicted trajectory` : "JPL Horizons, from the page's table") + (sc.mioNote ? `<p class="jc-d">${sc.mioNote}</p>` : "");
       else if (sc.bepiNote) m += `<p class="jc-d">${sc.bepiNote}</p>`;
       if (mercuryFailed) m += `<p class="jc-d">The page's spacecraft table could not be loaded.</p>`;
       set(".jc-m", m);
