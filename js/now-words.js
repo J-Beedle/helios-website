@@ -455,7 +455,7 @@
           : `OVATION gives ${r.top.p} % where it is dark on this side, but it is not dark where the line would run.`)
         : `In sight of it, dark or in twilight: ${first.length ? `${first.join(", ")}${rest ? ` and ${rest} more of the page's towns` : ""}` : "none of the towns drawn"}.`,
       power: power ? `OVATION puts ${whole(power.n)} GW into the northern aurora and ${whole(power.s)} GW into the southern at ${utc(power.tf)}.` : "",
-      ahead: !ahead ? "" : `Dotted line: from about where the aurora may be seen ${threeHours(ahead.t)}, when NOAA's Kp forecast is highest (Kp ${kpLabel(ahead.kp)}, G${kpG(ahead.kp)}). It comes ${v.south ? "up" : "down"} to about ${A.degree(ahead.low)}° ${v.south ? "S" : "N"}. It lies ${A.SIGHT_DEG}° from the edge of the oval typical for that Kp. It goes by Kp alone, and can be off by several hundred kilometers.${ahead.kp >= STRONG ? ` ${FARTHER}` : ""}`,
+      ahead: !ahead ? "" : `Dotted line: from about where the aurora may be seen ${bothHours(ahead.t, m.t)}, when NOAA's Kp forecast is highest (Kp ${kpLabel(ahead.kp)}, G${kpG(ahead.kp)}). It comes ${v.south ? "up" : "down"} to about ${A.degree(ahead.low)}° ${v.south ? "S" : "N"}. It lies ${A.SIGHT_DEG}° from the edge of the oval typical for that Kp. It goes by Kp alone, and can be off by several hundred kilometers.${ahead.kp >= STRONG ? ` ${FARTHER}` : ""}`,
       green: g ? `Green: the chance of aurora overhead, NOAA SWPC's OVATION model, made from the wind measured at ${utc(g.obs)} for ${utc(g.at)}.` : "Green: that oval, brighter for a higher Kp. It is not a forecast.",
     };
   }
@@ -555,18 +555,34 @@
   const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], two = (n) => String(n).padStart(2, "0");
   /** "Thu 03–06 UTC": three hours of the next three days. */
   const threeHours = (t) => `${WEEK[new Date(t).getUTCDay()]} ${two(new Date(t).getUTCHours())}–${two(new Date(t + 3 * H).getUTCHours())}\u00a0UTC`;
+  /** "today 12–3 PM AKST": the same hours on the reader's own clock, for a reader who does not think in UTC. Zone and kind of clock (12 or 24 hours) are the browser's, or given: { zone, h12 }.
+   *  now: for "today", "tonight" (from 6 PM) and "tomorrow". On a clock that goes by UTC, and where a browser does not tell its zone: the hours in UTC. */
+  const ZONES = ["en-US", "en-CA", "en-GB", "en-AU", "en-NZ", "en-IN", "en-ZA"], clocks = new Map();   // (a zone has its letters only in the English of its own part of the world: CET is GMT+1 in en-US)
+  function ownHours(t, now = Date.now(), own = {}) {
+    try {
+      const zone = own.zone || Intl.DateTimeFormat().resolvedOptions().timeZone, h12 = own.h12 ?? !!new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+      if (!zone || /^(Etc\/)?(UTC|GMT|UCT|Zulu|Universal)$/.test(zone)) return threeHours(t);
+      if (!clocks.has(zone)) clocks.set(zone, { f: new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", weekday: "short", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }), z: ZONES.map(l => new Intl.DateTimeFormat(l, { timeZone: zone, timeZoneName: "short" })) });
+      const { f, z } = clocks.get(zone), at = (ms) => { const p = Object.fromEntries(f.formatToParts(ms).map(x => [x.type, x.value])); return { h: +p.hour % 24, m: +p.minute, week: p.weekday, day: Date.UTC(+p.year, p.month - 1, +p.day) / DAY }; };
+      const a = at(t), b = at(t + 3 * H), days = a.day - at(now).day, names = z.map(x => x.formatToParts(t).find(y => y.type === "timeZoneName").value);
+      const part = (x) => (x.h < 12 ? "AM" : "PM"), hour = (x) => (h12 ? `${x.h % 12 || 12}${x.m ? `:${two(x.m)}` : ""}` : `${two(x.h)}:${two(x.m)}`);
+      return `${days === 0 ? (a.h >= 18 ? "tonight" : "today") : days === 1 ? "tomorrow" : a.week} ${hour(a)}${h12 && part(a) !== part(b) ? `\u00a0${part(a)}` : ""}–${hour(b)}${h12 ? `\u00a0${part(b)}` : ""}\u00a0${names.find(n => !/^(GMT|UTC)[+\-\u2212]/.test(n)) || names[0]}`;
+    } catch (e) { return threeHours(t); }
+  }
+  /** Both: "today 12–3 PM AKST (Fri 21–00 UTC)". */
+  const bothHours = (t, now, own) => { const mine = ownHours(t, now, own), utcs = threeHours(t); return mine === utcs ? utcs : `${mine} (${utcs})`; };
   /** The name of a line on the globe (js/now-light.js), about five words, and what it says in full where the pointer is on it. The solid one says how far the aurora comes down. From where
    *  it may be seen the sentence of the day says in degrees, so the dashed one has no number. what: "over", "sight" or "ahead"; low: the |latitude| to which it comes down where it is
    *  dark; typical: that of the oval for a Kp, not of OVATION's forecast; kp; t: the hours of "ahead" begin. */
   const to = (low, south, about) => `${about ? "about " : ""}${A.degree(low)}°\u00a0${south ? "S" : "N"}`;
-  function lineName({ what, typical = false, low, south, kp = NaN, t = NaN }) {
-    if (what === "ahead") return `may be seen ${threeHours(t)}`;
+  function lineName({ what, typical = false, low, south, kp = NaN, t = NaN, now, own }) {
+    if (what === "ahead") return `may be seen ${ownHours(t, now, own)}`;
     if (what === "over") return typical ? `typical oval for Kp ${kpLabel(kp)}` : `aurora may reach ${to(low, south)}`;
     return typical ? "may be seen from about here" : "may be seen from here";
   }
-  function lineSays({ what, typical = false, low, south, kp = NaN, t = NaN }) {
+  function lineSays({ what, typical = false, low, south, kp = NaN, t = NaN, now, own }) {
     const down = south ? "as far north as" : "down to";
-    if (what === "ahead") return `NOAA forecasts a G${kpG(kp)} storm for ${threeHours(t)}. Aurora may then be seen ${kp >= STRONG ? "at least from here" : "from about here"}.`;
+    if (what === "ahead") return `NOAA forecasts a G${kpG(kp)} storm for ${bothHours(t, now, own)}. Aurora may then be seen ${kp >= STRONG ? "at least from here" : "from about here"}. It is dark here then.`;
     if (what === "over") return typical ? `The oval that is typical for Kp ${kpLabel(kp)}. It comes ${down} ${to(low, south, true)}.` : `Aurora may be overhead ${down} ${to(low, south)}, by the forecast.`;
     return typical ? "Aurora may be seen from about here. This line goes by Kp alone." : "Aurora may be seen from here under a clear sky.";
   }
@@ -584,7 +600,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { lineName, lineSays, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, lineSays, threeHours, ownHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -270,7 +270,7 @@
         if (!tracks.has(L.key)) tracks.set(L.key, track());
         const T = L.track = tracks.get(L.key);
         T.set(L.drawn, s, L.dark, L.when);
-        const of = `${L.when}|${JSON.stringify(L.say)}`;
+        const of = `${L.when}|${JSON.stringify(L.say)}|${Math.floor(Date.now() / 900e3)}`;   // (the last: "today" and "tonight" in a name go by the clock)
         if (!T.words || T.words.of !== of || T.words.line !== L.line) { const low = A.lowestIn(L.line, s, L.dark), say = { ...L.say, what: L.what, low, south: s < 0 }; T.words = { of, line: L.line, name: low === null ? "" : root.NowWords.lineName(say), whole: low === null ? "" : root.NowWords.lineSays(say) }; }
         L.parts = T.seen(V);
       }
