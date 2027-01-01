@@ -22,7 +22,7 @@ body.ng .stage .hso-head { z-index: 7; }
 body.ng .stage-wins { z-index: 9; }
 body.ng .stage .hso-toast { z-index: 10; }
 /* a menu that is opened lies over the card of a place, wherever that was moved */
-body.ng .stage .hso-view:has(> .hv-btn[aria-expanded="true"]), body.ng .stage .hso-head:has(.hp-pill[aria-expanded="true"]) { z-index: 9; }
+body.ng .stage .hso-view:has(> .hv-btn[aria-expanded="true"]), body.ng .stage .hso-head:has(:is(.hp-pill, .hv-btn)[aria-expanded="true"]) { z-index: 9; }
 
 /* the state of the day: words over the dark beside the globe, in the Now panel's place */
 .ng-col { position: absolute; z-index: 6; left: 0; top: 78px; width: 348px; box-sizing: border-box; padding: 14px 18px 0 18px; color: #e3e3eb; pointer-events: none;
