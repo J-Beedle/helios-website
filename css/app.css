@@ -791,7 +791,7 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
   /* the time bar */
   .hso-time .ht-play { position: relative; } .hso-time .ht-play::after { content: ""; position: absolute; inset: -11px -8px; } body.helios-app .hso-time .ht-speed::after { inset: -13px -5px; } body.helios-app .hso-time .ht-event::after { inset: -13px -7px; }
   body.helios-app .la-bar :is(.la-tag, .la-utc) { font-size: 11px; }
-  .hso-again { font-size: 11px; } .hso-again::after { content: ""; position: absolute; inset: -9px -4px; }
+  .hso-again { font-size: 11px; } .hso-again::after { content: ""; position: absolute; inset: -15px -4px -3px; }
   /* the cards at the side */
   .hs-card { padding: 3px 10px 4px; } .hso-side { gap: 6px; } .hs-card:not(.min):not(.off) { padding-bottom: 9px; }
   body.helios-app .hs-card .hs-h b, body.helios-app .hs-card .ac-lbl { font-size: 11px; letter-spacing: 0.06em; }
