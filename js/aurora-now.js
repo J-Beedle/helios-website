@@ -368,16 +368,20 @@
     return { from, to: Math.min(end && !end.down ? end.ms : Infinity, from + 24 * 3600e3), now: dark, all: !(end && !end.down) };
   }
   /** The night a place has now, or its next one: { from, to, now: it is dark there already, best: { state, kp, a, b }: ovalPlace's best answer in it,
-   *  the first and last hour of the longest stretch with it and the highest Kp in that stretch, kp: the highest Kp NOAA forecasts in the night }, null where it does not get
-   *  dark within two days, and `best` null where NOAA's forecast does not reach. Looked at every full and half hour. kpAt(ms) → { kp } or null. */
+   *  the first and last hour of the longest stretch with it and the highest Kp in that stretch, kp: the highest Kp NOAA forecasts in the night, gaps: the parts of the night
+   *  for which there is no Kp, [{ from, to }] }, null where it does not get
+   *  dark within two days, and `best` null where NOAA's forecast does not reach. Looked at every full and half hour. kpAt(ms) → { kp } or null.
+   *  (Around the present kpAt has the present's own Kp. Where only that one is missing there is no gap: the forecast has those three hours. Nor does it stand for the next three hours where they have none.) */
   function tonight(lat, lon, ms, kpAt, starkov) {
     const N = nightOf(lat, lon, ms);
     if (!N) return null;
-    const { from, to } = N, rank = { far: 0, faint: 1, sight: 2, over: 3 }, rings = new Map(), out = { ...N, best: null, kp: NaN, hours: [] };   // hours: the times looked at when it may be overhead or in sight
+    const { from, to } = N, rank = { far: 0, faint: 1, sight: 2, over: 3 }, rings = new Map(), out = { ...N, best: null, kp: NaN, hours: [], gaps: [] };   // hours: the times looked at when it may be overhead or in sight
+    const MIN = 60e3, B = 180 * MIN, lacks = (a, b) => b > a && !kpAt(Math.max(b - 1, Math.min(ms + 6 * MIN, (Math.floor(a / B) + 1) * B - 1)));
     let run = null;                                            // the stretch of hours with one answer; of the best answer's the longest stands
-    for (let t = from, half = 30 * 60e3; t <= to; t = (Math.floor(t / half) + 1) * half) {
-      const k = kpAt(t);
-      if (!k) { run = null; continue; }
+    for (let t = from, half = 30 * MIN, next; t <= to; t = next) {
+      next = (Math.floor(t / half) + 1) * half;
+      const end = Math.min(next, to), k = t > ms && t <= ms + 5 * MIN && lacks(t, end) ? null : kpAt(t), last = out.gaps[out.gaps.length - 1];
+      if (!k) { run = null; if (lacks(t, end)) { if (last && last.to === t) last.to = end; else out.gaps.push({ from: t, to: end }); } continue; }
       if (!rings.has(k.kp)) rings.set(k.kp, ring(k.kp, starkov));
       const o = { ...ovalPlace(lat, lon, t, k.kp, starkov, rings.get(k.kp)), kp: k.kp };
       if (!(out.kp >= k.kp)) out.kp = k.kp;
@@ -386,6 +390,7 @@
       const was = out.best;
       if (!was || rank[run.state] > rank[was.state] || (rank[run.state] === rank[was.state] && run.b - run.a > was.b - was.a)) out.best = run;
     }
+    out.gaps = out.gaps.filter(g => g.to - g.from > 5 * MIN);   // (less than that is the end of the three hours that run, or of the night)
     return out;
   }
 

@@ -190,6 +190,12 @@
   const SKYIS = { clear: "clear", partly: "partly cloudy", cloudy: "cloudy", high: "high cloud", fog: "fog", unknown: "cloud not known" }, C = () => root.NowClouds || require("./now-clouds.js");
   /** "a", "a and b", "a, b and c". */
   const listed = (L) => (L.length > 1 ? `${L.slice(0, -1).join(", ")} and ${L[L.length - 1]}` : L.join(""));
+  /** For which hours a forecast has no numbers: "from 18:00 to 20:30 and from 22:30 to 02:00 UTC", with the reader's clock; more than three parts are counted. G: [{ from, to }]. */
+  function missingHours(G, clock) {
+    const all = { from: G[0].from, to: G[G.length - 1].to }, own = (L) => (clock(all.from) ? ` (${listed(L.map(x => `${clock(x.from)} to ${clock(x.to)}`))} on your clock)` : "");
+    return G.length <= 3 ? `${listed(G.map(x => `from ${hm(x.from)} to ${hm(x.to)}`))}\u00a0UTC${own(G)}`
+      : `for about ${Math.round(G.reduce((s, g) => s + g.to - g.from, 0) / H)} hours in all, between ${hm(all.from)} and ${hm(all.to)}\u00a0UTC${own([all])}`;
+  }
   /** The cloud forecast for a place in one sentence, for the hours in which it is dark there: those of the night that runs or comes, or, where it does not get
    *  dark, the next twelve. sky: { state, hours, read } of js/now-clouds.js, or null where nothing is asked; night: js/aurora-now.js's nightOf() for t, the
    *  time shown; now: the present; clock(ms).
@@ -218,7 +224,7 @@
       if (S.every(s => s.is === S[0].is)) say = `${lead} ${S[0].is}${with_}, as far as it has numbers${R[0].kind === "high" ? ", with little below it. Bright aurora can show through" : ""}.`;
       else if (S.length <= 3) say = `${lead} ${times(S, "about ")}.`;
       else { const k = S.reduce((x, s) => (s.hid < x.hid ? s : x)); say = `${lead} changeable${with_}, ${k.is === SKYIS.high ? "with only high cloud" : "clearest"} ${times([{ from: k.from, to: k.to }], "about ")}.`; }
-      say += ` The cloud forecast has no numbers ${gaps.length <= 3 ? times(gaps) : `for about ${Math.round(gaps.reduce((s, g) => s + g.to - g.from, 0) / H)} hours in all, ${times([{ from: gaps[0].from, to: gaps[gaps.length - 1].to }]).replace("from", "between").replace(" to ", " and ")}`}.`;
+      say += ` The cloud forecast has no numbers ${missingHours(gaps, clock)}.`;
     } else if (R.length === 1) say = R[0].kind === "high" ? `${lead} high cloud${light}, with little below it. Bright aurora can show through.` : `${lead} ${word(R[0])}${light}.`;
     else if (R.length === 2) say = `${lead} ${word(R[0])}${with_} until about ${utc(R[1].from)}${own(R[1].from)}, then ${then(R[1])}.`;
     else if (R.length === 3) say = `${lead} ${word(R[0])}${with_} until about ${hm(R[1].from)}, ${word(R[1])} until about ${utc(R[2].from)}, then ${then(R[2])}${own(R[1].from, R[2].from)}.`;
@@ -321,23 +327,24 @@
     return { cells, about };
   }
   /** The hours that are best for looking up, 40 minutes of them or more: dark, with the least cloud in the forecast and nothing falling, while aurora may be overhead or in sight. That is by NOAA's Kp for the night (night: js/aurora-now.js's
-   *  tonight()), and for the present by OVATION (soon: the time until which its forecast has aurora there, or NaN).
+   *  tonight()), and for the present by OVATION (soon: the time until which its forecast has aurora there, or NaN). Where NOAA's Kp forecast lacks hours of the night, that is said: they are not told as hours without aurora.
    *  → { from, to, fair: with some cloud, say } or { say } alone: why there are none, or null where nothing is asked of the night (another time of the strip). */
   function best(w, { t, night, soon = NaN, clock = () => "", rep = null }) {
     if (!night) return null;
     const n = w && w.night, kp = night.best, name = night.all && night.now ? "in the next 24 hours" : night.now || localOf(night.from, clock) === localOf(t, clock) ? "tonight" : "in the next night";
-    const from = Math.max(t, night.from), told = reads(rep), half = H / 2;
+    const from = Math.max(t, night.from), told = reads(rep), half = H / 2, gone = night.gaps || [], most = gone.reduce((s, g) => s + g.to - g.from, 0) * 2 > night.to - night.from;
+    const far = gone.length ? ", as far as NOAA's Kp has numbers" : "", lack = !gone.length ? "" : !kp ? " NOAA's Kp forecast does not reach that night." : night.none ? " NOAA's Kp forecast is missing." : ` NOAA's Kp forecast has no numbers for ${most ? "most" : "part"} of the night.`;
     /** When in the hour from h it may be so: [from, to], or null. */
     const may = (h) => { const T = night.hours.filter(x => x >= h && x < h + H && x + half > from).map(x => [Math.max(x, from), Math.floor(x / half) * half + half]); if (from <= soon && h <= soon) T.push([Math.max(h, from), Math.min(h + H, Math.max(soon, from + half))]); return T.length ? [Math.min(...T.map(x => x[0])), Math.min(night.to, Math.max(...T.map(x => x[1])))] : null; };
-    const end = (ms) => (ms > night.to - 20 * MIN && !night.all && !(n && C().gaps(n.F, ms, night.to).length) ? "dawn" : hour(ms, clock)), words = (a, b) => (a <= t + MIN ? `now until ${end(b)}` : end(b) === "dawn" ? `${hour(a, clock)} to dawn` : `${hour(a, clock).replace(/\u00a0UTC$/, "")} to ${end(b)}`);
+    const end = (ms) => (ms > night.to - 20 * MIN && !night.all && !gone.some(g => g.to > ms) && !(n && C().gaps(n.F, ms, night.to).length) ? "dawn" : hour(ms, clock)), words = (a, b) => (a <= t + MIN ? `now until ${end(b)}` : end(b) === "dawn" ? `${hour(a, clock)} to dawn` : `${hour(a, clock).replace(/\u00a0UTC$/, "")} to ${end(b)}`);
     const Q = hoursOf(n ? n.F : [], from, night.to).map(q => ({ ...q, at: may(q.h) })).filter(q => q.at).map(q => ({ ...q, a: Math.max(q.a, q.at[0]), b: Math.min(q.b, q.at[1]), k: q.k !== null && q.h <= t && told === "cloudy" ? 0 : q.k })).filter(q => q.b >= q.a);
-    if (!Q.length) return { say: !kp ? "NOAA's Kp forecast does not reach that night." : kp.state === "faint" ? `At most a faint aurora ${name}, by NOAA's Kp.` : night.kp >= STRONG ? `Far from the typical oval ${name}. ${FARTHER}` : `No aurora expected ${name}, by NOAA's Kp.` };
+    if (!Q.length) return { say: !kp ? "NOAA's Kp forecast does not reach that night." : gone.length && (most || night.none) ? lack.trim() : kp.state === "faint" ? `At most a faint aurora ${name}${far || ", by NOAA's Kp"}.` : night.kp >= STRONG ? `Far from the typical oval ${name}${far}. ${FARTHER}` : `No aurora expected ${name}${far || ", by NOAA's Kp"}.` };
     const run = (k) => worth(Q, q => q.k === k, from, night.to), good = run(2), fair = good || run(1), open = fair || run(null);
-    if (good) return { from: good.a, to: good.b, fair: false, say: `Best time to look: ${words(good.a, good.b)}.` };
-    if (fair) return { from: fair.a, to: fair.b, fair: true, say: `Best chance: ${words(fair.a, fair.b)}, ${fair.L.filter(q => q.is === "high").length * 2 > fair.L.length ? "through high cloud" : "between clouds"}.` };
-    if (open) return { say: `If the sky is clear: ${words(open.a, open.b)}.` };
+    if (good) return { from: good.a, to: good.b, fair: false, say: `Best time to look: ${words(good.a, good.b)}.${lack}` };
+    if (fair) return { from: fair.a, to: fair.b, fair: true, say: `Best chance: ${words(fair.a, fair.b)}, ${fair.L.filter(q => q.is === "high").length * 2 > fair.L.length ? "through high cloud" : "between clouds"}.${lack}` };
+    if (open) return { say: `If the sky is clear: ${words(open.a, open.b)}.${lack}` };
     // (where it is cloudy all night the signs have said so)
-    return { say: `Little chance ${name}${n && worth(hoursOf(n.F, from, night.to), q => q.k > 0, from, night.to) ? ": cloudy while aurora may be in sight" : ""}.` };
+    return { say: `Little chance ${name}${far}${n && worth(hoursOf(n.F, from, night.to), q => q.k > 0, from, night.to) ? ": cloudy while aurora may be in sight" : ""}.` };
   }
   const localOf = (ms, clock) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms));
   /** Whose the forecast is, when it was read, and what was sent for it. */
@@ -418,20 +425,22 @@
     out.toward = look && look.state !== "far" && look.km > 150 ? look.bearing : q.lat < 0 ? 180 : 0;
     return out;
   }
-  /** The night that runs or comes, by NOAA's Kp forecast and the typical oval alone, with the cloud forecast for its hours (sky: clouds()). n: js/aurora-now.js's tonight(). It is "tonight" where it begins
-   *  on the day the reader's own clock has now (the clock's UTC day where that is the reader's). */
+  /** The night that runs or comes, by NOAA's Kp forecast and the typical oval alone, with the cloud forecast for its hours (sky: clouds()). n: js/aurora-now.js's tonight(); none: no forecast of NOAA's is there at all. It is "tonight" where it begins
+   *  on the day the reader's own clock has now (the clock's UTC day where that is the reader's). Hours without a Kp are named, and nothing is said of them. */
   function tonight(n, clock, t, sky = null) {
     const localDay = (ms) => (clock(ms) ? (/^[A-Z][a-z]{2} \d+/.exec(clock(ms, true)) || [day(ms)])[0] : day(ms));
     const name = n.all && n.now ? "In the next 24 hours" : n.now ? "Until it gets light" : localDay(n.from) === localDay(t) ? "Tonight" : "Next night";
     if (!n.best) return `${name}: NOAA's Kp forecast does not reach there.`;
+    const gone = n.gaps || [], far = gone.length ? ", as far as it has numbers" : "", lack = !gone.length ? "" : n.none ? " NOAA's Kp forecast is missing." : ` NOAA's Kp forecast has no numbers ${missingHours(gone, clock)}.`;
     // no Kp is "too little" for a place: near the auroral zone the hour decides as much as Kp
-    if (n.best.state === "far" && n.kp >= STRONG) return `${name}, by NOAA's Kp alone (${kpLabel(n.kp)}): far from the typical oval. ${FARTHER}`;
-    if (n.best.state === "faint" || n.best.state === "far") return `${name}, by NOAA's Kp alone (${kpLabel(n.kp)}): ${n.best.state === "faint" ? "at most a faint aurora" : "no aurora in sight"}.`;
-    const kp = `${name}, by NOAA's Kp alone (${kpLabel(n.best.kp)}):`, near = Math.abs(n.best.a - n.best.b) < 30 * MIN, on = n.now && n.best.a === n.from && !near;
+    if (n.best.state === "far" && n.kp >= STRONG) return `${name}, by NOAA's Kp alone (${kpLabel(n.kp)}): far from the typical oval${far}. ${FARTHER}${lack}`;
+    if (n.best.state === "faint" || n.best.state === "far") return `${name}, by NOAA's Kp alone (${kpLabel(n.kp)}): ${n.best.state === "faint" ? "at most a faint aurora" : "no aurora in sight"}${far}.${lack}`;
+    // (a stretch that ends at a gap is not said to go "until" then)
+    const kp = `${name}, by NOAA's Kp alone (${kpLabel(n.best.kp)}):`, near = Math.abs(n.best.a - n.best.b) < 30 * MIN, on = n.now && n.best.a === n.from && !near && !gone.some(g => g.from > n.best.b && g.from <= n.best.b + 30 * MIN);
     const hours = near ? `about ${utc(n.best.a)}` : on ? `until about ${utc(n.best.b)}` : `between ${hm(n.best.a)} and ${utc(n.best.b)}`;
     const own = clock(n.best.a) ? ` (${near ? clock(n.best.a) : on ? clock(n.best.b) : `${clock(n.best.a)} to ${clock(n.best.b)}`} on your clock)` : "";
     const k = sky && sky.during(n.best.a, n.best.b), cloudy = k ? { clear: ", and the sky is forecast clear then", partly: ", but the sky is forecast partly cloudy then", cloudy: ", but the sky is forecast cloudy then", fog: ", but fog is forecast then", high: ", but high cloud is forecast then", mixed: ", but part of that time is forecast cloudy", part: ", but the cloud forecast has no numbers for part of that time", none: ", but the cloud forecast has no numbers for that time" }[k] : "";
-    return `${kp} it may ${n.best.state === "over" ? "stand overhead" : "come in sight"} ${hours}${own}${cloudy}.`;
+    return `${kp} it may ${n.best.state === "over" ? "stand overhead" : "come in sight"} ${hours}${own}${cloudy}.${lack}`;
   }
 
   // ───────────────────────── the opened parts ─────────────────────────

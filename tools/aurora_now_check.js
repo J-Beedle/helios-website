@@ -151,6 +151,24 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
     ok("no line where it is dark nowhere along it", A.aheadLine({ t: Date.UTC(2026, 11, 22, 3), kp: 5 }, -1, () => 0.05) === null);
     ok("no night within two days", A.tonight(-77.85, 166.67, t, fc, starkov) === null);
     ok("a night NOAA's forecast does not reach", A.tonight(53.55, -113.49, t, () => null, starkov).best === null);
+    // hours without a Kp are named, and no stretch goes on over them (helios-website issue 38). Winnipeg on Dec 28, 2026, 01:24 UTC: dark until 13:07
+    { const MIN = 6e4, B = 180 * MIN, t = Date.UTC(2026, 11, 28, 1, 24), hm = (x) => new Date(x).toISOString().slice(11, 16), block = (ms) => new Date(Math.floor(ms / B) * B).getUTCHours();
+      /** As the page's kpAt: around the present the present's own, else the forecast's of those three hours; lost: the blocks (by their first hour) without a number, end: where it ends. */
+      const kp = (lost = [], { own = 2, end = Infinity, k = 2 } = {}) => (ms) => (ms <= t + 5 * MIN ? (own === null ? null : { kp: own }) : lost.includes(block(ms)) || ms >= end ? null : { kp: k }), N = (...a) => A.tonight(49.9, -97.14, t, kp(...a), starkov), of = (n) => n.gaps || [], gaps = (...a) => of(N(...a)).map(g => `${hm(g.from)}-${hm(g.to)}`).join(", ");
+      const is = (v, want, what) => ok(what, v === want, v === want ? v : `${v}, wanted ${want}`), dawn = hm(N().to);
+      is(gaps(), "", "a whole forecast: nothing is missing"); is(gaps([6]), "06:00-09:00", "three hours in the middle"); is(gaps([0]), "01:30-03:00", "the rest of the hours that run: the present's Kp is not that of the next hour"); is(gaps([3, 9]), "03:00-06:00, 09:00-12:00", "two parts"); is(gaps([3, 6]), "03:00-09:00", "two blocks in a row are one part");
+      is(gaps([], { end: Date.UTC(2026, 11, 28, 6) }), `06:00-${dawn}`, "where the forecast ends, the rest of the night"); is(gaps([0, 3, 6, 9, 12]), `01:30-${dawn}`, "the present's Kp alone speaks for the present alone"); ok("and there is one look at the night", N([0, 3, 6, 9, 12]).best.a === t && N([0, 3, 6, 9, 12]).best.b === t);
+      is(gaps([0, 3, 6, 9, 12], { own: null }), `01:24-${dawn}`, "no Kp at all: the whole night"); is(gaps([], { own: null }), "", "where only the present's own Kp is missing, the forecast has those hours");
+      { const now = Date.UTC(2026, 11, 28, 2, 57), n = A.tonight(49.9, -97.14, now, (ms) => (ms <= now + 5 * MIN ? { kp: 2 } : block(ms) === 3 ? null : { kp: 2 }), starkov); is(of(n).map(g => `${hm(g.from)}-${hm(g.to)}`).join(), "03:00-06:00", "three minutes before hours without a number: the present's Kp does not stand for their first half hour"); }
+      const F = (...a) => A.tonight(64.84, -147.72, t, kp(...a), starkov), whole = F([], { k: 3.67 }).best, cut = F([9], { k: 3.67 }).best; ok("a stretch overhead stops at a gap (Fairbanks)", whole.state === "over" && cut.state === "over" && whole.a < Date.UTC(2026, 11, 28, 9) && whole.b > Date.UTC(2026, 11, 28, 12) && (cut.b < Date.UTC(2026, 11, 28, 9) || cut.a >= Date.UTC(2026, 11, 28, 12)), `${hm(whole.a)}-${hm(whole.b)}, ${hm(cut.a)}-${hm(cut.b)}`);
+      // made-up forecasts at other times and places, minute by minute
+      let s = 38, off = [], held = 0; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+      for (let i = 0; i < 400; i++) {
+        const now = t + Math.floor(rnd() * 5000) * MIN, lat = -70 + rnd() * 140, lon = rnd() * 360 - 180, lost = new Set(Array.from({ length: 24 }, (_, j) => Math.floor(now / B) + j).filter(() => rnd() < 0.3)), own = rnd() < 0.8 ? { kp: 2 } : null, lacks = (ms) => lost.has(Math.floor(ms / B));
+        const n = A.tonight(lat, lon, now, (ms) => (ms <= now + 5 * MIN ? own : lacks(ms) ? null : { kp: 2 }), starkov); if (!n) continue; if (of(n).length) held++;
+        for (let x = n.from + 3e4; x < n.to; x += MIN) { const here = of(n).some(g => x > g.from && x < g.to); if (here ? !lacks(x) && !(own === null && x < now + 6 * MIN) : lacks(x) && x > now + 30 * MIN && Math.min((Math.floor(x / B) + 1) * B, n.to) - Math.max(Math.floor(x / B) * B, n.from, now + 30 * MIN) > 5 * MIN) { off.push(`${new Date(x).toISOString()} at ${lat.toFixed(1)}, ${lon.toFixed(1)}, ${here ? "said" : "not said"} to be missing, from ${new Date(now).toISOString()}${own ? "" : ", without the present's"}; ${of(n).map(g => `${hm(g.from)}-${hm(g.to)}`)}`); break; } }
+        if (n.best && of(n).some(g => g.from < n.best.b && g.to > n.best.a)) off.push("the best stretch lies over a gap"); }
+      ok(`in ${held} made-up nights with gaps each minute without a Kp is in one, and no other`, held > 150 && !off.length, `${off.length}: ${off[0]}`); }
   } }
 
 // ── the light of a place: day, bright twilight, dusk, dark ──

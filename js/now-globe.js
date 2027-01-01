@@ -608,8 +608,10 @@
   function tonight() {
     if (moved || !scene) return null;
     const m = Math.floor(now() / MIN), kp = N.kpAt(now());
-    if (!night || night.place !== place || night.m !== m || night.fc !== N.data.kpFc || night.kp !== (kp && kp.kp))
+    if (!night || night.place !== place || night.m !== m || night.fc !== N.data.kpFc || night.kp !== (kp && kp.kp)) {
       night = { place, m, fc: N.data.kpFc, kp: kp && kp.kp, is: A.tonight(place.lat, place.lon, now(), N.kpAt, scene.starkov) };
+      if (night.is) night.is.none = !(N.data.kpFc || []).length;   // (without a forecast the present's Kp alone speaks: that is no night)
+    }
     return night.is;
   }
   /** The weather forecast for the place, in words and hours (js/now-words.js, clouds): asked for by seat(), while the card is on show. */
