@@ -19,10 +19,10 @@ const ROWS = { leo: ["aurora", "wind", "ahead", "day", "sun", "craft", "all"], s
   mars: ["cmes", "data", "bounds", "face", "far", "all"], mercury: ["cmes", "data", "bounds", "face", "far", "all"], jupiter: ["juno", "io", "bounds", "cmes", "far", "all"], interstellar: ["voyager1", "voyager2", "newHorizons", "edge", "data", "all"] };
 const FAR = [["mars", "Mars at the present"], ["mercury", "Mercury at the present"], ["jupiter", "Jupiter at the present"], ["interstellar", "The far heliosphere at the present"]];
 /** The present with the answers of a set. T.asked: the addresses at NOAA that were asked for. */
-async function present(open, { set = "storm", hash = "", w = 1440, h = 900, hook } = {}) {
+async function present(open, { set = "storm", hash = "", w = 1440, h = 900, hook, change = (url, a) => a } = {}) {
   const answer = SETS.open(set), asked = [];
   const T = await open(`app.html?t=now${hash}`, { w, h, hook, answer: async (url) => { const u = new URL(url); if (u.hostname === "services.swpc.noaa.gov") asked.push(u.pathname); if (!/noaa\.gov$|ccmc\.gsfc\.nasa\.gov$/.test(u.hostname)) return null;
-    const a = await answer(url); return a === undefined || a === "fail" || a === "stall" ? null : { body: typeof a === "string" ? a : JSON.stringify(a), type: typeof a === "string" ? "text/plain" : "application/json" }; } });
+    const a = change(url, await answer(url)); return a === undefined || a === "fail" || a === "stall" ? null : { body: typeof a === "string" ? a : JSON.stringify(a), type: typeof a === "string" ? "text/plain" : "application/json" }; } });
   T.asked = asked; T.see = () => T.js(SEE);
   T.shot = async (name) => { if (!process.env.SHOTS) return; const r = await T.send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), Buffer.from(r.data, "base64")); };
   T.view = async (k) => { const at = `(document.querySelector(".hso-row.rungs [data-rung=${k}]") || document.querySelector("[data-rung=${k}]"))`;
@@ -70,6 +70,13 @@ const CHECKS = {
     await T.view("moon"); eq(await T.js("const e = document.querySelector('.ng-skip'); e.focus(); e.click(); return [document.activeElement.tagName, document.activeElement.dataset.row]"), ["BUTTON", "tail"], "Skip to the present: on the Moon's first line with a part");
     eq(T.errors, [], "no error"); await T.close();
   },
+  "a far view whose table comes last": async (open) => {
+    // the CMEs reach the planets too: their sentences are short, and the Voyagers' is long and not known before their table is loaded
+    const on = (h) => new Date(Date.now() + h * 3600e3).toISOString().slice(0, 16) + "Z", change = (url, a) => { if (!Array.isArray(a) || !a.some(c => c && c.cmeAnalyses)) return a; const q = JSON.parse(JSON.stringify(a)), e = q.flatMap(c => c.cmeAnalyses.flatMap(x => x.enlilList || [])); if (e.length) e[0].impactList = [["Mars", 80], ["BepiColombo", 30], ["Juno", 200]].map(([location, h]) => ({ location, arrivalTime: on(h), isGlancingBlow: false })); return q; };
+    const T = await present(open, { change }); await T.view("mars"); await T.js("document.querySelector('.ng-fold').click()"); await wait(300); const tops = [], says = [];
+    for (const [k] of FAR) { await T.view(k); await T.until("return !/^Loading/.test(document.querySelector('.ng-say').textContent)", 5e3); await wait(200); const s = await T.see(); tops.push(s.at[1]); says.push(s.say); }
+    ok(says.slice(0, 3).every((s, i) => /^(A solar eruption \(CME\)|Two solar eruptions \(CMEs\)) may reach /.test(s) && s.includes(["Mars", "Mercury", "Jupiter"][i]) && s.length < 75), `a CME leads at the three planets: ${says.join(" | ")}`); eq(new Set(tops).size, 1, `the lines of the four stand at one height: ${tops.join()}`); eq(T.errors, [], "no error"); await T.close();
+  },
   "a far view's address": async (open) => {
     // each frame from the first on is looked at: its lines, which are folded at first, must not stand open until the view is drawn
     const T = await present(open, { hash: "#rung=jupiter", hook: "window.__open = 0; window.__frames = 0; (function look() { const r = document.querySelector('.ng-rows'); if (r && r.querySelector('[data-row]')) { window.__frames++; if (r.offsetHeight) window.__open++; } requestAnimationFrame(look); })();" });
@@ -115,9 +122,13 @@ const CHECKS = {
     await T.close();
   },
   "the time moved": async (open) => {
-    const T = await present(open); await T.view("mag"); await T.js("HSO_STAGE.scene.setTime(3000)"); await T.js("window.dispatchEvent(new CustomEvent('hso-time', { detail: { t: 3000, scrub: true } }))"); await wait(150);
+    const T = await present(open, { set: "quiet" }); await T.view("mag"); await T.js("HSO_STAGE.scene.setTime(3000)"); await T.js("window.dispatchEvent(new CustomEvent('hso-time', { detail: { t: 3000, scrub: true } }))"); await wait(150);
     let s = await T.see(); ok(/^\w{3} \d+, \d\d:\d\d UTC\. .*Kp/.test(s.say) && s.live === "off", `another time of the bar: the sentence is of that time, and not read out at each step: ${s.say}, ${s.live}`); eq(s.rows, ROWS.mag, "with the magnetosphere's lines of the present under it");
-    ok(await T.js("return document.querySelector('.ng-at').textContent") === "Below, the present", "which the column says"); await T.close();
+    ok(await T.js("return document.querySelector('.ng-at').textContent") === "Below, the present", "which the column says");
+    // the same by the bar itself, and on to the far views: their lines stand at one height then too, also where they are opened only now
+    await T.js("const e = document.querySelector('.hso-time .ht-slider'); e.value = +e.value - 1800; e.dispatchEvent(new Event('input', { bubbles: true }))"); await T.view("mars"); await T.js("document.querySelector('.ng-fold').click()"); await wait(200); const tops = [];
+    for (const [k] of FAR) { await T.view(k); await T.until("return !/UTC\\.$/.test(document.querySelector('.ng-say').textContent)", 5e3); await wait(200); s = await T.see(); tops.push(s.at[1]); ok(/^\w{3} \d+, \d\d:\d\d UTC\. \w/.test(s.say), `${k}: the sentence is of that time: ${s.say}`); } eq(new Set(tops).size, 1, `another time of the bar, the far views: their lines at one height: ${tops.join()}`);
+    eq(T.errors, [], "no error"); await T.close();
   },
 };
 run(CHECKS, (name, e) => { fails++; console.log(`  FAIL ${name}: ${e.message}`); }, 120e3).then((looked) => { console.log(`${passes} checks passed, ${fails} failed${looked ? "" : " (no browser)"}`); process.exit(fails ? 1 : 0); });

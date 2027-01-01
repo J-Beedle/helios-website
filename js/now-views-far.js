@@ -213,15 +213,16 @@
   }
 
   // ───────────────────────── the edge of the heliosphere ─────────────────────────
+  const voyagers = (hours) => `Both Voyagers are in interstellar space. A signal from Voyager 1 takes about ${hours} hours to reach Earth.`;
   function interstellar(m, d) {
     const data = line("data", "Measurements", "nothing live", "both Voyagers still send data, which reach the public archives later"), by = (k) => d.craft.find(c => c.key === k), v1 = by("voyager1"), v2 = by("voyager2"), nh = by("newHorizons");
     if (!v1 || !v2) {
       const says = d.wait ? "Loading the positions of the Voyagers." : "The positions of the Voyagers are not known for this time.";
-      return told(says, [["voyager1", "Voyager 1"], ["voyager2", "Voyager 2"], ["newHorizons", "New Horizons"], ["edge", "Heliopause"]].map(([k, n]) => line(k, n, d.wait ? WAIT : "not known", "", { wait: d.wait })).concat(data));
+      return told(says, [["voyager1", "Voyager 1"], ["voyager2", "Voyager 2"], ["newHorizons", "New Horizons"], ["edge", "Heliopause"]].map(([k, n]) => line(k, n, d.wait ? WAIT : "not known", "", { wait: d.wait })).concat(data), d.wait ? voyagers(24) : "");
     }
     const far = (c) => `${inKm(c.earth)} from Earth`, by_ = (c, light = true) => `${fig(c.earth)}${NB}AU, by JPL Horizons${light ? `. Light takes ${lightTime(c.light)}` : ""}`, out = (k) => `Crossed the heliopause ${dated(d.out[k].t)}`;
     // (Voyager 1's light time is in the headline)
-    return told(`Both Voyagers are in interstellar space. A signal from Voyager 1 takes about ${Math.round(v1.light / 3600)} hours to reach Earth.`, [
+    return told(voyagers(Math.round(v1.light / 3600)), [
       line("voyager1", "Voyager 1", far(v1), said(by_(v1, false), out("voyager1")), { opens: "edge" }),
       line("voyager2", "Voyager 2", far(v2), said(by_(v2), out("voyager2")), { opens: "edge" }),
       ...(nh ? [line("newHorizons", "New Horizons", far(nh), said(by_(nh), "Still inside the heliosphere, in the solar wind"))] : []),
@@ -303,7 +304,7 @@
 
   /** A part, and the views it belongs to: in another one it has nothing to say. */
   const part = (rungs, title, html) => ({ rungs, title: (m, d) => (d && rungs.includes(d.rung) ? title(m, d) : ""), html: (m, d) => (d && rungs.includes(d.rung) ? html(m, d) : "") });
-  const api = { moon, mars, mercury, jupiter, interstellar, farData, farAt,
+  const api = { moon, mars, mercury, jupiter, interstellar, farData, farAt: (...a) => NEAR.fit(farAt(...a)),
     farParts: { cmeThere: part(["mars", "mercury", "jupiter"], (m, d) => `Solar eruptions toward ${d.name}`, cmePart), moonTail: part(["moon"], () => "The Moon and Earth's magnetic tail", tailPart), edge: part(["interstellar"], () => "The edge of the heliosphere", edgePart) },
     farTools: { moonAt, tailStay, crossings, toward, ownDates, lightTime, perijove } };
   Object.assign(root.NowViews = root.NowViews || {}, api);

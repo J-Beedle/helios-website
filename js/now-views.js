@@ -24,9 +24,9 @@
   const whole = (x) => (isFinite(x) ? String(Math.round(x)) : "—"), one = (x) => x.toFixed(1), flux = (v) => (v < 10 ? one(v) : R.thousands(v));
   /** Sentences joined; what is empty is left out. */
   const said = (...a) => a.filter(Boolean).join(". "), plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
-  /** A view's texts with no line break between a number and its unit, nor within "12–3 PM" and "X-rays". */
-  const fit = (s) => s.replace(/(\d) (?=(?:nPa|nT|MeV|km\/s|R_E|hours|minutes|particles|Earth radii)(?![a-z]))/g, "$1\u00a0").replace(/(\d)–(?=\d)/g, "$1–\u2060").replace(/X-(?=rays)/g, "X-\u2060");
-  const told = (say, lines) => ({ say: fit(say), lines: lines.map(l => ({ ...l, value: l.value.map(p => (typeof p === "string" ? fit(p) : p)), small: fit(l.small) })) });
+  /** A view's texts with no line break between a number and its unit, nor within "12–3 PM", "X-rays", "Jan 19" and "Voyager 1". */
+  const fit = (s) => s.replace(/(\d) (?=(?:nPa|nT|MeV|km\/s|R_E|hours|minutes|particles|Earth radii)(?![a-z]))/g, "$1\u00a0").replace(/(\d)–(?=\d)/g, "$1–\u2060").replace(/X-(?=rays)/g, "X-\u2060").replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Voyager|Kp) (?=\d)/g, "$1\u00a0");
+  const told = (say, lines, room = "") => ({ say: fit(say), lines: lines.map(l => ({ ...l, value: l.value.map(p => (typeof p === "string" ? fit(p) : p)), small: fit(l.small) })), ...(room ? { room: fit(room) } : {}) });   // (room: the sentence that will stand there, whose room is kept)
   const COUNT = ["No", "One", "Two", "Three", "Four", "Five"], count = (n) => COUNT[n] || String(n);
 
   // ───────────────────────── solar eruptions on their way ─────────────────────────

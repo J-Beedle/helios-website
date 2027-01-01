@@ -427,14 +427,14 @@
   let linesOf = null;                                          // the view whose lines stand there
   /** While the time is moved the sentence keeps the height of the longest it can have, so that the lines under it stand still. So they do from one of the other views near Earth to the next, and from a far one to the
    *  next where their lines stand open: each has the height of the longest of their sentences. */
-  let tallest = { key: "", h: 0 }, kin = [];
+  let tallest = { key: "", h: 0 }, kin = { of: "", says: [] };
   function reserve(h2, v, m, turned) {
     if (narrow() || !(moved || v.away) || (folded() && side() === "far")) { h2.style.minHeight = ""; return; }
     const B = 3 * H, byKp = !v.away || BESIDE.includes(inFront()) || !V.farAt;   // (the other views' sentences of a moved time are their own, and not known beforehand: the tallest so far counts)
     const says = moved && byKp ? [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v)) : [h2.textContent];
     if (v.away) {
-      if (!moved || turned) kin = (side() === "near" ? [...BESIDE, "moon"] : DISTANT).map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; return d ? V[k](m, d).say : ""; });   // (the present's, as they were when the time was moved)
-      says.push(...kin);
+      if (!moved || turned || kin.of !== side()) kin = { of: side(), says: (side() === "near" ? [...BESIDE, "moon"] : DISTANT).map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; const q = d ? V[k](m, d) : null; return q ? q.room || q.say : ""; }) };   // (the present's, as they were when the time was moved)
+      says.push(...kin.says);
     }
     const longest = says.sort((a, b) => b.length - a.length).slice(0, 4), key = `${h2.clientWidth}|${innerWidth}|${innerHeight}|${longest.join("|")}`;
     if (tallest.key !== key) {
