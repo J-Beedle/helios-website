@@ -884,8 +884,9 @@
         } };
     }
     // What stands over the scene, whose place no name takes: the title and the view buttons, the cards, the time bar, the
-    // folded windows, and whatever else carries data-scene-clear. Measured again twice a second at most, and after a click.
-    const OVER = ".hso-title, .hso-chips > *, .hso-zchip, .stage-fs, .hv-btn, .hso-time, .hs-card, .hso-far, .hso-jmoon, .hso-jup, .hso-mars, .hso-mercury, .now-panel, .ng-edge, #stage-dock > *, [data-scene-clear]";
+    // folded windows, and whatever else carries data-scene-clear. (The views one by one: in a low window their row has no box
+    // of its own.) Measured again twice a second at most, and after a click.
+    const OVER = ".hso-title, .hso-chips > *, .hso-row.rungs > *, .hso-zchip, .stage-fs, .hv-btn, .hso-time, .hs-card, .hso-far, .hso-jmoon, .hso-jup, .hso-mars, .hso-mercury, .now-panel, .ng-edge, #stage-dock > *, [data-scene-clear]";
     const frameEl = (root.closest && root.closest("#stage")) || root;
     let over = [], overAt = -1e9, barY = Infinity;          // barY: the time bar's top, px
     function overScene() {

@@ -243,6 +243,7 @@ const STATES = {
   "space hidden": [async (T) => { await lens("space")(T); await hide(T); }, unhide], "weather hidden": [async (T) => { await lens("weather")(T); await hide(T); }, unhide],
   "space hidden, another hour": [async (T) => { await lens("space")(T); await moved(T, -10); await hide(T); await wait(1200); }, async (T) => { await present(T); await unhide(T); }],
   // (the thin line of a quiet lens has its flag over it then, and the way back to the present beside it)
+  "space, another hour": [async (T) => { await lens("space")(T); await moved(T, -10); await wait(1200); }, present],   // (Back to now over the charts)
   "weather, another hour": [async (T) => { await lens("weather")(T); await moved(T, -10); await wait(1200); }, present], "satellites, two days on": [async (T) => { await lens("satellites")(T); await moved(T, 50); await wait(1200); }, present],
   "weather hidden, another hour": [async (T) => { await lens("weather")(T); await moved(T, -10); await hide(T); await wait(1200); }, async (T) => { await present(T); await unhide(T); }],
   "a place over hidden": [async (T) => { await lens("space")(T); await hide(T); await place(T); }, async (T) => { await away(T); await wait(300); await unhide(T); }],

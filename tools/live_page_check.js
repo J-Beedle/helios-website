@@ -218,16 +218,18 @@ CHECKS["the present on small screens"] = async (open) => {
 CHECKS["the loading pill in the bar"] = async (open) => {
   const some = (n, what) => Array.from({ length: n }, (_, i) => [`Source ${i + 1}`, what]), at = { loading: { tasks: some(14, "loading"), bytes: 0 }, failed: { tasks: some(12, "error"), bytes: 123.4e6 }, "not whole": { tasks: some(3, "ok"), bytes: 123.4e6, short: "NASA's archives sent no positions." }, "all in": { tasks: some(9, "ok"), bytes: 123.4e6 } };
   const P = await open(`app.html?t=${AT}`, { answer: (u) => (/fonts\.g/.test(u) ? null : silent()), w: 390, h: 844 }); await P.until(HAS);
-  for (const [w, h] of [[320, 640], [390, 844], [430, 932], [700, 900], [701, 900], [768, 1024], [844, 390], [861, 700], [940, 700], [941, 700], [1000, 700], [1080, 700], [1440, 900]]) {
-    await P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false, screenWidth: w, screenHeight: h }); await wait(150);
+  for (const [w, h, hand] of [[320, 640], [390, 844], [430, 932], [700, 900], [701, 900], [768, 1024], [844, 390], [861, 700], [940, 700], [941, 700], [1000, 700], [1024, 700], [1080, 700], [1081, 700], [1100, 700], [1120, 700], [1140, 700], [1160, 700], [1200, 700], [1440, 900], [1024, 768, 1], [1081, 760, 1], [1100, 760, 1], [1133, 744, 1], [1180, 820, 1], [1241, 900, 1]]) {
+    await P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: !!hand, screenWidth: w, screenHeight: h }); await P.send("Emulation.setTouchEmulationEnabled", { enabled: !!hand, maxTouchPoints: hand ? 5 : 1 }); await wait(150); const at0 = [];
     for (const [k, detail] of Object.entries(at)) {
       const v = await P.js(`window.dispatchEvent(new CustomEvent("hso-live", { detail: ${JSON.stringify(detail)} })); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         const bar = document.querySelector("#la-bar"), pill = document.querySelector("#la-status"), p = pill.getBoundingClientRect(), all = [...bar.querySelectorAll("a, select, input:not(#live-date), button")].filter(e => e !== pill && e.offsetWidth);
         const under = (e) => { const r = e.getBoundingClientRect(); return Math.min(r.right, p.right) - Math.max(r.left, p.left) > 0.5 && Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top) > 0.5; };
-        const reached = (e) => { const r = e.getBoundingClientRect(), t = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!t && (e.contains(t) || t.contains(e)); }, name = (e) => e.id || e.className;
-        return { n: all.length, under: all.filter(under).map(name), away: all.filter(e => !reached(e)).map(name), cut: pill.scrollWidth > pill.clientWidth + 1, on: reached(pill) && p.left >= 0 && p.right <= innerWidth }`);
-      eq(v, { n: v.n, under: [], away: [], cut: false, on: true }, `${w} px, ${k}: the pill covers nothing in the bar`); ok(v.n >= 7, `${w} px: the bar has its fields: ${v.n}`);
+        const reached = (e) => { const r = e.getBoundingClientRect(), t = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!t && (e.contains(t) || t.contains(e) || (e.id === "live-cal" && t.id === "live-date")); }, name = (e) => e.id || e.className;   // (to a finger the calendar's button is the device's own field, which lies over it)
+        const out = (e) => { const r = e.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5; };   // (About the data ended past the window from 1081 px on, 2026-12-31)
+        return { n: all.length, under: all.filter(under).map(name), away: all.filter(e => !reached(e)).map(name), out: all.filter(out).map(name), at: [...bar.querySelectorAll("#live-event, .la-go")].map(e => Math.round(e.getBoundingClientRect().left)), cut: pill.scrollWidth > pill.clientWidth + 1, on: reached(pill) && p.left >= 0 && p.right <= innerWidth }`);
+      at0.push(v.at.join()); delete v.at; eq(v, { n: v.n, under: [], away: [], out: [], cut: false, on: true }, `${w} px${hand ? ", touch" : ""}, ${k}: the pill covers nothing in the bar, and every control is whole`); ok(v.n >= 7, `${w} px: the bar has its fields: ${v.n}`);
     }
+    if (w > 1080) eq(new Set(at0).size, 1, `${w} px${hand ? ", touch" : ""}: the fields stay where they are whatever the pill says: ${at0.join(" | ")}`);
     await P.click("#la-status"); await wait(100); eq(await P.js(`const r = document.querySelector("#la-tasks").getBoundingClientRect(); return [r.width > 200, r.left >= 0, r.right <= innerWidth, r.bottom <= innerHeight, document.querySelector("#la-status").getAttribute("aria-expanded")]`), [true, true, true, true, "true"], `${w} px: a tap opens its list on the screen`);
     await P.click("#la-status");
   }

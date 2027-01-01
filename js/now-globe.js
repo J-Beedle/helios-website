@@ -416,11 +416,11 @@
   }
   /** The lines end above the strip of time (in the other views, above the axis). Where the day has more to say than the screen has room,
    *  they close up, then leave out their second lines, and what still does not fit is reached by scrolling. Looked at again when the words or
-   *  the screen change, and not while the time is moved: they stay as they are then. */
+   *  the screen change, and not while the time is moved: they stay as they are then. (To a finger, Play reaches 7 px over the strip.) */
   let fitted = "";
   function fitLines(top, list) {
     if (narrow() || lowQ.matches || opened || folded()) { if (fitted) { fitted = ""; col.classList.remove("tight", "brief"); list.style.maxHeight = ""; } return; }
-    const room = body.clientHeight - (onGlobe() ? (quiet.u ? strip.track.offsetHeight : strip.height) + 6 : 62) - (col.offsetTop + list.offsetTop), is = `${room}|${body.clientWidth}|${list.textContent}`;
+    const room = body.clientHeight - (onGlobe() ? (quiet.u ? strip.track.offsetHeight : strip.height) + (touchQ.matches ? 8 : 6) : 62) - (col.offsetTop + list.offsetTop), is = `${room}|${body.clientWidth}|${list.textContent}`;
     if (is === fitted) return;
     fitted = is; list.style.maxHeight = "";
     if (!moved) for (const c of ["", "tight", "brief"]) { col.classList.toggle("tight", !!c); col.classList.toggle("brief", c === "brief"); if (list.offsetHeight <= room) break; }
