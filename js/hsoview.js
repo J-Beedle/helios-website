@@ -3561,11 +3561,11 @@
     // The LEO globe's finer map (4096 × 2048: NASA Blue Marble: Next Generation, August 2004, its tones moved to the small
     // map's). Asked for the first time the LEO globe is drawn, and not on a small or low-memory device: decoded it is 33 MB. On a phone
     // it is asked for once the globe is zoomed in so far that the small map is stretched, with the finer map of the city lights: the whole globe,
-    // 350 px in radius there, shows no more than the small one has. On a phone and an iPad it stays on the graphics card alone.
+    // up to 300 points in radius there (the sheet hidden), shows little more than the small one has. On a phone and an iPad it stays on the graphics card alone.
     const HAND = window.HsoDevice || {};
     let texFine = null, texFineAsked = false;
     /** Whether the screen shows more than the small maps have; r: the globe's radius in pixels of the canvas. */
-    const finer = (r) => !((navigator.deviceMemory || 8) < 4 || (HAND.hand && HAND.saving())) && (HAND.phone ? r > 1.6 * 2048 / TAU : Math.max(screen.width, screen.height) >= 900);
+    const finer = (r) => !((navigator.deviceMemory || 8) < 4 || (HAND.hand && HAND.saving())) && (HAND.phone ? r > 1.9 * 2048 / TAU : Math.max(screen.width, screen.height) >= 900);
     function askFineMap(r) {
       if (texFineAsked || !(HAND.phone ? finer(r) : true)) return;
       texFineAsked = true;
