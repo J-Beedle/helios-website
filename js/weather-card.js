@@ -99,7 +99,8 @@
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".wx-key canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
   /** The key in one line, for a phone (js/now-globe.js): what is drawn, and for when. */
-  const caption = (i) => (i.bad || (i.say && !i.run && !i.seen) ? i.say : i.loading && !i.run && !i.seen ? "Weather: loading" : i.seen && !i.wind ? `Clouds seen by satellites, ${when(i.seen, i.run || i.ms)} UTC` : `${i.scale ? i.scale.name : "Clouds"}${i.run ? `, for ${when(i.ms, i.run)} UTC` : ""}`);
+  const soon = (ms) => when(ms, Date.now()).replace(/, \d{4}(?=,)/, "");   // (the day only where it is not today's, and no year: one line)
+  const caption = (i) => (i.bad || (i.say && !i.run && !i.seen) ? i.say : i.loading && !i.run && !i.seen ? "Weather: loading" : i.seen && !i.wind ? `Clouds seen by satellites, ${soon(i.seen)} UTC` : `${i.scale ? i.scale.name : "Clouds"}${i.run ? `, for ${soon(i.ms)} UTC` : ""}`);
 
   // ── the address ──
   /** The choices an address names, or null where it names no weather. Anything it does not know is left out. */

@@ -9,6 +9,8 @@
  *     saving()        the reader has asked the browser to save data (Safari says nothing)
  *     covered(el, [x0, y0, x1, y1])   nothing of that part of `el` (its own points) can be touched: something lies over it, or it is scrolled away
  *     letGo(canvas)   gives a canvas back, with all that the graphics card holds for it. It must not be used again
+ *     after(e, f)     runs f for the press that began with the event e: at once for a mouse; for a finger with the click of its tap, or a moment after it is lifted where no click
+ *                     comes. (Safari drops the click of a tap while which a button becomes visible: what closes at a press elsewhere, and uncovers others, has to wait for it)
  *   }
  * Runs before all the others of the page that ask it.
  */
@@ -31,7 +33,14 @@
     if (x) x.loseContext();
     cv.width = cv.height = 1; cv.remove();
   }
-  root.HsoDevice = { hand, phone: hand && across < 600, small: (nav.deviceMemory || 8) < 4, saving: () => !!(nav.connection && nav.connection.saveData), covered, letGo };
+  function after(e, f) {
+    if (e.pointerType === "mouse") { f(); return; }
+    let late = 0;
+    const go = () => { clearTimeout(late); root.removeEventListener("click", go, true); for (const k of ["pointerup", "pointercancel"]) root.removeEventListener(k, up, true); f(); };
+    const up = (u) => { if (u.pointerId === e.pointerId && !late) late = setTimeout(go, 600); };   // (a shorter one would itself be waited for, and looked at, before the click is given)
+    root.addEventListener("click", go, true); for (const k of ["pointerup", "pointercancel"]) root.addEventListener(k, up, true);
+  }
+  root.HsoDevice = { hand, phone: hand && across < 600, small: (nav.deviceMemory || 8) < 4, saving: () => !!(nav.connection && nav.connection.saveData), covered, letGo, after };
   // The dot of the Now button beats three times and rests: its shadow was painted anew sixty times a second for as long as the page was open.
   const dot = hand && doc && doc.querySelector(".la-now i");
   if (dot) dot.style.animationIterationCount = "3";

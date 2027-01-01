@@ -34,21 +34,31 @@
   // From 700 by 540 points on the views of a past moment and their data windows work with a finger too: an iPad, held either way (2026-12-31; it was 900 by 540).
   // A phone held upright has the views, and is asked before the first data window opens (HSO_ASK, called by js/hso.js: open). On its side it has too little height for either.
   const little = () => window.innerWidth < 700 || window.innerHeight < 540, low = () => window.innerHeight < 540 && window.innerWidth > window.innerHeight;
+  const finger = window.matchMedia("(pointer: coarse)");
   const gate = $("#la-gate"), goA = $("#la-gate-go"), nowA = $("#la-gate-now"), homeA = $("#la-gate-home"), stay = $("#la-gate-stay");
   const say = (h, p) => { $("#la-gate-h").textContent = h; $("#la-gate-p").textContent = p; };
   const wave = () => { waved = true; try { sessionStorage.setItem("helios-live-small", "1"); } catch (e) { /* this visit only */ } };
+  /** Shows the question or puts it away. While it stands nothing behind it is reached, and the focus goes back to where it was. */
+  let before = null;
+  const show = (on, first) => {
+    if (on) before = document.activeElement;
+    gate.hidden = !on; for (const el of document.body.children) if (el !== gate && el.localName !== "script") el.inert = on;
+    if (on) { gate.tabIndex = -1; (finger.matches ? gate : first || gate).focus({ preventScroll: true }); }   // (no keyboard's ring before a finger)
+    else if (before && before !== document.body && before.isConnected) before.focus({ preventScroll: true });
+  };
+  const TURN = ["Turn your phone upright", "A past moment needs an upright phone, an iPad or a computer. The present fits this screen either way."];
   const small = !solo && !atNow && low() && !waved;
   if (missing || small) {
     window.HSO_GATED = true;
     if (missing) say("This browser cannot run Helios Live", "It needs a current version of Chrome, Edge, Firefox or Safari (16.4 or later) to read the archives' files in the page.");
     else {
-      const turns = window.matchMedia("(pointer: coarse)").matches;
-      say("Helios Live is built for a larger screen", `The views of a past moment and their data windows need at least 700 by 540 points. ${turns ? "Held upright, this screen shows the views. The present fits it either way" : "The present fits this screen"}: the aurora, the solar wind and NOAA's forecast.`);
+      if (finger.matches) say(...TURN);
+      else say("Helios Live is built for a larger screen", "The views of a past moment and their data windows need at least 700 by 540 points. The present fits this screen: the aurora, the solar wind and NOAA's forecast.");
       goA.hidden = nowA.hidden = false;
       goA.addEventListener("click", () => { wave(); location.reload(); });
       window.addEventListener("resize", () => { if (!low()) location.reload(); });   // (it was turned upright)
     }
-    gate.hidden = false;
+    show(true, nowA);
     return;
   }
   // A data window on a phone: asked about once a visit. `then` opens it when the reader says so. → true while it is held back
@@ -57,10 +67,17 @@
     if (solo || atNow || waved || !little()) return false;
     held.push(then); if (!gate.hidden) return true;
     say("Data windows are built for a larger screen", "They need at least 700 by 540 points: an iPad or a computer. This screen fits the views of the moment and the spacecraft in them.");
-    homeA.hidden = true; stay.hidden = goA.hidden = gate.hidden = false; gate.tabIndex = -1; (window.matchMedia("(pointer: coarse)").matches ? gate : stay).focus({ preventScroll: true });   // (no keyboard's ring before a finger)
+    homeA.hidden = nowA.hidden = true; stay.hidden = goA.hidden = false; show(true, stay);
     return true;
   };
-  const answer = (yes) => { if (gate.hidden) return; gate.hidden = true; const all = held.splice(0); if (yes) { wave(); for (const f of all) f(); } };
+  // … and a phone turned on its side there is asked to be turned back, as one that opens so
+  let turned = false;
+  if (!solo && !atNow && finger.matches) window.addEventListener("resize", () => {
+    const f = document.activeElement;
+    if (!turned && low() && !waved && gate.hidden && !(f && f.matches("input, select"))) { turned = true; say(...TURN); stay.hidden = homeA.hidden = true; goA.hidden = nowA.hidden = false; show(true); }   // (a keyboard makes the window low, too)
+    else if (turned && !low()) { turned = false; show(false); const all = held.splice(0); if (all.length) window.HSO_ASK(() => { for (const g of all) g(); }); }
+  });
+  const answer = (yes) => { if (gate.hidden) return; turned = false; show(false); const all = held.splice(0); if (yes) { wave(); for (const f of all) f(); } };
   goA.addEventListener("click", () => answer(true));
   stay.addEventListener("click", () => answer(false));
   gate.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); answer(false); } });
@@ -76,6 +93,20 @@
   window.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); }, { passive: false });   // browser zoom
   for (const ev of ["gesturestart", "gesturechange", "gestureend"]) window.addEventListener(ev, (e) => e.preventDefault(), { passive: false });   // Safari's pinch
   window.addEventListener("scroll", () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });   // a focus that tried to scroll the page
+  // The keyboard of a phone or an iPad lies over the page's foot, and with it over a field of View's sheet: the sheet stands on the keyboard (--keys: css) and the field comes into sight.
+  // What is typed takes the place of the number that stood there.
+  if (finger.matches && window.visualViewport) {
+    const vv = window.visualViewport, FIELD = '.hv-panel input:not([type="checkbox"], [type="radio"], [type="range"])';
+    const lift = () => {
+      const f = document.activeElement, on = f && f.matches(FIELD), keys = on ? Math.round(window.innerHeight - vv.height - vv.offsetTop) : 0;
+      document.documentElement.style.setProperty("--keys", `${keys > 60 ? keys : 0}px`);
+      if (keys <= 60) return;
+      const p = f.closest(".hv-panel"), a = f.getBoundingClientRect(), b = p.getBoundingClientRect();
+      if (a.bottom > b.bottom - 26) p.scrollTop += a.bottom - b.bottom + 26; else if (a.top < b.top + 48) p.scrollTop -= b.top + 48 - a.top;
+    };
+    for (const ev of ["resize", "scroll"]) vv.addEventListener(ev, lift);
+    document.addEventListener("focusin", (e) => { lift(); if (e.target.matches(FIELD)) setTimeout(() => e.target.select(), 0); }); document.addEventListener("focusout", () => setTimeout(lift, 0));
+  }
   if (solo) return;
 
   /** A menu whose list always opens below it, over a hidden <select> that stays the value and fires "change" (user
@@ -168,7 +199,7 @@
     });
     list.addEventListener("pointermove", (e) => { const li = e.target.closest("li"); if (li && !li.getAttribute("aria-disabled")) mark(+li.dataset.i); });
     list.addEventListener("focusout", (e) => { if (!wrap.contains(e.relatedTarget)) close(false); });
-    window.addEventListener("pointerdown", (e) => { if (!wrap.contains(e.target)) close(false); }, true);
+    window.addEventListener("pointerdown", (e) => { if (!list.hidden && !wrap.contains(e.target)) HsoDevice.after(e, () => close(false)); }, true);
     window.addEventListener("wheel", (e) => { if (!list.contains(e.target)) close(false); }, { capture: true, passive: true });
     sync();
     return { btn, sync, close };
@@ -299,7 +330,7 @@
   const inCalendarButtons = (t) => cal.contains(t) || moment.contains(t) || t === date;
   cal.hidden = !canCalendar;
   cal.addEventListener("click", toggleCalendar);
-  window.addEventListener("pointerdown", (e) => { if (calOpen && !inCalendarButtons(e.target)) closeCalendar(); }, true);
+  window.addEventListener("pointerdown", (e) => { if (calOpen && !inCalendarButtons(e.target)) HsoDevice.after(e, closeCalendar); }, true);
   window.addEventListener("focusin", (e) => { if (calOpen && e.target !== date && !inCalendarButtons(e.target)) closeCalendar(); }, true);
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCalendar(); }, true);
   window.addEventListener("wheel", closeCalendar, { capture: true, passive: true });
@@ -466,7 +497,7 @@
 
   // ── About, and the rail ──
   const about = $("#la-about");
-  const openAbout = () => { if (!about.open) about.showModal(); };
+  const openAbout = () => { if (about.open) return; about.showModal(); if (finger.matches) { about.tabIndex = -1; about.focus({ preventScroll: true }); } };   // (no keyboard's ring about its button before a finger)
   $("#la-about-btn").addEventListener("click", openAbout);
   $("#la-info").addEventListener("click", openAbout);
   // (a small screen has neither button at a past moment: View's sheet ends with one. css/app.css shows it there)

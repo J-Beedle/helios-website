@@ -402,7 +402,7 @@
       wasTime = V.time;
       names.begin(ctx, V, covered);
       const { p, at, seen } = asked(V);
-      if (seen) { taken.push([at[0] - 8, at[1] - PIN - 2, 16, PIN + 4]); names.seat([placeWant(V, p, host.placeName())], taken); }
+      if (seen) { taken.push([at[0] - 8, at[1] - PIN - 2, 16, PIN + 4]); const n = host.placeName(); if (n.text) names.seat([placeWant(V, p, n)], taken); }
       names.seat(codeWants(codes), taken);
     }
     /** later: names of other layers, in the form of the cameras' codes, for the room that is left once the lines and the towns have theirs. */

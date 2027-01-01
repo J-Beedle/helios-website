@@ -39,8 +39,9 @@
   };
 
   // ── the layouts of css/now-globe.css: a phone or an upright tablet, and a phone on its side ──
-  const narrowQ = matchMedia("(max-width: 699px), (max-width: 900px) and (orientation: portrait)"), lowQ = matchMedia("(min-width: 700px) and (max-height: 559px)");
-  const sideQ = matchMedia("(min-width: 700px) and (max-height: 559px) and (pointer: coarse)");   // (that phone itself, not a low window on a computer: css, "a phone on its side, held in the hand")
+  const SIDE = "(min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse)";
+  const narrowQ = matchMedia(`(max-width: 699px) and (not (${SIDE})), (max-width: 900px) and (orientation: portrait)`), lowQ = matchMedia(`(min-width: 700px) and (max-height: 559px), ${SIDE}`);
+  const sideQ = matchMedia(SIDE);   // (that phone itself, not a low window on a computer: css, "a phone on its side, held in the hand")
   const calmQ = matchMedia("(prefers-reduced-motion: reduce)"), touchQ = matchMedia("(pointer: coarse)");
   const narrow = () => narrowQ.matches, sheeted = () => narrow() || sideQ.matches;   // (sheeted: the card of a place takes the place of the words and is not moved)
 
@@ -97,7 +98,7 @@
   const light = NowLight.create({
     scene: () => scene, now, shown: () => shownMs, grid: () => N.data.aurora, phone: narrow, calm: () => calmQ.matches, place: () => place, seat,
     /** The name of the place asked about, and the side of its mark where its card does not hang. */
-    placeName: () => { const t = place.name ? place : A.townNear(place.lat, place.lon, 60, true); return { text: t ? t.name : A.degText(place.lat, place.lon), left: !sheeted() && seats.side === "right" }; },
+    placeName: () => { const t = place.name ? place : A.townNear(place.lat, place.lon, 60, true); return { text: t ? t.name : sheeted() ? "" : A.degText(place.lat, place.lon), left: !sheeted() && seats.side === "right" }; },
     ahead: (s) => (aheadOn ? aheadOf(s) : null),
     /** The boxes of the page over the globe. */
     covers() {
@@ -235,41 +236,53 @@
     const step = () => { const u = end ? Math.min(1, (performance.now() - t0) / end) : 1; setSheet(from + (to - from) * (1 - (1 - u) ** 3)); sheet.gliding = u < 1 ? requestAnimationFrame(step) : 0; if (scene) scene.redraw(); };
     step();
   }
-  /** Drags `el` up and down: move(dy) while the finger is down, end(dy, speed [px/ms], moved). A press that hardly moves stays a press. */
-  function drags(el, may, move, end) {
+  /** Drags `el` up and down: move(dy) while the finger is down, end(dy, speed [px/ms]) when it is lifted, gone() where the system took it away (a call, another app): nothing was decided then.
+   *  A press that hardly moves stays a press, and one that goes sideways first is not a drag. */
+  function drags(el, may, move, end, gone) {
     el.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || !e.isPrimary || !may()) return;
-      const y0 = e.clientY; let on = false, was = [e.timeStamp, y0], v = 0;
+      if (e.button !== 0 || !e.isPrimary || !may(e)) return;
+      const x0 = e.clientX, y0 = e.clientY, ON = ["pointermove", "pointerup", "pointercancel"]; let on = false, was = [e.timeStamp, y0], v = 0;
+      const off = () => { for (const k of ON) window.removeEventListener(k, k === "pointermove" ? go : up, true); };
       const go = (m) => {
         if (m.pointerId !== e.pointerId) return;
-        if (!on && Math.abs(m.clientY - y0) < 7) return;
+        if (m.pointerType === "mouse" && !m.buttons) { off(); if (on) gone(); return; }   // (let go where the page did not see it)
+        if (!on && Math.hypot(m.clientX - x0, m.clientY - y0) < 7) return;
+        if (!on && Math.abs(m.clientX - x0) >= Math.abs(m.clientY - y0)) { off(); return; }
         if (!on) { on = true; try { el.setPointerCapture(e.pointerId); } catch (err) { /* it is gone already */ } }
         const dt = m.timeStamp - was[0]; if (dt > 0) v = 0.6 * (m.clientY - was[1]) / dt + 0.4 * v; was = [m.timeStamp, m.clientY];
         move(m.clientY - y0);
       };
       const up = (m) => {
         if (m.pointerId !== e.pointerId) return;
-        for (const k of ["pointermove", "pointerup", "pointercancel"]) el.removeEventListener(k, k === "pointermove" ? go : up);
-        if (on) { const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; el.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => el.removeEventListener("click", stop, true), 60); }   // (a drag that ends on a button does not press it)
+        off();
+        if (on && m.type === "pointercancel") { gone(); return; }
         if (on) end(m.clientY - y0, m.timeStamp - was[0] > 90 ? 0 : v);
+        if (on) { const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; el.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => el.removeEventListener("click", stop, true), 60); }   // (a drag that ends on a button does not press it)
       };
-      for (const k of ["pointermove", "pointerup", "pointercancel"]) el.addEventListener(k, k === "pointermove" ? go : up);
-    });
+      for (const k of ON) window.addEventListener(k, k === "pointermove" ? go : up, true);   // (the window's: a quick move leaves the element before it has the pointer)
+    }, true);
   }
   function sheetMoves() {
     const head = $(".ng-head", col), nearest = (h) => sheet.rests.reduce((b, r, i) => (Math.abs(r - h) < Math.abs(sheet.rests[b] - h) ? i : b), 0); let from = 0;
-    drags(head, narrow, (dy) => { if (!sheet.held) { sheet.held = true; cancelAnimationFrame(sheet.gliding); sheet.gliding = 0; from = sheet.h; } setSheet(clamp(from - dy, 0, sheet.rests[2])); if (scene) scene.redraw(); },
-      (dy, v) => { sheet.held = false; toRest(nearest(clamp(from - dy - v * 160, 0, sheet.rests[2]))); });
+    const pull = (dy) => { if (!sheet.held) { sheet.held = true; cancelAnimationFrame(sheet.gliding); sheet.gliding = 0; from = sheet.h; } setSheet(clamp(from - dy, 0, sheet.rests[2])); if (scene) scene.redraw(); };
+    const drop = (dy, v) => { sheet.held = false; toRest(nearest(clamp(from - dy - v * 160, 0, sheet.rests[2]))); }, back = () => { sheet.held = false; toRest(sheet.at); };
+    drags(head, narrow, pull, drop, back);
+    drags(strip.el, (e) => narrow() && e.pointerType === "touch", pull, drop, back);   // (up or down over the strip of time moves the sheet, sideways moves the time: js/now-strip.js)
     const grip = $(".ng-grab", col);
     grip.addEventListener("click", () => { const h = sheet.rests; toRest(sheet.at === 2 || (sheet.at === 1 && h[2] - h[1] < 12) ? 0 : sheet.at + 1); });
     grip.addEventListener("keydown", (e) => { const d = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (!d) return; e.preventDefault(); toRest(sheet.at + d); });
     // a place's card goes away downward, by its own grip
-    drags($(".ng-grip", card), sheeted, (dy) => { card.style.translate = narrow() ? `0 ${Math.max(0, dy)}px` : ""; }, (dy, v) => { card.style.translate = ""; if (narrow() && (dy > 70 || v > 0.5)) dropPlace(); });
+    drags($(".ng-grip", card), sheeted, (dy) => { card.style.translate = narrow() ? `0 ${Math.max(0, dy)}px` : ""; }, (dy, v) => { card.style.translate = ""; if (narrow() && (dy > 70 || v > 0.5)) dropPlace(); }, () => { card.style.translate = ""; });
+    // … and so does the card of a mark (a satellite, an event, a spacecraft), by its head
+    let mark = null;
+    drags(body, (e) => { const h = narrow() && e.target.closest(".cc-h, .nat-h"); mark = h && !e.target.closest("button, a") ? h.parentElement : null; return !!mark; }, (dy) => { mark.style.translate = `0 ${Math.max(0, dy)}px`; },
+      (dy, v) => { mark.style.translate = ""; if (dy > 60 || v > 0.5) $(".cc-x, .nat-x", mark).click(); }, () => { mark.style.translate = ""; });
   }
   /** The card of a place, laid over the sheet or gone again: the globe gets the height that is left. Where the lines have as much room as the card needs, it takes theirs alone, and the strip stays. */
   let laidFor = null, marked = null;                           // (marked: where the place's mark stands on the figure)
   function lay() {
-    const on = narrow() && !card.hidden && onGlobe(), h = on ? card.offsetHeight : 0, over = on && h > Math.max(sheet.rests[1], $(".ng-rows", col).offsetHeight) + 1;
+    const mark = narrow() && onGlobe() ? [...body.querySelectorAll(".craft-card, .nat-card")].find(e => !e.hidden) : null;   // (the card of a satellite, an event or a spacecraft: always in the sheet's stead)
+    const on = narrow() && !card.hidden && onGlobe(), h = mark ? mark.offsetHeight : on ? card.offsetHeight : 0, over = !!mark || (on && h > Math.max(sheet.rests[1], $(".ng-rows", col).offsetHeight) + 1);
     document.body.classList.toggle("ng-over", over);
     if (over !== laid.on) laid = { on: over, h: over ? h : laid.h, t0: calmQ.matches || !scene ? -1e9 : performance.now() };
     else if (over) laid.h = h;
@@ -440,7 +453,7 @@
         <p class="np-n">${touchQ.matches ? "Tap" : "Click"} a mark on the strip for what that event is and does. <a href="${E.PAGE.scales.url}" ${LINK}>${esc(E.PAGE.scales.text)}</a></p>`;
       for (const ev of ["pointerdown", "wheel"]) signsEl.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
       body.append(signsEl);
-      document.addEventListener("pointerdown", (e) => { if (!signsEl.hidden && !signsEl.contains(e.target) && !e.target.closest(".ng-events")) openSigns(false); }, true);
+      document.addEventListener("pointerdown", (e) => { if (!signsEl.hidden && !signsEl.contains(e.target) && !e.target.closest(".ng-events")) HsoDevice.after(e, () => openSigns(false)); }, true);
     }
     signsEl.hidden = !on;
     $(".ng-events", strip.el).setAttribute("aria-expanded", String(on));
@@ -497,9 +510,9 @@
   // ───────────────────────── one place ─────────────────────────
   let toTop = false;                                           // (a card that is hidden cannot be scrolled: seat() does it, once it stands)
   function setPlace(p) {
-    if (p && p !== place) toTop = true;                         // another place is read from its top
+    if (p && p !== place) { toTop = true; if (narrow() && sheet.at === 2) toRest(1); }   // another place is read from its top, with the globe in sight
     place = p; card.hidden = !p || card.hidden;
-    if (!p) { cloudFc.rest(); seats.close(); $(".ng-more-of", card).open = false; lay(); }
+    if (!p) { cloudFc.rest(); seats.close(); $(".ng-more-of", card).open = false; document.body.classList.remove("ng-offkey"); lay(); }
     render(); strip.draw();
     if (scene) scene.redraw();
   }
@@ -582,6 +595,7 @@
     card.classList.toggle("low", sheeted());
     if (toTop) { toTop = false; $(".ng-in", card).scrollTop = 0; }
     seats.frame(place, q, seen, V); lay();
+    if (touchQ.matches) { const a = card.getBoundingClientRect(), b = keyEl.getBoundingClientRect(); document.body.classList.toggle("ng-offkey", !sheeted() && a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom); }
   }
   /** Where the card may stand beside its mark: under the views' buttons, over the key, and over the Aurora card where it would reach that; on a phone on its side in all of the globe's part of the screen, and what does
    *  not fit is scrolled to. (On such a low screen it can reach up beside the View button and the one for the full screen, and hangs under them where it would lie below one: they stand over its Close button.) */
@@ -644,7 +658,7 @@
     if (wx) says.push(`<span class="wx">${scale(!wx.bad && wx.scale)}${esc(WeatherCard.caption(wx))}</span>`);
     if (io) says.push(`<span class="io">${scale(!io.bad && io.scale)}${esc(IonoCard.caption(io))}</span>`);
     if (nat) says.push(`<span>Marks: recent events on Earth</span>`);
-    if (sl && !sl.far) says.push(`<span>Marks: satellites, at approximate places</span>`);
+    if (sl && !sl.far) says.push(`<span>Satellites, approximate positions</span>`);
     const html = `${says.join("") || "<span>The Earth now</span>"}<b>Key<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg></b>`;
     if (cap.dataset.html === html) return;
     put(cap, html);
@@ -727,11 +741,15 @@
     document.body.prepend(skip);
     sheetMoves();
     settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); requestAnimationFrame(() => lensInView()); });
-    new ResizeObserver(() => { if (narrow() && !card.hidden) { lay(); if (scene) scene.redraw(); } }).observe(card);
-    window.addEventListener("pointerdown", (e) => { if (document.body.classList.contains("ng-keyed") && !e.target.closest(".ng-key, .ng-cap")) openKey(false); }, true);
+    const laidOut = new ResizeObserver(() => { if (narrow()) { lay(); if (scene) scene.redraw(); } }); laidOut.observe(card);
+    // the cards of marks come with their layers: each is watched from then on (one that is hidden has no height)
+    new MutationObserver((all) => { for (const m of all) for (const e of m.addedNodes) if (e.matches && e.matches(".craft-card, .nat-card")) laidOut.observe(e); }).observe(body, { childList: true });
+    for (const e of body.querySelectorAll(".craft-card, .nat-card")) laidOut.observe(e);
+    window.addEventListener("pointerdown", (e) => { if (document.body.classList.contains("ng-keyed") && !e.target.closest(".ng-key, .ng-cap")) HsoDevice.after(e, () => openKey(false)); }, true);
     new ResizeObserver(() => render()).observe(body);           // (the lines fit the screen)
     new ResizeObserver(keyHeight).observe(keyEl);
 
+    window.addEventListener("click", (e) => { if (sideQ.matches && e.target.closest(".hv-btn")) openStrip(false); });   // (on so low a screen one of them at a time)
     hemiEl.addEventListener("click", (e) => { const b = e.target.closest("[data-hemi]"); if (b && scene) { turnTo(b.dataset.hemi); render(); } });
     body.addEventListener("click", (e) => {
       const row = e.target.closest("[data-row]"), b = e.target.closest("[data-ng]"), ev = e.target.closest(".ng-list [data-do]");
@@ -759,6 +777,7 @@
       if (!p) return;
       hemi = p.lat < 0 ? "south" : "north";
       if (scene) scene.setLeo({ look: lookAt(p) });
+      if (sheeted()) { field.blur(); if (opened) open(opened); }   // (a phone: the card is the answer, and this part lies over it)
       press(false); setPlace(p);
     });
     for (const el of [part, card]) for (const ev of ["pointerdown", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });   // not the globe's

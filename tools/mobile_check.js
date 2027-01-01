@@ -19,6 +19,7 @@ const { run, wait } = tool("page.js"), sets = tool("conditions_sets.js"), { buck
 /** Points, with Safari's bars taken off; inset: what the cutout, the round corners and the home bar take of the page [top, right, bottom, left]. (On an iPhone held upright Safari's own bars stand there. The numbers of the iPhone 17 and the iPad Air are Safari's own, iOS 26.5.) */
 const SCREENS = [
   ["320x568", "phone", [0, 0, 0, 0], "a small phone, or a large one with its type enlarged"], ["375x553", "phone", [0, 0, 0, 0], "iPhone SE"], ["393x660", "phone", [0, 0, 0, 0], "iPhone 16"], ["402x714", "phone", [0, 0, 0, 0], "iPhone 17"], ["440x760", "phone", [0, 0, 0, 0], "iPhone Pro Max"],
+  ["667x331", "side", [0, 0, 0, 0], "iPhone SE on its side"], ["693x320", "side", [0, 50, 20, 50], "a larger iPhone with its type enlarged, on its side"],
   ["852x330", "side", [0, 59, 20, 59], "iPhone 16 on its side"], ["874x292", "side", [0, 62, 20, 62], "iPhone 17 on its side, with Safari's row of tabs"], ["932x360", "side", [0, 62, 20, 62], "iPhone Pro Max on its side"],
   ["744x1050", "ipad", [0, 0, 20, 0], "iPad mini"], ["820x1090", "ipad", [0, 0, 20, 0], "iPad Air 11"], ["1024x1280", "ipad", [0, 0, 20, 0], "iPad Pro 13"],
   ["1133x660", "ipadside", [0, 0, 20, 0], "iPad mini on its side"], ["1180x740", "ipadside", [0, 0, 20, 0], "iPad Air 11 on its side"], ["1366x940", "ipadside", [0, 0, 20, 0], "iPad Pro 13 on its side"],

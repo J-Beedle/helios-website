@@ -61,7 +61,7 @@
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".io-key canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
   /** The key in one line, for a phone (js/now-globe.js): what is drawn, and the time of its map. */
-  const caption = (i) => (i.bad || !i.map ? i.say || "Ionosphere: loading" : `${i.scale ? i.scale.name : "Ionosphere"}, map of ${i.at} UTC${i.none ? ": none now" : ""}`);
+  const caption = (i) => (i.bad || !i.map ? i.say || "Ionosphere: loading" : `${i.scale ? i.scale.name.replace(/^TEC$/, "Total electron content") : "Ionosphere"}, map of ${i.at} UTC${i.none ? ": none now" : ""}`);
 
   // ── the address ──
   /** The choice an address names, or null. */

@@ -2054,7 +2054,8 @@
       const fpi = cfg.mission === "mms" && L.rows.some(({ row: r }) => /^(des|dis)$/.test(r.spec || "") || (r.lines || []).some(l => /^(des|dis)$/.test(l.ds || "")));
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says], fpi };
     }
-    return { draw, overlay, cfg, rowAt, table, warnings, momentless, get info() { return info; }, get versions() { return versions; }, get rows() { return L ? L.rows.length : 0; } };
+    return { draw, overlay, cfg, rowAt, /** The press that is down holds a handle, a mark, a trimmed side or a region being painted. */ get holds() { return !!(grab || trim || (drag !== null && cfg.paint)); },
+      /** Lets go of what is being dragged, and nothing comes of it. */ letGo() { drag = grab = trim = null; app.sel = null; overlay(); }, table, warnings, momentless, get info() { return info; }, get versions() { return versions; }, get rows() { return L ? L.rows.length : 0; } };
   }
 
   // ───────────────────────── the Now panel's figures (hso-now.js): drawn by the data windows' own renderer ─────────────────────────
@@ -2822,9 +2823,9 @@
     let rest = null, from = null;
     const over = $(".fw-over", el), stir = () => { clearTimeout(rest); rest = null; };
     over.addEventListener("pointerdown", (e) => {
-      stir(); if (!LIVE || e.pointerType !== "touch" || !e.isPrimary) return;
+      stir(); if (!LIVE || e.pointerType !== "touch" || !e.isPrimary || (W.panel && W.panel.holds)) return;   // (a finger that rests on a handle is about to drag it)
       from = [e.clientX, e.clientY];
-      rest = setTimeout(() => { rest = null; const row = W.panel && W.panel.rowAt(from[1] - over.getBoundingClientRect().top); if (row) openEditor(row.key, row.letter, from[0], from[1]); }, 550);
+      rest = setTimeout(() => { rest = null; const row = W.panel && W.panel.rowAt(from[1] - over.getBoundingClientRect().top); if (row) { W.panel.letGo(); openEditor(row.key, row.letter, from[0], from[1]); } }, 550);
     });
     over.addEventListener("pointermove", (e) => { if (rest && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 9) stir(); });
     for (const ev of ["pointerup", "pointercancel"]) over.addEventListener(ev, stir);
@@ -5396,7 +5397,7 @@
     for (const e of ["hso-kp", "hso-fleet"]) window.addEventListener(e, modelCap);   // ("hso-fleet": also when the Kp of a past moment did not come)
     btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); });
     // a finger on the scene closes the panel, which covers most of it on a phone; with a mouse it stays open beside what it changes
-    window.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !panel.hidden && !box.contains(e.target)) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } }, true);
+    window.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !panel.hidden && !box.contains(e.target)) HsoDevice.after(e, () => { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); }); }, true);
     // a click on the Sun folds both cards to their titles where its Coronagraphs window would cover them (not saved: a
     // card's + opens it again, and so does leaving the view)
     window.addEventListener("hso-side-tuck", () => { if (side && !side.hidden) { tucked = true; shown.clear(); sync(); } });
@@ -5466,7 +5467,7 @@
     // A click anywhere else closes it (user report, 2026-11-12); a drag that turns the view leaves it open, so the lines
     // can be watched as the view turns.
     let downAt = null;
-    window.addEventListener("pointerdown", (e) => { downAt = !panel.hidden && !box.contains(e.target) ? [e.clientX, e.clientY] : null; }, true);
+    window.addEventListener("pointerdown", (e) => { downAt = e.pointerType === "mouse" && !panel.hidden && !box.contains(e.target) ? [e.clientX, e.clientY] : null; }, true);
     window.addEventListener("pointerup", (e) => { if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) shut(); downAt = null; }, true);
     if (lensed) { const first = asked === "none" ? null : asked || Lens.of(st) || "aurora"; for (const c of Lens.CARDS[first] || []) there.add(c); if (asked) showLens(asked); }   // LENS: the one the page opens with
     showGroup(scene.rung || "mag");
@@ -5688,7 +5689,7 @@
     };
     speedBtn.addEventListener("click", () => ratesOpen(rates.hidden));
     rates.addEventListener("click", (e) => { const b = e.target.closest("[data-rate]"); if (!b) return; speedPicked = true; setSpeed(+b.dataset.rate); ratesOpen(false); speedBtn.focus(); });
-    document.addEventListener("pointerdown", (e) => { if (!rates.hidden && !e.target.closest(".ht-rate")) ratesOpen(false); }, true);
+    document.addEventListener("pointerdown", (e) => { if (!rates.hidden && !e.target.closest(".ht-rate")) HsoDevice.after(e, () => ratesOpen(false)); }, true);
     tb.addEventListener("keydown", (e) => { if (e.key === "Escape" && !rates.hidden) { e.stopPropagation(); ratesOpen(false); speedBtn.focus(); } });
     $(".ht-event", tb).addEventListener("click", () => { stop(); setTime(home(), false); });
     setTime(home(), false);

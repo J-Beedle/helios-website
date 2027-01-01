@@ -63,6 +63,8 @@
   "393x660": { "globe": { "least": 345, "says": "px, the globe's width" } },
   "402x714": { "globe": { "least": 375, "says": "px, the globe's width" } },
   "440x760": { "globe": { "least": 410, "says": "px, the globe's width" } },
+  "667x331": { "clash": { "most": 6, "says": "drawn words over others (on so narrow a column the dates under a reading's charts touch, by 3 px)" }, "globe": { "least": 200, "says": "px, the globe's width" } },
+  "693x320": { "clash": { "most": 6, "says": "drawn words over others (on so narrow a column the dates under a reading's charts touch, by 3 px)" }, "overAurora": { "most": 24, "says": "% of the globe covered under Aurora" }, "over": { "most": 24, "says": "% of the globe covered, in the worst lens" }, "globe": { "least": 200, "says": "px, the globe's width" } },
   "852x330": { "globe": { "least": 265, "says": "px, the globe's width" } },
   "874x292": { "globe": { "least": 230, "says": "px, the globe's width" } },
   "932x360": { "globe": { "least": 290, "says": "px, the globe's width" } },

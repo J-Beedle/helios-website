@@ -3561,7 +3561,7 @@
     const HAND = window.HsoDevice || {};
     let texFine = null, texFineAsked = false;
     /** Whether the screen shows more than the small maps have; r: the globe's radius in pixels of the canvas. */
-    const finer = (r) => !((navigator.deviceMemory || 8) < 4 || (HAND.saving && HAND.saving())) && (HAND.phone ? r > 1.6 * 2048 / TAU : Math.max(screen.width, screen.height) >= 900);
+    const finer = (r) => !((navigator.deviceMemory || 8) < 4 || (HAND.hand && HAND.saving())) && (HAND.phone ? r > 1.6 * 2048 / TAU : Math.max(screen.width, screen.height) >= 900);
     function askFineMap(r) {
       if (texFineAsked || !(HAND.phone ? finer(r) : true)) return;
       texFineAsked = true;
@@ -5363,7 +5363,7 @@
     if (planets) {
       planetPill.addEventListener("click", () => { planetMenu.hidden = !planetMenu.hidden; planetPill.setAttribute("aria-expanded", String(!planetMenu.hidden)); keepIn(planetMenu); });
       planetMenu.addEventListener("click", () => planetsSync());       // (a pick of the view already on screen just closes it)
-      document.addEventListener("pointerdown", (e) => { if (!planets.contains(e.target) && !planetMenu.hidden) planetsSync(); }, true);
+      document.addEventListener("pointerdown", (e) => { if (!planets.contains(e.target) && !planetMenu.hidden) HAND.after(e, () => planetsSync()); }, true);
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !planetMenu.hidden) planetsSync(); });
       planetsSync();
     }

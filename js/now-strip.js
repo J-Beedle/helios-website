@@ -353,7 +353,7 @@
     el.className = "ng-strip"; el.setAttribute("role", "group"); el.setAttribute("aria-label", "Time"); el.dataset.sceneClear = "";
     el.innerHTML = HTML;
     const [play, track, about, back, events, buttons] = el.children, cv = track.firstChild;
-    let Z = null, hover = null, mark = null, picked = null, held = null, pressed = null, dragging = false, playing = null, moving = 0, spokeNow = false;
+    let Z = null, hover = null, mark = null, picked = null, held = null, pressed = null, finger = null, dragging = false, playing = null, moving = 0, spokeNow = false;
 
     function draw() {
       if (!cv.clientWidth) return;                             // (another view is in front)
@@ -445,6 +445,7 @@
       if (e.button || !Z) return;
       e.preventDefault(); track.classList.add("held"); track.setPointerCapture(e.pointerId);
       const q = under(e);
+      if (e.pointerType === "touch") { finger = [e.clientX, e.clientY]; pressed = q && q.e; held = pointer(e); return; }   // (a finger decides with its first move, or when it is lifted)
       if (q) { pressed = q.e; held = pointer(e); return; }      // (on a mark: what the event is, unless the pointer is dragged from here)
       take(); go(timeAt(pointer(e)));
     });
@@ -453,18 +454,25 @@
     track.addEventListener("pointermove", (e) => {
       if (!Z) return;
       const x = pointer(e);
+      if (finger) {                                             // sideways it takes the time; up or down it moves the sheet the strip lies in on a phone (js/now-globe.js, sheetMoves), and the time stays
+        const dx = Math.abs(e.clientX - finger[0]), dy = Math.abs(e.clientY - finger[1]);
+        if (Math.hypot(dx, dy) < 7) return;
+        finger = null; pressed = null;
+        if (dy > dx) return;
+        take();
+      }
       if (!e.buttons) pressed = null;                           // (a long press ends without a click)
-      if (pressed) { if (Math.abs(x - held) < (e.pointerType === "touch" ? 8 : 4)) return; take(); }
+      if (pressed) { if (Math.abs(x - held) < 4) return; take(); }
       if (dragging) return go(timeAt(x));
       hover = e.pointerType === "touch" || x < Z.parts[0].x0 - 8 ? null : x;
       mark = hover === null ? null : under(e); track.classList.toggle("on-mark", !!mark);
       draw();
     });
     const release = () => { if (!dragging) return; dragging = false; if (Math.abs(host.shown() - host.state().t) < 2 * MIN) home(); else { const was = picked; go(host.shown()); picked = was; draw(); } };
-    track.addEventListener("pointerup", () => { if (!pressed) release(); });
+    track.addEventListener("pointerup", (e) => { if (finger && !pressed) { take(); go(timeAt(pointer(e))); } finger = null; if (!pressed) release(); });
     // (it opens on the click, not when the finger is lifted: on a phone the part comes up under the finger, and the click would then fall on a button in it)
     track.addEventListener("click", () => { const e = pressed; pressed = null; if (e) { hover = mark = null; host.open(e); } });
-    track.addEventListener("pointercancel", () => { pressed = null; release(); });
+    track.addEventListener("pointercancel", () => { finger = pressed = null; release(); });
     track.addEventListener("pointerleave", () => { if (hover !== null) { hover = mark = null; draw(); } });
     const KEYS = { ArrowLeft: -15 * MIN, ArrowDown: -15 * MIN, ArrowRight: 15 * MIN, ArrowUp: 15 * MIN, PageDown: -2 * H, PageUp: 2 * H };
     track.addEventListener("keydown", (e) => {
