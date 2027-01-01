@@ -421,7 +421,7 @@
       pinned = seen ? at : null;
       if (p && !V.passing) host.seat(at, seen, V);
     }
-    return { layer: { under, hold, over, onPin, says }, forecast, typical: stand, drawn: () => drawn, edgePoints, names: names.shown, lines: () => lines.map(L => L.what),
+    return { layer: { under, hold, over, onPin, says, names: names.shown }, forecast, typical: stand, drawn: () => drawn, edgePoints, names: names.shown, lines: () => lines.map(L => L.what),
       named: () => names.shown().filter(n => n.line && n.stays).map(n => ({ what: n.line, text: n.text, box: n.box })), towns: () => names.shown().filter(n => n.stays && /^town /.test(n.key)).map(n => n.text),
       /** A forecast has come, whether or not it still stands. */ get had() { return !!held; } };
   }

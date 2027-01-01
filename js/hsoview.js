@@ -761,6 +761,8 @@
       const up = k === "leo" && W >= 600 && H > W * 1.1 && (window.HsoDevice || {}).hand ? Math.min(H * 0.08, 90) : 0;   // (an upright iPad: the cards at the globe's foot reach over less of it)
       return { w: W - left, h, ox: (W + left) / 2, oy: h / 2 + top - up };
     }
+    /** On a phone and a tablet: whether one of the globe's names lies where a word `half` wide to each side would stand at w. (A small globe's names come up to its limb.) */
+    const nameAt = (w, half) => !!HAND.hand && !!(leoLayer && leoLayer.names) && leoLayer.names().some(({ box: t }) => t && w[0] + half > t[0] && w[0] - half < t[0] + t[2] && w[1] + 7 > t[1] && w[1] - 7 < t[1] + t[3]);
     /** What the present's words take of the figure's foot and left side on a phone and a tablet (js/now-globe.js, frame.room). */
     const roomOf = (H) => (leoFrame && leoFrame.room ? leoFrame.room(H) : { foot: 0, left: 0 });
     /** [zoom] `cam`: given for the view zoomed out of or in from, while it is still drawn: its camera { scale, c, basis } and its sky's { basis, c }. */
@@ -3958,7 +3960,7 @@
         const ux = dx / ln, uy = dy / ln, tip = r * 1.16, shaft = Math.min(r * 0.11, 14), b2 = [e[0] + ux * tip, e[1] + uy * tip];
         // the word beyond the tip; beside the arrow where a card or the time bar lies there; neither where both places are taken
         const spots = [[b2[0] + ux * 14, b2[1] + uy * 14], [b2[0] - ux * shaft / 2 + Math.abs(uy) * 17, b2[1] - uy * shaft / 2 + Math.abs(ux) * 12]];
-        const w = spots.find(w => !overScene().some(q => w[0] + 9 > q[0] && w[0] - 9 < q[2] && w[1] + 6 > q[1] && w[1] - 6 < q[3]));
+        const w = spots.find(w => !overScene().some(q => w[0] + 9 > q[0] && w[0] - 9 < q[2] && w[1] + 6 > q[1] && w[1] - 6 < q[3]) && !nameAt(w, 11));
         if (w) {
           ctx.beginPath(); ctx.moveTo(e[0] + ux * (tip - shaft), e[1] + uy * (tip - shaft)); ctx.lineTo(...b2);
           ctx.moveTo(...b2); ctx.lineTo(b2[0] - ux * 5 - uy * 3, b2[1] - uy * 5 + ux * 3);
@@ -4842,7 +4844,8 @@
         seedsApart(hasMMS && mmsSpread(time) > FEET_KM);
         ctx = drawLEO(ctx, dpr) || ctx;
         if (o.feet && window.FieldLines && fieldModel !== "off") for (const c of feetSeeds(time, true)) if (c.p && len3(c.p) > 1.05 && insideShue(c.p, B)) saw(c.m);
-        if (sun) text(ctx, "☀ Sun", sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6, `600 10px ${MONO}`, "#FFE08A");
+        const word = sun && [sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6];
+        if (sun && !nameAt(word, 20)) text(ctx, "☀ Sun", ...word, `600 10px ${MONO}`, "#FFE08A");
         namesEnd(ctx);
         return ctx;
       }
