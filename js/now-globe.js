@@ -43,6 +43,7 @@
   const narrowQ = matchMedia(`(max-width: 699px) and (not (${SIDE})), (max-width: 900px) and (orientation: portrait)`), lowQ = matchMedia(`(min-width: 700px) and (max-height: 559px), ${SIDE}`);
   const sideQ = matchMedia(SIDE);   // (that phone itself, not a low window on a computer: css, "a phone on its side, held in the hand")
   const calmQ = matchMedia("(prefers-reduced-motion: reduce)"), touchQ = matchMedia("(pointer: coarse)");
+  const oneQ = matchMedia(window.Lens ? Lens.ONE : "not all"), one = () => !!window.Lens && Lens.one();   // (one button, Lens, in the place of the rows of lenses and sides: js/lens.js)
   const narrow = () => narrowQ.matches, sheeted = () => narrow() || sideQ.matches;   // (sheeted: the card of a place takes the place of the words and is not moved)
 
   // ── a text of js/now-words.js as markup: escaped, its subscripts (B_z, R_E) set, a level of NOAA's scales as a pill ──
@@ -103,7 +104,7 @@
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
-      for (const el of body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-lens, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card`)) {
+      for (const el of [...body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card`), ...(sideQ.matches ? document.querySelectorAll("#la-bar .hv-btn") : [])]) {
         if (!el.offsetWidth) continue;
         const r = el.getBoundingClientRect();
         if (el.matches(".hso-title")) { out.push([0, 0, $(".ng-top", body).getBoundingClientRect().right - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
@@ -196,9 +197,9 @@
     else if (key === "events") { seek = performance.now(); toEvents(to); setTimeout(() => toEvents(to), 2600); toEvents.to = to; }
     else if (byLens) turnTo(hemi);
   }
-  /** A phone's row of lenses is wider than its screen: the one picked comes to its middle. */
+  /** A row of lenses that is wider than its screen (a low window): the one picked comes to its middle. */
   function lensInView(glide = false) {
-    const b = $(".ng-lens [aria-pressed=true]", body), row = b && b.parentElement;
+    const b = one() ? null : $(".ng-lens [aria-pressed=true]", body), row = b && b.parentElement;
     if (row && row.scrollWidth > row.clientWidth + 2) row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2, behavior: glide && !calmQ.matches ? "smooth" : "auto" });
     else if (b && !glide) b.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
@@ -283,7 +284,7 @@
   function lay() {
     const mark = narrow() && onGlobe() ? [...body.querySelectorAll(".craft-card, .nat-card")].find(e => !e.hidden) : null;   // (the card of a satellite, an event or a spacecraft: always in the sheet's stead)
     const on = narrow() && !card.hidden && onGlobe(), h = mark ? mark.offsetHeight : on ? card.offsetHeight : 0, over = !!mark || (on && h > Math.max(sheet.rests[1], $(".ng-rows", col).offsetHeight) + 1);
-    document.body.classList.toggle("ng-over", over);
+    document.body.classList.toggle("ng-over", over); body.style.setProperty("--ng-laid", `${Math.round(h)}px`);   // (the button Lens stands over the card)
     if (over !== laid.on) laid = { on: over, h: over ? h : laid.h, t0: calmQ.matches || !scene ? -1e9 : performance.now() };
     else if (over) laid.h = h;
     if (!on) { laidFor = null; return; }
@@ -742,7 +743,7 @@
     skip.addEventListener("click", () => { const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
     sheetMoves();
-    settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); requestAnimationFrame(() => lensInView()); });
+    settle(); for (const Q of [narrowQ, sideQ, oneQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); requestAnimationFrame(() => lensInView()); });
     const laidOut = new ResizeObserver(() => { if (narrow()) { lay(); if (scene) scene.redraw(); } }); laidOut.observe(card);
     // the cards of marks come with their layers: each is watched from then on (one that is hidden has no height)
     new MutationObserver((all) => { for (const m of all) for (const e of m.addedNodes) if (e.matches && e.matches(".craft-card, .nat-card")) laidOut.observe(e); }).observe(body, { childList: true });
@@ -801,8 +802,8 @@
     if (window.StageWait && StageWait.night) StageWait.night(frame, SIDES.north.lat);
     render(); strip.draw();
   }
-  /** The sides stand with the view's buttons, on a phone at the globe's foot; so does the way back from a zoom, which pushed the views'
-   *  buttons over the sentence there. */
+  /** The sides stand with the lenses, over the view's buttons. On a phone and a tablet the button Lens has both (js/lens.js, Lens.one): there the sides stand in its panel, under "Look at".
+   *  On a phone the way back from a zoom stands at the globe's foot: it pushed the views' buttons over the sentence. */
   const homes = new Map();                      // what stands in the bar, and where it came from
   function settle() {
     const bar = $("#la-bar", document), view = $(".hso-view", bar) || $(".hso-view", body), inBar = sideQ.matches && !!scene;
@@ -811,10 +812,9 @@
       else if (!inBar && homes.has(el)) { homes.get(el).replaceWith(el); homes.delete(el); }
     }
     $(".ng-head", col).toggleAttribute("data-scene-clear", sheeted());
-    const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), lens = $(".ng-lens", body), low = narrow() || !chips;
-    // the lenses (js/lens.js) stand in one line with the sides; on a phone they have a row of their own under the views
-    if (low) body.append(hemiEl); else { lineEl.append(hemiEl, ...(lens ? [lens] : [])); chips.prepend(lineEl); }
-    if (low && chips) { if (lens) chips.insertBefore(lens, rungs); lineEl.remove(); }
+    const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), lens = $(".ng-lens", body), low = narrow() || !chips, look = $(".hv-look", document);
+    document.body.classList.toggle("ng-one", one()); hemiEl.className = one() ? "hv-seg ng-hemi" : "hso-row ng-hemi";
+    if (one() || !chips) { (look || body).append(hemiEl); if (lens) chips.append(lens); lineEl.remove(); } else { lineEl.append(hemiEl, ...(lens ? [lens] : [])); chips.prepend(lineEl); }
     if (zoom) { if (low || !rungs || inBar) body.append(zoom); else rungs.after(zoom); }
   }
   function start() {

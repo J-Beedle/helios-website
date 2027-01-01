@@ -10,6 +10,10 @@
  *   Lens.layers(st)        which layers are on; Lens.flip(key, st): the changes that switch one on or off beside the others
  *   Lens.CARDS[key]        the cards in the column that belong to it
  *   Lens.html, Lens.chips  the row, and the View panel's buttons for several layers at a time
+ *   Lens.one()             whether this is a screen on which one button, Lens, stands in the place of the row: a phone and a tablet. Its panel is View's (js/hso.js), with the lenses first;
+ *                          js/now-globe.js sets body.ng-one from it, and the css reads that. Nowhere else is it said which screens these are. Lens.ONE: its media query, for its changes
+ *   Lens.says(st)          what that button names: "Aurora", "2 layers", "None"
+ *   Lens.also, Lens.besides(key)  that panel's buttons for more layers, and those of them that can lie beside a lens
  *   Lens.search(search)    an address's search part with the lens it names written out as its layer; Lens.fromLink(search), Lens.toLink(url, st)
  *   Lens.beside(key, st)   the changes for a moment of the past, which has no row: the lens's layer beside the aurora, for there only the Aurora card could bring the aurora back
  *   Lens.leave(url, ms)    the address of another moment, from the present's: the layers go along that have something of that moment; none of them with { bare: true }
@@ -33,6 +37,9 @@
   const BY = Object.fromEntries(LENSES.map(l => [l.key, l])), CARDS = Object.fromEntries(LENSES.map(l => [l.key, l.cards]));
   const AWAY = { aurora: "off", ground: "off", weather: "off", iono: "off", nature: "off", satellites: "off", lensed: true };
 
+  const ONE = "(max-width: 699px), (max-width: 900px) and (orientation: portrait), (pointer: coarse)";   // (with "all" here computers would have the button too)
+  const one = () => root.matchMedia(ONE).matches || !!(root.HsoDevice && root.HsoDevice.hand);           // (an iPad with a trackpad says that its pointer is a fine one)
+
   const layers = (st) => ({
     aurora: st.aurora !== "off", weather: st.weather !== "off", radio: st.iono === "radio", ionosphere: st.iono !== "off" && st.iono !== "radio", events: st.nature === "on" && !!st.natKinds,
     satellites: st.satellites !== "off", magnetometers: st.ground === "mag",
@@ -41,6 +48,13 @@
     const on = layers(st), of1 = LENSES.map(l => l.key).filter(k => on[k]);
     return of1.length === 1 && (!on.magnetometers || of1[0] === "aurora") ? of1[0] : null;   // (the magnetometers are the aurora's second reading)
   }
+  function says(st) {
+    const k = of(st), n = Object.values(layers(st)).filter(Boolean).length;
+    return k ? BY[k].name : !n ? "None" : n === 1 ? "Magnetometers" : `${n} layers`;
+  }
+  /** The layers that can lie beside a lens: the weather, the radio waves and the ionosphere each color the whole globe, so none of these three beside another of them. */
+  const FULL = ["weather", "radio", "ionosphere"];
+  const besides = (key) => ["aurora", "magnetometers", ...LENSES.slice(1).map(l => l.key)].filter(k => k !== key && !(FULL.includes(key) && FULL.includes(k)));
   const set = (key, st) => ({ ...AWAY, ...(BY[key] ? BY[key].set(st) : {}) });
   const beside = (key, st) => (key !== "aurora" && BY[key] ? { ...BY[key].set(st), lensed: false } : {});
   /** One of them more or less. The weather and the ionosphere each color the whole globe: one of the two puts the other away. */
@@ -59,7 +73,9 @@
 
   const html = LENSES.map(l => `<button type="button" data-lens="${l.key}" aria-pressed="false" title="${l.tip}">${l.name}</button>`).join("");
   const chip = (k, name, tip) => `<button type="button" data-layer="${k}" aria-pressed="false" title="${tip}">${name}</button>`;
-  const chips = `<p class="hv-h">Layers</p><div class="hs-chips" role="group" aria-label="The layers on the globe, several at a time">${chip("aurora", "Aurora", BY.aurora.tip)}${chip("magnetometers", "Magnetometers", "Stations that measure the magnetic field on the ground")}${LENSES.slice(1).map(l => chip(l.key, l.name, l.tip)).join("")}</div><p class="hv-cap">A lens shows one of these. Here you can have several together.</p>`;
+  const all = `${chip("aurora", "Aurora", BY.aurora.tip)}${chip("magnetometers", "Magnetometers", "Stations that measure the magnetic field on the ground")}${LENSES.slice(1).map(l => chip(l.key, l.name, l.tip)).join("")}`;
+  const also = `<p class="hv-h">Also show</p><div class="hs-chips" role="group" aria-label="More layers beside this lens">${all}</div>`;
+  const chips = `<p class="hv-h">Layers</p><div class="hs-chips" role="group" aria-label="The layers on the globe, several at a time">${all}</div><p class="hv-cap">A lens shows one of these. Here you can have several together.</p>`;
 
   // ── the address ──
   const fromLink = (search) => { const k = new URLSearchParams(search).get("lens"); return BY[k] || k === "none" ? k : null; };
@@ -86,7 +102,7 @@
     return to;
   }
 
-  const Lens = { LENSES, CARDS, of, set, beside, keep, layers, flip, html, chips, fromLink, search: written, toLink, leave };
+  const Lens = { LENSES, CARDS, ONE, one, says, also, besides, of, set, beside, keep, layers, flip, html, chips, fromLink, search: written, toLink, leave };
   if (typeof module !== "undefined" && module.exports) module.exports = Lens;
   root.Lens = Lens;
 })(typeof window === "undefined" ? globalThis : window);
