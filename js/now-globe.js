@@ -256,17 +256,18 @@
     on.toggle("ng-bare", narrow() && h < 1);
     on.toggle("ng-away", narrow() || lowly() ? !rested() && !sheet.held && h < sheet.rests[0] + 1 : sideQ.matches && flank.away && !flank.held && (flank.off > 0.99 || on.contains("ng-away")));   // (what it says cannot be reached then)
   }
-  /** What stands over the sheet beside the other views and is to stay clear of their buttons [px]: the time bar, and over it the cards of a planet, each with its first line at least (css: 17 and 62 px over the sheet). */
+  /** From the stage's top to the highest place of the sheet beside the other views [px]: their buttons, the cards of a planet, each with its first line at least, and the time bar stay clear of one another (css: the bar
+   *  begins 17 px over the sheet and is 30 px high, the cards begin at 62 px and keep 108 px of the stage's top free). */
   function overSheet() {
-    const cards = [...body.querySelectorAll(".hso-far, .hso-jupbox > *")].filter(e => e.offsetWidth).map(e => Math.min(e.offsetHeight, 30) + 8);
-    return cards.length ? 54 + cards.reduce((a, b) => a + b, 0) : 48;
+    const cards = [...body.querySelectorAll(".hso-far, .hso-jupbox > *")].filter(e => e.offsetWidth).map(e => Math.min(e.offsetHeight, 44)), top = buttonsFoot() + 14;
+    return cards.length ? Math.max(top, 108) + 62 + cards.reduce((a, b) => a + b + 8, -8) : top + 48;
   }
   /** Measured again when the words, the view or the screen have changed. */
   function fitSheet() {
     if (lowly()) { sheet.rests = [18 + parseFloat(getComputedStyle(lowEl).paddingBottom) - lowEl.offsetHeight, 0, 0, 0]; if (!sheet.held && !sheet.gliding) setSheet(sheet.rests[rested()]); grabWords(); return; }
     if (!narrow()) return;
     const H0 = body.clientHeight, head = $(".ng-head", col).offsetHeight, over = head + (onGlobe() ? strip.height : 0), last = $(".ng-rows", col).lastElementChild, all = last ? last.offsetTop + last.offsetHeight + 22 : 300;
-    const mid = Math.min(all, Math.max(46, H0 * (innerWidth < 700 ? 0.5 : 0.47) - over)), high = Math.max(mid, Math.min(all, H0 - over - 50, onGlobe() ? Infinity : H0 - over - buttonsFoot() - 14 - overSheet()));
+    const mid = Math.min(all, Math.max(46, H0 * (innerWidth < 700 ? 0.5 : 0.47) - over)), high = Math.max(mid, Math.min(all, H0 - over - 50, onGlobe() ? Infinity : H0 - over - overSheet()));
     sheet.rests = [TAB - over, 0, mid * (1 - quiet.v), high * (1 - quiet.v)];
     body.style.setProperty("--ng-head", `${head}px`);
     if (!sheet.held && !sheet.gliding) setSheet(sheet.rests[sheet.at]);
