@@ -161,12 +161,13 @@
     return { key: "wind", name: "Solar wind", opens: "wind", ...q, ...(ok ? { small: said(p, m.front ? frontText(m, d.own) : `${p ? "At" : "at"} Earth now${isFinite(m.wind.t) ? `, measured at L1 at ${utc(m.wind.t)}` : ""}`), title: m.front ? `About ${utc(m.front.arr)}` : undefined }
       : m.comes ? { small: `at L1 at ${utc(m.l1.t)}. The first of it reaches Earth about ${ownTime(m.comes.arr, m.t, d.own)}`, title: `About ${utc(m.comes.arr)}` } : {}) };
   }
-  const DST = [[-30, "quiet"], [-50, "weak storm"], [-100, "moderate storm"], [-250, "intense storm"], [-Infinity, "extreme storm"]], dstWord = (v) => DST.find(q => v > q[0])[1];   // (the panel's words: js/hso-now.js, geoLine)
+  /** The ring current in a word, by the limits of Dst that the panel's words for a storm have (js/hso-now.js, geoLine). Not those words: NOAA's Kp, in the next line, may not know a storm when Dst is at −40 nT. */
+  const RING = [[-30, "quiet"], [-50, "slightly raised"], [-100, "strong"], [-250, "very strong"], [-Infinity, "extremely strong"]], ringWord = (v) => RING.find(q => v > q[0])[1];
   function ringLine(m) {
     const line = { key: "ring", name: "Ring current", opens: "ring" }, q = m.dst;
     if (!q) return { ...line, ...awaited(m, "dst") };
     if (m.dstOld) return { ...line, value: ["old data"], small: `Kyoto's last quick-look Dst is ${minus(q.v)} nT, ${when(q.t, m.t)}\u00a0UTC`, warn: true };
-    return { ...line, value: [dstWord(q.v)], small: `Dst ${minus(q.v)} nT, which falls as the current grows. Kyoto's quick-look value, ${when(q.t, m.t)}\u00a0UTC` };
+    return { ...line, value: [ringWord(q.v)], small: `Dst ${minus(q.v)} nT, which falls as the current grows. Kyoto's quick-look value, ${when(q.t, m.t)}\u00a0UTC` };
   }
   function activityLine(m) {
     const line = { key: "activity", name: "Activity", opens: "day" }, k = m.kpMax, g = kpG(m.kp);
@@ -232,12 +233,16 @@
     isFinite(m.standoff) && m.windOK ? `${one(m.standoff)} R_E are ${R.thousands(Math.round(m.standoff * R.RE_KM / 1000) * 1000)} km from Earth's center.` : "", `For a wind of 2 nPa with B_z 0 the same model gives ${one(m.usual)} R_E.`,
     isFinite(m.bow) ? `The bow shock, where the wind slows down before it, is at ${one(m.bow)} R_E in Jelínek et al. 2012's model.` : "", "Both are models driven by the measured wind. No spacecraft stands there all the time."].filter(Boolean) });
   /** What Dst is, and its lowest of the last day. */
-  const ringPart = (m) => ({ note: ["The ring current flows around Earth within several Earth radii. It grows in a storm and weakens the magnetic field at the ground.", "Dst is how far the field near the equator lies from its quiet value. Below −50 nT is a moderate storm, below −100 nT an intense one.",
+  const ringPart = (m) => ({ note: ["The ring current flows around Earth within several Earth radii. It grows in a storm and weakens the magnetic field at the ground.", "Dst is how far the field near the equator lies from its quiet value. Below −50 nT is a moderate storm, below −100 nT an intense one. The line calls the ring current strong from −50 nT on, and very strong from −100 nT on.",
     m.dstLow ? `Lowest in the last 24 hours: ${minus(m.dstLow.v)} nT, ${when(m.dstLow.t, m.t)}\u00a0UTC. These are WDC Kyoto's quick-look values, passed on by NOAA. They can still be corrected.` : ""].filter(Boolean) });
-  /** NOAA's chances, and the hours of the highest Kp in its forecast on both clocks: what the line says in the reader's alone. */
-  const hoursPart = (m, d = {}) => { const p = m.kpNext, g = p ? kpG(p.k) : 0, o = m.outlook, pc = (v) => (v === null ? "not known" : `${v}\u00a0%`); return { note: [...(o ? [`NOAA's highest chance for one of these days: ${pc(o.blackout)} for a radio blackout R1 or R2, ${pc(o.strong)} for R3 or more, ${pc(o.radiation)} for a radiation storm.`] : []), ...(p ? [`The highest Kp in NOAA's forecast is ${kpLabel(p.k)}${g ? ` (G${g})` : ""}, ${W.bothHours(p.t, m.t, d.own)}.`] : [])] }; };
+  /** NOAA's chances, and the hours of the highest Kp in its forecast on both clocks: what the line says in the reader's alone. d.sun: the Sun's first. */
+  const hoursPart = (m, d = {}) => {
+    const p = m.kpNext, g = p ? kpG(p.k) : 0, o = m.outlook, pc = (v) => (v === null ? "not known" : `${v}\u00a0%`);
+    const chances = o ? `NOAA's highest chance for one of these days: ${pc(o.blackout)} for a radio blackout R1 or R2, ${pc(o.strong)} for R3 or more, ${pc(o.radiation)} for a radiation storm.` : "", kp = p ? `The highest Kp in NOAA's forecast is ${kpLabel(p.k)}${g ? ` (G${g})` : ""}, ${W.bothHours(p.t, m.t, d.own)}.` : "";
+    return { note: (d.sun ? [chances, kp] : [kp, chances]).filter(Boolean) };
+  };
 
-  const api = Object.assign(root.NowViews || {}, { sun, mag, l1, cmesPart, regionsPart, flaresPart, radiationPart, magnetopausePart, ringPart, hoursPart, dstWord });
+  const api = Object.assign(root.NowViews || {}, { sun, mag, l1, cmesPart, regionsPart, flaresPart, radiationPart, magnetopausePart, ringPart, hoursPart, ringWord });
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowViews = api;
 })(typeof window !== "undefined" ? window : globalThis);

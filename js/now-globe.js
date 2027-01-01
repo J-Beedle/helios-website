@@ -530,7 +530,7 @@
   }
   let extra = null, extraFor = null, extraFocus = null, extraScroll = 0;
   /** What a part says beside that panel's sections: a function of the state, or null. The hours of a CME stand on the reader's own clock beside the other views, and in UTC with it. */
-  const filling = (k) => ({ day: dayPart, ahead: document.body.classList.contains("ng-leo") || !V.cmesPart ? cmePart : (m) => `${listPart(V.hoursPart(m))}${cmePart(m, V.cmesPart)}`, sun: sunPart,
+  const filling = (k) => ({ day: dayPart, ahead: document.body.classList.contains("ng-leo") || !V.cmesPart ? cmePart : (m) => `${listPart(V.hoursPart(m, { sun: inFront() === "sun" }))}${cmePart(m, V.cmesPart)}`, sun: sunPart,
     cmes: (m) => cmePart(m, V.cmesPart), flares: (m) => listPart(V.flaresPart(m)) + sunPart(m), regions: (m) => listPart(V.regionsPart(m)), radiation: (m) => listPart(V.radiationPart(m)), mp: (m) => listPart(V.magnetopausePart(m)), ring: (m) => listPart(V.ringPart(m)) })[k]
     || (k && V.farParts && V.farParts[k] ? (m) => { const d = added(inFront(), m); return d ? V.farParts[k].html(m, d) : ""; } : null);
   /** js/now-views.js's lists as markup: { list: [{ text, more }], note: [sentences], link: { url, text } }. */
