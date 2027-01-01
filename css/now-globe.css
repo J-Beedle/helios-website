@@ -455,6 +455,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   /* the column's touch bar: what lies at the left is drawn away by it, and it waits at the screen's edge */
   body.ng .ng-col, body.ng .now-panel, body.ng .ng-place.low, body.ng .stage :is(.craft-card, .nat-card) { translate: calc(var(--ng-colx) - var(--ng-colw)) 0; } body.ng-away .ng-col { visibility: hidden; }
   .ng-edge { position: absolute; z-index: 9; left: var(--ng-colx); top: calc(60% - 28px); display: block; width: 18px; height: 56px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; } body.ng.ng-leo.ng-timed .ng-edge { top: calc((100% - var(--ng-strip) - var(--ng-b)) / 2 - 28px); }
+  body.ng-one .ng-edge { top: calc(40% - 28px); }   /* (over the button Lens at the globe's lower left) */
   .ng-edge i { display: block; width: 5px; height: 36px; margin-left: 6px; border-radius: 3px; background: rgba(240, 240, 250, 0.55); box-shadow: 0 0 4px rgba(0, 0, 0, 0.7); } body.ng-away .ng-edge i { background: rgba(240, 240, 250, 0.8); }
   .ng-edge::after { content: ""; position: absolute; inset: 0 -26px 0 -1px; } .ng-edge:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; border-radius: 8px; }
   /* the strip of time, behind its button at the globe's foot */
