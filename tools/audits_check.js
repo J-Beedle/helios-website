@@ -89,7 +89,7 @@ group("Cluster CIS: zeros stay, half sweeps and glitches do not", () => {
 group("HPCA: no counts is 0 in the CSV and white in the figure", async () => {
   const E = 63, ep = { n: 2, data: [T0 + 1000, T0 + 2000] }, az = { data: [0, 0] }, flux = { data: new Float64Array(2 * E * 16) };
   for (let e = 0; e < E; e++) for (let a = 0; a < 16; a++) { flux.data[e * 16 + a] = e === 5 ? 0 : e === 6 ? -1e31 : 2; flux.data[(E + e) * 16 + a] = 1; }
-  const got = { Epoch: ep, mms1_hpca_start_azimuth: az, mms1_hpca_heplusplus_flux: flux }, { hpcaSpectra } = cut([...store(), span(live, "  const HPCA_E = [", "];") + "];", line(live, "const HPCA_SP ="), fn(live, "hpcaSpin"), fn(live, "hpcaSpectra")],
+  const got = { Epoch: ep, mms1_hpca_start_azimuth: az, mms1_hpca_heplusplus_flux: flux }, { hpcaSpectra } = cut([...store(), span(live, "  const HPCA_E = [", "];") + "];", line(live, "const HPCA_SP ="), fn(live, "hpcaSpin"), fn(live, "halfSpins"), fn(live, "hpcaSpectra")],
     ["hpcaSpectra"], { T0, AT: T0 + 3600e3, HPCA_HALF: 3600, cdas: async (id, v, a) => (a > T0 ? null : { variable: async (k) => got[k], rowMajor: async () => false }) });
   const S = (await hpcaSpectra(1, null, "hpHepp")).sets.hpHepp, rows = csv(S).groups[0].rows;
   ok(rows[0][5] === "0" && rows[0][6] === "nan", `no counts ${rows[0][5]}, fill ${rows[0][6]}`);

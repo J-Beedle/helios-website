@@ -67,7 +67,7 @@ function page(T0, csv, LIVE = true, file = () => null) {
   c.scratch = { getContext: () => ({ putImageData: (im) => { c.img = im; } }) };
   c.W = { n: 1, drawNow() {}, awaited: () => [], view: { sv: {} }, panel: { warnings: () => [], momentless: () => ({}) } };
   const parts = [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const SILENT ="), span(live, "  const ION32 =", "  const iso ="), line(live, "const iso ="), line(live, "const sec ="),
-    line(live, "const NUMERAL ="), line(live, "const num = (x)"), fn(live, "parseCSV"), fn(live, "hapiTime"), span(live, "  const stack = ", "  /** Box-car means"), fn(live, "themis"), span(live, "  const MAVEN_END =", "  /** STEREO-A, as Helios's"), fn(live, "columnSpec"), span(live, "  const GEOTAIL_SCIENCE_END =", "  // ───────────────────────── TRACERS"),
+    line(live, "const NUMERAL ="), line(live, "const num = (x)"), fn(live, "parseCSV"), fn(live, "hapiTime"), span(live, "  const stack = ", "  /** Box-car means"), fn(live, "themis"), span(live, "  const MAVEN_END =", "  /** STEREO-A, as Helios's"), fn(live, "columnSpec"), /function halfSpins/.test(live) ? fn(live, "halfSpins") : "const halfSpins = (t) => t;", span(live, "  const GEOTAIL_SCIENCE_END =", "  // ───────────────────────── TRACERS"),
     line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="), line(hso, "const BASE ="),
     span(hso, "  const unpack = ", "  /** The manifest and the context"), ...["lower", "cadence", "edges", "loadMission", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
     // the rows a window can have, and what a window does with those that come later or that its address names
@@ -86,7 +86,7 @@ function page(T0, csv, LIVE = true, file = () => null) {
     const DataWindow = dataWindow;`,
     // the figure's own lines that leave out a subplot with nothing in the window [a, b]
     "const accessor = (line) => (S) => (i) => S[line.v][i];", `function rowsIn(D, a, b, rows) {\n${span(hso, "        const inWin = ", "        if (kept.length) rows = kept;")}        return kept.map(r => r.key);\n}`];
-  c.api = vm.runInContext(`"use strict";${line(live, "const stood =")}${fn(live, "orElse")}${line(live, "const flagWas =")}${line(live, "const OWN_WITHIN =")}${["gunzip", "cdfFile", "esaOwn", "esaEnergies"].map(name => fn(live, name)).join("")}${line(live, "const LITTLE_ENDIAN =")}${parts.join("\n")}\n({ cdfFile, parseCSV, themis, mavenWindow, geotailWindow, loadMission, lower, cadence, specRange, spectrogram, table, dataFiles, rowsIn, set, spec8, solo, soloURL })`, vm.createContext(c));
+  c.api = vm.runInContext(`"use strict";${line(live, "const stood =")}${fn(live, "orElse")}${line(live, "const flagWas =")}${line(live, "const OWN_WITHIN =")}${["gunzip", "cdfFile", "esaOwn", "esaEnergies"].map(name => fn(live, name)).join("")}${line(live, "const LITTLE_ENDIAN =")}${parts.join("\n")}\n({ cdfFile, parseCSV, themis, mavenWindow, geotailWindow, halfSpins, loadMission, lower, cadence, specRange, spectrogram, table, dataFiles, rowsIn, set, spec8, solo, soloURL })`, vm.createContext(c));
   c.W.panel.table = c.api.table;
   return c;
 }
@@ -740,18 +740,18 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     }
     // the first sample before a gap, in a set of few: the gap is not its own spacing. A mode's spacings are, and what was drawn of them stays
     {
-      const { P } = await make("thd", {}), held = (mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[0] - starts[0]; };
+      const { P } = await make("thd", {}), held = (mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true, slow: mid < 60 }); P.api.cadence(S); return S.until[0] - starts[0]; };   // (as the sources say it: THEMIS can have a slow mode, Geotail has none)
       const steady = (n, from, dt) => upTo(n, i => from + dt * i), FULL = 384, L1 = [[6, 96, 99, 102, 105, 108], [6, 96, 99, 102, 192, 195, 198], [6, 96, 99], [6, 96, 99, 200, 203, 206]];
       for (const mid of [3, 0]) same(L1.map(t => held(mid, ...t)), [3, 3, 3, 3], `the first before a gap is as long as the ones after it (${mid ? "a set that knows its ends" : "one that does not"})`);
       same([held(3, 0, 1, 40, 41, 42), held(0, 0, 40, 41, 42)], [1, 1], "to the next one where it is near, and as long as the next ones where it is not");
       same([held(3, 0, FULL), held(3, 0, FULL, 2 * FULL), held(3, 0, FULL, 2 * FULL, ...steady(12, 2 * FULL + 3, 3)), held(3, 0, ...steady(100, FULL, 3), ...steady(12, 3000, FULL)), held(3, 0, FULL, 2 * FULL, 9 * FULL, 10 * FULL)], [FULL, FULL, FULL, FULL, FULL], "THEMIS's full mode, alone, before a faster one and after it: to the next");
-      same([held(96, 0, 3120), held(96, 0, 3120, 3216, 3312), held(96, 0, 96, 192)], [3120, 96, 96], "Geotail's: two records as before, and its own length before a gap");
+      same([held(96, 0, 3120), held(96, 0, 3120, 3216, 3312), held(96, 0, 96, 192)].map(v => Math.round(v / 2) * 2), [94, 96, 96], "Geotail's: every record is sent, so the first of two far apart ends with its own length, and so does one before a gap");
       same([held(3, 0), held(0, 0)], [3, 8], "one record: its own end, or 8 s");
       // the last one: as long as the last spacing that is no gap, in a set that has no ends of its own (it was held to three spacings, past the end of its data)
-      const ends = (mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[starts.length - 1] - starts[starts.length - 1]; };
+      const ends = (mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true, slow: true }); P.api.cadence(S); return S.until[starts.length - 1] - starts[starts.length - 1]; };
       same([ends(0, 0, 4.5, 9, 13.5), ends(0, 0, 4.5, 9, 300), ends(0, 0, 260, 520), ends(0, 0, 4.5), ends(3, 0, 3, 6)], [4.5, 4.5, 260, 4.5, 3], "the last one is as long as the spacing before it, behind a gap as the one before the gap, as in Helios");
       // before a gap too (the owner, 2026-12-31): it was carried three spacings into it, 8 s at least
-      const at = (k, mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[k] - starts[k]; };
+      const at = (k, mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true, slow: true }); P.api.cadence(S); return S.until[k] - starts[k]; };
       same([at(2, 0, 0, 4.5, 9, 300, 304.5), at(4, 0, 0, 0.15, 0.3, 0.45, 0.6, 60), at(2, 3, 0, 3, 6, 60, 63), at(3, 0, 0, 4.5, 9, 300, 2000, 2004.5), at(2, 3, 0, FULL, 2 * FULL, 9 * FULL, 10 * FULL)].map(v => +v.toFixed(6)), [4.5, 0.15, 3, 4.5, FULL], "one before a gap is as long as the spacing before it, alone between two gaps too; full mode's stands for its 32 spins");
       // the first record behind a gap has the gap before it, and three times that is no limit: one of 4.5 s alone between two gaps was painted over 40 s (2027-01-01). FPI's records have a known length, and none is carried past it
       // over a hole (Helios's SpectrogramColumns with IonRecords.holes, and the cases of its tests). lasts: that length, as js/hso-live.js gives it
@@ -766,6 +766,36 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       same([13.50004, 13.49996].map(d => every(4.5, 0, 4.5, 9, 9 + d, 13.5 + d)[2]), [13.50004, 13.49996], "FPI, two records missing: the one before them is carried over them, whatever the last digits of the tags are");
       same(every(0, ...fast), other, "a source whose records have no known length: to the next one, as before, since it may be a slow mode");
       same(every(0, ...steady(20, 0, 4), ...steady(6, 76 + 259, 259), ...steady(5, 76 + 259 * 7, 4)).slice(19, 27), [4, ...all(6, 259), 4], "such a mode, THEMIS's 259 s between two of 4 s: whole");
+      // the other sources (2027-01-01; the Mac app's SpectrogramRecords). at(length, slow, starts): one that gives its ends (mid) or not
+      const of = (o, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1], ...o }; P.api.cadence(S); return Array.from(S.until, (u, i) => +(u - starts[i]).toFixed(3)); }, both = (long, ...t) => [of({ lasts: long, slow: true }, ...t), of({ mid: long, starts: true, slow: true }, ...t)];
+      for (const [who, long, step] of [["THEMIS's ESA", 3, 3], ["PEACE", 4, 4], ["SWEA", 2, 2], ["DSP", 2, 2]]) for (const got of both(long, ...steady(20, 0, step), 60 * step, ...steady(20, 100 * step, step))) same(got, all(41, long), `${who}, a record of ${long} s alone between two gaps: its own length`);
+      for (const got of both(3, 0, 120, 123, 126, 129)) same(got, all(5, 3), "the first, before a gap: its own length");
+      { // slow modes: no white stripe. THEMIS's, 32 and 128 spins, and SST's 96, 192 and 259 s (not drawn here); between faster ones, first, last and behind a gap
+        for (const step of [96, 99, 192, 259, 384]) for (const o of [{ lasts: 3, slow: true }, { mid: 3, starts: true, slow: true }]) {
+          const own = o.mid ? 3 : 3, t = [...steady(30, 0, 3), ...steady(8, 87 + step, step), ...steady(30, 87 + 9 * step, 3)], g = of(o, ...t), q = of(o, ...steady(6, 0, step)), h = of(o, ...steady(5, 0, step), ...steady(5, 20 * step, step)), z = of(o, ...steady(30, 0, 3), ...steady(2, 87 + step, step), ...steady(30, 87 + 3 * step, 3));
+          same([g.slice(30, 38), z.slice(30, 32)], [all(8, step), all(2, step)], `a slow mode of ${step} s between two of 3 s (${o.mid ? "own ends" : "one length"}): whole, also where it is two records long`);
+          same([q.slice(0, 5), h.slice(0, 9)], [all(5, step), all(9, step)], `…alone, and with a gap in it (${o.mid ? "own ends" : "one length"}): whole, the first behind the gap too`); ok([q[5], h[9]].every(v => v >= own - 0.01), "…and its last one has its own length at least");
+        }
+        same([of({ lasts: 3, slow: true }, 0, 384), of({ lasts: 3, slow: true }, 0, 384, 768)].map(v => v.slice(0, -1)), [[384], [384, 384]], "two and three records of such a source: as before, nobody can tell");
+        const t = steady(8, 0, 6.4), g = [...steady(60, 100, 0.05)], r = of({ lasts: 0.05, slow: true }, ...t, ...g, ...steady(8, 110, 6.4)); same([r.slice(0, 7), r.slice(8, 67), r.slice(68, 75)], [all(7, 6.4), all(59, 0.05), all(7, 6.4)], "TRACERS's electrons, one every 6.4 s and 20 a second: no stripe"); ok(r[7] <= 6.41 && r[67] <= 8, "…and none is painted over the gap between the two modes");
+        same(of({ lasts: 0.3055, slow: true }, ...steady(6, 0, 39.9), ...steady(40, 300, 0.312)).slice(0, 5), all(5, 39.9), "TRACERS's ions, one every 39.9 s: no stripe");
+      }
+      { // one spacing of a slow mode at the very start or end of a window can be all it holds of that mode: it is carried on, as in Helios. In the middle it is a gap, and so is one too short or too long for a mode
+        const at = (k, ...t) => both(3, ...t).map(v => v[k]), fast = steady(30, 0, 3), two = (v) => [v, v];   // (the last of `fast` is at 87 s)
+        same([at(30, ...fast, 287, 383), at(0, 0, 96, 300, ...steady(30, 303, 3)), at(30, ...fast, 287, 383, ...steady(30, 583, 3)), at(30, ...fast, 287, 317), at(30, ...fast, 287, 887), at(29, ...fast, 183)], [96, 96, 3, 3, 3, 3].map(two), "a slow mode that the window cuts: its one spacing of 96 s is whole at the start and at the end and a gap in the middle. 30 s, 600 s and a spacing right behind fast records are gaps");
+        same([of({ mid: 3, starts: true, slow: true }, ...steady(6, 0, 96)).pop(), of({ lasts: 3, slow: true }, ...fast).pop()], [96, 3], "the last record of a slow mode is as long as the one before it, as in Helios, and of fast records as long as one");
+      }
+      { // HPCA: half a spin, and slow survey's 70 s until January 2016
+        const P15 = page(Date.UTC(2015, 9, 16), () => null), P20 = page(Date.UTC(2020, 0, 1), () => null); P15.AT = Date.UTC(2015, 9, 16); P20.AT = Date.UTC(2020, 0, 1); const len = (P, ...t) => Array.from(P.api.halfSpins(Float64Array.from(t)), v => +v.toFixed(2)), fast = steady(10, 0, 10.02), slow = steady(6, 200, 70.1);
+        same([len(P20, ...fast, 200, ...steady(5, 400, 10.02)), len(P15, ...fast, ...slow), len(P20, 0, 300), len(P20)], [all(16, 10.02), [...all(10, 10.02), ...all(6, 70.1)], [10, 10], []], "HPCA: how long each record lasts, in fast and in slow survey");
+        const draw = (P, ...t) => of({ lasts: P.api.halfSpins(Float64Array.from(t)) }, ...t); same([draw(P20, ...fast, 200, ...steady(5, 400, 10.02)), draw(P15, ...slow), draw(P20, 0, 300)], [all(16, 10.02), all(6, 70.1), [10, 10]], "HPCA, a record alone between two gaps: 10 s; slow survey has no stripes");
+      }
+      { // which source says what (js/hso-live.js). A source whose length nobody gives is as before: Cluster CIS, Arase, S/WAVES, FIPS
+        const src = fs.readFileSync(path.join(TOP, "js/hso-live.js"), "utf8"), says = (re) => re.test(src);
+        ok(says(/mid: spin, slow: true, starts:/) && says(/Object\.assign\(sv\.swea, \{ mid: 2, slow: true \}\)/) && says(/S\.mid = 4\.1; S\.slow = true;/), "THEMIS, SWEA and PEACE can send one record of several");
+        ok(says(/lasts: 0\.05, slow: true \}\); sv\.esp = S/) && says(/lasts: 0\.3055, slow: true \}\); sv\.isp = S/) && says(/\{ lasts: 2, slow: true \}\);/) && says(/\.lasts = halfSpins\(/), "TRACERS, DSP and HPCA say how long their records last");
+        ok(says(/\{ mid: 64 \}\)/) && says(/\{ mid: 96, energies:/) && (src.match(/slow: true|\.slow = true/g) || []).length === 6, "Geotail's are all sent, and no other source has a slow mode named");
+      }
     }
     // what a window keeps: its drawn records and the flag of the sweep (it is not asked for again), and none of the answers they were made from
     if (gc) {

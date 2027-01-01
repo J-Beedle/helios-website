@@ -236,7 +236,10 @@
    *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
    *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns).
    *  The spacing before the first record behind a gap is the gap, and three times that is no limit: a record alone between two gaps was painted to the next one. A slow mode of unknown length needs it so. Where the length of
-   *  the records is known (S.lasts, s: MMS's FPI), nothing is guessed: each is carried to one three lengths away at most (and a hundredth, the tags are not even to the microsecond), and 8 s, and else ends with its own length. So is the first. */
+   *  the records is known (S.lasts, s, one for all or one each; or its own ends), nothing is guessed: each is carried to one three lengths away at most (and a hundredth, the tags are not even to the microsecond), and 8 s, and else ends with its own length. So is the first.
+   *  A source that can send one record of several (S.slow: THEMIS, PEACE, SWEA, TRACERS, DSP) has longer spacings with nothing missing. Inside such a mode the spacing before a record says so. The first of it, and one behind a gap, is carried on where the same spacing
+   *  comes again: beside it, or elsewhere twice in a row where it is that of such a mode, 16 records and more, or where it comes often. So is the only spacing of 16 to 180 records at the very start or end of a set, which can be a mode that the window cuts. Two or three
+   *  records say nothing of it, and are as before. The Mac app has the same rule and a table of each source's length (SpectrogramRecords, docs/SPECTROGRAM-RECORDS.md, 2027-01-01). */
   function cadence(S) {
     const t = S.t, st = [];
     for (let i = 1; i < t.length; i += Math.max(1, Math.floor(t.length / 500))) st.push(t[i] - t[i - 1]);
@@ -250,20 +253,38 @@
       for (let i = 1; i < t.length; i++) if (S.begin[i] - S.end[i - 1] < 0.1 * one) S.begin[i] = S.end[i - 1] = (S.begin[i] + S.end[i - 1]) / 2;
     }
     if (!S.spec) return;
-    const tt = S.begin || t, last = t.length - 1;
+    const tt = S.begin || t, last = t.length - 1, step = Float64Array.from({ length: Math.max(0, last) }, (_, i) => tt[i + 1] - tt[i]);
     let usual = S.dt;
     if (last > 0) {
-      const step = Float64Array.from({ length: last }, (_, i) => tt[i + 1] - tt[i]), beside = (i) => Math.max(i > 0 ? step[i - 1] : 0, i + 1 < last ? step[i + 1] : 0);
+      const beside = (i) => Math.max(i > 0 ? step[i - 1] : 0, i + 1 < last ? step[i + 1] : 0);
       if (S.begin) usual = step.slice().sort()[Math.min(Math.floor(last * 0.9), last - 1)];
       if (last > 1) usual = Math.min(usual, step.reduce((m, s, i) => (s > m && s <= 3 * beside(i) ? s : m), 0));
     }
-    const held = (i) => Math.max(S.lasts ? 3.01 * S.lasts : 3 * (i > 0 ? tt[i] - tt[i - 1] : usual), 8);
-    const joined = (i) => i >= 0 && i < last && tt[i + 1] - tt[i] <= held(i);
-    let own = null; for (let i = 0; i < last && own === null; i++) if (joined(i)) own = tt[i + 1] - tt[i];   // (before the first of them: the first one after)
-    // one record of many is sent (THEMIS's full mode, every 32nd spin): before a gap it stands for as many as the one before it, as in Helios
-    const many = (i) => i < last && joined(i - 1) && tt[i] - tt[i - 1] > 16 * (S.end[i] - S.begin[i]);
+    const long = S.end ? (i) => S.end[i] - S.begin[i] : !S.lasts ? null : S.lasts.length ? (i) => S.lasts[i] : () => S.lasts;
+    const unknown = (i) => Math.max(3 * (i > 0 ? step[i - 1] : usual), 8);
+    // whether a longer spacing is how the source sends its records and no gap: the same one comes again (two gaps of one length are no mode: elsewhere it has to stand twice in a row)
+    const same = (i, k) => k >= 0 && k < last && Math.abs(step[k] - step[i]) <= 0.01 * step[i], times = (q, s) => lower(q, 1.01 * s) - lower(q, 0.99 * s);
+    let all = null, pairs = null;
+    const comes = (i) => {
+      if (same(i, i - 1) || same(i, i + 1)) return true;
+      all = all || step.slice().sort(); pairs = pairs || step.filter((_, k) => same(k, k - 1)).sort();
+      return (step[i] > 16 * long(i) && times(pairs, step[i]) > 0) || times(all, step[i]) >= Math.max(20, last / 10);
+    };
+    // a set that begins or ends in such a mode can hold one spacing of it, and nobody can tell that from a gap
+    const atAnEnd = (i, own) => step[i] > 16 * long(i) && step[i] < 180 * long(i) && (i === last - 1 || (i === 0 && step[1] > own));
+    const reaches = (i, follows) => {                        // follows: the record before reaches this one
+      if (!long || (S.slow && last < 3)) return step[i] <= unknown(i);
+      const own = Math.max(3.01 * long(i), 8);
+      if (!S.slow || step[i] <= own) return step[i] <= own;
+      return follows && step[i - 1] > 0 ? step[i] <= 3 * step[i - 1] : comes(i) || atAnEnd(i, own);
+    };
+    const near = []; for (let i = 0; i < last; i++) near.push(reaches(i, i > 0 && near[i - 1]));
+    const joined = (i) => i >= 0 && i < last && near[i];
+    let own = null; for (let i = 0; i < last && own === null; i++) if (joined(i)) own = step[i];   // (before the first of them: the first one after)
+    // one record of many is sent (THEMIS's full mode, every 32nd spin): before a gap, and last of all, it stands for as many as the one before it, as in Helios
+    const many = (i) => S.slow && joined(i - 1) && step[i - 1] > 16 * long(i);
     S.until = new Float64Array(t.length);
-    for (let i = 0; i <= last; i++) { if (joined(i)) { S.until[i] = tt[i + 1]; own = tt[i + 1] - tt[i]; } else S.until[i] = S.end ? Math.max(S.end[i], many(i) ? tt[i] + tt[i] - tt[i - 1] : 0) : tt[i] + (S.lasts || (own === null ? held(i) : Math.min(own, held(i)))); }
+    for (let i = 0; i <= last; i++) { if (joined(i)) { S.until[i] = tt[i + 1]; own = step[i]; } else S.until[i] = many(i) ? tt[i] + step[i - 1] : S.end ? S.end[i] : tt[i] + (long ? long(i) : own === null ? unknown(i) : Math.min(own, unknown(i))); }
   }
   /** Energy-bin edges (log10 eV) for each energy table of the given record sets, and the axis they span. */
   function edges(list) {
@@ -381,8 +402,8 @@
     const e = missionsIndex[key], buf = await fetchBuf(e.survey.file);
     const C = { sv: unpack(buf, e.survey.arrays), bu: null, segs: {}, erange: {}, kind: key, label: e.label, notes: e.notes };
     D.bytes += buf.byteLength;
-    if (key === "tha") C.sv.dis.mid = C.sv.des.mid = 3;        // ESA's tags: the center of a spin, as in the live window (hso-live.js themis)
-    if (key === "c4") C.sv.esp.mid = 4.1;                      // PEACE's too: the package has CSA's time_tags as they are (hso-live.js peaceSpectra)
+    if (key === "tha") for (const S of [C.sv.dis, C.sv.des]) Object.assign(S, { mid: 3, slow: true });   // ESA's tags: the center of a spin, as in the live window (hso-live.js themis)
+    if (key === "c4") Object.assign(C.sv.esp, { mid: 4.1, slow: true });   // PEACE's too: the package has CSA's time_tags as they are (hso-live.js peaceSpectra)
     for (const ds of Object.keys(C.sv)) { cadence(C.sv[ds]); C.segs[ds] = []; if (C.sv[ds].etab) C.erange[ds] = edges([C.sv[ds]]); }
     D.craft[key] = C;
     return C;

@@ -1543,7 +1543,7 @@
     // but its tag is the start of the spin: it stands half a spin before ESA's for the same spin (THEMIS-D 2026-08-30, 1.681 of
     // 3.362 s; ARTEMIS-P1 2011-07-31, 1.840 of 3.680 s). CDAWeb does not serve the length, so `spin` is used. hso.js's
     // cadence() places each sample by it
-    const withN = ({ etabN, t, tabled, unsure, why, sweeps, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, tabled, unsure, why, sweeps, fillGaps: true, mid: spin, starts: /^GMOM/.test(src) });
+    const withN = ({ etabN, t, tabled, unsure, why, sweeps, ...rest }, src) => Object.assign(set({ t: [f64(t), 1], ...rest }), { etabN, tabled, unsure, why, sweeps, fillGaps: true, mid: spin, slow: true, starts: /^GMOM/.test(src) });
     /** The sets of the species in `of`. ownIs: what became of the samples' own energies (not for GMOM, whose file is another one). */
     const setsOf = (of) => Object.fromEntries(of.filter(sp => from[sp][0]).map((sp) => { const [S, src] = from[sp]; return [sp === "dis" ? "isp" : "esp", Object.assign(withN(S, src), { ownIs: /^GMOM/.test(src) ? null : (src === FULL ? own.full : own.red).is })]; }));
     Object.assign(sv, setsOf(["dis", "des"]));
@@ -2188,7 +2188,7 @@
       sv.swea = set({ t: [f64(swe.t), 1], spec: [spec8(flux, swe.n, nc, "swea"), nc], etab: [Float32Array.from(served.slice().reverse()), nc], eidx: [new Uint8Array(swe.n), 1] });
       // the tag is the center of one 2-s sweep, also where the spectra come 4 s apart (SPEDAS mvn_swe_makecdf_spec: "Time,
       // center of sample"; the file of 2017-06-22: num_accum, "two-second accumulations per energy spectrum", 1 in every record)
-      sv.swea.mid = 2;
+      Object.assign(sv.swea, { mid: 2, slow: true });
     }
     const relabel = { mvAlt: { lines: [Sc_("alt", "km", 0, "#000000", areoid ? "areoid" : "|r| − R_{M}")] } };
     const empty = !Object.keys(sv).length;
@@ -2894,8 +2894,8 @@
       if (!flux.some(isFinite)) return null;
       return set({ t: [Float64Array.from(rows, r => r[0]), 1], spec: [spec8(flux, n, nc, sp), nc], etab: [Float32Array.from(energies), nc], eidx: [new Uint8Array(n), 1] });
     };
-    if (E && E.rows.length) { const S = spec(E.rows, E.served.slice().reverse(), "des"); if (S) { S.fillGaps = true; sv.esp = S; } }
-    if (ions.length) { const S = spec(ions, ionKeep.map(j => ionE[j]), "dis"); if (S) { S.fillGaps = true; sv.isp = S; } }
+    if (E && E.rows.length) { const S = spec(E.rows, E.served.slice().reverse(), "des"); if (S) { Object.assign(S, { fillGaps: true, lasts: 0.05, slow: true }); sv.esp = S; } }   // (one sweep of ACE. In the back orbit it sends one every 6.4 s)
+    if (ions.length) { const S = spec(ions, ionKeep.map(j => ionE[j]), "dis"); if (S) { Object.assign(S, { fillGaps: true, lasts: 0.3055, slow: true }); sv.isp = S; } }   // (one of ACI, its file's epoch_delta_plus. In the back orbit one every 39.9 s)
     let jNote = "";
     if (cuts.delete("TS2 track") || (mag.n && noTrack)) emit();
     if (mag.n && noTrack) cuts.set("TS2 track", { id: "TS2_TRACK", from: a, to: b, a, b, view: false, say: "SSCWeb did not send TRACERS-2's position. The current j∥ is not drawn without it." });
@@ -3613,7 +3613,7 @@
     // ESA's tag is the middle of the spin, and the file gives the seconds from it to either end, about 2 (the header:
     // "Actual Lower Epoch Edge = time_tags - time_tags_DeltaLower"); hso.js's cadence() places each spin by them, and
     // where there are none by the length of a spin, about 4.1 s
-    S.mid = 4.1; S.half = half; S.share = share; S.pitches = nps.size === 1 ? [...nps][0] : 0;   // (0: not the same number in all of the files)
+    S.mid = 4.1; S.slow = true; S.half = half; S.share = share; S.pitches = nps.size === 1 ? [...nps][0] : 0;   // (0: not the same number in all of the files)
     return S;
   }
 
@@ -4693,6 +4693,12 @@
     close();
     return out;
   }
+  /** How long each of these records of HPCA's lasts [s]: half a spin, 10 s (CMAD §5.2.1), and in slow survey 70 s (§5.6.3, Table 5-14; CDAWeb has none after 2016-01-20). It is the spacing after it, or else before it, where that
+   *  is one of them, for a spin is not 20 s to the millisecond; 70 s between two of 10 are a gap. A record that stands alone is of the mode before it, or else of the one after it. */
+  function halfSpins(t) {
+    const is = (k, l) => Math.abs(t[k + 1] - t[k] - l) <= 0.05 * l, slow = (k) => AT < Date.UTC(2016, 0, 21) && is(k, 70) && !(is(k - 1, 10) && is(k + 1, 10)), step = (k) => (is(k, 10) || slow(k) ? t[k + 1] - t[k] : 0);
+    const own = Array.from(t, (_, i) => step(i) || step(i - 1)); let last = own.find(Boolean) || 10; return own.map(d => (last = d || last));
+  }
   /** H⁺, He⁺⁺, He⁺ and O⁺ spectrograms over ±1 h of the moment: one CDAS request per UTC hour, padded 80 s each side
    *  so every half-spin is whole. */
   /** One species' spectrogram (key "hpH", "hpHepp", "hpHep" or "hpO") over ±1 h of the moment, in two hour-long
@@ -4716,6 +4722,7 @@
       const m = t.length, flux = new Float32Array(m * 63);
       f.forEach((row, i) => row.forEach((v, e) => { flux[i * 63 + e] = v >= 0 ? v : NaN; }));   // no counts, 0, is drawn white as before
       sets[key] = set({ t: [Float64Array.from(t, sec), 1], spec: [spec8(flux, m, 63, "hpca", true), 63], etab: [Float32Array.from(HPCA_E), 63], eidx: [new Uint8Array(m), 1] });
+      sets[key].lasts = halfSpins(sets[key].t);
     });
     return { sets, empty: !got.some(Boolean), short: gone, note: gone ? "no answer" : "" };
   }
@@ -4880,7 +4887,8 @@
     const nf = r.cols.length, flux = stack(r.cols, 0, nf);
     if (r.n && !f) { lost(`MMS${n}_DSP_FAST_L2_EPSD`, a, b, new Error("its frequencies did not come")); throw new Error("DSP: no frequencies"); }
     const freq = (f || []).slice(0, nf).map(x => Math.max(x, 1));
-    return { sets: { epsd: set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nf, "epsd", true), nf], etab: [Float32Array.from(freq), nf], eidx: [new Uint8Array(r.n), 1] }) }, empty: !r.n, short: r.short };
+    const epsd = Object.assign(set({ t: [f64(r.t), 1], spec: [spec8(flux, r.n, nf, "epsd", true), nf], etab: [Float32Array.from(freq), nf], eidx: [new Uint8Array(r.n), 1] }), { lasts: 2, slow: true });   // (a spectrum of fast survey is 2 s, CMAD §9.3.1)
+    return { sets: { epsd }, empty: !r.n, short: r.short };
   }
   const LAZY = { hpH: ["HPCA H⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpH")], hpHepp: ["HPCA He⁺⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpHepp")],
                  hpHep: ["HPCA He⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpHep")], hpO: ["HPCA O⁺ spectra (±1 h)", (n, P) => hpcaSpectra(n, P, "hpO")], hpcaMom: ["HPCA moments", hpcaMoments], edp: ["EDP electric field", edp], dsp: ["DSP E-field spectra", dsp] };
