@@ -446,15 +446,16 @@
     h2.style.minHeight = `${tallest.h}px`;
   }
   /** The lines end above the strip of time (in the other views, above the axis). Where the day has more to say than the screen has room,
-   *  they close up, then leave out their second lines, and what still does not fit is reached by scrolling. Looked at again when the words or
+   *  they close up, then leave out their second lines (beside another view one after the other, from the last up: they say whose numbers these are), and what still does not fit is reached by scrolling. Looked at again when the words or
    *  the screen change, and not while the time is moved: they stay as they are then. (To a finger, Play reaches 7 px over the strip.) */
+  const SPARE = ["spare-1", "spare-2", "spare-3"];
   let fitted = "";
   function fitLines(top, list, turned = false) {
-    if (narrow() || lowQ.matches || opened || folded()) { if (fitted) { fitted = ""; col.classList.remove("tight", "brief"); list.style.maxHeight = ""; } return; }
+    if (narrow() || lowQ.matches || opened || folded()) { if (fitted) { fitted = ""; col.classList.remove("tight", ...SPARE, "brief"); list.style.maxHeight = ""; } return; }
     const room = body.clientHeight - (onGlobe() ? (quiet.u ? strip.track.offsetHeight : strip.height) + (touchQ.matches ? 8 : 6) : 62) - (col.offsetTop + list.offsetTop), is = `${room}|${body.clientWidth}|${list.textContent}`;
     if (is === fitted) return;
     fitted = is; list.style.maxHeight = "";
-    if (!moved || turned) for (const c of ["", "tight", "brief"]) { col.classList.toggle("tight", !!c); col.classList.toggle("brief", c === "brief"); if (list.offsetHeight <= room) break; }
+    if (!moved || turned) for (const c of ["", "tight", ...(onGlobe() ? [] : SPARE), "brief"]) { col.classList.toggle("tight", !!c); for (const q of [...SPARE, "brief"]) col.classList.toggle(q, c === q); if (list.offsetHeight <= room) break; }
     if (list.offsetHeight > room) list.style.maxHeight = `${Math.max(room, 60)}px`;
   }
   /** The parts of the Now panel (js/hso-now.js, its sections) behind each line, and their titles. */

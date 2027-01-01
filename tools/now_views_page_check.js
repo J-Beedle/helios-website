@@ -78,7 +78,10 @@ const CHECKS = {
     const T = await present(open, { w: 1280, h: 800 });
     for (const k of ["mag", "sun", "l1"]) { await T.view(k); const v = await T.until("const e = document.querySelector('.hso-again'); if (!e || e.hidden || !e.offsetWidth) return null; const r = e.getBoundingClientRect(), c = document.querySelector('.ng-rows').getBoundingClientRect(); return { seen: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e, over: r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top, x: Math.round(r.left) };", 15e3);
       ok(v && v.seen && !v.over, `1280 × 800, ${k}: Ask again is there, clear of the lines: ${JSON.stringify(v)}`); await wait(900); await T.shot(`${k}-1280`);
-      ok(await T.js("return !document.querySelector('.ng-col').classList.contains('brief') && [...document.querySelectorAll('.ng-rows small')].every(e => e.offsetHeight > 0)"), `1280 × 800, ${k}: the second lines, which say whose numbers they are, have their room`); }
+      const gone = await T.js("return [...document.querySelectorAll('.ng-rows small')].filter(e => !e.offsetHeight).length"); ok(gone <= 1, `1280 × 800, ${k}: the second lines, which say whose numbers they are, have their room, in a storm too: ${gone} without`); }   // (one may go: how many words the Kp has changes with the hour)
+    // in a lower window the last of them go first, and no more than needed
+    await T.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 736, deviceScaleFactor: 1, mobile: false }); await T.view("sun"); await wait(900); const low = await T.js("const l = document.querySelector('.ng-rows'), s = [...l.querySelectorAll('li:not(.ng-all) small')].map(e => !!e.offsetHeight); return { s, over: l.scrollHeight - l.clientHeight }");
+    ok(low.s[0] && low.s[1] && low.s[2] && !low.s[5] && low.over <= 1 && low.s.join().replace(/^(true,?)+/, "").indexOf("true") < 0, `1280 × 736, the Sun: the last second lines go, the first stay, and nothing is cut: ${JSON.stringify(low)}`); await T.shot("sun-1280-low");
     await T.close();
   },
   "the time moved": async (open) => {

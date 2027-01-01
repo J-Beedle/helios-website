@@ -187,7 +187,7 @@
   function aheadLine(m, d, cmes = cmesShort(m, d.own)) {
     const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), p = m.kpNext, g = p ? kpG(p.k) : 0, lacks = p && m.kpLacks ? `The forecast has no value for ${m.kpLacks} hours` : "";
     const line = { key: "ahead", name: "Next three days", opens: "ahead" }, hours = p ? threeHours(p.t) : "";
-    if (c) return { ...line, value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} until ${ownTime(c.until, m.t, d.own)}`], small: said(`${upper(WORD[c.level])} storm, NOAA's ${c.by.toLowerCase()}`, g ? `Highest Kp ${kpLabel(p.k)}, ${ownHours(p.t, m.t, d.own)}` : "", cmes), title: [c.day ? "" : `Until ${when(c.until, m.t)}\u00a0UTC`, g ? `Kp ${kpLabel(p.k)}: ${hours}` : ""].filter(Boolean).join(". ") || undefined };
+    if (c) return { ...line, value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} until ${ownTime(c.until, m.t, d.own)}`], small: said(`${upper(WORD[c.level])} storm, NOAA's ${c.by.toLowerCase()}`, g && c.day ? `Highest Kp ${kpLabel(p.k)}, ${ownHours(p.t, m.t, d.own)}` : "", cmes), title: [c.day ? "" : `Until ${when(c.until, m.t)}\u00a0UTC`, g ? `Kp ${kpLabel(p.k)}: ${hours}` : ""].filter(Boolean).join(". ") || undefined };
     if (!p) return { ...line, ...awaited(m, "kpFc", cmes) };
     if (g) return { ...line, value: [{ scale: "G", level: g }, `forecast ${ownHours(p.t, m.t, d.own)}`], small: said(`${upper(WORD[g])} storm, Kp ${kpLabel(p.k)}, NOAA's forecast`, lacks, cmes), title: hours };
     return { ...line, value: [`no geomagnetic storm${lacks ? " in the known hours" : ""}`], small: said(`in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks, cmes) };

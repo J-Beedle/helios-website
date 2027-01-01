@@ -40,7 +40,7 @@ body.ng:not(.ng-leo) .ng-col::before { background: linear-gradient(90deg, #05050
 .ng-rows { list-style: none; margin: 14px -11px 0; padding: 0 11px; pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(240, 240, 250, 0.3) transparent; }   /* its height: js/now-globe.js, fitLines */
 .ng-leo .ng-col.tight .ng-rows { margin-top: 8px; }              /* (beside the other views the lines begin at one height, closed up or not: js/now-globe.js, reserve) */
 .ng-col.tight .ng-rows button, .ng-col.tight .ng-rows .ng-fact { padding-top: 4px; padding-bottom: 4px; } .ng-col.tight .ng-rows button::after { top: 3px; }
-.ng-col.brief .ng-rows li:not(.ng-all) small { display: none; }
+.ng-col.brief .ng-rows li:not(.ng-all) small, .ng-col.spare-1 .ng-rows li:nth-last-child(2) small, .ng-col.spare-2 .ng-rows li:nth-last-child(-n + 3):not(.ng-all) small, .ng-col.spare-3 .ng-rows li:nth-last-child(-n + 4):not(.ng-all) small { display: none; }
 .ng-col.open .ng-rows { display: none; }
 .ng-rows li + li { border-top: 1px solid rgba(240, 240, 250, 0.09); }
 .ng-rows button, .ng-rows .ng-fact { position: relative; display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 1px 10px; align-items: baseline; width: calc(100% + 16px); margin: 0 -8px; padding: 8px 22px 8px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
