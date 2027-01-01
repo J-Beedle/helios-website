@@ -65,6 +65,11 @@
   stay.addEventListener("click", () => answer(false));
   gate.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); answer(false); } });
 
+  // (on a phone the views stand in one row that scrolls: the one that is open comes into sight. At the present js/now-globe.js sees to it)
+  if (!atNow) for (const ev of ["hso-ready", "hso-pass"]) window.addEventListener(ev, () => requestAnimationFrame(() => {
+    const row = $(".hso-row.rungs"), b = row && [...row.querySelectorAll("button.on")].find(x => x.offsetWidth); if (!b || row.scrollWidth <= row.clientWidth + 2) return;
+    const r = row.getBoundingClientRect(), q = b.getBoundingClientRect(); if (q.left < r.left + 8 || q.right > r.right - 24) row.scrollLeft += q.left - r.left - (r.width - q.width) / 2;
+  }));
   { const hint = $(".hso-title span"); if (hint && window.matchMedia("(pointer: coarse)").matches) hint.textContent = "Tap any spacecraft for data"; }
 
   // ── nothing on this page scrolls or zooms the page: the wheel and a pinch belong to the view and the windows ──
