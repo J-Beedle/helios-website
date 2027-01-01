@@ -849,6 +849,10 @@
     skip.addEventListener("click", () => { if (hushed()) { if (!rested() && (narrow() || lowly())) toRest(1); return strip.track.focus(); } if (narrow() && !sheet.at) toRest(sheet.back); if (sideQ.matches && flank.away) toSide(false); const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
     sheetMoves();
+    // A finger on the globe opens a card there, and the buttons go to other places: on a slow phone the click of that touch then comes to the one that has come under the finger. It is none of that button's.
+    let touched = null;
+    document.addEventListener("pointerdown", (e) => { touched = e.pointerType === "touch" && e.target.matches && e.target.matches("#stage-body > canvas") ? e.target : null; }, true);
+    for (const k of ["mousedown", "click"]) document.addEventListener(k, (e) => { if (touched && e.detail && e.target !== touched) { e.stopPropagation(); e.preventDefault(); } if (k === "click") touched = null; }, true);
     settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); flank.to = -1; if (quiet.on) glide(true); setSheet(sheet.h); lay(); render(); });
     roomQ.addEventListener("change", settle);
     const laidOut = new ResizeObserver(() => { if (sheeted()) { lay(); if (scene) scene.redraw(); } }); for (const e of [card, part]) laidOut.observe(e);
