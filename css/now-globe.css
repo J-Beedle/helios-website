@@ -348,6 +348,7 @@ body.ng.ng-leo .hv-panel .hv-part > .hv-seg.four { grid-template-columns: repeat
   body.ng .ng-key > span { padding: 0; background: none; } body.ng .ng-key :is(.ng-air, .ng-mags, .nat-key, .sl-row, .ng-cams) { flex-wrap: wrap; justify-content: flex-start; } body.ng .ng-key .wx-key { justify-items: start; }
   body.ng-keyed.ng-leo .stage .hso-view, body.ng-leo .stage .hv-btn[aria-expanded="true"] { opacity: 0; pointer-events: none; }   /* (not by visibility: Safari drops a tap during which a button becomes visible) */
   body.ng-high .stage-hso :is(.hso-view, .hso-zchip) { visibility: hidden; }
+  @media (min-height: 900px) { body.ng-leo.ng-high .stage-hso .hv-btn { visibility: visible; } }   /* (an upright iPad has room for Lens over the highest sheet) */
 
   /* a line opened, and the key of the events: sheets of their own */
   body.ng .now-panel, body.ng.ng-leo .now-panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 78%; background: #0e0e11; border-radius: 14px 14px 0 0; z-index: 9; padding-bottom: var(--ng-end); }
