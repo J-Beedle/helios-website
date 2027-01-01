@@ -3958,9 +3958,9 @@
       const sq = P.pt([1, 0, 0]), dx = sq[0] - e[0], dy = sq[1] - e[1], ln = Math.hypot(dx, dy);
       if (ln > r * 0.6) {
         const ux = dx / ln, uy = dy / ln, tip = r * 1.16, shaft = Math.min(r * 0.11, 14), b2 = [e[0] + ux * tip, e[1] + uy * tip];
-        // the word beyond the tip; beside the arrow where a card or the time bar lies there; neither where both places are taken
+        // the word beyond the tip; beside the arrow where a card or the time bar lies there; neither where both places are taken, or cut by the figure's edge
         const spots = [[b2[0] + ux * 14, b2[1] + uy * 14], [b2[0] - ux * shaft / 2 + Math.abs(uy) * 17, b2[1] - uy * shaft / 2 + Math.abs(ux) * 12]];
-        const w = spots.find(w => !overScene().some(q => w[0] + 9 > q[0] && w[0] - 9 < q[2] && w[1] + 6 > q[1] && w[1] - 6 < q[3]) && !nameAt(w, 11));
+        const w = spots.find(w => w[1] > 7 && w[1] < P.H - 7 && !overScene().some(q => w[0] + 9 > q[0] && w[0] - 9 < q[2] && w[1] + 6 > q[1] && w[1] - 6 < q[3]) && !nameAt(w, 11));
         if (w) {
           ctx.beginPath(); ctx.moveTo(e[0] + ux * (tip - shaft), e[1] + uy * (tip - shaft)); ctx.lineTo(...b2);
           ctx.moveTo(...b2); ctx.lineTo(b2[0] - ux * 5 - uy * 3, b2[1] - uy * 5 + ux * 3);
@@ -4845,7 +4845,7 @@
         ctx = drawLEO(ctx, dpr) || ctx;
         if (o.feet && window.FieldLines && fieldModel !== "off") for (const c of feetSeeds(time, true)) if (c.p && len3(c.p) > 1.05 && insideShue(c.p, B)) saw(c.m);
         const word = sun && [sun.q[0], sun.q[1] + Math.max(12, 3 * sun.r) + 6];
-        if (sun && !nameAt(word, 20)) text(ctx, "☀ Sun", ...word, `600 10px ${MONO}`, "#FFE08A");
+        if (sun && word[1] > 7 && !nameAt(word, 20) && !overScene().some(q => word[0] + 20 > q[0] && word[0] - 20 < q[2] && word[1] + 6 > q[1] && word[1] - 6 < q[3])) { text(ctx, "☀ Sun", ...word, `600 10px ${MONO}`, "#FFE08A"); names.block([word[0] - 21, word[1] - 7, word[0] + 21, word[1] + 7]); }   // (a planet beside it puts its name elsewhere)
         namesEnd(ctx);
         return ctx;
       }
