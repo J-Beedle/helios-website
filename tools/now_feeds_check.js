@@ -10,6 +10,7 @@
  *   - No request to an address before the time that its refusal names, whoever asks and in whatever order the answers come (#32).
  *   - Plasma and field each keep whose they are, and are carried from there; the same answers give the same wind in every order (#33).
  *   - A minute that an answer holds twice is the same in every order of its rows: an empty row takes nothing away, and of two that contradict each other one rule takes one (#35).
+ *   - NOAA's two files of the day are asked for every ten minutes while the page can be seen, and not while it is hidden (2026-12-31; every 30 minutes before).
  *   - A minute that the day's file flags (overall_quality not 0) is a gap. The last hour's file, which has no flag, does not fill it, whichever of the two comes first.
  *
  *   node tools/now_feeds_check.js
@@ -131,10 +132,14 @@ const noon = at("2026-12-25T13:30:00Z"), B0 = at("2026-12-25T09:00:00Z");
     { const p = await see({ wind: () => null, hour: hour() }); eq([now(p), p.list.get(W)], [[520, 14, -12], "ok"], "the day's plasma refused: the last hour's, and the field stays the day's"); ok(/the day's plasma file failed/.test(feed(p)), `and said: ${feed(p)}`); }
     { const p = await see({ wind: () => null, mag: () => null }); eq([now(p), p.list.get(W)], [null, "error"], "none of them answers"); ok(/^bad failed/.test(feed(p)), `the feed failed: ${feed(p)}`); }
     { const p = await see({ mag: (t) => ({ after: 25e3, is: wind([45, 1])(t) }) }); eq([now(p), p.list.get(W), p.wind.t.length, p.said("np-warn"), feed(p).slice(0, 10)], [[500, 16, null], "ok", 2, null, "ok fetched"], "a field that does not answer: the plasma is used as soon as it is in, and is not called stale"); ok(/^500 km\/s/.test(p.rows()[0]), `the row of the wind has it: ${p.rows()[0]}`); await p.go(25100); eq([now(p), p.said("np-nowind")], [[500, 16, -12], null], "and the field when it comes"); }
-    { // it came at the opening, is refused from the half-hourly refresh on, and comes again
-      const tries = [], p = await see({ mag: (t, n) => { tries.push(Math.round((t - noon) / MIN)); return n && t < noon + 50 * MIN ? null : wind([45, 1])(t); }, hour: hour({ v: 500, n: 16, bz: -12 }) }, 48 * MIN);
-      eq([p.said("np-warn"), now(p), tries], [null, [500, 16, -12], [0, 30, 30, 30, 31, 31, 33, 35, 41]], "the last hour's file goes on, and the refused one is asked for after 5, 10, 20 s and so on"); ok(/^warn .*field file failed/.test(feed(p)), `its line: ${feed(p)}`);
-      await p.go(63 * MIN); ok(/^ok (?!.*failed)/.test(feed(p)), `and it is clean once the file has come: ${feed(p)}`); }
+    { // the pace of the two: an hour of the page in sight, then half an hour hidden
+      const p = await see({ hour: hour() }, H - 1), each = [0, 1, 2, 3, 4, 5].map(k => 10 * k), min = (k) => p.times(k).map(s => Math.floor(s / 60)), n = Object.fromEntries(["wind", "mag", "hour"].map(k => [k, p.times(k).length]));
+      eq([min("wind"), min("mag")], [each, each], `each of the day's files is asked for every ten minutes: ${JSON.stringify(n)} requests in an hour`); eq(n.hour, 60 - each.length, "and the last hour's file in the minutes between, once each");
+      p.hide(); await p.go(90 * MIN); eq([p.times("wind").length, p.times("mag").length], [6, 6], "hidden: nothing"); await p.show(); await p.go(90 * MIN + 1e3); eq([min("wind").slice(6), min("mag").slice(6)], [[90], [90]], "looked at again: what fell due is asked for at once, and once"); }
+    { // it came at the opening, is refused from the next refresh on, and comes again
+      const tries = [], p = await see({ mag: (t, n) => { tries.push(Math.round((t - noon) / MIN)); return n && t < noon + 30 * MIN ? null : wind([45, 1])(t); }, hour: hour({ v: 500, n: 16, bz: -12 }) }, 28 * MIN);
+      eq([p.said("np-warn"), now(p), tries], [null, [500, 16, -12], [0, 10, 10, 10, 11, 11, 13, 15, 21]], "the last hour's file goes on, and the refused one is asked for after 5, 10, 20 s and so on"); ok(/^warn .*field file failed/.test(feed(p)), `its line: ${feed(p)}`);
+      await p.go(43 * MIN); ok(/^ok (?!.*failed)/.test(feed(p)), `and it is clean once the file has come: ${feed(p)}`); }
   }
   // ───────────────────────── a refusal is kept to (#32) ─────────────────────────
   { const NEVER = { after: 1e9, is: [] }, no = (retry, o = {}) => ({ status: 429, retry, ...o }), est = (...a) => ({ est: (t, n) => (n < a.length ? a[n] : one(t - MIN, 5)) }), at0 = noon;

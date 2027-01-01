@@ -747,6 +747,9 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       same([held(3, 0, FULL), held(3, 0, FULL, 2 * FULL), held(3, 0, FULL, 2 * FULL, ...steady(12, 2 * FULL + 3, 3)), held(3, 0, ...steady(100, FULL, 3), ...steady(12, 3000, FULL)), held(3, 0, FULL, 2 * FULL, 9 * FULL, 10 * FULL)], [FULL, FULL, FULL, FULL, FULL], "THEMIS's full mode, alone, before a faster one and after it: to the next");
       same([held(96, 0, 3120), held(96, 0, 3120, 3216, 3312), held(96, 0, 96, 192)], [3120, 288, 96], "Geotail's: two records as before, and three records' length before a gap");
       same([held(3, 0), held(0, 0)], [3, 8], "one record: its own end, or 8 s");
+      // the last one: as long as the last spacing that is no gap, in a set that has no ends of its own (it was held to three spacings, past the end of its data)
+      const ends = (mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[starts.length - 1] - starts[starts.length - 1]; };
+      same([ends(0, 0, 4.5, 9, 13.5), ends(0, 0, 4.5, 9, 300), ends(0, 0, 260, 520), ends(0, 0, 4.5), ends(3, 0, 3, 6)], [4.5, 4.5, 260, 4.5, 3], "the last one is as long as the spacing before it, behind a gap as the one before the gap, as in Helios");
     }
     // what a window keeps: its drawn records and the flag of the sweep (it is not asked for again), and none of the answers they were made from
     if (gc) {

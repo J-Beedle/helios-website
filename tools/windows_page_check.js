@@ -7,7 +7,9 @@
  *     loader; here is what the reader sees. The energies of THEMIS's electrons are in tools/centertags_check.js.)
  *   - Geotail's rows say whose their values are, under the pointer, in the tools and in a saved file. (tools/records_check.js has which values those are.)
  *   - A subplot on a log axis whose values are all 0 is not drawn beside others, and a saved file has its zeros and says so.
+ *     So does one that is saved where nothing else is chosen: its frame stands empty.
  *   - One that is 0 in all of the loaded data has no row at all, as before, and its zeros are in the saved file. So are GOES's channels that are 0, beside those that are drawn.
+ *   - An energy channel that is 0 all through the window, beside others above 0, is in the saved file of MAVEN, STEREO-A, Geotail and MESSENGER.
  *   - Alone in its tab (?solo=…) a window's subplot editor stands beside it, in sight. (The rule that puts the page's own parts away hid it too.)
  *
  *   node tools/windows_page_check.js        (without Chrome it says so and passes; $CHROME names another one)
@@ -180,6 +182,34 @@ CHECKS["a product that is 0 in all of the loaded data: no row in the figure, and
   await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "";
   ok(z.includes(`The window's note: ${NOTE}`) && /EPIC e⁻\.csv — [^\n]* rows\. Not drawn/.test(z), `and they are in the saved file: ${(/README[\s\S]{0,1500}/.exec(z) || [z.slice(0, 300)])[0]}`);
   if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, "geotail_zeros.png"), Buffer.from((await P.send("Page.captureScreenshot", { format: "png" })).data, "base64")); eq(P.errors, [], "no error in the page"); await P.close();
+};
+CHECKS["an energy channel that is 0 all through the window is in the saved file, beside the others: MAVEN, STEREO-A, Geotail, MESSENGER"] = async (open) => {
+  // The archives' own answers, made up: in each product one channel at 0 in all that is loaded, with one record missing, one above 0 only in the hour before the figure, and the rest above 0.
+  // What is missing has a mark of its own, which is not 0: -1.0E31 from CDAWeb, nan from AMDA, and for LEP's counts a value below 0. (Voyager and New Horizons have no data window on the site.)
+  const I = (n) => Array.from({ length: n }, (_, i) => i), NODATA = { body: JSON.stringify({ status: { code: 1201, message: "OK - no data for time range" } }) }, FILL = "-1.0E31";
+  const flux = (none, before, all, fill = FILL) => (i, k) => (none.includes(k) ? (i === 60 ? fill : 0) : all || (before.includes(k) && i >= 30) ? 0 : 5 + k % 9);
+  const lep = (i, k) => (k < 4 ? 100 : k === 260 ? 0 : k > 260 ? Math.round(30 * 1.25 ** ((k - 261) % 32)) : flux([128, 129, 130, 131], [120, 121, 122, 123], false, -1)(i, k < 132 ? k : k - 128));
+  const HET = { parameters: [{ name: "Time" }, { name: "Electron_Flux", bins: [{ centers: [1, 2, 3.4] }] }, { name: "Proton_Flux", bins: [{ centers: I(11).map(i => 14 + 5 * i) }] }], stopDate: "2025-12-31T00:00:00Z" };
+  // the address, the answers [columns, their values], and of each file: its columns, how many are 0 with a record missing, how many are 0, and how many are above 0
+  const KP = (all) => [24, (i, k) => (k < 6 ? 3 : k === 23 ? 500 : k > 8 && k < 12 ? 2 : flux([7, 13, 20], [8, 12, 19], all)(i, k))];
+  for (const [name, address, step, sets, want] of [
+    ["MAVEN", "2017-06-22T04:00:00Z&solo=maven&stack=b,elecSpec,mvStaN,mvSep,mvNgims", 60e3, { MVN_SWE_L2_SVYSPEC: [64, flux([60], [61])], "MVN_INSITU_KP-4SEC": KP() },
+      { "SWEA e⁻": [64, 1, 1, 62], "STATIC nᵢ": [3, 1, 1, 1], "SEP ions, e⁻": [4, 1, 1, 2], "NGIMS neutrals": [7, 1, 1, 5] }],
+    ["MAVEN, with the key parameters at 0", "2017-06-22T04:00:00Z&solo=maven&stack=b,elecSpec,mvSep", 60e3, { MVN_SWE_L2_SVYSPEC: [64, flux([60], [61])], "MVN_INSITU_KP-4SEC": KP(true) }, { "SWEA e⁻": [64, 1, 1, 62], "SEP ions, e⁻, not drawn": [4, 1, 3, 0] }],
+    ["MAVEN, with SEP alone, at 0", "2017-06-22T04:00:00Z&solo=maven&stack=mvSep", 60e3, { MVN_SWE_L2_SVYSPEC: [64, flux([60], [61])], "MVN_INSITU_KP-4SEC": KP(true) }, { "SEP ions, e⁻, not drawn": [4, 1, 3, 0] }],
+    ["STEREO-A", "2023-05-11T03:00:00Z&solo=sta", 60e3, { STA_L1_HET: [14, flux([12], [1])] }, { "HET flux": [14, 1, 1, 12] }],
+    ["Geotail", "2008-02-14T04:00:00Z&solo=geotail&stack=b,geLepE,geLepI,geEpi,geEpiE", 60e3, { GE_K0_EPI: [13, flux([10], [9, 12])], GE_K0_LEP: [325, lep] },
+      { "LEP e⁻": [32, 1, 1, 30], "LEP ions": [32, 1, 1, 30], "EPIC ions": [12, 1, 1, 10], "EPIC e⁻, not drawn": [1, 0, 1, 0] }],
+    ["MESSENGER", "2013-05-11T03:00:00Z&solo=messenger", 60e3, { "mess-fips-espec": [64, flux([5], [6], false, "nan")] }, { "FIPS H⁺": [60, 1, 1, 58] }]]) {
+    const at = Date.parse(address.slice(0, 20)), P = await open(`app.html?t=${address}`, { w: 1440, h: 900, answer: (url) => { const [, what, id] = /\/hapi\/(data|info)\?id=([^&]+)/.exec(url) || []; if (!what) return null; if (what === "info") return id === "STA_L1_HET" ? { body: JSON.stringify(HET) } : { status: 404, body: "{}" };
+      const [n, f] = sets[id] || []; return f ? { body: I(90).map(i => `${new Date(at - 3600e3 + step * i).toISOString()},${I(n).map(k => f(i, k)).join()}`).join("\n") + "\n" } : NODATA; } });
+    await P.until(`const b = document.querySelector(".fw .panel-loading"); return b && b.hidden`, 30e3); await P.js("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));");
+    await P.js(`const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.__saved = b; return f.call(URL, b); }; document.querySelector(".fw-csv").click();`); const z = await P.js("return window.__saved && await __saved.text()") || "", got = {};
+    for (const [, no, file, says] of z.matchAll(/^(\d\d) ([^\n]*)\.csv — ([^\n]*)/gm)) { const rows = (z.split("PK\u0003\u0004").find(x => x.includes(`/${no} ${file}.csvtime_utc`)) || "").split("\n").slice(1).filter(l => /^\d{4}-/.test(l)).map(l => l.split(",").slice(1).map(x => (/^(nan|[\d.e+-]+)/.exec(x) || [""])[0]));
+      const of = (k) => { const v = rows.map(r => r[k]), m = v.filter(x => x === "nan").length; return v.length < 50 || v.includes("") ? "short" : m > 1 ? "missing" : v.some(x => Number(x) > 0) ? (m ? "holed" : "above") : m ? "0, one missing" : "0"; }, n = I((rows[0] || []).length).map(of);
+      got[file + (/Not drawn: none of its own values is above 0/.test(says) ? ", not drawn" : "")] = [n.length, ...["0, one missing", "0", "above"].map(x => n.filter(y => y === x).length)]; }
+    eq(got, want, `${name}: ${(/README[\s\S]{0,1600}/.exec(z) || [z.slice(0, 300)])[0]}`); eq(P.errors, [], `${name}: no error in the page`); await P.close();
+  }
 };
 CHECKS["Geotail's rows and where they are from"] = async (open) => {
   // made-up records in the files' units: two hours in the magnetosphere, where the definitive file has no velocity, and two in the wind, slow in the second hour

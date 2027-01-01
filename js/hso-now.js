@@ -9,7 +9,7 @@
  *   - the Now panel: the read-out, the model's region for each drawn spacecraft, what is and is not available now,
  *     and when each feed was last fetched and how old its newest sample is.
  *
- * A polite client: one request per feed per refresh (the solar wind's full-day pair excepted, two files every 30 min, and
+ * A polite client: one request per feed per refresh (the solar wind's full-day pair excepted, two files every 10 min, and
  * the last hour's file beside them where one of the two failed or is late), and no feed that answers more often than once a
  * minute. One that failed is asked again after 5 s, then after pauses that double, to 30 min (RETRY); after a refusal that
  * asks for less (HTTP 403, 429) not before a minute, nor before the time it names, whoever asks (HELD). A request that has no answer after 10 s has
@@ -398,9 +398,10 @@
   const older = (got, held) => !!held && held.length > 0 && got[got.length - 1].t < held[held.length - 1].t;
   // ───────────────────────── the feeds ─────────────────────────
   const state = {};
-  /** The full day's two files, plasma and field, each asked for by itself: 30 minutes after it came, and after a failure as a
-   *  feed is (pause). (Until 2026-12-25 they counted only as a pair: with the field's refused, the
-   *  measured speed and density were thrown away and the boundaries drawn for the default.) */
+  /** The full day's two files, plasma and field, each asked for by itself: DAY_EVERY after it came, and after a failure as a feed is (pause). They alone say which
+   *  minutes NOAA flags. (Every 30 minutes until 2026-12-31. The two of 2026-12-29 were 4.2 MB of text, which gzip packs to 0.26 MB. Until 2026-12-25 they counted only as a pair: with
+   *  the field's refused, the measured speed and density were thrown away and the boundaries drawn for the default.) */
+  const DAY_EVERY = 10 * MIN;
   const DAY = { wind: { file: "rtsw_wind_1m.json", what: "the day's plasma file", next: 0, fails: 0 }, mag: { file: "rtsw_mag_1m.json", what: "the day's field file", next: 0, fails: 0 } };
   /** One of the two, used as soon as it is in, without waiting for the other. → whether it had rows. */
   async function dayFile(k) {
@@ -409,7 +410,7 @@
     const slow = setTimeout(render, SLOW + 50);
     try {
       const list = await getJSON(`${SWPC}/json/rtsw/${d.file}`), n = k === "wind" ? takeDay(list, null) : takeDay(null, list);
-      d.fails = 0; d.next = Date.now() + (n || rows.length ? 30 : 1) * MIN;   // (no row of it, and no wind at all: a minute)
+      d.fails = 0; d.next = Date.now() + (n || rows.length ? DAY_EVERY : MIN);   // (no row of it, and no wind at all: a minute)
       if (n) {
         const r = newestRow(), st = state.rtsw;             // the feed has answered with it: while the other file is awaited, a minute-old wind was called stale
         if (r && st) { st.newest = r.t; st.fetched = Date.now(); }
@@ -432,7 +433,7 @@
     rtsw: { label: "Solar wind at L1", src: "NOAA SWPC RTSW, 1-min", every: MIN, stale: STALE,
       part: () => Object.values(DAY).filter(d => d.fails).map(d => `${d.what} failed (${esc(d.error)}), retry ${age(Date.now() - d.next)}`).join(" · "),
       async run() {
-        // the full day: on opening, then every 30 min; the last hour, which has plasma and field, in between, and where one of the day's files gave nothing
+        // the full day: on opening, then every DAY_EVERY; the last hour, which has plasma and field, in between, and where one of the day's files gave nothing
         // One that is late is not waited for: it is used when it comes. SWPC's own arrival times are in the hour's file: they stand in for a position that is not in
         const day = Object.keys(DAY).filter(k => !DAY[k].asked && Date.now() >= DAY[k].next), got = day.map(() => null), late = sleep(HOUR_AFTER);
         await Promise.race([late, Promise.all(day.map((k, i) => dayFile(k).then((ok) => { got[i] = ok; })))]);

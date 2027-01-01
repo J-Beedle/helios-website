@@ -228,7 +228,8 @@
    *  are rounded, so two spins that meet to within a tenth of a spin share one edge. Every other set begins at its tags.
    *  A set with spectra also gets the time to which each record is painted (S.until): to where the next one begins, but into
    *  a gap no further than three of the spacings before it, 8 s at least; the last one of a set that knows its ends stops at
-   *  its own. The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
+   *  its own, and in every other set it is as long as the last spacing that is no gap (Helios's lastStep; it was held to three spacings, past the end of
+   *  its data). The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
    *  (Helios's capOfAll), in every other set S.dt. In a set of few records that can be the gap after it, which was painted over whole. So it takes no
    *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
    *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns). */
@@ -252,11 +253,9 @@
       if (S.begin) usual = step.slice().sort()[Math.min(Math.floor(last * 0.9), last - 1)];
       if (last > 1) usual = Math.min(usual, step.reduce((m, s, i) => (s > m && s <= 3 * beside(i) ? s : m), 0));
     }
-    S.until = Float64Array.from(tt, (from, i) => {
-      if (S.end && i === last) return S.end[i];
-      const held = from + Math.max(3 * (i > 0 ? from - tt[i - 1] : usual), 8);
-      return i < last ? Math.min(held, tt[i + 1]) : held;
-    });
+    const held = (i) => Math.max(3 * (i > 0 ? tt[i] - tt[i - 1] : usual), 8);
+    S.until = Float64Array.from(tt, (from, i) => (i < last ? Math.min(from + held(i), tt[i + 1]) : S.end ? S.end[i] : from + held(i)));
+    if (last > 0 && !S.end) for (let i = last - 1; i >= 0; i--) if (tt[i + 1] - tt[i] <= held(i)) { S.until[last] = tt[last] + Math.min(tt[i + 1] - tt[i], held(last)); break; }
   }
   /** Energy-bin edges (log10 eV) for each energy table of the given record sets, and the axis they span. */
   function edges(list) {
@@ -1533,6 +1532,7 @@
         const zeros = rows.filter(r => isLog(r) && !kept.includes(r) && r.lines.some(line => inWin(line.ds, accessor(line, null), false)));
         if (kept.length) rows = kept;
         if (kept.length) unseen = zeros;
+        else rows = rows.map(r => (zeros.includes(r) ? Object.assign({}, r, { zeros: true }) : r));   // (nothing else is chosen: the frame stays, and stands empty)
       }
       rows = rows.concat(unseen.map(r => Object.assign({}, r, { unseen: true })));   // (they take the editor's changes with the others)
       // the subplot editor's changes (right-click a subplot): its own lines hidden, other quantities overplotted (another
@@ -1972,8 +1972,8 @@
      *  in the span, after the window's corrections and LMN frame and at the tier drawn; each spectrogram's records with
      *  their own energy table. Rows still loading or with no data come back as { title, missing: true }, a spectrogram
      *  drawn only from a record whose own time lies outside the span as { title, held: true }; `held` beside its records
-     *  says that such a one is drawn too. Last the rows that are not drawn, as no value of theirs is above 0 on a log axis:
-     *  { …, unseen: true }. So are the products that are 0 in all of the loaded data (hso-live.js orZeros): all of them, as the reader
+     *  says that such a one is drawn too. The rows that are not drawn, as no value of theirs is above 0 on a log axis, come last:
+     *  { …, unseen: true }. (Where nothing else is chosen the empty frame of one stands in the figure, in its place.) So are the products that are 0 in all of the loaded data (hso-live.js orZeros): all of them, as the reader
      *  can neither choose nor leave out what has no row in the figure and none to pick under Plot selection. `more`: the keys of spectrograms
      *  that have no row in the figure, as none of their samples has energies (hso-live.js, THEMIS's `bare`): their samples are counted. */
     function table(more = []) {
@@ -2049,7 +2049,7 @@
           }
           return { from: from.length ? from : null, src: [...src], name: plainText(legendOf(line, R)), unit: line.over ? plainText(String(line.unit || "").replace(/^\((.*)\)$/, "$1")) : unit, t, v };
         });
-        out.push({ title, unit, lines, unseen: !!r.unseen, linear: !r.log, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
+        out.push({ title, unit, lines, unseen: !!r.unseen || (!!r.zeros && !r.lines.some(l => l.over)), linear: !r.log, fpiJ: cfg.mission === "mms" && /^(jfpi|jpar|jperp|jdotE)$/.test(r.key) });
       }
       const fpi = cfg.mission === "mms" && L.rows.some(({ row: r }) => /^(des|dis)$/.test(r.spec || "") || (r.lines || []).some(l => /^(des|dis)$/.test(l.ds || "")));
       return { a, b, tier: L.D.tier || "native", rows: out, moved: [...moved], says: [...says], fpi };

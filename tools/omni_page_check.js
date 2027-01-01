@@ -48,6 +48,8 @@ async function tab(open, job, { w, h, more = "" } = {}) {
   job.asked = []; const P = await open(`app.html?t=${AT}${more}`, { w, h, hook: HOOK, answer: (url) => answer(job, url) }), close = P.close;
   P.job = job; P.close = () => { eq(P.errors, [], "no error in the page"); return close(); };
   await P.until("return !!window.__view && !!__view.boundaryAt(7200)");
+  // and the spacecraft have come, about 2 s later: until then the view says that they have not, in front of what these checks read
+  ok(await P.until(`const l = HSO_SOURCE.tasks(); return l.length > 5 && l.filter(x => /MEC|SSCWeb/.test(x[0])).every(x => x[1] !== "loading")`), "the spacecraft's positions are settled");
   return P;
 }
 
@@ -72,7 +74,7 @@ const CHECKS = {
     const why = await P.js(`const c = [...document.querySelectorAll("canvas")].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0], r = c.getBoundingClientRect(); for (let y = 0.15; y < 0.8; y += 0.01) for (let x = 0.15; x < 0.95; x += 0.02) { const o = { clientX: r.x + r.width * x, clientY: r.y + r.height * y, bubbles: true, pointerType: "mouse" }; c.dispatchEvent(new PointerEvent("pointermove", o)); c.dispatchEvent(new MouseEvent("mousemove", o)); const h = document.querySelector(".hc-r"); if (h && h.offsetParent) return [...h.parentElement.querySelectorAll(".hc-p")].map(x => x.textContent).filter(x => !/^GSE/.test(x)).join(" "); } return null;`);
     eq(why, "for an assumed 2 nPa and Bz 0", "a point of the orbit says what its region rests on");
     const n = P.job.asked.length; Object.assign(P.job, { HRO2: storm("HRO2"), HRO: storm("HRO"), after: 1500 }); ok(await P.click(".hso-again"), "the button is there to click");
-    eq((await P.until("const l = await __line(); return /yet/.test(l.s) ? l : null", 1400) || {}).s, `The solar wind has not come yet. ${ASSUMED}`, "while it is on its way, that is said"); eq(await P.js("return __ask()"), null, "and nothing is there to ask again");
+    eq((await P.until("const l = await __line(); return /yet/.test(l.s) && !/did not/.test(l.s) ? l : null", 1400) || {}).s, `The solar wind has not come yet. ${ASSUMED}`, "while it is on its way, that is said"); eq(await P.js("return __ask()"), null, "and nothing is there to ask again");
     ok(await P.until("return !__view.boundaryAt(7200).dpAssumed"), "it comes: the boundaries are the storm's"); eq([(await P.js("return __line()")).s, await P.js("return __ask()"), P.job.asked.slice(n).sort()], ["", null, ["HRO", "HRO2"]], "the line and the button are gone, and each was asked for once");
     await P.close();
   },

@@ -157,6 +157,9 @@
     for (let i = 0; i < 360; i++) if (isFinite(L[i]) && (low === null || L[i] < low) && dark(sg * L[i], i)) low = L[i];
     return low;
   }
+  /** The whole degree that is said of a |latitude| to which the aurora, or the line it can be seen from, comes down: toward the pole, so that no more is said than the model gives.
+   *  (54 − 8 comes out as 45.99999999999992 or as 46.00000000000001: both are 46.) */
+  const degree = (low) => Math.ceil(low - 1e-6);
   /** From how far places can be seen: for each degree of longitude the lowest |latitude| within `km` of any of them, NaN where
    *  none is. P: [|latitude|, degree of longitude] each. (A circle of angular radius g about (φ, λ) reaches down to φ′ at Δλ,
    *  where sin φ sin φ′ + cos φ cos φ′ cos Δλ = cos g.) */
@@ -193,7 +196,7 @@
 
   /** A line as it is drawn. NOAA's grid has cells of 1°: the line 8° from them is made of arcs about single cells, which meet in corners, and corners is what a reader saw of it.
    *  Here it is bent as little as it can be (the least sum of its second differences squared) while no point of it moves by more than `most` degrees on the ground, less than half a cell.
-   *  What is said of a place, the number in a name and the towns in sight go by the line as it was. */
+   *  What is said of a place, the number in a name and the towns in sight do not go by it. */
   function smooth(L, most = 0.45) {
     const n = 360, at = (v, i) => v[(i + n) % n], room = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -211,20 +214,20 @@
   }
 
   /** NOAA's grid (ovation) made ready to draw and to ask: { g, at, obs, F (field, for the light alone), and from its own cells
-   *  under, edge, outline (the edge between the cells), sight, line (outline and sight as they are drawn, smooth; each for 1 and −1) and near: the names of the towns under the aurora or in sight of it }. */
+   *  under, edge, outline (the edge between the cells), said (the cells' own edge where that is drawn: a latitude is said by it), sight, line (outline and sight as they are drawn, smooth; each for 1 and −1) and near: the names of the towns under the aurora or in sight of it }. */
   function forecast(g) {
-    const out = { g, at: g.at, obs: g.obs, F: field((i, j) => g.p[i * 181 + j]), under: {}, edge: {}, outline: {}, sight: {}, line: {} };
-    for (const sg of [1, -1]) { const C = out.under[sg] = under(g, sg); out.edge[sg] = edge(C); out.outline[sg] = outline(g, sg, out.edge[sg]); out.sight[sg] = forecastLine(C); out.line[sg] = { over: smooth(out.outline[sg]), sight: smooth(out.sight[sg]) }; }
+    const out = { g, at: g.at, obs: g.obs, F: field((i, j) => g.p[i * 181 + j]), under: {}, edge: {}, outline: {}, said: {}, sight: {}, line: {} };
+    for (const sg of [1, -1]) { const C = out.under[sg] = under(g, sg); out.edge[sg] = edge(C); out.outline[sg] = outline(g, sg, out.edge[sg]); out.said[sg] = out.edge[sg].map((a, i) => (isFinite(out.outline[sg][i]) ? a : NaN)); out.sight[sg] = forecastLine(C); out.line[sg] = { over: smooth(out.outline[sg]), sight: smooth(out.sight[sg]) }; }
     out.near = new Set(TOWNS.filter(t => aurora(out, t[1], t[2]).state !== "far").map(t => t[0]));
     return out;
   }
   /** From where a forecast's aurora can be seen, for each side of the globe: { low: the |latitude| nearest the equator, null where
-   *  none is; over: that of the aurora itself, null where it has no edge in the dark; top: the highest chance in the dark; any: the highest at all }. Dark now and at the forecast's time: the two are up
+   *  none is; over: that of the aurora itself, a cell of NOAA's (until 2026-12-31 of the line between two, which went by up to a degree more than NOAA gives), null where it has no edge in the dark; top: the highest chance in the dark; any: the highest at all }. Dark now and at the forecast's time: the two are up
    *  to 90 minutes apart. It changes as the Earth turns, so it is asked for again while a forecast stands. */
   function reach(X, now) {
     const dark = darkAt([now, X.at]), out = {};
     for (const sg of [1, -1]) {
-      out[sg] = { low: lowestIn(X.sight[sg], sg, dark), over: lowestIn(X.outline[sg], sg, dark), top: darkTop(X.g, sg, dark), any: sg > 0 ? X.g.north : X.g.south };
+      out[sg] = { low: lowestIn(X.sight[sg], sg, dark), over: lowestIn(X.said[sg], sg, dark), top: darkTop(X.g, sg, dark), any: sg > 0 ? X.g.north : X.g.south };
     }
     return out;
   }
@@ -297,11 +300,15 @@
   }
 
   // ───────────────────────── the oval that is typical for a Kp ─────────────────────────
-  /** The dipole's pole in the north (IGRF-14 at 2025.0). */
-  const POLE = { lat: 80.79, lon: -72.76 };
+  /** The dipole's pole in the north at a time: the first degree of IGRF-14 [nT] at 2025.0 with its change a year, as in the app. (It was that of 2025.0, and the
+   *  dotted line lay up to 0.2° from the app's two years later.) */
+  function pole(ms) {
+    const y = (ms - Date.UTC(2025, 0, 1)) / 31556952e3, g10 = -29350 + 12.6 * y, g11 = -1410.3 + 10 * y, h11 = 4545.5 - 21.5 * y;
+    return { lat: Math.atan2(-g10, Math.hypot(g11, h11)) / DEG, lon: Math.atan2(-h11, -g11) / DEG };
+  }
   /** The dipole's frame at a time: its axis z, and x toward the Sun's meridian, so that angles about z are magnetic local time. */
   function dipole(ms) {
-    const s = sunOver(ms), z = unit(POLE.lat, POLE.lon), sun = unit(s.lat, s.lon), k = sun[0] * z[0] + sun[1] * z[1] + sun[2] * z[2];
+    const s = sunOver(ms), N = pole(ms), z = unit(N.lat, N.lon), sun = unit(s.lat, s.lon), k = sun[0] * z[0] + sun[1] * z[1] + sun[2] * z[2];
     const x = sun.map((v, i) => v - k * z[i]), n = Math.hypot(...x), X = x.map(v => v / n);
     return { z, x: X, y: [z[1] * X[2] - z[2] * X[1], z[2] * X[0] - z[0] * X[2], z[0] * X[1] - z[1] * X[0]] };
   }
@@ -471,7 +478,7 @@
     return best;
   }
 
-  const api = { outline, smooth, lowestIn, ahead, aheadLine, AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, nightOf, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
+  const api = { outline, smooth, lowestIn, degree, ahead, aheadLine, AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, pole, ring, ovalEdge, ovalPlace, nightOf, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
                 sunOver, moonOver, sunHeight, moonAt, nextPass, place, parsePlace, degText, TOWNS, townNear, wrap };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.AURORA_NOW = api;

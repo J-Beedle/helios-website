@@ -36,12 +36,12 @@ is(W.sentence(calm({ silent: true, asking: true }), view(null), 2000), "Asking N
 is(W.sentence(calm({ silent: true, asking: true }), view(null), 9000), "NOAA has not answered yet. The globe shows the night side and a typical oval.", "asking for long");
 is(W.sentence(calm({ silent: true }), view(null)), "NOAA does not answer. The globe shows the night side and a typical oval.", "refused");
 is(W.sentence(calm({ silent: true }), view(null, { away: true })), "NOAA does not answer.", "refused, with another view in front");
-is(W.sentence(calm({ kp: 5, G: 1 }), view(strong)), "Minor geomagnetic storm (G1). The aurora may be seen as far south as 45° N.", "a storm and the aurora's reach");
-is(W.sentence(calm({ kp: 5, G: 1 }), view(strong, { south: true })), "Minor geomagnetic storm (G1). The aurora may be seen as far north as 45° S.", "from the south");
+is(W.sentence(calm({ kp: 5, G: 1 }), view(strong)), "Minor geomagnetic storm (G1). The aurora may be seen as far south as 46° N.", "a storm and the aurora's reach");
+is(W.sentence(calm({ kp: 5, G: 1 }), view(strong, { south: true })), "Minor geomagnetic storm (G1). The aurora may be seen as far north as 46° S.", "from the south");
 is(W.sentence(calm({ kp: 5, G: 1 }), view(faint)), "Minor geomagnetic storm (G1).", "a storm without a line says nothing of the aurora");
 is(W.sentence(calm({ R: 3 }), view(strong)), "Strong radio blackout (R3).", "a flare does nothing for the aurora");
-is(W.sentence(calm({ S: 2, R: 1 }), view(strong)), "Moderate radiation storm (S2). The aurora may be seen as far south as 45° N.", "the highest of the three scales");
-is(W.sentence(calm({ kp: 3 }), view(strong)), "Unsettled. The aurora may be seen as far south as 45° N.", "Kp's word below G1");
+is(W.sentence(calm({ S: 2, R: 1 }), view(strong)), "Moderate radiation storm (S2). The aurora may be seen as far south as 46° N.", "the highest of the three scales");
+is(W.sentence(calm({ kp: 3 }), view(strong)), "Unsettled. The aurora may be seen as far south as 46° N.", "Kp's word below G1");
 const dim = { low: null, top: spot(6, 68, -68), any: spot(8, 72, 20) };
 is(W.sentence(calm({}), view(faint)), "Quiet. The aurora is faint.", "quiet, with a chance of 12 % in the dark: too faint for a line, but not only in the far north");
 is(W.sentence(calm({}), view(dim)), "Quiet. The aurora is faint and stays far north.", "quiet, with less than 10 % anywhere in the dark");
@@ -57,10 +57,10 @@ const front = (kind, bz, v) => ({ kind, bz, v, arr: at("2026-12-23T05:42Z") });
 is(plain(W.sentence(calm({ front: front("turn", -9, 400) }), view(faint))), "Quiet. A southward magnetic field reaches Earth about 05:42 UTC and may brighten the aurora.", "a turn on its way");
 is(plain(W.sentence(calm({ front: front("jump", -12, 640) }), view(faint))), "Quiet. Faster wind with a southward field reaches Earth about 05:42 UTC and may brighten the aurora.", "faster wind with a southward field");
 is(plain(W.sentence(calm({ front: front("jump", 4, 640) }), view(faint))), "Quiet. Faster wind reaches Earth about 05:42 UTC.", "faster wind with a northward field promises no aurora");
-is(W.sentence(calm({ kp: 5, G: 1, front: front("turn", -9, 400) }), view(strong)), "Minor geomagnetic storm (G1). The aurora may be seen as far south as 45° N.", "a storm that is on goes before what is coming");
+is(W.sentence(calm({ kp: 5, G: 1, front: front("turn", -9, 400) }), view(strong)), "Minor geomagnetic storm (G1). The aurora may be seen as far south as 46° N.", "a storm that is on goes before what is coming");
 is(plain(W.sentenceAt(at("2026-12-22T21:00Z"), { kp: 6.33, what: "observed" })), "Dec 22, 21:00 UTC. Moderate storm (G2), Kp 6+.", "another time");
 is(plain(W.sentenceAt(at("2026-12-22T21:00Z"), { kp: 6.33, what: "observed" }, { far: true })), "Dec 22, 21:00 UTC. At Earth: moderate storm (G2), Kp 6+.", "another time, beside another planet");
-is(W.sentence(calm({ kp: 5, G: 1 }), view(strong, { away: true, far: true })), "At Earth: minor geomagnetic storm (G1). The aurora may be seen as far south as 45° N.", "beside the Sun or a planet the sentence says whose state it is");
+is(W.sentence(calm({ kp: 5, G: 1 }), view(strong, { away: true, far: true })), "At Earth: minor geomagnetic storm (G1). The aurora may be seen as far south as 46° N.", "beside the Sun or a planet the sentence says whose state it is");
 is(W.sentence(calm({ kp: NaN }), view(faint, { away: true, far: true })), "At Earth: NOAA's Kp does not answer. The aurora is faint.", "and leaves NOAA its capitals");
 is(W.sentence(calm({ silent: true }), view(null, { away: true, far: true })), "NOAA does not answer.", "a silent NOAA is no state of the Earth");
 is(W.sentence(calm({ S: 2, R: 2 }), view(faint)), "Moderate radiation storm (S2) and radio blackout (R2).", "two storms of the same level are both named");
@@ -76,7 +76,7 @@ is(plain(W.sentenceAt(at("2026-12-26T03:00Z"), null)), "Dec 26, 03:00 UTC. Kp is
 const line = (key, m, v = view(faint), said = "", looked) => W.lines(m, v, said, looked).find(l => l.key === key), told = (l) => plain(`${parts(l)} | ${l.small}${l.warn ? " (!)" : ""}`);
 is(W.lines(calm(), view(faint), "").map(l => l.name).join(", "), "Aurora, Solar wind, Next three days, Last 24 hours, Radio, radiation, Geosynchronous", "the lines and their order");
 is(told(line("aurora", calm(), view(strong), "as far south as")), "up to 62 % chance overhead | near Edmonton, in the dark. Forecast for 05:18 UTC", "aurora: the highest chance in the dark, near a town");
-is(told(line("aurora", calm(), view(strong), "Faster wind")), "up to 62 % chance overhead | near Edmonton, in the dark. In sight from 45° N. Forecast for 05:18 UTC", "aurora: the reach where the sentence does not say it");
+is(told(line("aurora", calm(), view(strong), "Faster wind")), "up to 62 % chance overhead | near Edmonton, in the dark. In sight from 46° N. Forecast for 05:18 UTC", "aurora: the reach where the sentence does not say it");
 is(told(line("aurora", calm(), view({ low: null, top: spot(9, 78, -170), any: none }))), "up to 9 % chance overhead | near 78° N, 170° W. Forecast for 05:18 UTC", "aurora: far from any town");
 is(told(line("aurora", calm(), view({ low: null, top: none, any: spot(30, 69, 19) }))), "only in daylight | near Tromsø. Forecast for 05:18 UTC", "aurora: by day alone");
 is(told(line("aurora", calm(), view({ low: null, top: none, any: none }))), "none forecast | Forecast for 05:18 UTC", "aurora: none");
@@ -205,6 +205,21 @@ is(P({}).cloud, "", "without a report no such line");
   is(N({ what: "sight" }), "may be seen from here", "the dashed line"); is(N({ what: "sight", typical: true }), "may be seen from about here", "the dashed line by Kp"); is(N({ what: "ahead", t: T0, kp: 6 }), "may be seen Thu 03–06 UTC", "the dotted line"); is(N({ what: "ahead", t: T0 + 18 * 3600e3, kp: 5 }), "may be seen Thu 21–00 UTC", "up to midnight");
   is(F({ what: "over" }), "Aurora may be overhead down to 52° N, by the forecast.", "the outline in full"); is(F({ what: "over", south: true }), "Aurora may be overhead as far north as 52° S, by the forecast.", "in the south"); is(F({ what: "over", typical: true, kp: 6 }), "The oval that is typical for Kp 6. It comes down to about 52° N.", "the typical oval in full");
   is(F({ what: "sight" }), "Aurora may be seen from here under a clear sky.", "the dashed line in full"); is(F({ what: "sight", typical: true }), "Aurora may be seen from about here. This line goes by Kp alone.", "and by Kp"); is(F({ what: "ahead", t: T0, kp: 6 }), "NOAA forecasts a G2 storm for Thu 03–06 UTC. Aurora may then be seen from about here.", "the dotted line in full"); is(F({ what: "ahead", t: T0, kp: 8 }), "NOAA forecasts a G4 storm for Thu 03–06 UTC. Aurora may then be seen at least from here.", "a strong storm: the typical oval says too little"); }
+// the degree that is said: a whole one, toward the pole of what falls between two
+for (const [low, n] of [[51.6, 52], [51.2, 52], [51, 51], [54 - 8, 46], [45.99999999999992, 46], [46.00000000000001, 46]]) {
+  is(plain(W.lineName({ what: "over", low, south: false })), `aurora may reach ${n}° N`, `${low}° in the name of the line`); is(plain(W.lineSays({ what: "over", typical: true, kp: 6, low, south: true })), `The oval that is typical for Kp 6. It comes as far north as about ${n}° S.`, `${low}° of the typical oval`);
+  is(W.sentence(calm({ kp: 5, G: 1 }), view({ ...strong, low })), `Minor geomagnetic storm (G1). The aurora may be seen as far south as ${n}° N.`, `${low}° in the sentence`); is(told(line("aurora", calm(), view({ ...strong, low }), "Faster wind")).split(". ")[1], `In sight from ${n}° N`, `${low}° in the line of the aurora`);
+  ok(plain(W.auroraPart(calm(), view(strong), [], null, null, { t: NOW + DAY, kp: 6, low }).ahead).includes(`It comes down to about ${n}° N.`), `${low}° of the dotted line`); }
+// The sentence's degree and the one on the globe, on both sides of 28 made-up ovals: both are of NOAA's own cells. The page said "as far south as 42° N" beside "may reach 49° N",
+// though the second line lies 8° from the first (2026-12-31). Were it dark everywhere they would be 8 apart each time; else one of the two can stand in twilight, and the other is of another longitude.
+{ const sets = js("../tools/conditions_sets.js"), num = (s) => Number((/(\d+)°/.exec(plain(s)) || [])[1]); let both = 0, light = 0, past = 0, all = 0, eight = 0;
+  for (const h of [0, 6, 12, 18]) for (const [mid, peak, width] of [[44, 90, 10], [47.3, 72, 17], [49.7, 86, 12], [52, 60, 9], [55.3, 50, 8], [58.7, 40, 8], [61, 35, 7]]) {
+    const t = Date.UTC(2026, 11, 23, h), X = A.forecast(A.ovation(sets.ovation(t, mid, peak, width))), reach = A.reach(X, t), dark = A.darkAt([t, X.at]), any = () => true;
+    for (const sg of [1, -1]) { const r = reach[sg], said = (over, low) => [num(W.lineName({ what: "over", low: over, south: sg < 0 })), num(W.sentence(calm({ kp: 5, G: 1 }), { south: sg < 0, had: false, forecast: { at: NOW, obs: NOW, reach: { [sg]: { ...r, low } } } }).split("as far")[1])];
+      if (r.low !== null && r.over !== null) { const [over, seen] = said(r.over, r.low); both++; if (!X.under[sg].some(c => Math.abs(c.la) <= over && dark(c.la, c.lo))) light++; if (seen < r.low - 1e-6) past++; }
+      const L = X.said || X.outline, least = A.lowestIn(L[sg], sg, any); if (least === null || A.lowestIn(X.outline[sg].map((o, i) => (isFinite(o) ? X.edge[sg][i] : NaN)), sg, any) > A.lowestIn(X.edge[sg], sg, any)) continue;   // (its lowest cell belongs to no line)
+      const [over, seen] = said(least, A.lowestIn(X.sight[sg], sg, any)); all++; if (over - seen === 8) eight++; } }
+  is([both > 40, light, past].join(), "true,0,0", `of ${both} sides: a latitude said that no dark cell of 18 % has; one past the line`); is(`${all > 50}, ${eight}`, `true, ${all}`, `8° apart on all of ${all} sides, were it dark there`); }
 is(js("airsky.js").KEY.filter(([k]) => !W.RINGS[k]).join(), "", "the key has a word for every sign of the rings");
 is(P({}).toward, 0, "the drawn sky looks north where the aurora is overhead");
 is(P({ aurora: "sight", near: { km: 643, toward: "northeast", bearing: 40, high: 5 } }).toward, 40, "and toward its nearest edge where it is not");
@@ -404,7 +419,7 @@ const TEXTS = {
     is(plain(said), want[0], `${set}: the sentence`);
     L.forEach((l, i) => { if (want[i + 1]) is(told(l), want[i + 1], `${set}: ${l.name}`); });
     if (want[7] !== null) is(plain(m.events.map(e => e.text).join("; ")), want[7], `${set}: the last day`);
-    if (set === "storm") { is(plain(w.sentence(m, { ...v, south: true })), "Extreme geomagnetic storm (G5). The aurora may be seen as far north as 48° S.", "storm: from the south");
+    if (set === "storm") { is(plain(w.sentence(m, { ...v, south: true })), "Extreme geomagnetic storm (G5). The aurora may be seen as far north as 49° S.", "storm: from the south");
       ok(m.cmes.length === 1 && m.cmes[0].arrival > NOW, "storm: the CME that has arrived is not on its way any more"); }
     if (set === "refused") is(w.quietDay(m), "NOAA does not answer, so the last day is not known here.", "refused: the empty day is not called quiet");
   }

@@ -248,12 +248,12 @@
       return p;
     }
     /** What there is to draw of them now: [{ what: "over" (the aurora's own edge), "sight" (from where it may be seen) or "ahead" (from where it may be in the hours of NOAA's highest Kp),
-     *  line: |latitude| by degree of longitude, as the words go by it; drawn: the same, smooth; dark(lat, lon), when: changes with it; say: what js/now-words.js's lineName needs of it }] */
+     *  line: |latitude| by degree of longitude, as the words go by it (of the forecast's edge NOAA's own cells: js/aurora-now.js, said); drawn: the same, smooth; dark(lat, lon), when: changes with it; say: what js/now-words.js's lineName needs of it }] */
     function linesNow(V, on, dark, when) {
       const s = V.lat < 0 ? -1 : 1, list = [];
       if (!on || !drawn) return list;
       const typical = !!drawn.typical, say = { typical, kp: drawn.kp }, smooth = drawn.line[s] || {};
-      if (drawn.outline[s]) list.push({ what: "over", line: drawn.outline[s], drawn: smooth.over, dark, when, say });
+      if (drawn.outline[s]) list.push({ what: "over", line: typical ? drawn.outline[s] : drawn.said[s], drawn: smooth.over, dark, when, say });
       if (drawn.sight[s]) list.push({ what: "sight", line: drawn.sight[s], drawn: smooth.sight, dark, when, say });
       // farther than now, at the present alone: another time of the strip has its own oval
       const next = Math.abs(host.shown() - host.now()) <= LAST ? host.ahead(s) : null;

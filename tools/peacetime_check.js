@@ -172,7 +172,7 @@ const HOUR = 3600e3, LOW = 1e4, HIGH = 1e8, WIN = [4, 8], EPS = 3;   // EPS: the
     ok(S.begin === undefined && Math.abs(60 + x * 0.05 - 90) <= 0.05, `a set tagged at the start: the step at its tag (${(60 + x * 0.05).toFixed(2)} s, not 90)`);
     ok(!/middle of a spin/.test(files(P, D, 60, 120)[0].text), "and no sentence about the middle of a spin");
     const last = painted(paint(P, D, 160, 220, 1200, WIN), 160, 220).pop();
-    ok(Math.abs(last.to - (39 * 4.5 + 13.5)) <= 0.05, `a set tagged at the start: its last record is carried on as before, three spacings (to ${last.to.toFixed(2)} s, not 189)`);
+    ok(Math.abs(last.to - 40 * 4.5) <= 0.05, `a set tagged at the start: its last record is as long as the spacing before it (to ${last.to.toFixed(2)} s, not 180)`);
   }
 
   // ── 6. a sample that is drawn though its time lies outside the range: said beside the ones that are saved, and where it is the only one ──
