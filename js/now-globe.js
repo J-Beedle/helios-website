@@ -356,7 +356,10 @@
     const wide = () => Math.max(1, col.offsetWidth - Math.max(8, parseFloat(getComputedStyle(col).paddingLeft) - 14)); let off0 = 0;   // (how far it goes: css, --ng-colx)
     drags(edge, () => !narrow(), (dx) => { if (!flank.held) { flank.held = true; cancelAnimationFrame(flank.gliding); flank.gliding = 0; off0 = flank.off; } setSide(clamp(off0 - dx / wide(), 0, 1)); if (scene) scene.redraw(); },
       (dx, v) => { flank.held = false; flank.to = -1; toSide(off0 > 0.5 ? !(dx > 24 || v > 0.3) : dx / wide() + v * 0.7 < -0.35); }, () => { flank.held = false; flank.to = -1; fitSide(); }, true);
-    edge.addEventListener("click", () => toSide(flank.off < 0.5));
+    edge.addEventListener("click", (e) => { tapped = e.detail && !sheeted() ? [performance.now(), e.clientX, e.clientY] : null; toSide(flank.off < 0.5); });
+    // (the tab leaves the pointer: the second press of a double one is not meant for what lies there then, a place on the globe or a line)
+    let tapped = null;
+    for (const k of ["pointerdown", "mousedown", "click"]) document.addEventListener(k, (e) => { if (tapped && performance.now() - tapped[0] < 450 && Math.hypot(e.clientX - tapped[1], e.clientY - tapped[2]) < 24 && !edge.contains(e.target)) { e.stopPropagation(); e.preventDefault(); } }, true);
     edge.addEventListener("keydown", (e) => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); toSide(e.key === "ArrowLeft"); });
     /** A card let go far enough down goes the rest of its way, then it is put away. */
     const leave = (el, then) => { const from = el.style.translate || "0 0", end = () => { el.style.translate = ""; then(); }; if (calmQ.matches || !el.animate) return end(); el.style.translate = `0 ${el.offsetHeight}px`; el.animate([{ translate: from }, { translate: el.style.translate }], { duration: 140, easing: "ease-in" }).finished.then(end, end); };

@@ -138,6 +138,12 @@ C["a finger"] = async (open) => {
   await T.js("document.querySelector('.ng-rows [data-row=aurora]').focus()"); v = await T.drag(-260); away(v, "drawn away with the keyboard in the readings"); eq(v.at, "tab", "the keyboard goes with them"); await T.tab();
   await T.tab(); v = await T.place(); ok(v.card, "a finger on the globe opens the place's card"); away(v, "with that card"); await done(T, "a finger");
 };
+// ───────────────────────── two presses in quick succession: the tab has left by the second ─────────────────────────
+C["pressed twice"] = async (open) => {
+  for (const [w, h, touch] of [[1180, 740, true], [1180, 740, false], [1100, 480, false]]) { const T = await page(open, w, h, touch ? { touch, inset: [0, 0, 20, 0] } : {}), n = `${w}x${h}${touch ? ", a finger" : ""}`, press = async () => { const [x, y] = await T.mid(); for (const k of [1, 2]) { if (touch) await T.finger(x, y); else for (const type of ["mousePressed", "mouseReleased"]) await T.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: k }); await wait(k === 1 ? 110 : 1400); } return T.see(); };
+    let v = await press(); away(v, `${n}: pressed twice`); eq([v.card, v.part], [null, null], `${n}: and nothing under it is opened`); v = await press(); shown(v, h < 560, `${n}: and twice again`); eq([v.card, v.part], [null, null], `${n}: nor there`);
+    v = await T.place(); ok(v.card, `${n}: a press on the globe a moment later opens its card`); await done(T, `pressed twice, ${n}`); }
+};
 // ───────────────────────── the full screen: on a large one the headline reaches up over the title ─────────────────────────
 C["a full screen"] = async (open) => {
   for (const [w, h] of [[1440, 900], [2200, 1240]]) { const T = await page(open, w, h), n = `a full screen, ${w}x${h}`; await T.js("await document.querySelector('#stage').requestFullscreen();"); await T.until("return !!document.fullscreenElement", 5000); await wait(900);
