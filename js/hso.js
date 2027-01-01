@@ -4810,7 +4810,7 @@
                  cmeMin: false, coronaMin: false, auroraMin: false, zoomThrough: true,
                  ground: "off", arrows: "field", groundMin: false, skyReports: true,         // GROUND: the magnetometers' card, and the sky at each camera from airport reports
                  weather: "off", wxLevel: "surface", wxColor: "wind", wxClouds: "model", wxPressure: false, weatherMin: false,   // WEATHER (js/weather-card.js): off at every opening of the page, but for an address that names it
-                 nature: "off", natKinds: "quakes.volcanoes.storms.fires.ice", natureMin: false,   // NATURE (js/nature-card.js): the same
+                 nature: "off", natKinds: "quakes.volcanoes.storms.fires.ice.plates", natPlates: true, natureMin: false,   // NATURE (js/nature-card.js): the same. natPlates: the kinds kept in this browser were chosen with the plates among them
                  satellites: "off", satNames: true, satellitesMin: false };                          // SATELLITES (js/satellites-card.js): the same
     if (window.IonoCard) Object.assign(st, IonoCard.START);   // IONO (js/iono-card.js): the same
     Object.assign(st, { lensed: false, auroraPick: "both", groundPick: "off", wxPick: "both", satPick: "named" });   // LENS (js/lens.js): what was last on in each
@@ -4854,7 +4854,7 @@
       for (const k of ["cmeMin", "coronaMin", "auroraMin", "groundMin", "weatherMin", "natureMin", "wxPressure", "satNames", "satellitesMin"]) if (typeof saved[k] === "boolean") st[k] = saved[k];
       if (saved.ground === "mag") st.ground = "mag";       // GROUND
       if (saved.arrows === "current") st.arrows = "current";
-      if (window.NatureCard && typeof saved.natKinds === "string") st.natKinds = NatureCard.listed(saved).join(".");   // NATURE
+      if (window.NatureCard && typeof saved.natKinds === "string") st.natKinds = NatureCard.kept(saved);   // NATURE
       if (window.WeatherLayer && saved.wxOwn && typeof saved.wxOwn === "object") { WeatherLayer.setOwn(saved.wxOwn); st.wxOwn = saved.wxOwn; }   // WEATHER
       if (window.WeatherLayer) for (const [k, list] of [["wxLevel", WeatherLayer.LEVELS.map(l => l.key)], ["wxColor", WeatherLayer.COLORS], ["wxClouds", ["model", "satellite"]]]) if (list.includes(saved[k])) st[k] = saved[k];   // WEATHER
       if (window.IonoCard) IonoCard.restore(saved, st);    // IONO

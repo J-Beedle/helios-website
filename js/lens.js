@@ -29,7 +29,7 @@
     { key: "weather", name: "Weather", tip: "The wind and the clouds of a forecast model", cards: ["weather"], word: ["weather", "both"], set: (st) => ({ weather: st.wxPick || "both" }) },
     { key: "radio", name: "Radio", tip: "Which radio waves the lower ionosphere absorbs, from NOAA's model D-RAP", cards: ["iono"], word: ["ionosphere", "radio"], set: () => ({ iono: "radio" }) },
     { key: "ionosphere", name: "Ionosphere", tip: "The electrons of the ionosphere, from NOAA's model GloTEC", cards: ["iono"], word: ["ionosphere", "tec"], set: (st) => ({ iono: st.ionoPick || "tec" }) },
-    { key: "events", name: "Earth events", tip: "Recent earthquakes, volcanoes, severe storms, large wildfires and icebergs", cards: ["nature"], word: ["nature", "all"], set: (st) => ({ nature: "on", ...(st.natKinds ? {} : { natKinds: root.NatureLayer ? root.NatureLayer.ALL.join(".") : "" }) }) },
+    { key: "events", name: "Earth events", tip: "Recent earthquakes, volcanoes, severe storms, large wildfires and icebergs, and the tectonic plates", cards: ["nature"], word: ["nature", "all"], set: (st) => ({ nature: "on", ...(st.natKinds ? {} : { natKinds: root.NatureLayer ? root.NatureLayer.ALL.join(".") : "" }) }) },
     { key: "satellites", name: "Satellites", tip: "Space stations, weather and science satellites, at approximate places", cards: ["satellites"], word: ["satellites", "named"], set: (st) => ({ satellites: st.satPick || "named" }) },
   ];
   const BY = Object.fromEntries(LENSES.map(l => [l.key, l])), CARDS = Object.fromEntries(LENSES.map(l => [l.key, l.cards]));
