@@ -11,7 +11,8 @@
  *   A view that is not here has the globe's words (js/now-globe.js). The planets', the Moon's and the far heliosphere's are js/now-views-far.js's, which adds them to the same object.
  *
  * Kept to throughout, beside what js/now-words.js keeps to:
- *   - The headline is what a general reader should know first there. The first sentence that fits is used.
+ *   - The headline is what a general reader should know first there: how it stands now, then what is on its way. The first sentence that fits is used.
+ *   - A line goes on from the headline and does not say it again. Where the headline has a storm, a flare or the CMEs, their line has the number, the hour and the source.
  *   - When something may happen stands on the reader's own clock with its zone's letters. Its hour in UTC is in the title and in the opened part. When something was measured stays in UTC.
  *   - The second line says whose number it is and from when. A model's is called a model's, and a forecast a forecast.
  */
@@ -19,7 +20,7 @@
   "use strict";
   const R = root.NowRules || require("./now-rules.js"), W = root.NowWords || require("./now-words.js");
   const MIN = 60e3, H = 3600e3, DAY = 24 * H;
-  const { kpLabel, kpG, kpWord, WORD, upper, minus, day, when } = R, { utc, awaited, ownTime, ownDay, ownHours, threeHours } = W;
+  const { kpLabel, kpG, kpWord, WORD, upper, minus, day, when } = R, { utc, awaited, ownTime, ownDay, ownHours, bothTimes, inUTC, threeHours } = W;
   const whole = (x) => (isFinite(x) ? String(Math.round(x)) : "—"), one = (x) => x.toFixed(1), flux = (v) => (v < 10 ? one(v) : R.thousands(v));
   /** Sentences joined; what is empty is left out. */
   const said = (...a) => a.filter(Boolean).join(". "), plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
@@ -29,34 +30,38 @@
   const COUNT = ["No", "One", "Two", "Three", "Four", "Five"], count = (n) => COUNT[n] || String(n);
 
   // ───────────────────────── solar eruptions on their way ─────────────────────────
-  /** "may graze Earth", "may reach Earth", or both where some of them only graze it. L: js/cme.js's toEarth. */
-  const may = (L) => { const g = L.filter(x => x.glancing).length; return `may ${g === L.length ? "graze" : g ? "reach or graze" : "reach"} Earth`; };
-  /** The CMEs on their way in one sentence, "" where there is none: "A solar eruption (CME) may graze Earth tomorrow." */
-  function cmesSay(m, own) {
-    const L = m.cmes, n = L.length;
+  /** "may graze Earth", "may reach Earth", or both where some of them only graze it. L: js/cme.js's toEarth, or those on their way to another place (js/now-views-far.js). */
+  const may = (L, place = "Earth") => { const g = L.filter(x => x.glancing).length; return `may ${g === L.length ? "graze" : g ? "reach or graze" : "reach"} ${place}`; };
+  /** The CMEs on their way in one sentence, "" where there is none: "A solar eruption (CME) may graze Earth tomorrow." L: by arrival. */
+  function cmesSay(L, t, own, place) {
+    const n = L.length;
     if (!n) return "";
-    const due = L.filter(x => x.arrival > m.t), first = due[0], days = [...new Set(due.map(x => ownDay(x.arrival, m.t, own)))], who = n === 1 ? "A solar eruption (CME)" : `${count(n)} solar eruptions (CMEs)`;
-    if (due.length < n) return `${who} ${may(L)}${n === 1 ? " now" : ", the first now"}.`;     // (its time has passed, its hours have not, and no shock has been measured)
-    return `${who} ${may(L)}${days.length === 1 ? ` ${days[0]}` : `, the first ${days[0]}`}.`;
+    const due = L.filter(x => x.arrival > t), days = [...new Set(due.map(x => ownDay(x.arrival, t, own)))], who = n === 1 ? "A solar eruption (CME)" : `${count(n)} solar eruptions (CMEs)`;
+    if (due.length < n) return `${who} ${may(L, place)}${n === 1 ? " now" : ", the first now"}.`;     // (its time has passed, its hours have not, and no shock has been measured)
+    return `${who} ${may(L, place)}${days.length === 1 ? ` ${days[0]}` : `, the first ${days[0]}`}.`;
   }
   /** What is known where none is on its way: that, or that nobody has answered. */
   const noneSay = (m) => (m.donki === "ready" ? "No known eruption is headed for Earth." : m.donki === "unreachable" ? "NASA's list of solar eruptions does not answer." : "Asking NASA for solar eruptions.");
   /** The CMEs in the small print of another line: "2 CMEs may graze Earth, the first tomorrow". */
   const cmesShort = (m, own) => { const L = m.cmes, n = L.length, due = L.filter(x => x.arrival > m.t); return !n ? "" : `${n === 1 ? "A CME" : `${n}\u00a0CMEs`} ${may(L)}${due.length < n ? " now" : `${n === 1 ? "" : ", the first"} ${ownDay(due[0].arrival, m.t, own)}`}`; };
-  function cmeLine(m, d) {
-    const L = m.cmes, n = L.length, line = { key: "cmes", name: "Solar eruptions", opens: "cmes" };
-    if (!n) return m.donki === "ready" ? { ...line, value: ["none known on the way"], small: `NASA's DONKI lists no CME due at Earth in five days${isFinite(m.donkiRead) ? `. Read at ${when(m.donkiRead, m.t)}\u00a0UTC` : ""}` }
+  /** said: the headline names them, or says that none is known (the Sun's view). Then the line has the hour, or for how long none is due. */
+  function cmeLine(m, d, said_ = false) {
+    const L = m.cmes, n = L.length, line = { key: "cmes", name: "Solar eruptions", opens: "cmes" }, read = isFinite(m.donkiRead) ? `. Read at ${when(m.donkiRead, m.t)}\u00a0UTC` : "";
+    if (!n && said_) return m.donki === "ready" ? { ...line, value: ["none due in five days"], small: `by NASA's DONKI, which lists CMEs${read}` }
+      : { ...line, value: [m.donki === "unreachable" ? "not known" : "–"], small: m.donki === "unreachable" ? "DONKI, which lists CMEs, is asked again" : "", wait: true };
+    if (!n) return m.donki === "ready" ? { ...line, value: ["none known on the way"], small: `NASA's DONKI lists no CME due at Earth in five days${read}` }
       : { ...line, value: [m.donki === "unreachable" ? "no answer" : "–"], small: m.donki === "unreachable" ? "NASA's DONKI, which lists CMEs, does not answer" : "asking NASA's DONKI for CMEs", wait: true };
     const g = L.filter(x => x.glancing).length, x = L[0], give = `±\u00a0${x.band_h}\u00a0hours`, whose = x.runs ? "A model's estimate, NASA DONKI" : "By its speed and drag, no model run yet, NASA DONKI";
-    const at = x.arrival > m.t ? `about ${ownTime(x.arrival, m.t, d.own, true)}, ${give}` : `due ${ownTime(x.arrival, m.t, d.own, true)}, ${give}, and not seen yet`;
-    return { ...line, value: [g && g < n ? `${n}\u00a0CMEs: ${n - g} may reach, ${g} may graze Earth` : `${n}\u00a0CME${n > 1 ? "s" : ""} ${may(L)}`], small: said(`${n > 1 ? "the first " : ""}${at}`, whose), title: `${upper(n > 1 ? "the first " : "")}${day(x.arrival)}, ${utc(x.arrival)}` };
+    const own = ownTime(x.arrival, m.t, d.own, true), past = x.arrival <= m.t, at = past ? `due ${own}, ${give}, and not seen yet` : `about ${own}, ${give}`, title = `${upper(n > 1 ? "the first " : "")}${inUTC(x.arrival)}`;
+    if (said_) return { ...line, value: [`${n > 1 ? "the first " : ""}${past ? "due " : ""}${own}`], small: said(`${give}${past ? ", and not seen yet" : ""}`, g && g < n ? `${n - g} may reach, ${g} may graze Earth` : "", whose), title };
+    return { ...line, value: [g && g < n ? `${n}\u00a0CMEs: ${n - g} may reach, ${g} may graze Earth` : `${n}\u00a0CME${n > 1 ? "s" : ""} ${may(L)}`], small: said(`${n > 1 ? "the first " : ""}${at}`, whose), title };
   }
   /** What stands behind that line: each with its hour on the reader's clock and in UTC, in the shape of js/now-words.js's cmePart. */
   function cmesPart(m, d = {}) {
     const P = W.cmePart(m);
     return { note: P.note, list: P.list.map((q, i) => {
-      const x = m.cmes[i], at = ownTime(x.arrival, m.t, d.own, true), u = `${day(x.arrival)}, ${utc(x.arrival)}`;
-      return { ...q, text: `The CME of ${day(x.cme.start)}, ${R.thousands(x.cme.analysis.speed)} km/s, ${x.glancing ? "may graze" : "may reach"} Earth about ${/UTC$/.test(at) ? u : `${at} (${u})`}, give or take ${x.band_h} hours` };
+      const x = m.cmes[i];
+      return { ...q, text: `The CME of ${day(x.cme.start)}, ${R.thousands(x.cme.analysis.speed)} km/s, ${x.glancing ? "may graze" : "may reach"} Earth about ${bothTimes(x.arrival, m.t, d.own)}, give or take ${x.band_h} hours` };
     }) };
   }
 
@@ -65,18 +70,22 @@
   /** The Sun: NOAA's levels of radio blackout and radiation storm where there is one; else the flares of the last day where no CME is on its way; and the CMEs. */
   function sunSay(m, d) {
     if (m.asking && m.donki !== "ready") return W.sentence(m, { away: true }, d.waited);
-    const st = R.state({ kp: 0, G: 0, S: m.S, R: m.R, answered: true }), lead = st.level ? `${[st.head, ...st.same].join(" and ")}.` : "", come = cmesSay(m, d.own);
+    const st = R.state({ kp: 0, G: 0, S: m.S, R: m.R, answered: true }), lead = st.level ? `${[st.head, ...st.same].join(" and ")}.` : "", come = cmesSay(m.cmes, m.t, d.own);
     if (come) return [lead, come].filter(Boolean).join(" ");
     const k = m.flare ? m.flare.max[0] : "", f = lead || (m.silent ? (m.asking ? "" : "NOAA does not answer.") : k === "X" || k === "M" ? `A ${SIZE[k]} flare (${m.flare.max}) in the last 24 hours.`
       : !m.flaresKnown ? "" : k === "C" ? "The Sun is quiet, with small flares only." : "The Sun is quiet.");
     return [f, noneSay(m)].filter(Boolean).join(" ");
   }
+  /** Whether the headline has the day's largest flare: where nothing else leads. */
+  const flareSaid = (m) => !!m.flare && /^[XM]/.test(m.flare.max) && !m.S && !m.R && !m.cmes.length;
   function flareLine(m) {
     const line = { key: "flares", name: "Flares", opens: "flares" }, x = m.xray, f = m.flare;
     if (!x && !m.flaresKnown) return { ...line, ...awaited(m, "xray") };
     const now = x ? `X-rays now ${R.flareClass(x.v)}${m.R || f ? "" : ", no radio blackout"}. NOAA, GOES, ${utc(x.t)}` : "X-rays not known now";
     const peak = f ? `${f.on ? "so far, " : ""}peak ${when(f.maxT, m.t)}\u00a0UTC` : "";
-    if (m.R) return { ...line, value: [{ scale: "R", level: m.R }, `${WORD[m.R]} radio blackout`], small: said(f ? `largest flare ${f.max}, ${peak}` : "", now) };
+    if (m.R && m.R < m.S) return { ...line, value: [{ scale: "R", level: m.R }, `${WORD[m.R]} radio blackout`], small: said(f ? `largest flare ${f.max}, ${peak}` : "", now) };
+    if (m.R) return { ...line, value: [{ scale: "R", level: m.R }, x ? `X-rays now ${R.flareClass(x.v)}` : "X-rays not known now"], small: said(f ? `largest flare in 24 hours: ${f.max}, ${peak}` : "", x ? `NOAA, GOES, ${utc(x.t)}` : "") };
+    if (flareSaid(m)) return { ...line, value: [`peak ${when(f.maxT, m.t)}\u00a0UTC${f.on ? " so far" : ""}`], small: now };
     return f ? { ...line, value: [`largest ${f.max}`], small: said(`in 24 hours, ${peak}`, now) }
       : { ...line, value: [m.flaresKnown ? "none listed in 24 hours" : `X-rays ${R.flareClass(x.v)}`], small: now };
   }
@@ -100,17 +109,18 @@
       more: said(F.length ? `Flares that day: ${F.join(", ")}` : "No flare that day", `Chance of an M flare ${pc(q.chance.m)}, of an X flare ${pc(q.chance.x)}`) }; }),
       link: { url: "https://www.spaceweather.gov/products/solar-region-summary", text: "NOAA's summary of the regions" }, note: [`NOAA SWPC's list of ${day(r.t)}. The largest region stands first. Area is in millionths of the Sun's visible half.`, "N and S are degrees from the Sun's equator, E and W from the middle of its disk. With north up, east is at the left.", "Regions of the class beta-gamma-delta flare most.", "The chances are NOAA's, for one day."] };
   }
-  function radiationLine(m, d) {
+  /** In a storm the headline has its level in words, where no stronger blackout leads (said_): the line has the protons then. near: said of GOES, for a reader elsewhere. */
+  function radiationLine(m, d, near = "", said_ = m.S >= m.R) {
     const line = { key: "radiation", name: "Radiation", opens: "radiation" }, p = m.protons, w = m.protonWarning;
     if (!p) return { ...line, ...awaited(m, "prot") };
-    return { ...line, value: m.S ? [{ scale: "S", level: m.S }, `${WORD[m.S]} radiation storm`] : ["no radiation storm"], title: w ? `NOAA's warning runs until ${when(w.until, m.t)}\u00a0UTC` : undefined,
-      small: said(`protons ${flux(p.v)}\u00a0pfu${m.S ? "" : ", a storm begins at 10"}. NOAA, GOES, ${utc(p.t)}`, w ? `NOAA warns of S${w.s} or more until ${ownTime(w.until, m.t, d.own)}` : "") };
+    return { ...line, value: m.S ? [{ scale: "S", level: m.S }, said_ ? `protons ${flux(p.v)}\u00a0pfu` : `${WORD[m.S]} radiation storm`] : ["no radiation storm"], title: w ? `NOAA's warning runs until ${when(w.until, m.t)}\u00a0UTC` : undefined,
+      small: said(`${m.S && said_ ? "a storm begins at 10\u00a0pfu" : `protons ${flux(p.v)}\u00a0pfu${m.S ? "" : ", a storm begins at 10"}`}. NOAA, GOES${near}, ${utc(p.t)}`, w ? `NOAA warns of S${w.s} or more until ${ownTime(w.until, m.t, d.own)}` : "") };
   }
   const pace = (v) => (v >= 600 ? "fast" : v >= 450 ? "moderate" : "slow");   // (the words of the panel's figure: js/hso-now.js)
   /** The change on its way from L1, for a line: "Faster wind, 496 km/s, reaches Earth about 7:53 PM AKST, an estimate". */
-  function frontText(m, own) {
+  function frontText(m, own, said_ = false) {      // (said_: the headline has what comes and its hour)
     const f = m.front;
-    return !f ? "" : `${f.kind === "turn" ? `A turn south, to ${minus(f.bz)} nT,` : `Faster wind, ${whole(f.v)} km/s,`} reaches Earth about ${ownTime(f.arr, m.t, own)}, an estimate`;
+    return !f ? "" : said_ ? `On its way: ${f.kind === "turn" ? `B_z ${minus(f.bz)} nT` : `${whole(f.v)} km/s`}, the hour an estimate` : `${f.kind === "turn" ? `A turn south, to ${minus(f.bz)} nT,` : `Faster wind, ${whole(f.v)} km/s,`} reaches Earth about ${ownTime(f.arr, m.t, own)}, an estimate`;
   }
   /** The wind at L1 itself: the newest minute there. */
   function windAtL1(m, d) {
@@ -127,7 +137,7 @@
     const pc = (v) => (v === null ? "not known" : `${v}\u00a0%`);
     return { ...line, value: [`radio blackout: ${pc(o.blackout)}`], small: said("the highest chance for one day, NOAA's forecast", `Radiation storm: ${pc(o.radiation)}`, storm), title };
   }
-  const sun = (m, d = {}) => told(sunSay(m, d), [cmeLine(m, d), flareLine(m), regionsLine(m), radiationLine(m, d), windAtL1(m, d), outlookLine(m, d)]);
+  const sun = (m, d = {}) => told(sunSay(m, d), [cmeLine(m, d, true), flareLine(m), regionsLine(m), radiationLine(m, d), windAtL1(m, d), outlookLine(m, d)]);
 
   // ───────────────────────── the magnetosphere ─────────────────────────
   /** From the first on the wind is said to press hard, below the second weakly [nPa]. This page's own limits, about twice and half of the 2 nPa that are usual. */
@@ -136,13 +146,15 @@
   const SOUTH = -5;
   /** NOAA's Kp in words, or why there is none. */
   const kpSay = (m) => (isFinite(m.kp) ? `${R.state({ kp: m.kp, G: m.G || null, S: 0, R: 0, answered: true }).head}.` : m.kpLast ? R.kpOld(m.kpLast, m.t) : m.kpWait ? "Asking NOAA for Kp." : "NOAA's Kp does not answer.");
+  /** What leads its second sentence: "outside" (the satellites), "fed", "front" (a change on its way), "" the rest. */
+  const magLead = (m) => (m.asking || m.silent || !m.windOK || !isFinite(m.standoff) ? "" : m.standoff < m.geo ? "outside" : Math.max(m.G || 0, isFinite(m.kp) ? kpG(m.kp) : 0) > 0 ? (m.south <= SOUTH ? "fed" : "") : m.front ? "front" : "");
   function magSay(m, d) {
     if (m.asking || m.silent) return W.sentence(m, { away: true }, d.waited);
-    const word = kpSay(m), storm = Math.max(m.G || 0, isFinite(m.kp) ? kpG(m.kp) : 0) > 0, f = m.front;
+    const word = kpSay(m), lead = magLead(m), f = m.front;
     const then = !m.windOK || !isFinite(m.standoff) ? "How the solar wind presses on Earth's magnetic field is not known now."
-      : m.standoff < m.geo ? "In the model, some satellites may be outside Earth's magnetic field."
-      : storm && m.south <= SOUTH ? "The solar wind's southward field keeps feeding it."
-      : !storm && f ? `${f.kind === "turn" ? (W.again(m) ? "The solar wind's field turns south again" : "A southward magnetic field arrives") : f.bz <= SOUTH ? "Faster wind with a southward field arrives" : "Faster solar wind arrives"} about ${ownTime(f.arr, m.t, d.own)}.`
+      : lead === "outside" ? "In the model, some satellites may be outside Earth's magnetic field."
+      : lead === "fed" ? "The solar wind's southward field keeps feeding it."
+      : lead === "front" ? `${f.kind === "turn" ? (W.again(m) ? "The solar wind's field turns south again" : "A southward magnetic field arrives") : f.bz <= SOUTH ? "Faster wind with a southward field arrives" : "Faster solar wind arrives"} about ${ownTime(f.arr, m.t, d.own)}.`
       : m.south <= SOUTH ? "The solar wind's field points south, which feeds energy into Earth's."
       : `The solar wind presses ${m.pressure >= HARD ? "hard" : m.pressure < WEAK ? "only weakly" : "about as hard as usual"} on Earth's magnetic field.`;
     return `${word} ${then}`;
@@ -153,35 +165,37 @@
   function magnetopauseLine(m) {
     const line = { key: "mp", name: "Magnetopause", opens: "mp" };
     if (!isFinite(m.standoff) || !m.windOK) return { ...line, ...unknown(m) };
-    return { ...line, value: [`${one(m.standoff)} Earth radii out`], warn: m.standoff < m.geo, small: said("toward the Sun, by a model", `In a wind of 2 nPa: ${one(m.usual)}`, noBz(m)) };
+    return { ...line, value: [`${one(m.standoff)} Earth radii out`], warn: m.standoff < m.geo, small: said("toward the Sun from Earth's center, by a model", `In a wind of 2 nPa: ${one(m.usual)}`, noBz(m)) };
   }
   /** The wind at Earth, as on the globe, with its pressure. */
-  function windAtEarth(m, d) {
+  function windAtEarth(m, d, said_ = false) {
     const q = W.windLine(m), ok = m.wind && m.windOK, p = ok && isFinite(m.pressure) ? `pressure ${one(m.pressure)} nPa` : "";
-    return { key: "wind", name: "Solar wind", opens: "wind", ...q, ...(ok ? { small: said(p, m.front ? frontText(m, d.own) : `${p ? "At" : "at"} Earth now${isFinite(m.wind.t) ? `, measured at L1 at ${utc(m.wind.t)}` : ""}`), title: m.front ? `About ${utc(m.front.arr)}` : undefined }
+    return { key: "wind", name: "Solar wind", opens: "wind", ...q, ...(ok ? { small: said(p, m.front ? frontText(m, d.own, said_) : `${p ? "At" : "at"} Earth now${isFinite(m.wind.t) ? `, measured at L1 at ${utc(m.wind.t)}` : ""}`), title: m.front ? `About ${utc(m.front.arr)}` : undefined }
       : m.comes ? { small: `at L1 at ${utc(m.l1.t)}. The first of it reaches Earth about ${ownTime(m.comes.arr, m.t, d.own)}`, title: `About ${utc(m.comes.arr)}` } : {}) };
   }
   /** The ring current in a word, by the limits of Dst that the panel's words for a storm have (js/hso-now.js, geoLine). Not those words: NOAA's Kp, in the next line, may not know a storm when Dst is at −40 nT. */
-  const RING = [[-30, "quiet"], [-50, "slightly raised"], [-100, "strong"], [-250, "very strong"], [-Infinity, "extremely strong"]], ringWord = (v) => RING.find(q => v > q[0])[1];
+  const RING = [[-30, "weak"], [-50, "slightly raised"], [-100, "strong"], [-250, "very strong"], [-Infinity, "extremely strong"]], ringWord = (v) => RING.find(q => v > q[0])[1];
   function ringLine(m) {
     const line = { key: "ring", name: "Ring current", opens: "ring" }, q = m.dst;
     if (!q) return { ...line, ...awaited(m, "dst") };
     if (m.dstOld) return { ...line, value: ["old data"], small: `Kyoto's last quick-look Dst is ${minus(q.v)} nT, ${when(q.t, m.t)}\u00a0UTC`, warn: true };
     return { ...line, value: [ringWord(q.v)], small: `Dst ${minus(q.v)} nT, which falls as the current grows. Kyoto's quick-look value, ${when(q.t, m.t)}\u00a0UTC` };
   }
+  /** The headline has NOAA's word for it: the line has the number and its hours. */
   function activityLine(m) {
     const line = { key: "activity", name: "Activity", opens: "day" }, k = m.kpMax, g = kpG(m.kp);
     const most = k ? `Highest in ${k.whole ? "24 hours" : "the hours known"}: ${kpLabel(k.k)}` : "";
-    if (!isFinite(m.kp)) return m.kpLast ? { ...line, value: ["old data"], small: R.kpOld(m.kpLast, m.t).replace(/\.$/, ""), warn: true } : { ...line, ...awaited(m, "kp", most) };
-    return { ...line, value: g ? [{ scale: "G", level: g }, `${WORD[g]} storm`] : [kpWord(m.kp)], small: said(`NOAA's ${W.kpHours(m.kpHours, m.kpRun)}`, most) };
+    if (!isFinite(m.kp)) return m.kpLast ? { ...line, value: ["old data"], small: said(`Kp ${kpLabel(m.kpLast.k)} then, by NOAA`, most), warn: true } : { ...line, ...awaited(m, "kp", most) };
+    return { ...line, value: [...(g ? [{ scale: "G", level: g }] : []), `Kp ${kpLabel(m.kp)}`], small: said(`by NOAA, ${W.kpHours(m.kpHours, m.kpRun).replace(/^Kp \S+ /, "")}`, most) };
   }
   /** NOAA alerts from here on [pfu, ≥ 2 MeV]. */
   const ELECTRONS = 1000;
   function orbitLine(m) {
     const line = { key: "craft", name: "Geosynchronous", opens: "craft" }, e = m.electrons, q = W.craftLine(m), known = isFinite(m.standoff) && m.windOK, inside = known && m.standoff >= m.geo;
-    const many = e && e.v >= ELECTRONS, rate = e ? `Electrons of 2 MeV or more: ${R.thousands(e.v)}\u00a0pfu, GOES, ${utc(e.t)}` : "";
+    const many = e && e.v >= ELECTRONS, rate = e ? `Electrons of 2 MeV or more: ${R.thousands(e.v)}\u00a0pfu, GOES, ${utc(e.t)}` : m.asked("elec") && !m.electronsOld ? "" : "Electrons from GOES: not known now";
     if (!known) return { ...line, ...q, small: said(q.small, rate), ...(many ? { warn: true } : {}) };
-    return { ...line, value: [many && inside ? "many fast electrons" : q.value[0]], warn: many || !inside, small: many && inside ? `${R.thousands(e.v)}\u00a0pfu of 2 MeV or more, above NOAA's alert level of 1,000. GOES, ${utc(e.t)}` : said(`at ${m.geo} Earth radii, by that model`, rate) };
+    if (!inside) return { ...line, value: [`at ${m.geo} Earth radii`], warn: true, small: said(`${one(m.geo - m.standoff)} outside the model magnetopause on the day side`, rate) };   // (the headline has it in words)
+    return { ...line, value: [many ? "many fast electrons" : q.value[0]], warn: many, small: many ? `${R.thousands(e.v)}\u00a0pfu of 2 MeV or more, above NOAA's alert level of 1,000. GOES, ${utc(e.t)}` : said(`at ${m.geo} Earth radii, by that model`, rate) };
   }
   /** What NOAA warns of or forecasts for the magnetosphere, and the CMEs on their way. The hours are the reader's; the day of a watch is NOAA's, in UTC. */
   function aheadLine(m, d, cmes = cmesShort(m, d.own)) {
@@ -192,7 +206,7 @@
     if (g) return { ...line, value: [{ scale: "G", level: g }, `forecast ${ownHours(p.t, m.t, d.own)}`], small: said(`${upper(WORD[g])} storm, Kp ${kpLabel(p.k)}, NOAA's forecast`, lacks, cmes), title: hours };
     return { ...line, value: [`no geomagnetic storm${lacks ? " in the known hours" : ""}`], small: said(`in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks, cmes) };
   }
-  const mag = (m, d = {}) => told(magSay(m, d), [magnetopauseLine(m), windAtEarth(m, d), ringLine(m), activityLine(m), orbitLine(m), aheadLine(m, d)]);
+  const mag = (m, d = {}) => told(magSay(m, d), [magnetopauseLine(m), windAtEarth(m, d, magLead(m) === "front"), ringLine(m), activityLine(m), orbitLine(m), aheadLine(m, d)]);
 
   // ───────────────────────── L1 ─────────────────────────
   function l1Say(m, d) {
@@ -206,12 +220,13 @@
   function wayLine(m, d) {
     const line = { key: "way", name: "On its way", opens: null }, f = m.front, q = m.l1;
     if (!q || !m.fresh("rtsw")) return { ...line, value: [q || !m.asked("rtsw") ? "not known now" : "–"], small: "", wait: !q };
-    const last = isFinite(q.arr) ? `The newest minute ${f ? "" : "reaches Earth "}about ${ownTime(q.arr, m.t, d.own)}. ${f ? "Estimates" : "An estimate"}` : "When it reaches Earth is not known";
-    return { ...line, value: [f ? (f.kind === "turn" ? `a turn south, to ${minus(f.bz)} nT` : `faster wind, ${whole(f.v)} km/s`) : m.windOK ? "no marked change" : "the first of it"], small: said(f ? `at Earth about ${ownTime(f.arr, m.t, d.own)}` : "", last), title: isFinite(q.arr) ? `${f ? `About ${utc(f.arr)}. ` : ""}The newest minute: ${utc(q.arr)}` : undefined };
+    const last = isFinite(q.arr) ? `the newest minute is at Earth about ${ownTime(q.arr, m.t, d.own)}, an estimate` : "when it reaches Earth is not known";   // (a change on its way has its hour in the headline)
+    return { ...line, value: [f ? (f.kind === "turn" ? `a turn south, to ${minus(f.bz)} nT` : `faster wind, ${whole(f.v)} km/s`) : m.windOK ? "no marked change" : "the first of it"], small: last, title: isFinite(q.arr) ? `${f ? `About ${utc(f.arr)}. ` : ""}The newest minute: ${utc(q.arr)}` : undefined };
   }
   function l1(m, d = {}) {
     const q = m.l1, live = q && m.fresh("rtsw"), P = q && isFinite(q.n) && isFinite(q.v) ? R.pressure(q.n, q.v) : NaN;
-    const at = live ? { key: "wind", name: "At L1 now", opens: "wind", value: [`${whole(q.v)} km/s, B_z ${isFinite(q.bz) ? R.signed(q.bz) : "—"} nT`], small: said(isFinite(P) ? `pressure ${one(P)} nPa, ${one(q.n)} particles in a cm³` : "", `NOAA, ${utc(q.t)}`) } : { ...windAtL1(m, d), name: "At L1 now" };
+    const speed = live && isFinite(q.v) && !m.front, bz = live && isFinite(q.bz) ? `B_z ${R.signed(q.bz)} nT` : "B_z missing";    // (speed: the headline has it)
+    const at = live ? { key: "wind", name: "At L1 now", opens: "wind", value: [speed ? bz : `${isFinite(q.v) ? `${whole(q.v)} km/s` : "speed missing"}, ${bz}`], small: said(isFinite(P) ? `pressure ${one(P)} nPa, ${one(q.n)} particles in a cm³` : "", `NOAA, ${utc(q.t)}`) } : { ...windAtL1(m, d), name: "At L1 now", ...(q ? { small: `${isFinite(q.v) ? `${whole(q.v)} km/s` : "its speed is missing"} at ${when(q.t, m.t)}\u00a0UTC, by NOAA` } : {}) };
     const e = windAtEarth(m, d), earth = { ...e, key: "earth", name: "At Earth now", opens: "mp", ...(m.windOK && isFinite(m.standoff) ? { small: said(isFinite(m.wind.t) ? `measured at L1 at ${utc(m.wind.t)}` : "", `The model magnetopause is ${one(m.standoff)} Earth radii out`), title: undefined } : {}) };
     return told(l1Say(m, d), [at, wayLine(m, d), earth, cmeLine(m, d), aheadLine(m, d, "")]);    // (the CMEs have a line of their own)
   }
@@ -242,7 +257,8 @@
     return { note: (d.sun ? [chances, kp] : [kp, chances]).filter(Boolean) };
   };
 
-  const api = Object.assign(root.NowViews || {}, { sun, mag, l1, cmesPart, regionsPart, flaresPart, radiationPart, magnetopausePart, ringPart, hoursPart, ringWord });
+  const api = Object.assign(root.NowViews || {}, { sun, mag, l1, cmesPart, regionsPart, flaresPart, radiationPart, magnetopausePart, ringPart, hoursPart, ringWord,
+    words: { said, plural, fit, told, may, cmesSay, noneSay, radiationLine, windAtEarth } });      // (words: for js/now-views-far.js, so that one thing has one wording in every view)
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowViews = api;
 })(typeof window !== "undefined" ? window : globalThis);

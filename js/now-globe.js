@@ -96,7 +96,7 @@
 
   // ── the six lines folded away, so that a view is free: kept in this browser. The far views open with them folded ──
   const LINES = "helios-now-lines";
-  const fold = { near: false, far: true }, side = () => (scene && ["mercury", "mars", "jupiter", "interstellar"].includes(scene.rung) ? "far" : "near");
+  const DISTANT = ["mars", "mercury", "jupiter", "interstellar"], fold = { near: false, far: true }, side = () => (DISTANT.includes(inFront()) ? "far" : "near");   // (the view in front, so that on the way to it nothing opens that folds again there)
   try { fold.near = localStorage.getItem(LINES) === "folded"; } catch (e) { /* they stand open */ }
   const folded = () => fold[side()] && !narrow() && !lowQ.matches;
   function foldLines() {
@@ -425,22 +425,23 @@
   }
   let looksAgain = 0;
   let linesOf = null;                                          // the view whose lines stand there
-  /** While the time is moved the sentence keeps the height of the longest it can have, so that the lines under it stand still. So they do from one of the other views near Earth to the next: each has the height of
-   *  the longest of their sentences. */
-  let tallest = { key: "", h: 0 }, near = [];
+  /** While the time is moved the sentence keeps the height of the longest it can have, so that the lines under it stand still. So they do from one of the other views near Earth to the next, and from a far one to the
+   *  next where their lines stand open: each has the height of the longest of their sentences. */
+  let tallest = { key: "", h: 0 }, kin = [];
   function reserve(h2, v, m, turned) {
-    if (narrow() || !(moved || v.away)) { h2.style.minHeight = ""; return; }
-    const B = 3 * H, says = moved ? [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v)) : [h2.textContent];
-    if (v.away && side() === "near") {
-      if (!moved || turned) near = [...BESIDE, "moon"].map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; return d ? V[k](m, d).say : ""; });   // (the present's, as they were when the time was moved)
-      says.push(...near);
+    if (narrow() || !(moved || v.away) || (folded() && side() === "far")) { h2.style.minHeight = ""; return; }
+    const B = 3 * H, byKp = !v.away || BESIDE.includes(inFront()) || !V.farAt;   // (the other views' sentences of a moved time are their own, and not known beforehand: the tallest so far counts)
+    const says = moved && byKp ? [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v)) : [h2.textContent];
+    if (v.away) {
+      if (!moved || turned) kin = (side() === "near" ? [...BESIDE, "moon"] : DISTANT).map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; return d ? V[k](m, d).say : ""; });   // (the present's, as they were when the time was moved)
+      says.push(...kin);
     }
     const longest = says.sort((a, b) => b.length - a.length).slice(0, 4), key = `${h2.clientWidth}|${innerWidth}|${innerHeight}|${longest.join("|")}`;
     if (tallest.key !== key) {
       const probe = h2.cloneNode();
       probe.style.cssText = `position: absolute; visibility: hidden; width: ${h2.clientWidth}px`;
       h2.after(probe);
-      tallest = { key, h: Math.max(0, ...longest.map(s => { probe.textContent = s; return probe.offsetHeight; })) };
+      tallest = { key, h: Math.max(moved && !byKp && !turned ? tallest.h : 0, ...longest.map(s => { probe.textContent = s; return probe.offsetHeight; })) };
       probe.remove();
     }
     h2.style.minHeight = `${tallest.h}px`;
@@ -472,10 +473,11 @@
   }
   /** Another view has other lines: a part that none of them opens is closed, without moving the keyboard's place. */
   function keepPart() { if (opened && opened !== "all" && !told(state(), view()).lines.some(q => q.opens === opened)) open(opened, true); }
+  let openedBy = null;                                         // the line that was pressed
   /** Opens the part behind a line, or closes it. The keyboard goes with it: to the part's Close button, and back to the line. still: it stays where it is. */
-  function open(k, still = false) {
-    const was = opened, mark = was === "day" && fromMark ? chosen : null;
-    opened = opened === k ? null : k; chosen = null; fromMark = false;
+  function open(k, still = false, row = null) {
+    const was = opened, by = openedBy, mark = was === "day" && fromMark ? chosen : null;
+    opened = opened === k ? null : k; openedBy = row; chosen = null; fromMark = false;
     col.classList.toggle("open", !!opened);
     const [keys, title] = (opened && partOf(opened)) || [null, ""];
     if (opened === "craft" || opened === "all") window.dispatchEvent(new Event("hso-craft"));   // (js/hso-live.js asks for the spacecraft's positions, if it has not)
@@ -483,7 +485,7 @@
     part.hidden = opened !== "aurora";
     render(); refit();
     if (still) return strip.draw();
-    const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : $(`[data-part="${was}"]`, col);
+    const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : (by && $(`[data-row="${by}"][data-part="${was}"]`, col)) || $(`[data-part="${was}"]`, col);   // (several lines can open one part)
     if (!opened && mark && onGlobe() && strip.focus(mark)) return strip.draw();   // (it was opened by its mark on the strip)
     if (to) to.focus({ preventScroll: true });
     strip.draw();
@@ -904,7 +906,7 @@
     seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: sheeted, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
     // the way past the bar, for the keyboard
     skip = make("button", "ng-skip"); skip.type = "button"; skip.textContent = "Skip to the present";
-    skip.addEventListener("click", () => { if (hushed()) { if (!rested() && (narrow() || lowly())) toRest(1); return strip.track.focus(); } if (narrow() && !sheet.at) toRest(sheet.back); if (sideQ.matches && flank.away) toSide(false); const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
+    skip.addEventListener("click", () => { if (hushed()) { if (!rested() && (narrow() || lowly())) toRest(1); return strip.track.focus(); } if (narrow() && !sheet.at) toRest(sheet.back); if (sideQ.matches && flank.away) toSide(false); const to = $(".ng-rows button", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
     sheetMoves();
     // A finger on the globe opens a card there, and the buttons go to other places: on a slow phone the click of that touch then comes to the one that has come under the finger. It is none of that button's.
@@ -927,7 +929,7 @@
       const row = e.target.closest("[data-row]"), b = e.target.closest("[data-ng]"), ev = e.target.closest(".ng-list [data-do]");
       if (ev) inList(ev);
       if (b && b.dataset.ng === "unsign") openSigns(false);
-      if (row && row.dataset.part) open(row.dataset.part);
+      if (row && row.dataset.part) open(row.dataset.part, false, row.dataset.row);
       if (b && b.dataset.ng === "fold") foldLines();
       if (b && b.dataset.ng === "key") openKey(b.getAttribute("aria-expanded") !== "true");
       if (b && b.dataset.ng === "strip") openStrip(b.getAttribute("aria-expanded") !== "true");

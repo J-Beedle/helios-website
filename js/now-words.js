@@ -576,18 +576,24 @@
     const part = (x) => (x.h < 12 ? "AM" : "PM"), hour = (x) => (h12 ? `${x.h % 12 || 12}${x.m ? `:${two(x.m)}` : ""}` : `${two(x.h)}:${two(x.m)}`);
     return `${days === 0 ? (a.h >= 18 ? "tonight" : "today") : days === 1 ? "tomorrow" : a.week} ${hour(a)}${h12 && part(a) !== part(b) ? `\u00a0${part(a)}` : ""}–${hour(b)}${h12 ? `\u00a0${part(b)}` : ""}\u00a0${c.name(t)}`;
   }
-  /** One time on that clock: "7:53 PM AKST", and where it is another day there "tomorrow 1 PM AKST", "Sun 1 PM AKST". On a clock that goes by UTC: "04:53 UTC", "tomorrow 22:00 UTC". hour: to the full hour, for what is
-   *  known to some hours only. */
+  /** The number of the day that a time lies in, on that clock or in UTC; and its date, "Jan 19". */
+  const dayOf = (c, t) => (c ? c.at(t).day : Math.floor(t / DAY)), dateOf = (n) => day(n * DAY).replace(" ", "\u00a0");
+  const ownDate = (t, own = {}) => dateOf(dayOf(ownClock(own), t));
+  /** One time on that clock: "7:53 PM AKST", and where it is another day there "tomorrow 1 PM AKST", "Sun 1 PM AKST", and from a week on "Jan 19, 11 PM AKST". On a clock that goes by UTC: "04:53 UTC",
+   *  "tomorrow 22:00 UTC". hour: to the full hour, for what is known to some hours only. */
   function ownTime(t, now = Date.now(), own = {}, hour = false) {
     const c = ownClock(own), ms = hour ? Math.round(t / H) * H : t, a = c ? c.at(ms) : null;
-    const days = c ? a.day - c.at(now).day : Math.floor(ms / DAY) - Math.floor(now / DAY), day_ = days === 0 ? "" : days === 1 ? "tomorrow " : days === -1 ? "yesterday " : `${c ? a.week : WEEK[new Date(ms).getUTCDay()]} `;
+    const on = dayOf(c, ms), days = on - dayOf(c, now), day_ = days === 0 ? "" : days === 1 ? "tomorrow " : days === -1 ? "yesterday " : days > 1 && days < 7 ? `${WEEK[new Date(on * DAY).getUTCDay()]} ` : `${dateOf(on)}, `;
     return `${day_}${!c ? utc(ms) : c.h12 ? `${a.h % 12 || 12}${a.m || !hour ? `:${two(a.m)}` : ""}\u00a0${a.h < 12 ? "AM" : "PM"}\u00a0${c.name(ms)}` : `${two(a.h)}:${two(a.m)}\u00a0${c.name(ms)}`}`;
   }
-  /** The day on that clock, in a sentence: "today", "tomorrow", "on Sunday". */
+  /** The day on that clock, in a sentence: "today", "tomorrow", "on Sunday", and from a week on "about Jan 19". */
   function ownDay(t, now = Date.now(), own = {}) {
-    const c = ownClock(own), days = c ? c.at(t).day - c.at(now).day : Math.floor(t / DAY) - Math.floor(now / DAY), week = c ? c.at(t).week : WEEK[new Date(t).getUTCDay()];
-    return days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : `on ${{ Sun: "Sunday", Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday" }[week]}`;
+    const c = ownClock(own), on = dayOf(c, t), days = on - dayOf(c, now);
+    return days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : days > 1 && days < 7 ? `on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(on * DAY).getUTCDay()]}` : `about ${dateOf(on)}`;
   }
+  /** One time on both clocks, for an opened part: "Thu 1 PM AKST (Dec 24, 22:10 UTC)", to the hour on the reader's. In UTC alone where that is the reader's. */
+  const bothTimes = (t, now, own) => { const mine = ownTime(t, now, own, true), u = inUTC(t); return /UTC$/.test(mine) ? u : `${mine} (${u})`; };
+  const inUTC = (t) => `${day(t)}, ${utc(t)}`;
   /** Both: "today 12–3 PM AKST (Fri 21–00 UTC)". */
   const bothHours = (t, now, own) => { const mine = ownHours(t, now, own), utcs = threeHours(t); return mine === utcs ? utcs : `${mine} (${utcs})`; };
   /** The name of a line on the globe (js/now-light.js), about five words, and what it says in full where the pointer is on it. The solid one says how far the aurora comes down. From where
@@ -619,7 +625,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { lineName, lineSays, threeHours, ownHours, bothHours, ownTime, ownDay, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, stateNow, lines, windLine, craftLine, awaited, again, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, lineSays, threeHours, ownHours, bothHours, ownTime, ownDay, ownDate, bothTimes, inUTC, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, stateNow, lines, windLine, craftLine, awaited, again, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -17,47 +17,26 @@
  * Kp, its aurora and its radio blackouts are not theirs and are not said here. The Moon is near enough for the wind and the
  * radiation that are measured at Earth, and they are said to be measured there.
  *
+ * A line goes on from the headline and does not say it again. What the near views say too (CMEs, the wind, the radiation) is said by their own functions in
+ * js/now-views.js, and every time to come is on the reader's clock of js/now-words.js, so that one thing has one wording in all views.
+ *
  * No drawing and no request. tools/now_views_far_check.js runs it in node against the page's tables and JPL Horizons' numbers.
  */
 (function (root) {
   "use strict";
-  const R = root.NowRules || require("./now-rules.js"), W = root.NowWords || require("./now-words.js");
-  const { day, upper, thousands, WORD } = R, { utc, ago } = W;
+  const R = root.NowRules || require("./now-rules.js"), W = root.NowWords || require("./now-words.js"), NEAR = (root.NowViews || require("./now-views.js")).words;
+  const { day, upper, thousands, WORD } = R, { utc, inUTC, ownTime, ownDate, bothTimes } = W, { said, told, may, cmesSay, noneSay } = NEAR;
   const MIN = 60e3, H = 3600e3, DAY = 24 * H, DEG = Math.PI / 180, NB = "\u00a0", WAIT = "–";
   const AU_KM = 149597870.7, LIGHT_S = AU_KM / 299792.458;   // one AU, and the seconds light takes for it
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), len = (p) => Math.hypot(p[0], p[1], p[2]);
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], two = (n) => String(n).padStart(2, "0");
   const line = (key, name, value, small = "", x = {}) => ({ key, name, value: [].concat(value), small, warn: !!x.warn, wait: !!x.wait, opens: x.opens || null });
 
-  // ───────────────────────── the reader's clock ─────────────────────────
-  /** A time on the reader's own clock, as NowWords.ownHours has the hours of a storm: { mon, d, hour: "3 PM AKST" } to the nearest hour; in UTC where the clock goes by it or the browser
-   *  does not tell its zone. A zone has its letters only in the English of its own part of the world (CET is GMT+1 in en-US). */
-  const ZONES = ["en-US", "en-CA", "en-GB", "en-AU", "en-NZ", "en-IN", "en-ZA"], clocks = new Map();
-  const inUTC = (ms) => { const a = new Date(ms), b = new Date(ms + 30 * MIN); return { mon: a.getUTCMonth(), d: a.getUTCDate(), y: a.getUTCFullYear(), hour: `${two(b.getUTCHours())}:00${NB}UTC`, on: `${MONTH[b.getUTCMonth()]}${NB}${b.getUTCDate()}`, utc: true }; };
-  function ownClock(ms, own = {}) {
-    try {
-      const zone = own.zone || Intl.DateTimeFormat().resolvedOptions().timeZone, h12 = own.h12 ?? !!new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
-      if (!zone || /^(Etc\/)?(UTC|GMT|UCT|Zulu|Universal)$/.test(zone)) return inUTC(ms);
-      if (!clocks.has(zone)) clocks.set(zone, { f: new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }), z: ZONES.map(l => new Intl.DateTimeFormat(l, { timeZone: zone, timeZoneName: "short" })) });
-      const { f, z } = clocks.get(zone), at = (t) => Object.fromEntries(f.formatToParts(t).map(x => [x.type, +x.value]));
-      const a = at(ms), b = at(ms + 30 * MIN), h = b.hour % 24, names = z.map(x => x.formatToParts(ms).find(y => y.type === "timeZoneName").value);
-      return { mon: a.month - 1, d: a.day, y: a.year, hour: `${h12 ? `${h % 12 || 12}${NB}${h < 12 ? "AM" : "PM"}` : `${two(h)}:00`}${NB}${names.find(n => !/^(GMT|UTC)[+\-\u2212]/.test(n)) || names[0]}`, on: `${MONTH[b.month - 1]}${NB}${b.day}`, utc: false };
-    } catch (e) { return inUTC(ms); }
+  /** "Jan 20 to 24", "Jan 30 to Feb 3", "Jan 20": days of the reader's own calendar. */
+  function ownDates(a, b, own) {
+    const p = ownDate(a, own), q = ownDate(b, own);
+    return p === q ? p : `${p} to ${p.slice(0, 3) === q.slice(0, 3) ? q.slice(4) : q}`;
   }
-  /** "Jan 4": the reader's own date. */
-  const ownDay = (ms, own) => { const c = ownClock(ms, own); return `${MONTH[c.mon]}${NB}${c.d}`; };
-  /** "Jan 20 to 24", "Jan 30 to Feb 3", "Jan 20". */
-  function ownDays(a, b, own) {
-    const p = ownClock(a, own), q = ownClock(b, own), from = `${MONTH[p.mon]}${NB}${p.d}`;
-    return p.mon === q.mon && p.d === q.d ? from : `${from} to ${p.mon === q.mon ? q.d : `${MONTH[q.mon]}${NB}${q.d}`}`;
-  }
-  /** "Jan 4 about 3 PM AKST". */
-  const ownHour = (ms, own) => { const c = ownClock(ms, own); return `${c.on} about ${c.hour}`; };
-  /** "Jan 5, 00:00 UTC", for the pointer. */
-  const inWords = (ms) => { const u = inUTC(ms); return `${u.on}, ${u.hour}`; };
-  /** "Jan 4 about 3 PM AKST (Jan 5, 00:00 UTC)", for an opened part. */
-  const bothClocks = (ms, own) => { const c = ownClock(ms, own), u = inUTC(ms); return c.utc ? `${u.on} about ${u.hour}` : `${c.on} about ${c.hour} (${c.on === u.on ? "" : `${u.on}, `}${u.hour})`; };
 
   // ───────────────────────── distances ─────────────────────────
   /** "1.65", "67.4": in AU. */
@@ -68,10 +47,14 @@
     const q = Math.round(s / 60), h = Math.floor(q / 60), m = q % 60;
     return long ? `${h} hours${m ? ` and ${m} minute${m === 1 ? "" : "s"}` : ""}` : `${h}${NB}h ${m}${NB}min`;
   }
-  /** The distance of a planet: from Earth in light time, and from the Sun, by JPL's orbital elements as the view has them. */
-  const farLine = (d) => line("far", "Distance", `${lightTime(d.earthAU * LIGHT_S).replace(" ", " light-")} from Earth`,
-    `${fig(d.earthAU)}${NB}AU from Earth, ${fig(d.sunAU)}${NB}AU from the Sun, computed. Sunlight there is ${sunlight(1 / d.sunAU ** 2)} as at Earth`);
-  const sunlight = (x) => (x >= 1 ? `${x.toFixed(1)} times as strong` : x >= 0.1 ? `${Math.round(x * 100)}% as strong` : `${(x * 100).toFixed(1)}% as strong`);
+  /** "136 million km", "26.0 billion km". */
+  const inKm = (au) => { const k = au * AU_KM; return k >= 1e9 ? `${(k / 1e9).toFixed(1)}${NB}billion${NB}km` : `${Math.round(k / 1e6)}${NB}million${NB}km`; };
+  /** The distance of a planet from Earth and from the Sun, by JPL's orbital elements as the view has them. light: with the light time, where the headline does not have it. */
+  const farLine = (d, light = !!d.cme.list.length) => line("far", "Distance", `${inKm(d.earthAU)} from Earth`,
+    `${light ? `light takes ${lightTime(d.earthAU * LIGHT_S)}. ` : ""}${fig(d.earthAU)}${NB}AU, and ${fig(d.sunAU)}${NB}AU from the Sun, computed. Sunlight there is ${sunlight(1 / d.sunAU ** 2)} as at Earth`);
+  const sunlight = (x) => (x >= 1 ? `${x.toFixed(1)} times as strong` : `${x >= 0.1 ? Math.round(x * 100) : (x * 100).toFixed(1)}${NB}% as strong`);
+  /** "Light from Mars takes 7.5 minutes to reach Earth.": how far it is, for a headline. */
+  const lightSays = (d) => `Light from ${d.name} takes ${lightTime(d.earthAU * LIGHT_S)} to reach Earth.`;
   /** How much of the Sun's face as Earth sees it a planet sees too: both see half the Sun, `angle` apart round it. What a GOES satellite measures of a flare reaches the planet too where its side is the same. */
   function faceLine(d) {
     const a = d.angle, name = "The Sun's face", at = `${d.name} is ${Math.round(a)}° from Earth around the Sun`;
@@ -90,28 +73,27 @@
     const read = sun && isFinite(sun.read) ? sun.read : NaN, state = !sun || sun.status === "idle" || (sun.status === "loading" && !isFinite(read)) ? "asking" : sun.status === "unreachable" ? "unreachable" : "ready";
     return { place: aim.place, name: aim.name, state, list: out.sort((a, b) => a.arrival - b.arrival), since: CME ? CME.monthsFor(t)[0] : NaN, read, n: cmes.length };
   }
-  const may = (c, t, name) => (c.arrival <= t ? (c.glancing ? `may have grazed ${name}` : `may have reached ${name}`) : c.glancing ? `may graze ${name}` : `may reach ${name}`);
-  const COUNT = ["No", "One", "Two", "Three", "Four", "Five"];
-  /** Its sentence: those still to come, else the last of the past day, else that none is known. Jupiter's view has other words where none is listed: a CME is on its way there for two to
-   *  three weeks, and the list can be shorter. */
-  function cmeSays(q, t, own) {
-    const due = q.list.filter(x => x.arrival > t), n = due.length, c = due[0] || q.list[q.list.length - 1];
-    if (n > 1) return `${COUNT[n] || n} solar eruptions (CMEs) ${due.every(x => x.glancing) ? "may graze" : "may reach"} ${q.name}${ownDay(c.arrival, own) === ownDay(due[n - 1].arrival, own) ? "" : ", the first"} about ${ownDay(c.arrival, own)}.`;
-    if (c) return `A solar eruption (CME) ${may(c, t, q.name)} about ${ownDay(c.arrival, own)}.`;
-    return q.state === "ready" ? `No known eruption is headed for ${q.name}.` : q.state === "asking" ? "Asking NASA for solar eruptions." : "NASA's list of solar eruptions does not answer.";
+  /** One whose time has passed: "may have reached Mars". Nobody there says whether it did. */
+  const past = (c, name) => `may have ${c.glancing ? "grazed" : "reached"} ${name}`;
+  /** The headline of a planet: the CMEs on their way there, else the last of the past day, else how far the planet is and that none is known. */
+  function planetSays(d, own) {
+    const q = d.cme, due = q.list.filter(x => x.arrival > d.t), c = q.list[q.list.length - 1];
+    if (due.length) return cmesSay(due, d.t, own, q.name);
+    if (c) return `A solar eruption (CME) ${past(c, q.name)} ${W.ownDay(c.arrival, d.t, own)}.`;
+    return `${lightSays(d)} ${q.state === "ready" ? "No known eruption is headed there." : noneSay({ donki: q.state })}`;
   }
+  /** Their line: the hour of the first, or in what none is listed. The headline has how many they are. */
   function cmeLine(q, t, own) {
-    const due = q.list.filter(x => x.arrival > t), n = due.length, c = due[0] || q.list[q.list.length - 1], row = (value, small, x = {}) => ({ ...line("cme", "Solar eruptions", value, small, { opens: "cmeThere", ...x }), ...(c ? { title: inWords(c.arrival) } : {}) });
-    if (c) return row(n > 1 ? `${n}${NB}CMEs ${due.every(x => x.glancing) ? "may graze" : "may reach"} ${q.name}` : `a CME ${may(c, t, q.name)}`,
-      `${n > 1 ? "the first " : ""}${ownHour(c.arrival, own)}, many hours either way. A model's estimate, NASA DONKI`);
-    if (q.state === "asking") return row(WAIT, "asking NASA's DONKI for CMEs", { wait: true });
-    if (q.state !== "ready") return row("not known", "NASA's DONKI, which lists CMEs, does not answer");
-    return row("none known on the way", `in the model runs that NASA's DONKI lists for the CMEs since ${day(q.since)}${isFinite(q.read) ? `. Read at ${utc(q.read)}` : ""}`);
+    const due = q.list.filter(x => x.arrival > t), n = due.length, c = due[0] || q.list[q.list.length - 1], g = due.filter(x => x.glancing).length, row = (value, small, x = {}) => ({ ...line("cmes", "Solar eruptions", value, small, { opens: "cmeThere", ...x }), ...(c ? { title: `${n > 1 ? "The first " : ""}${inUTC(c.arrival)}` } : {}) });
+    if (c) return row(`${n > 1 ? "the first " : ""}${ownTime(c.arrival, t, own, true)}`, said("give or take many hours", g && g < n ? `${n - g} may reach, ${g} may graze ${q.name}` : "", "A model's estimate, NASA DONKI"));
+    if (q.state === "asking") return row(WAIT, "", { wait: true });
+    if (q.state !== "ready") return row("not known", "DONKI, which lists CMEs, is asked again", { wait: true });
+    return row("none in the model runs", `made for the CMEs since ${day(q.since)}. NASA DONKI${isFinite(q.read) ? `, read at ${utc(q.read)}` : ""}`);
   }
   /** What the line opens: each CME with its arrival on both clocks, its runs and its page at DONKI. */
   function cmePart(m, d) {
     const q = d.cme, LINK = 'target="_blank" rel="noopener noreferrer"';
-    const rows = q.list.slice(0, 6).map(x => `<li><span>${esc(`The CME of ${day(x.cme.start)}, ${thousands(x.cme.analysis.speed)}${NB}km/s, ${may(x, d.t, q.name)} ${bothClocks(x.arrival, d.own)}`)}</span><em>${x.runs > 1 ? `${x.runs} WSA–Enlil runs${x.latest - x.earliest >= H ? `, ${Math.round((x.latest - x.earliest) / H)}${NB}hours apart` : ""}` : "a WSA–Enlil run"}, ${x.cme.link ? `<a href="${esc(x.cme.link)}" ${LINK}>NASA DONKI</a>` : "NASA DONKI"}</em></li>`).join("");
+    const rows = q.list.slice(0, 6).map(x => `<li><span>${esc(`The CME of ${day(x.cme.start)}, ${thousands(x.cme.analysis.speed)}${NB}km/s, ${x.arrival > d.t ? `${may([x], q.name)} about` : past(x, q.name)} ${bothTimes(x.arrival, d.t, d.own)}`)}</span><em>${x.runs > 1 ? `${x.runs} WSA–Enlil runs${x.latest - x.earliest >= H ? `, ${Math.round((x.latest - x.earliest) / H)}${NB}hours apart` : ""}` : "a WSA–Enlil run"}, ${x.cme.link ? `<a href="${esc(x.cme.link)}" ${LINK}>NASA DONKI</a>` : "NASA DONKI"}</em></li>`).join("");
     const note = [];
     if (q.state === "asking") note.push("Asking NASA's DONKI for CMEs.");
     else if (q.state === "unreachable") note.push(q.list.length ? "NASA's DONKI did not send its whole list, so more may be on their way." : "NASA's DONKI does not answer, so CMEs on their way are not known here.");
@@ -172,82 +154,79 @@
   const MOON_IS = { wind: "in the solar wind", shock: "near Earth's bow shock", sheath: "in the magnetosheath", edge: "at the edge of Earth's magnetic tail", tail: "in Earth's magnetic tail" };
   const MOON_SAYS = { wind: "The Moon is in the solar wind.", shock: "The Moon is near Earth's bow shock, where the solar wind slows down.",
     sheath: "The Moon is in the magnetosheath, where the solar wind flows around Earth's magnetic field.", edge: "The Moon is at the edge of Earth's magnetic tail.", tail: "The Moon is in Earth's magnetic tail, out of the solar wind." };
+  /** Its headline is where it is and when it crosses the tail, or a radiation storm. The first two lines have the rest of the same: the distance and how long, or in a storm where and when. */
   function moon(m, d) {
-    const t = d.t, own = d.own, s = d.tail, here = d.place, in_ = here === "tail" || here === "edge", then = !s || (!in_ && s.in <= t) ? "" : in_ ? `It leaves the tail about ${ownDay(s.out, own)}.` : `It crosses Earth's magnetic tail about ${ownDays(s.in, s.out, own)}.`;
-    const storm = m.S >= 1 && m.protons ? `${upper(WORD[m.S])} radiation storm (S${m.S}) near Earth. The Moon has no air and no global magnetic field to stop it.` : "";
+    const t = d.t, own = d.own, s = d.tail, here = d.place, in_ = here === "tail" || here === "edge", storm = m.S >= 1 && m.protons ? `${upper(WORD[m.S])} radiation storm (S${m.S}) near Earth. The Moon has no air and no global magnetic field to stop it.` : "";
+    const then = !s || (!in_ && s.in <= t) ? "" : in_ ? `It leaves the tail about ${ownDate(s.out, own)}.` : `It crosses Earth's magnetic tail about ${ownDates(s.in, s.out, own)}.`;
     const say = storm || (here ? `${MOON_SAYS[here]}${then ? ` ${then}` : ""}` : "Where the Moon is against Earth's magnetosphere is not known yet.");
-    const lines = [], p = m.protons, w = m.protonWarning;
-    lines.push(here ? line("place", "The Moon", MOON_IS[here], `${thousands(Math.round(d.km / 1000) * 1000)}${NB}km from Earth, computed. By the view's model boundaries for ${d.typical ? "a typical wind: today's is not known" : "the wind now"}`)
-      : line("place", "The Moon", WAIT, "", { wait: true }));
-    const full = s && isFinite(s.full) ? (s.full > t ? `around the full Moon of ${ownDay(s.full, own)}. ` : `the Moon was full ${ownDay(s.full, own)}. `) : "", tail = (value, small, x = {}) => ({ ...line("tail", "Magnetic tail", value, small, { opens: "moonTail", ...x }), ...(s ? { title: s.in > t ? `${inWords(s.in)}, to ${inWords(s.out)}` : `Until ${inWords(s.out)}` } : {}) });
-    lines.push(!here ? tail(WAIT, "", { wait: true }) : !s ? tail(here === "tail" ? "the Moon is in it" : "not known", here === "tail" ? "when it leaves is not known for the wind now" : "")
-      : in_ ? tail(`the Moon is in it until about ${ownDay(s.out, own)}`, `${full}An estimate, for a typical wind`) : s.in > t ? tail(`the Moon crosses it about ${ownDays(s.in, s.out, own)}`, `${full}An estimate, for a typical wind`)
-      : tail(`near the Moon until about ${ownDay(s.out, own)}`, `in a typical wind the Moon is in it now, in today's it is not. An estimate`));
-    if (d.wind) lines.push({ ...d.wind, key: "wind", name: "Solar wind", opens: "wind" });
-    lines.push(p ? line("sun", "Radiation", m.S ? [{ scale: "S", level: m.S }, `${WORD[m.S]} radiation storm`] : "no radiation storm",
-      `${w ? `NOAA expects one (S${w.s} or more) until ${R.when(w.until, m.t)}${NB}UTC. ` : ""}Protons ${p.v < 10 ? p.v.toFixed(1) : thousands(Math.round(p.v))}${NB}pfu, measured by GOES near Earth${isFinite(p.t) ? ` at ${utc(p.t)}` : ""}`, { opens: "sun" })
-      : m.asked("prot") ? line("sun", "Radiation", WAIT, "", { wait: true, opens: "sun" }) : line("sun", "Radiation", "not known", "NOAA's protons from GOES did not come", { opens: "sun" }));
-    const a = d.artemis;
-    lines.push(a.list.length ? line("artemis", "ARTEMIS", new Set(a.list.map(x => x.place)).size === 1 ? `${a.list.length > 1 ? "both" : a.list[0].name} ${MOON_IS[a.list[0].place]}` : a.list.map(x => `${x.name.replace("ARTEMIS-", "")} ${MOON_IS[x.place]}`).join(", "),
-      `${a.list.length > 1 ? "two NASA spacecraft" : "a NASA spacecraft"} in orbit there. By SSCWeb's positions and the same model`, { opens: "craft" })
+    const lines = [], far = `${thousands(Math.round(d.km / 1000) * 1000)}${NB}km from Earth`, by = `by the view's model boundaries for ${d.typical ? "a typical wind: today's is not known" : "the wind now"}`;
+    lines.push(!here ? line("place", "The Moon", WAIT, "", { wait: true }) : storm ? line("place", "The Moon", MOON_IS[here], `${by}. ${far}, computed`) : line("place", "The Moon", far, `computed. Where it stands is ${by}`));
+    const tail = (value, small, x = {}) => ({ ...line("tail", "Magnetic tail", value, small, { opens: "moonTail", ...x }), ...(s ? { title: s.in > t ? `${inUTC(s.in)}, to ${inUTC(s.out)}` : `Until ${inUTC(s.out)}` } : {}) });
+    const full = s && isFinite(s.full) ? (s.full > t ? `around the full Moon of ${ownDate(s.full, own)}` : `the Moon was full ${ownDate(s.full, own)}`) : "", whose = "An estimate, for a typical wind", days = s ? `about ${Math.round((s.out - s.in) / DAY)}${NB}days` : "";
+    lines.push(!here ? tail(WAIT, "", { wait: true }) : !s ? tail(here === "tail" && storm ? "the Moon is in it" : "not known", here === "tail" ? "when the Moon leaves it is not known for the wind now" : "")
+      : in_ ? tail(storm ? `the Moon is in it until about ${ownDate(s.out, own)}` : `in it since about ${ownDate(s.in, own)}`, said(full, whose)) : s.in > t ? tail(storm ? `the Moon crosses it about ${ownDates(s.in, s.out, own)}` : `in it for ${days}`, said(full, whose))
+      : tail(`near the Moon until about ${ownDate(s.out, own)}`, "in a typical wind the Moon is in it now, in today's it is not. An estimate"));
+    lines.push(NEAR.windAtEarth(m, { own }), NEAR.radiationLine(m, { own }, " near Earth", true));
+    const a = d.artemis, n = a.list.length;
+    lines.push(n ? line("artemis", "ARTEMIS", n > 1 ? "two NASA spacecraft" : "a NASA spacecraft", `in orbit there, ${new Set(a.list.map(x => x.place)).size === 1 ? `${n > 1 ? "both" : a.list[0].name} ${MOON_IS[a.list[0].place]}` : a.list.map(x => `${x.name.replace("ARTEMIS-", "")} ${MOON_IS[x.place]}`).join(", ")}. By SSCWeb's positions and the same model`, { opens: "craft" })
       : a.wait ? line("artemis", "ARTEMIS", WAIT, "", { wait: true }) : line("artemis", "ARTEMIS", "positions not known", "NASA's SSCWeb has sent none for now"));
-    return { say, lines };
+    return told(say, lines);
   }
   /** What the line of the tail opens: the crossings to come, on both clocks. */
   const CROSSED = { wind: "back in the solar wind", shock: "reaches the bow shock", sheath: "enters the magnetosheath", edge: "reaches the magnetopause, the tail's edge", tail: "enters the magnetic tail" };
   function tailPart(m, d) {
     const c = (crossings(d.t) || []).slice(1).filter(x => x.t > d.t), end = c.findIndex(x => x.to === "wind"), rows = (end < 0 ? c : c.slice(0, end + 1)).filter(x => x.to !== "shock");
     const leaving = (i) => rows[i].to === "sheath" && (i ? rows[i - 1].to === "edge" || rows[i - 1].to === "tail" : d.place === "edge" || d.place === "tail");
-    return `${rows.length ? `<ul class="ng-ev">${rows.filter(x => x.to !== "edge" || rows.length < 3).map(x => `<li><span>${esc(upper(bothClocks(x.t, d.own)))}</span><em>${esc(leaving(rows.indexOf(x)) ? "out of the tail, in the magnetosheath" : CROSSED[x.to])}</em></li>`).join("")}</ul>` : ""}`
+    return `${rows.length ? `<ul class="ng-ev">${rows.filter(x => x.to !== "edge" || rows.length < 3).map(x => `<li><span>${esc(bothTimes(x.t, d.t, d.own))}</span><em>${esc(leaving(rows.indexOf(x)) ? "out of the tail, in the magnetosheath" : CROSSED[x.to])}</em></li>`).join("")}</ul>` : ""}`
       + ["Estimates from the Moon's computed path and the view's model boundaries (Shue et al. 1998, Jelínek et al. 2012) for a typical wind: 2 nPa, no northward or southward field.",
         "The wind on the day moves these boundaries, and the tail swings with it. The times can be off by many hours.", "The Moon is in the tail on four to five days of each month (Nykyri et al. 2024)."].map(s => `<p class="np-n">${esc(s)}</p>`).join("");
   }
 
   // ───────────────────────── Mars, Mercury, Jupiter ─────────────────────────
-  const NOT_LIVE = "No live data come from there.";
   function mars(m, d) {
-    const say = `${cmeSays(d.cme, d.t, d.own)} ${NOT_LIVE}`, last = d.tianwen;
-    return { say, lines: [cmeLine(d.cme, d.t, d.own),
-      line("data", "Measurements", "nothing live", `${last ? `Last here: Tianwen-1's magnetic field of ${last}, and MAVEN's data of ` : "MAVEN's data end on "}${dated(d.mavenLost)}`),
-      line("bounds", "Bow shock", `${d.bs.toFixed(1)} Mars radii toward the Sun`, `from its center, an average model (${d.model}). Mars has no global magnetic field to hold the wind off`),
-      faceLine(d), farLine(d)] };
+    const last = d.tianwen;
+    return told(planetSays(d, d.own), [cmeLine(d.cme, d.t, d.own),
+      line("data", "Measurements", "nothing live", `${last ? `last here: Tianwen-1's magnetic field of ${last}, and MAVEN's data of ` : "MAVEN's data end on "}${dated(d.mavenLost)}`, { wait: d.asked }),
+      line("bounds", "Bow shock", `${d.bs.toFixed(1)} Mars radii out`, `toward the Sun from its center, by an average model (${d.model}). Mars has no global magnetic field to hold the wind off`),
+      faceLine(d), farLine(d)]);
   }
   const dated = (ms) => `${day(ms).replace(" ", NB)}, ${new Date(ms).getUTCFullYear()}`;
   function mercury(m, d) {
-    return { say: `${cmeSays(d.cme, d.t, d.own)} ${NOT_LIVE}`, lines: [cmeLine(d.cme, d.t, d.own),
+    return told(planetSays(d, d.own), [cmeLine(d.cme, d.t, d.own),
       line("data", "Measurements", "nothing live", `BepiColombo has been in orbit since ${dated(AIM.mercury.from)}, and its data from there are not public yet. MESSENGER measured there until ${dated(d.messengerEnd)}`),
-      line("bounds", "Magnetosphere", `reaches ${d.mp.toFixed(1)} Mercury radii toward the Sun`, `from its center, a model (${d.model}) for its distance from the Sun now. The wind there is not measured`),
-      faceLine(d), farLine(d)] };
+      line("bounds", "Magnetopause", `${d.mp.toFixed(1)} Mercury radii out`, `toward the Sun from its center, by a model (${d.model}) for its distance from the Sun now. The wind there is not measured`),
+      faceLine(d), farLine(d)]);
   }
   const SIDE = (lt) => (lt >= 3 && lt < 9 ? "over the morning side" : lt >= 9 && lt < 15 ? "over the day side" : lt >= 15 && lt < 21 ? "over the evening side" : "over the night side");
   function jupiter(m, d) {
-    const j = d.juno, q = d.cme, t = d.t, c = q.list.find(x => x.arrival > t) || q.list[q.list.length - 1], near = j && isFinite(j.next) ? `Juno, the only spacecraft in orbit around Jupiter, passes close over the planet about ${ownDay(j.next, d.own)}. Its data are not live.` : "";
-    const say = c ? `${cmeSays(q, t, d.own)} ${NOT_LIVE}` : near || "No live data come from Jupiter. Its moons are computed and its boundaries are models.";
+    const j = d.juno, q = d.cme, juno = !q.list.length && j && isFinite(j.next) ? `Juno, the only spacecraft in orbit around Jupiter, passes close over the planet about ${ownDate(j.next, d.own)}. Its data are not live.` : "";
     const lines = [];
-    lines.push(j ? line("juno", "Juno", `${Math.round(j.r)} Jupiter radii from Jupiter`, `${j.inside === null ? "" : j.inside ? "inside the model magnetosphere. " : "outside the model magnetosphere. "}${upper(j.predicted ? "by JPL's predicted path" : "by JPL's path")}`)
+    lines.push(j ? line("juno", "Juno", `${Math.round(j.r)} Jupiter radii out`, `${j.inside === null ? "from Jupiter's center" : `${j.inside ? "inside" : "outside"} the model magnetosphere`}. ${j.predicted ? "By JPL's predicted path" : "By JPL's path"}${juno ? "" : ". Its data are not live"}`)
       : line("juno", "Juno", d.wait ? WAIT : "position not known", d.wait ? "" : "JPL's table does not reach this time", { wait: d.wait }));
     lines.push(d.io ? line("io", "Io", SIDE(d.io.lt), `${d.io.r.toFixed(1)} Jupiter radii from its center, computed. Gas from the volcanoes of Io feeds a ring of plasma along its orbit`) : line("io", "Io", d.wait ? WAIT : "position not known", "", { wait: d.wait }));
-    lines.push(line("bounds", "Magnetosphere", `reaches about ${Math.round(d.mp)} Jupiter radii toward the Sun`, `from its center, a model (Joy et al. 2002) ${d.modeled ? `for the wind that ${d.modeled} gives now` : "for a typical wind"}. The wind there is not measured`));
-    const cme = cmeLine(q, t, d.own);
-    lines.push(!q.list.length && q.state === "ready" ? { ...cme, value: ["none known"], small: `in the model runs that NASA's DONKI lists for the CMEs since ${day(q.since)}. One takes two to three weeks to Jupiter` } : cme);
-    lines.push(farLine(d));
-    return { say, lines };
+    lines.push(line("bounds", "Magnetopause", `about ${Math.round(d.mp)} Jupiter radii out`, `toward the Sun from its center, by a model (Joy et al. 2002) ${d.modeled ? `for the wind that ${d.modeled} gives now` : "for a typical wind"}. The wind there is not measured`));
+    const cme = cmeLine(q, d.t, d.own);
+    lines.push(!q.list.length && q.state === "ready" ? { ...cme, small: `made for the CMEs since ${day(q.since)}, by NASA's DONKI. One takes two to three weeks to Jupiter` } : cme);
+    lines.push(farLine(d, !!juno || !!q.list.length));
+    // (where none is listed the headline does not say that none is known: a CME is on its way there for two to three weeks, and the list can be shorter)
+    return told(juno || (q.list.length ? planetSays(d, d.own) : `${lightSays(d)} Its moons are computed, and its boundaries are models.`), lines);
   }
 
   // ───────────────────────── the edge of the heliosphere ─────────────────────────
   function interstellar(m, d) {
-    const data = line("data", "Measurements", "nothing live", "Both Voyagers still send data, which reach the public archives later"), by = (k) => d.craft.find(c => c.key === k), v1 = by("voyager1"), v2 = by("voyager2"), nh = by("newHorizons");
+    const data = line("data", "Measurements", "nothing live", "both Voyagers still send data, which reach the public archives later"), by = (k) => d.craft.find(c => c.key === k), v1 = by("voyager1"), v2 = by("voyager2"), nh = by("newHorizons");
     if (!v1 || !v2) {
       const says = d.wait ? "Loading the positions of the Voyagers." : "The positions of the Voyagers are not known for this time.";
-      return { say: says, lines: [["voyager1", "Voyager 1"], ["voyager2", "Voyager 2"], ["newHorizons", "New Horizons"], ["edge", "Heliopause"]].map(([k, n]) => line(k, n, d.wait ? WAIT : "not known", "", { wait: d.wait })).concat(data) };
+      return told(says, [["voyager1", "Voyager 1"], ["voyager2", "Voyager 2"], ["newHorizons", "New Horizons"], ["edge", "Heliopause"]].map(([k, n]) => line(k, n, d.wait ? WAIT : "not known", "", { wait: d.wait })).concat(data));
     }
-    const at = (c) => `${lightTime(c.light)} at light speed`, far = (c) => `${fig(c.earth)}${NB}AU from Earth, by JPL Horizons`;
-    return { say: `Both Voyagers are in interstellar space. A signal from Voyager 1 takes ${lightTime(v1.light, true)} to reach Earth.`, lines: [
-      line("voyager1", "Voyager 1", at(v1), `${far(v1)}. In interstellar space since ${dated(d.out.voyager1.t)}`, { opens: "edge" }),
-      line("voyager2", "Voyager 2", at(v2), `${far(v2)}. In interstellar space since ${dated(d.out.voyager2.t)}`, { opens: "edge" }),
-      ...(nh ? [line("newHorizons", "New Horizons", at(nh), `${far(nh)}. Still inside the heliosphere, in the solar wind`)] : []),
-      line("edge", "Heliopause", "about 120 AU from the Sun", `the edge of the heliosphere, where the Voyagers crossed it at ${d.out.voyager1.au.toFixed(1)} and ${d.out.voyager2.au.toFixed(1)}${NB}AU. The surface drawn is a model`, { opens: "edge" }),
-      data] };
+    const far = (c) => `${inKm(c.earth)} from Earth`, by_ = (c, light = true) => `${fig(c.earth)}${NB}AU, by JPL Horizons${light ? `. Light takes ${lightTime(c.light)}` : ""}`, out = (k) => `Crossed the heliopause ${dated(d.out[k].t)}`;
+    // (Voyager 1's light time is in the headline)
+    return told(`Both Voyagers are in interstellar space. A signal from Voyager 1 takes about ${Math.round(v1.light / 3600)} hours to reach Earth.`, [
+      line("voyager1", "Voyager 1", far(v1), said(by_(v1, false), out("voyager1")), { opens: "edge" }),
+      line("voyager2", "Voyager 2", far(v2), said(by_(v2), out("voyager2")), { opens: "edge" }),
+      ...(nh ? [line("newHorizons", "New Horizons", far(nh), said(by_(nh), "Still inside the heliosphere, in the solar wind"))] : []),
+      line("edge", "Heliopause", "about 120 AU from the Sun", `the edge of the heliosphere. The Voyagers crossed it at ${d.out.voyager1.au.toFixed(1)} and ${d.out.voyager2.au.toFixed(1)}${NB}AU. The surface drawn is a model`, { opens: "edge" }),
+      data]);
   }
   /** What the line of the edge opens: what the Voyagers crossed and when, and whose the distances are. */
   function edgePart(m, d) {
@@ -284,12 +263,11 @@
     moon(t, m, { stage }) {
       const at = moonAt(t), w = m.wind && m.windOK ? m.wind : null, place = against(at.p, w), S = stage && stage.S, scene = stage && stage.scene, waits = (S && S.waits) || {};
       const list = scene && scene.regionsAt ? scene.regionsAt((t - stage.epoch) / 1000).filter(x => /^ARTEMIS/.test(x.name)).map(x => ({ name: x.name, place: placeOf(x.region), r: x.r })) : [];
-      const wind = W.lines(m, { away: true, far: false, south: false, forecast: null, had: false }, "", NaN).find(l => l.key === "wind") || null;
-      return { km: at.r * RE_KM, age: at.age, place, typical: !w, tail: place ? tailStay(t, place) : null, wind, artemis: { list, wait: !list.length && (!scene || !!waits.craft) } };
+      return { km: at.r * RE_KM, age: at.age, place, typical: !w, tail: place ? tailStay(t, place) : null, artemis: { list, wait: !list.length && (!scene || !!waits.craft) } };
     },
     mars(t, m, { sun }) {
       const M = root.Mars, model = M.modelOf(), last = M.tianwenIndex && M.tianwenIndex.lastDay;
-      return { name: "Mars", ...planetData(M, "mars", t), cme: toward("mars", t, sun), bs: M.standoff(model.bs), model: model.bsCite, mavenLost: M.MAVEN_LOST, tianwen: last ? dated(Date.parse(`${last}T00:00:00Z`)) : "" };
+      return { name: "Mars", ...planetData(M, "mars", t), cme: toward("mars", t, sun), bs: M.standoff(model.bs), model: model.bsCite, mavenLost: M.MAVEN_LOST, tianwen: last ? dated(Date.parse(`${last}T00:00:00Z`)) : "", asked: !last && /^Loading/.test(M.tianwenAbsence(t) || "") };
     },
     mercury(t, m, { sun }) {
       const M = root.Mercury, model = M.modelOf();
@@ -327,7 +305,7 @@
   const part = (rungs, title, html) => ({ rungs, title: (m, d) => (d && rungs.includes(d.rung) ? title(m, d) : ""), html: (m, d) => (d && rungs.includes(d.rung) ? html(m, d) : "") });
   const api = { moon, mars, mercury, jupiter, interstellar, farData, farAt,
     farParts: { cmeThere: part(["mars", "mercury", "jupiter"], (m, d) => `Solar eruptions toward ${d.name}`, cmePart), moonTail: part(["moon"], () => "The Moon and Earth's magnetic tail", tailPart), edge: part(["interstellar"], () => "The edge of the heliosphere", edgePart) },
-    farTools: { moonAt, tailStay, crossings, toward, ownClock, ownDay, ownDays, ownHour, bothClocks, lightTime, perijove } };
+    farTools: { moonAt, tailStay, crossings, toward, ownDates, lightTime, perijove } };
   Object.assign(root.NowViews = root.NowViews || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = root.NowViews;
 })(typeof window !== "undefined" ? window : globalThis);

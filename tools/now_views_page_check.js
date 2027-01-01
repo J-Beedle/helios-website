@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* The column at the left of Helios Live's present (app.html?t=now) from view to view, in headless Chrome: each view has a sentence and lines of its own, they change in the frame that shows the view,
- * the lines stand still from one view near Earth to the next, a part stays open only where a line of the new view opens it, the keyboard and a screen reader can follow, and the file that the Sun's lines
+ * the lines stand still from one view near Earth to the next, and from one far view to the next, which open with their lines folded, a part stays open only where a line of the new view opens it, the keyboard and a screen reader can follow, and the file that the Sun's lines
  * alone are made of is asked for when its view opens, and not before. On the globe nothing has changed.
  *
  * NOAA's and NASA's answers are those of tools/conditions_sets.js, every other host is refused. None of the requests leaves this computer.
@@ -15,15 +15,19 @@ const eq = (got, want, what) => ok(JSON.stringify(got) === JSON.stringify(want),
 const SEE = `const q = (s) => document.querySelector(s), box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round); };
   return { rung: HSO_STAGE.scene.rung, say: q(".ng-say").textContent.replace(/\\u00a0/g, " "), rows: [...document.querySelectorAll(".ng-rows [data-row]")].map(e => e.dataset.row), at: box(q(".ng-rows")), name: q(".ng-col").getAttribute("aria-label"), live: q(".ng-top").getAttribute("aria-live"),
     open: [...document.querySelectorAll(".now-panel")].filter(e => !e.hidden && e.offsetWidth).map(e => e.querySelector(".np-h b").textContent), text: q(".ng-rows").innerText.replace(/\\u00a0/g, " ") };`;
-const ROWS = { leo: ["aurora", "wind", "ahead", "day", "sun", "craft", "all"], sun: ["cmes", "flares", "regions", "radiation", "wind", "ahead", "all"], mag: ["mp", "wind", "ring", "activity", "craft", "ahead", "all"], l1: ["wind", "way", "earth", "cmes", "ahead", "all"] };
+const ROWS = { leo: ["aurora", "wind", "ahead", "day", "sun", "craft", "all"], sun: ["cmes", "flares", "regions", "radiation", "wind", "ahead", "all"], mag: ["mp", "wind", "ring", "activity", "craft", "ahead", "all"], l1: ["wind", "way", "earth", "cmes", "ahead", "all"], moon: ["place", "tail", "wind", "radiation", "artemis", "all"],
+  mars: ["cmes", "data", "bounds", "face", "far", "all"], mercury: ["cmes", "data", "bounds", "face", "far", "all"], jupiter: ["juno", "io", "bounds", "cmes", "far", "all"], interstellar: ["voyager1", "voyager2", "newHorizons", "edge", "data", "all"] };
+const FAR = [["mars", "Mars at the present"], ["mercury", "Mercury at the present"], ["jupiter", "Jupiter at the present"], ["interstellar", "The far heliosphere at the present"]];
 /** The present with the answers of a set. T.asked: the addresses at NOAA that were asked for. */
-async function present(open, { set = "storm", hash = "", w = 1440, h = 900 } = {}) {
+async function present(open, { set = "storm", hash = "", w = 1440, h = 900, hook } = {}) {
   const answer = SETS.open(set), asked = [];
-  const T = await open(`app.html?t=now${hash}`, { w, h, answer: async (url) => { const u = new URL(url); if (u.hostname === "services.swpc.noaa.gov") asked.push(u.pathname); if (!/noaa\.gov$|ccmc\.gsfc\.nasa\.gov$/.test(u.hostname)) return null;
+  const T = await open(`app.html?t=now${hash}`, { w, h, hook, answer: async (url) => { const u = new URL(url); if (u.hostname === "services.swpc.noaa.gov") asked.push(u.pathname); if (!/noaa\.gov$|ccmc\.gsfc\.nasa\.gov$/.test(u.hostname)) return null;
     const a = await answer(url); return a === undefined || a === "fail" || a === "stall" ? null : { body: typeof a === "string" ? a : JSON.stringify(a), type: typeof a === "string" ? "text/plain" : "application/json" }; } });
   T.asked = asked; T.see = () => T.js(SEE);
   T.shot = async (name) => { if (!process.env.SHOTS) return; const r = await T.send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), Buffer.from(r.data, "base64")); };
-  T.view = async (k) => { await T.click(`.hso-row.rungs [data-rung=${k}]`); await T.until(`return HSO_STAGE.scene.rung === "${k}"`, 8e3); };
+  T.view = async (k) => { const at = `(document.querySelector(".hso-row.rungs [data-rung=${k}]") || document.querySelector("[data-rung=${k}]"))`;
+    if (k === "mars" || k === "mercury") await T.js(`${at}.click()`); else { await T.js(`${at}.scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" })`); await T.click(`.hso-row.rungs [data-rung=${k}]`); }
+    if (!await T.until(`return HSO_STAGE.scene.rung === "${k}"`, 8e3)) throw new Error(`the view ${k} does not open`); };
   T.key = async (k) => { for (const type of ["keyDown", "keyUp"]) await T.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: { Enter: 13, Escape: 27, Tab: 9 }[k], ...(k === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); };
   await T.until("return !!(window.HSO_STAGE && HSO_STAGE.scene && document.querySelector('.ng-rows [data-row=all]'))");
   await T.until("return HSO_NOW.data.flares && HSO_NOW.data.dst.length && HSO_NOW.data.scales && HSO_NOW.rows().length && /CME|DONKI/.test(document.querySelector('.ng-rows').innerText)", 30e3);
@@ -35,7 +39,7 @@ const CHECKS = {
     eq([s.rung, s.rows, s.name], ["leo", ROWS.leo, "The present"], "the globe: its six lines and All readings"); ok(/^Extreme geomagnetic storm \(G5\)\. The aurora may be seen as far south as/.test(s.say), `and its sentence: ${s.say}`);
     ok(!T.asked.includes("/json/solar_regions.json"), "the list of active regions is not asked for on the globe");
     const tops = {};
-    for (const [k, name, say] of [["sun", "The Sun at the present", /^Minor radiation storm \(S1\)\. (A solar eruption \(CME\)|Two solar eruptions \(CMEs\)) may reach Earth (today|tomorrow|on \w+day)\.$/], ["mag", "The magnetosphere at the present", /^Extreme geomagnetic storm \(G5\)\. In the model, some satellites may be outside Earth's magnetic field\.$/], ["l1", "L1 at the present", /^Fast solar wind at L1, \d+ km\/s\. It reaches Earth in about \d+ minutes\.$/]]) {
+    for (const [k, name, say] of [["sun", "The Sun at the present", /^Minor radiation storm \(S1\)\. (A solar eruption \(CME\)|Two solar eruptions \(CMEs\)) may reach Earth (today|tomorrow|on \w+day)\.$/], ["mag", "The magnetosphere at the present", /^Extreme geomagnetic storm \(G5\)\. In the model, some satellites may be outside Earth's magnetic field\.$/], ["l1", "L1 at the present", /^Fast solar wind at L1, \d+ km\/s\. It reaches Earth in about \d+ minutes\.$/], ["moon", "The Moon at the present", /^Minor radiation storm \(S1\) near Earth\. The Moon has no air/]]) {
       // the lines are looked at in the frame in which the view changes, and nothing in between is seen
       await T.js(`window.__seen = []; const was = ${JSON.stringify("")}; window.addEventListener("hso-rung", (e) => window.__seen.push([e.detail, [...document.querySelectorAll(".ng-rows [data-row]")].map(x => x.dataset.row).join()]), { once: true });`);
       await T.view(k); const first = await T.js("return window.__seen[0]"); s = await T.see(); tops[k] = s.at;
@@ -43,10 +47,33 @@ const CHECKS = {
       ok(!/[Aa]urora/.test(s.say + s.text), `${k}: nothing of the aurora`);
       await wait(700); await T.shot(`${k}-1440`);
     }
-    eq([tops.sun, tops.l1], [tops.mag, tops.mag], "the lines stand in the same place beside the Sun, the magnetosphere and L1"); eq([tops.mag[0], tops.mag[2]], [globe.at[0], globe.at[2]], "and in the globe's column");
+    eq([tops.sun, tops.l1, tops.moon], [tops.mag, tops.mag, tops.mag], "the lines stand in the same place beside the Sun, the magnetosphere, L1 and the Moon"); eq([tops.mag[0], tops.mag[2]], [globe.at[0], globe.at[2]], "and in the globe's column");
     ok(T.asked.filter(a => a === "/json/solar_regions.json").length === 1, `the list of active regions was asked for once, for the Sun: ${T.asked.filter(a => /regions/.test(a)).length}`);
     await T.view("sun"); ok(/3 sunspot groups/.test(await T.until("const s = document.querySelector('[data-row=regions]').innerText; return /groups/.test(s) && s", 5e3)), "and its line is there");
     await T.view("leo"); await T.until("return !!HSO_STAGE.scene.leoSeat()", 4e3); s = await T.see(); eq([s.rows, s.say, s.at.join(), s.name], [globe.rows, globe.say, globe.at.join(), "The present"], "back on the globe all is as it was");
+    eq(T.errors, [], "no error"); await T.close();
+  },
+  "the far views": async (open) => {
+    const T = await present(open); await T.view("mag"); let s = await T.see(); const near = s; const shown = "const r = document.querySelector('.ng-rows'); return !!r.offsetHeight";
+    ok(await T.js(shown), "the magnetosphere: its lines stand open");
+    for (const [k, name] of FAR) { await T.view(k); await T.until("return !/^Loading/.test(document.querySelector('.ng-say').textContent)", 5e3); await wait(300); s = await T.see(); eq([s.rows, s.name, s.live], [ROWS[k], name, "polite"], `${k}: its lines, its name, and a screen reader is told politely`); ok(!(await T.js(shown)), `${k}: the lines are folded at first`);
+      ok(s.say.length > 40 && /\.$/.test(s.say) && !/[Aa]urora|geomagnetic|Earth's magnetic/.test(s.say + s.text), `${k}: a sentence of its own, and nothing of Earth's aurora: ${s.say}`); await T.shot(`${k}-folded-1440`); }
+    // opened once, they stay open from one to the next, in one place
+    await T.view("mars"); await T.js("document.querySelector('.ng-fold').click()"); await wait(200); const tops = [];
+    for (const [k] of FAR) { await T.view(k); await wait(300); s = await T.see(); ok(await T.js(shown), `${k}: the lines stay open`); tops.push(s.at.join()); await T.shot(`${k}-1440`); } eq(new Set(tops).size, 1, `the lines of the four stand in one place: ${tops.join(" | ")}`);
+    eq(await T.js("return [...document.querySelectorAll('.ng-rows [data-row]')].filter(e => /^(…|—)?$/.test((e.children[1] || {}).textContent || '')).map(e => e.dataset.row)"), [], "Interstellar: each line has its value");
+    // two lines open one part: the keyboard goes back to the line that was pressed
+    await T.js("document.querySelector('[data-row=voyager2]').focus()"); await T.key("Enter"); await wait(150); s = await T.see(); eq(s.open.length, 1, "Voyager 2: its part"); ok(await T.js("return !!document.activeElement.closest('.now-panel')"), "with the keyboard in it");
+    await T.key("Escape"); await wait(150); eq(await T.js("return document.activeElement.dataset.row || document.activeElement.className"), "voyager2", "closed, the keyboard is back on Voyager 2, not on Voyager 1");
+    await T.view("mag"); await wait(200); s = await T.see(); eq([s.rows, s.at], [near.rows, near.at], "and beside the magnetosphere all stands where it was");
+    // the way past the bar goes to the first line that can be pressed: the Moon's first is no button
+    await T.view("moon"); eq(await T.js("const e = document.querySelector('.ng-skip'); e.focus(); e.click(); return [document.activeElement.tagName, document.activeElement.dataset.row]"), ["BUTTON", "tail"], "Skip to the present: on the Moon's first line with a part");
+    eq(T.errors, [], "no error"); await T.close();
+  },
+  "a far view's address": async (open) => {
+    // each frame from the first on is looked at: its lines, which are folded at first, must not stand open until the view is drawn
+    const T = await present(open, { hash: "#rung=jupiter", hook: "window.__open = 0; window.__frames = 0; (function look() { const r = document.querySelector('.ng-rows'); if (r && r.querySelector('[data-row]')) { window.__frames++; if (r.offsetHeight) window.__open++; } requestAnimationFrame(look); })();" });
+    await wait(500); const [n, all] = await T.js("return [window.__open, window.__frames]"), s = await T.see(); eq([s.rung, s.rows, s.name], ["jupiter", ROWS.jupiter, "Jupiter at the present"], "an address that names Jupiter opens with its lines"); ok(n === 0 && all > 10, `folded from the first frame on: open in ${n} of ${all}`);
     eq(T.errors, [], "no error"); await T.close();
   },
   "the parts behind the lines": async (open) => {
@@ -70,7 +97,10 @@ const CHECKS = {
   },
   "a phone": async (open) => {
     const T = await present(open, { w: 402, h: 714 });
-    for (const k of ["mag", "sun", "l1"]) { await T.view(k); await wait(500); const s = await T.see(); eq(s.rows, ROWS[k], `402 × 714, ${k}: its lines`); eq(await T.js("const e = document.querySelector('.ng-say'), c = document.querySelector('.ng-head').getBoundingClientRect(), r = e.getBoundingClientRect(); return [r.left >= 0 && r.right <= innerWidth, r.top >= c.top - 1 && r.bottom <= innerHeight, document.documentElement.scrollWidth <= innerWidth]"), [true, true, true], `402 × 714, ${k}: the sentence is on the screen`); await T.shot(`${k}-402`); }
+    for (const k of ["mag", "sun", "l1", "moon", "mars", "mercury", "jupiter", "interstellar"]) { await T.view(k); await wait(500); const s = await T.see(); eq(s.rows, ROWS[k], `402 × 714, ${k}: its lines`); eq(await T.js("const e = document.querySelector('.ng-say'), c = document.querySelector('.ng-head').getBoundingClientRect(), r = e.getBoundingClientRect(); return [r.left >= 0 && r.right <= innerWidth, r.top >= c.top - 1 && r.bottom <= innerHeight, document.documentElement.scrollWidth <= innerWidth]"), [true, true, true], `402 × 714, ${k}: the sentence is whole on the screen, and nothing goes past its side`); await T.shot(`${k}-402`); }
+    // the sheet raised: no line goes past the side, and none is cut short
+    await T.js("document.querySelector('.ng-col .ng-grab').click()"); await wait(700);
+    for (const k of ["interstellar", "jupiter", "mercury", "mars", "moon", "l1", "sun", "mag"]) { await T.view(k); await wait(400); const r = await T.js("const q = [...document.querySelectorAll('.ng-rows [data-row] *')].filter(e => e.offsetWidth); return [q.length > 10, q.filter(e => { const b = e.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth + 0.5 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth; }).map(e => e.textContent), document.documentElement.scrollWidth <= innerWidth]"); eq(r, [true, [], true], `402 × 714, ${k}, the sheet raised: each line within the screen`); await T.shot(`${k}-402-up`); }
     eq(T.errors, [], "no error"); await T.close();
   },
   "what the view itself has to say": async (open) => {

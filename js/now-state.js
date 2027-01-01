@@ -133,7 +133,7 @@
 
     // ── around Earth: the ring current's index, and the electrons where the geosynchronous satellites are ──
     m.dst = last(D.dst); m.dstOld = !!m.dst && !fresh("dst"); m.dstLow = highest((D.dst || []).filter(q => q.t > t - DAY), q => -q.v);
-    m.electrons = fresh("elec") ? last(D.elec) : null;
+    m.electrons = fresh("elec") ? last(D.elec) : null; m.electronsOld = !m.electrons && !!last(D.elec);
 
     // ── the Sun's active regions, asked for while its view is open (js/hso-now.js, "regions") ──
     m.regions = D.regions || null; m.regionsOld = !!m.regions && !fresh("regions");
