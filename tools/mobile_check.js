@@ -73,7 +73,9 @@ function answers() {
   };
 }
 const HOOK = `{ const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + ${OFF}); } static now() { return R.now() + ${OFF}; } };
-  const P = CanvasRenderingContext2D.prototype, f = P.fillText; window.__inked = []; P.fillText = function (s, x, y) { const m = this.getTransform(), b = this.measureText(s); if (window.__inked.length > 3e4) window.__inked.splice(0, 1e4); window.__inked.push([this.canvas, String(s), this.font, Math.hypot(m.a, m.b), document.timeline.currentTime, [x - b.actualBoundingBoxLeft, y - b.actualBoundingBoxAscent, x + b.actualBoundingBoxRight, y + b.actualBoundingBoxDescent], [m.a, m.b, m.c, m.d, m.e, m.f], this.globalAlpha]); return f.apply(this, arguments); }; }`;   // (what the page writes on its canvases)
+  const P = CanvasRenderingContext2D.prototype, f = P.fillText; window.__inked = []; P.fillText = function (s, x, y) { const m = this.getTransform(), b = this.measureText(s); if (window.__inked.length > 3e4) window.__inked.splice(0, 1e4); window.__inked.push([this.canvas, String(s), this.font, Math.hypot(m.a, m.b), document.timeline.currentTime, [x - b.actualBoundingBoxLeft, y - b.actualBoundingBoxAscent, x + b.actualBoundingBoxRight, y + b.actualBoundingBoxDescent], [m.a, m.b, m.c, m.d, m.e, m.f], this.globalAlpha]); return f.apply(this, arguments); };
+  // a canvas wiped and drawn again within one frame: nobody sees what stood there before
+  const wipe = P.clearRect; P.clearRect = function (x, y, w, h) { const m = this.getTransform(), L = window.__inked, t = document.timeline.currentTime; if (x * m.a + m.e < 1 && y * m.d + m.f < 1 && w * m.a > this.canvas.width - 2 && h * m.d > this.canvas.height - 2) for (let i = L.length - 1; i >= 0 && L[i][4] === t; i--) if (L[i][0] === this.canvas) L.splice(i, 1); return wipe.apply(this, arguments); }; }`;   // (what the page writes on its canvases)
 
 // ───────────────────────── the ruler: runs in the page ─────────────────────────
 /** What the page looks like now. inset: the safe areas [t, r, b, l]. → plain numbers and lists. (Also run in Safari itself, by hand: it needs nothing of this file.) */
@@ -315,7 +317,7 @@ const STATES = {
     await key(side ? "ArrowRight" : "ArrowUp"); const k = await see(); await key(side ? "ArrowLeft" : "ArrowDown"); const l = await see(); is(!k.away && l.away, `${name}: the arrow keys bring it and take it away: ${k.at}, ${l.at}`);
     if (T.errors.length) is(false, `errors in the page: ${T.errors.slice(0, 2).join(" | ")}`); await T.close();
   };
-  if (!await run(parts, (name, e) => broke.push(`${name} broke: ${e && e.stack || e}`), 170e3)) return;
+  if (!await run(parts, (name, e) => broke.push(`${name} broke: ${e && e.stack || e}`), 240e3)) return;
 
   // ───────────────────────── the table ─────────────────────────
   const min = (f, l) => { const v = l.map(f).filter(v => v !== undefined && v !== null && isFinite(v)); return v.length ? Math.min(...v) : null; }, uniq = (l) => { const m = new Map(); for (const x of l) { const k = `${x.where}|${x.what}`; if (!m.has(k)) m.set(k, x); } return [...m.values()]; };

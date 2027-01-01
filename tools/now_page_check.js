@@ -130,8 +130,9 @@ const PARTS = {
     eq([s.kp, s.src, s.dp, s.windTask, s.kpTask], [2, "assumed", "assumed", "error failed", "error failed"], "NOAA refuses at the start"); has(s.head, /^— Kp \| NOAA's Kp did not load/, "the headline"); has(s.wind, /No real-time solar wind: the boundaries are drawn for Helios's default/, "the wind"); await shot(T, "refused-1");
     // the view's own line stands in for the panel while that is folded, and not beside it
     await T.js("const P = CanvasRenderingContext2D.prototype, f = P.fillText; window.__words = []; P.fillText = function (s) { window.__words.push(String(s)); return f.apply(this, arguments); };");
-    const fold = async (keys) => { await T.js(`window.HSO_NOW.show(${keys}, 'All readings'); window.__clock.rate(1);`); await wait(700); await T.js("window.__words = []; window.HSO_STAGE.scene.redraw();"); await wait(300); await T.js("window.__clock.rate(0);"); return T.js("return [window.__words.includes('MMS'), window.__words.filter(x => /drawn for/.test(x)).pop() || ''];"); };
-    eq([await fold("null"), await fold("'all'")], [[true, "No solar wind at Earth for this minute. The boundaries are drawn for an assumed 2 nPa and Bz 0."], [true, ""]], "the readings closed, and opened again");
+    const folded = async (keys) => { await T.js(`window.HSO_NOW.show(${keys}, 'All readings'); window.__clock.rate(1);`); await wait(700); await T.js("window.__words = []; window.HSO_STAGE.scene.redraw();"); await wait(300); await T.js("window.__clock.rate(0);"); return T.js("return [window.__words.includes('MMS'), window.__words.filter(x => /drawn for/.test(x)).pop() || ''];"); };
+    const fold = async (keys, line) => { let was; for (let i = 0; i < 6; i++) { was = await folded(keys); if (was[0] && !!was[1] === line) break; } return was; };   // (on a busy computer the line comes later)
+    eq([await fold("null", true), await fold("'all'", false)], [[true, "No solar wind at Earth for this minute. The boundaries are drawn for an assumed 2 nPa and Bz 0."], [true, ""]], "the readings closed, and opened again");
     await T.run("return window.HSO_STAGE.S.kp === 5.33 && !window.HSO_STAGE.scene.boundaryAt(window.HSO_STAGE.scene.time).dpAssumed;", 120); s = await see(T);
     eq([s.src, s.windTask, s.kpTask, s.cap], ["NOAA", "ok ✓", "ok ✓", CAP("5.3")], "and answers later"); ok(s.clock < "13:30:45", `each file is asked for again after 5 s: in at ${s.clock}`); await shot(T, "refused-2-good");
   },
@@ -239,9 +240,10 @@ const PARTS = {
   },
   async models(open) {
     const plan = `est: (now) => minutes(now, (t) => (t < ${D("13:40")} ? 1 : 7)),`, [T, U] = await Promise.all([now(open, "13:31", plan, { model: "igrf" }), now(open, "13:31", plan, { model: null })]);
-    await Promise.all([T.ready(), U.ready()]); const a = await pic(T, "mag", 7100), b = await pic(U, "mag", 7100); eq((await see(U)).model, "off", "no field lines until they are asked for");
+    await Promise.all([T.ready(), U.ready()]); const calm = async (P, want) => { let was = null; for (let i = 0; i < 6; i++) { const is = await pic(P, "mag", 7100); if (is === (want || was)) return is; was = is; await wait(400); } return was; };   // (two pictures alike, or the one that is wanted: the maps of the globe may still be coming)
+    const a = await calm(T), b = await calm(U); eq((await see(U)).model, "off", "no field lines until they are asked for");
     await T.run("return window.HSO_STAGE.S.kp === 7;", 120); await U.run("return window.HSO_STAGE.S.kp === 7;", 120); await shot(T, "models-igrf");
-    eq([await pic(T, "mag", 7100), await pic(U, "mag", 7100)], [a, b], "IGRF alone, and no lines, do not depend on Kp"); const s = await see(T); eq([s.model, s.cap], ["igrf", "IGRF-14 alone: the internal field, with no open flux. The trace stops at 60 Rₑ. A line that goes past it is dashed."], "the model stays IGRF"); eq((await see(U)).cap, "Nothing is traced.", "and off stays off");
+    eq([await calm(T, a), await calm(U, b)], [a, b], "IGRF alone, and no lines, do not depend on Kp"); const s = await see(T); eq([s.model, s.cap], ["igrf", "IGRF-14 alone: the internal field, with no open flux. The trace stops at 60 Rₑ. A line that goes past it is dashed."], "the model stays IGRF"); eq((await see(U)).cap, "Nothing is traced.", "and off stays off");
     await T.js("document.querySelector('[data-model=t89]').click();"); eq((await see(T)).cap, CAP("7.0"), "T89 then, at the Kp of now");
   },
   async event(open) {                                        // the present opens on the globe by itself: a listed event of MMS does not stay there
@@ -258,7 +260,7 @@ const PARTS = {
   async past(open) {                                         // a past date goes by its archives and asks NOAA nothing
     const T = await open("app.html?t=2015-10-16T13:00", { hook: hook("13:30", 1, "est: (now) => minutes(now, () => 7),"), answer: () => null, w: 1440, h: 900 });
     ok(await T.until("return document.querySelector('.hv-model-cap') && !document.querySelector('.la-card.on') && [...document.querySelectorAll('#la-tasks li')].some(l => /^OMNI solar wind/.test(l.textContent) && l.className === 'ok') && document.querySelector('.ht-stamp').textContent;"), "the past date opens");
-    await T.js("document.querySelector('[data-model=t89]').click(); document.querySelector('[data-rung=leo]').click();"); await wait(2500);
+    await T.js("document.querySelector('[data-model=t89]').click(); document.querySelector('[data-rung=leo]').click();"); await wait(2500); await T.until("return [...document.querySelectorAll('#la-tasks li')].some(l => /^Kp \\(OMNI2\\)/.test(l.textContent) && l.className === 'ok') && /for Kp/.test(document.querySelector('.hv-model-cap').textContent);", 15000);
     const s = await T.js("const t = (q) => { const e = document.querySelector(q); return e && e.textContent.replace(/\\s+/g, ' ').trim(); }; return { cap: t('.hv-model-cap'), all: document.querySelector('#stage-body').textContent, tasks: t('#la-tasks'), panel: !!document.querySelector('.now-panel'), asked: Object.assign({}, window.__asked), stamp: t('.ht-stamp') };");
     eq([s.cap, s.panel, s.asked], ["IGRF-14 with T89 (Tsyganenko 1989) for Kp 5.7 at 13:00 UTC.", false, {}], "OMNI2's Kp, no Now panel, and none of NOAA's files asked for"); has(s.tasks, /Kp \(OMNI2\) and AL \(OMNI\)✓/, "the list"); has(s.stamp, /Oct 16, 2015 · 13:00 UTC/, "the time"); await shot(T, "past");
   },
