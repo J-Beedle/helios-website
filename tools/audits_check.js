@@ -222,27 +222,27 @@ group("the distribution window has no bulk velocity from such a record", async (
   await S.ensure(0);
   ok(S.V[0] === 100 && S.V[1] === 0 && nan3(S.V, 1), `V ${Array.from(S.V)}`);
 });
-/** What stroke() draws, as moves and lines: "M x" and "L x". */
-function strokes(t, y, { lift = null, w = 200, log = false } = {}) {
+/** What stroke() draws, as moves and lines: "M x" and "L x", and "D x" for a dot. lasts: how long a record is, s (FPI's sets say it). */
+function strokes(t, y, { lift = null, w = 200, log = false, lasts } = {}) {
   const ops = [], rec = (k) => (x, yy) => ops.push([k, +x.toFixed(2), +yy.toFixed(2)]), none = () => {};
-  const ctx = { getTransform: () => ({ a: 1 }), save: none, restore: none, beginPath: none, rect: none, clip: none, stroke: none, moveTo: rec("M"), lineTo: rec("L") };
-  const { stroke } = cut([span(hso, "  function breaks() {", "  /** An OMNI line"), fn(hso, "stroke")], ["stroke"]);
+  const ctx = { getTransform: () => ({ a: 1 }), save: none, restore: none, beginPath: none, rect: none, clip: none, stroke: none, fill: none, arc: rec("D"), moveTo: rec("M"), lineTo: rec("L") };
+  const { stroke } = cut([line(hso, "const missed ="), span(hso, "  function breaks() {", "  /** An OMNI line"), fn(hso, "stroke")], ["stroke"]);
   const f = (i) => y[i];
   if (lift) f.lift = lift;
-  stroke(ctx, { x: 0, y: 0, w, h: 100 }, t[0], t[t.length - 1], [[{ t: Float64Array.from(t) }, 0, t.length]], () => f, (v) => (log ? (v > 0 ? Math.log10(v) : NaN) : v), "#000", 1);
+  stroke(ctx, { x: 0, y: 0, w, h: 100 }, t[0], t[t.length - 1], [[{ t: Float64Array.from(t), lasts }, 0, t.length]], () => f, (v) => (log ? (v > 0 ? Math.log10(v) : NaN) : v), "#000", 1);
   return ops;
 }
 const joins = (ops, x0, x1) => { let p = null; for (const q of ops) { if (q[0] === "L" && p && p[1] <= x0 + 0.6 && q[1] >= x1 - 0.6) return true; p = q; } return false; };
 group("the line stops at a missing record and bridges a despiked one", () => {
   const t = Array.from({ length: 21 }, (_, i) => i), y = t.map(() => 50), miss = y.slice();
   miss[10] = NaN;
-  ok(!joins(strokes(t, miss, { lift: (i) => i === 10 }), 90, 110), "not joined over it");
-  ok(joins(strokes(t, miss, { lift: () => false }), 90, 110), "a despiked sample is bridged, as before");
+  ok(!joins(strokes(t, miss, { lasts: 1, lift: (i) => i === 10 }), 90, 110), "not joined over it");
+  ok(joins(strokes(t, miss, { lasts: 1, lift: () => false }), 90, 110), "a despiked sample is bridged, as before");
   ok(joins(strokes(t, miss), 90, 110), "another instrument's fill is bridged, as before");
   const td = Array.from({ length: 4001 }, (_, i) => i * 0.03), yd = td.map((_, i) => 50 + (i % 7)), md = yd.slice(); for (let i = 1900; i < 2100; i++) md[i] = NaN;
-  ok(!joins(strokes(td, md, { lift: (i) => !isFinite(md[i]) }), 95, 105) && joins(strokes(td, md), 95, 105), "the same where there are more records than pixels");
-  const alone = y.map((v, i) => (i >= 6 && i <= 14 && i !== 10 ? NaN : v)), dot = strokes(t, alone, { lift: (i) => !isFinite(alone[i]) });
-  ok(dot.some((q, k) => q[0] === "L" && dot[k - 1][0] === "M" && Math.abs((q[1] + dot[k - 1][1]) / 2 - 100) < 0.01 && Math.abs(q[1] - dot[k - 1][1] - 1) < 0.01), "a record alone between two missing ones is a dot");
+  ok(!joins(strokes(td, md, { lasts: 0.03, lift: (i) => !isFinite(md[i]) }), 95, 105) && joins(strokes(td, md), 95, 105), "the same where there are more records than pixels");
+  const alone = y.map((v, i) => (i >= 6 && i <= 14 && i !== 10 ? NaN : v)), dot = strokes(t, alone, { lasts: 1, lift: (i) => !isFinite(alone[i]) });
+  same(dot.filter(q => q[0] === "D").map(q => q[1]), [100], "a record alone between two missing ones is a dot");   // (tools/fpi_gaps_check.js has the rest)
 });
 group("which value is missing is asked before the corrections", () => {
   const code = [line(hso, "const DESPIKED ="), line(hso, "const spikes ="), line(hso, "const memo ="), line(hso, "const QE ="), fn(hso, "outliers"), fn(hso, "boxcar"), fn(hso, "component"), fn(hso, "accessor")];

@@ -316,7 +316,7 @@
     const e = D.m.craft[n], bufs = await Promise.all([e.survey.file, e.burst.file].map(fetchBuf));
     const C = { sv: unpack(bufs[0], e.survey.arrays), bu: unpack(bufs[1], e.burst.arrays), kind: "mms" };
     D.bytes += bufs[0].byteLength + bufs[1].byteLength;
-    Object.assign(C.sv.dis, { lasts: 4.5 }); Object.assign(C.sv.des, { lasts: 4.5 }); Object.assign(C.bu.dis, { lasts: 0.15 }); Object.assign(C.bu.des, { lasts: 0.03 });   // (FPI's records, as in the live window)
+    for (const [S, lasts] of [[C.sv.dis, 4.5], [C.sv.des, 4.5], [C.bu.dis, 0.15], [C.bu.des, 0.03]]) Object.assign(S, { lasts, lift: true });   // (FPI's records, as in the live window)
     for (const L of [C.sv, C.bu]) for (const ds of ["fgm", "dis", "des"]) cadence(L[ds]);
     // where each instrument has burst data
     C.segs = {};
@@ -436,6 +436,24 @@
     return Math.abs(S.t[i] - t) <= Math.max(S.dt * 1.5, 0.5) ? [S, i] : null;
   }
 
+  /** Whether a record of FPI's is missing in the `dt` s between two others that last `one` and `two` s (S.lasts): they are over one and a half records apart, of the longer ones where burst meets
+   *  fast survey (Helios's IonRecords.holes). The stitch leaves 4.7 s there at most, of 6.75 allowed. */
+  const missed = (dt, one, two) => dt > 1.5 * Math.max(one, two) + 1.2e-6;
+  /** The record that a line shows at t. Where a record of FPI's is missing nothing was measured: one beside the hole is read from half its own length away, or from a pixel [s], so that one
+   *  alone can be pointed at in a wide window (Helios's RecordHole.read). rr: the records drawn. */
+  function shownAt(D, ds, t, rr, pixel) {
+    let p = null, q = null;                                  // the last record at or before t, and the first one after it: { S, i, t }
+    rr.forEach(([S, i0, i1], m) => {
+      if (!S.lift) return;
+      const from = m ? Math.max(0, i0) : 0, to = m < rr.length - 1 ? Math.min(S.t.length, i1) : S.t.length, k = clamp(lower(S.t, t + 1e-9), from, to);
+      if (k > from && (!p || S.t[k - 1] > p.t)) p = { S, i: k - 1, t: S.t[k - 1] };
+      if (k < to && (!q || S.t[k] < q.t)) q = { S, i: k, t: S.t[k] };
+    });
+    if (!p || !q || !missed(q.t - p.t, p.S.lasts, q.S.lasts)) return recordAt(D, ds, t);
+    const a = t - p.t, b = q.t - t, near = (d, S) => d <= Math.max(S.lasts / 2, pixel), r = near(a, p.S) && (a <= b || !near(b, q.S)) ? p : near(b, q.S) ? q : null;
+    return r && [r.S, r.i];
+  }
+
   // ───────────────────────── drawing a series ─────────────────────────
   /** An accessor over one record set: col(name, c)(L) → (i) → the value, or null where the set lacks it. */
   const col = (name, c) => (L) => { const v = L[name]; if (!v) return null; const st = L.cols[name]; return (i) => v[i * st + c]; };
@@ -527,10 +545,20 @@
     const kx = R.w / (b - a), px = Math.max(1, Math.abs(ctx.getTransform().a) || 1);
     ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
     ctx.strokeStyle = color; ctx.lineWidth = width || 1.1; ctx.lineJoin = "round"; ctx.beginPath();
-    let pen = false, nRun = 0, rx = 0, ry = 0, dots = false;
-    // A set that lifts (FPI) has the pen up at a missing record, as Helios's envelopePath: nothing is drawn across it. A
-    // record alone between two missing ones is a dot as wide as the line.
-    const up = () => { if (dots && nRun === 1) { const w = (width || 1.1) / 2; ctx.moveTo(rx - w, ry); ctx.lineTo(rx + w, ry); } pen = false; nRun = 0; };
+    // A set that lifts (FPI) has the pen up where a record is missing, as in Helios (TraceLine.path with IonRecords.holes): nothing is drawn across it. Every record is asked, before any
+    // is thinned out, so a long window has the same holes as a short one. A record without a moment is a missing one; one that is there and not drawn (a despiked point) is not. A record alone is a
+    // dot, two points across where its neighbors are over three points away; closer ones, and the few that lie within the line's width, are as wide as the line, or many of them would be a thick one.
+    const w = width || 1.1, r = w / 0.9, alone = [];
+    let pen = false, n = 0, fx = 0, rx = 0, ry = 0, dots = false, before = Infinity, had = NaN, long = 0;
+    const up = (after = Infinity) => {
+      if (dots && pen) {
+        if (n === 1 && Math.min(before, after) * kx > 3 * r) alone.push([rx, ry]);
+        else if (rx - fx < w) { const c = (fx + rx - w) / 2; ctx.moveTo(c, ry); ctx.lineTo(c + w, ry); }
+      }
+      pen = false; n = 0; before = after;
+    };
+    /** The seconds without a record before record i of L, 0 where none is missing. (By the tags themselves: V⊥ is drawn at the middle of its records, which moves survey and burst by other times.) */
+    const hole = (L, i) => { const dt = L.t[i] - had, lost = missed(dt, long, L.lasts); had = L.t[i]; long = L.lasts; return lost ? dt : 0; };
     const { isGap, note } = breaks();
     for (const [L, i0, i1] of rr) {
       const f = acc(L);
@@ -541,29 +569,32 @@
       if (j1 - j0 < R.w * px * 3) {
         for (let i = j0; i < j1; i++) {
           const y0 = f(i);
-          // not placeable (fill, a despiked point, ≤ 0 on a log row): bridged, but for a record that a lifting set misses
-          if (!isFinite(yOf(y0))) { if (pen && f.lift && f.lift(i)) up(); continue; }
-          if (isGap(t[i])) up();
+          const gone = f.lift && !(!isFinite(y0) && f.lift(i)) ? hole(L, i) : 0;
+          if (gone) up(gone);
+          if (!isFinite(yOf(y0))) continue;                  // not placeable (fill, a despiked point, ≤ 0 on a log row): bridged
+          if (!gone && isGap(t[i])) up();
           note(t[i]);
           const X = R.x + (t[i] - a) * kx, Y = yOf(y0);
-          if (pen) ctx.lineTo(X, Y); else { ctx.moveTo(X, Y); pen = true; }
-          nRun++; rx = X; ry = Y;
+          if (pen) ctx.lineTo(X, Y); else { ctx.moveTo(X, Y); pen = true; fx = X; }
+          n++; rx = X; ry = Y;
         }
       } else {                                              // more samples than pixels: each column's first, min, max, last
         let c = null, fy = 0, mn = 0, mx = 0, ly = 0;
         const flush = () => {
           if (c === null) return;
           const X = R.x + (c + 0.5) / px;
-          if (pen) ctx.lineTo(X, yOf(fy)); else { ctx.moveTo(X, yOf(fy)); pen = true; }
+          if (pen) ctx.lineTo(X, yOf(fy)); else { ctx.moveTo(X, yOf(fy)); pen = true; fx = X; }
           ctx.lineTo(X, yOf(mn)); ctx.lineTo(X, yOf(mx)); ctx.lineTo(X, yOf(ly));
-          nRun++; rx = X; ry = yOf(ly);
+          rx = X; ry = yOf(ly);
           c = null;
         };
         for (let i = j0; i < j1; i++) {
           const y = f(i), ti = t[i];
-          if (!isFinite(yOf(y))) { if ((pen || c !== null) && f.lift && f.lift(i)) { flush(); up(); } continue; }
-          if (isGap(ti)) { flush(); up(); }
-          note(ti);
+          const gone = f.lift && !(!isFinite(y) && f.lift(i)) ? hole(L, i) : 0;
+          if (gone) { flush(); up(gone); }
+          if (!isFinite(yOf(y))) continue;
+          if (!gone && isGap(ti)) { flush(); up(); }
+          note(ti); n++;
           const cc = Math.floor((ti - a) * kx * px);
           if (cc !== c) { flush(); c = cc; fy = mn = mx = ly = y; }
           else { if (y < mn) mn = y; if (y > mx) mx = y; ly = y; }
@@ -571,7 +602,9 @@
         flush();
       }
     }
-    up(); ctx.stroke(); ctx.restore();
+    up(); ctx.stroke();
+    if (alone.length) { ctx.fillStyle = color; ctx.beginPath(); for (const [x, y] of alone) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 2 * Math.PI); } ctx.fill(); }
+    ctx.restore();
   }
   /** Sorted, disjoint [a, b] lists: the parts of A inside B, and the parts of A outside it. */
   function ivIntersect(A, B) {
@@ -1380,9 +1413,9 @@
   //    ≤ 2 h burst kept, B box-averaged to 0.15 s and the burst electron moments onto the ion records; wider, burst
   //    dropped and B box-averaged to 4.5 s. Spectrograms and the ions are untouched (reduceElectronsToIonGrid). ──
   const NOT_AVG = new Set(["t", "spec", "eidx", "specLog", "store", "edges"]);
-  /** Every per-record field of S averaged over boxes [lo_k, hi_k) (NaN skipped; empty boxes NaN), stamped at grid. */
-  function boxSet(S, grid, lo, hi) {
-    const n = S.t.length, m = grid.length, out = { t: Float64Array.from(grid), cols: {}, lift: S.lift };
+  /** Every per-record field of S averaged over boxes [lo_k, hi_k) (NaN skipped; empty boxes NaN), stamped at grid. lasts: how long a record of the grid is, where that is known. */
+  function boxSet(S, grid, lo, hi, lasts) {
+    const n = S.t.length, m = grid.length, out = { t: Float64Array.from(grid), cols: {}, lift: S.lift, lasts };
     const keys = Object.keys(S.cols || {}).filter(k => !NOT_AVG.has(k) && S[k] && S[k].length === n * S.cols[k] && !(S[k] instanceof Uint8Array));
     for (const k of keys) { out[k] = new Float32Array(m * S.cols[k]).fill(NaN); out.cols[k] = S.cols[k]; }
     let j0 = 0;
@@ -1412,7 +1445,7 @@
     // Helios's desRecords: the electron records whose MIDDLE falls in the ion record's accumulation (stamps are starts)
     const g = I.t, h = (E.dt || 0) / 2, lo = Float64Array.from(g, t => t - h);
     const hi = Float64Array.from(g, (t, k) => (k + 1 < g.length ? Math.min(g[k + 1], t + 1.1 * I.dt) : t + I.dt) - h);
-    return boxSet(E, g, lo, hi);
+    return boxSet(E, g, lo, hi, I.lasts);
   }
   function tierOf(span) { return span <= 1200 ? "native" : span <= 7200 ? "reduced" : "survey"; }
   /** A view narrower than this draws burst as sampled whatever the window's range is; so does a window told to
@@ -1862,7 +1895,7 @@
         if (!yOf) return;
         const chip = [];
         R.row.lines.forEach((line, li) => {
-          const rec = recordAt(D, line.ds, t);
+          const rec = shownAt(D, line.ds, t, R.rrs[li], (b - a) / Pl.w);
           if (!rec) return;
           const f = L.acc[k][li](rec[0]), v = f ? f(rec[1]) : NaN;
           if (!isFinite(v)) return;
