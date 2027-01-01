@@ -400,7 +400,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .wx-scale p { font-size: 11px; } body.ng .wx-range { min-height: 40px; } body.ng .wx-range input { width: 52px; height: 36px; } body.ng .wx-range .wx-usual { min-width: 44px; height: 36px; } body.ng .hs-onoff button::after { inset: -9px -2px; }
   /* the planets stand in the row itself: a list that drops from it would be cut off where the row scrolls */
   body.ng .hso-row.rungs .hp-pill { display: none; } body.ng .hso-planets, body.ng .hso-row.rungs .hp-menu, body.ng .hso-row.rungs .hp-menu[hidden] { display: contents; }
-  body.ng .hso-row.rungs .hp-menu button { border-radius: 999px; background: rgba(27, 27, 31, 0.9); color: #cdcdd5; } body.ng .hso-row.rungs .hp-menu button::before { content: none; } body.ng .hso-row.rungs .hp-menu button.on { background: #ffc44d; color: #16161a; }
+  body.ng .hso-row.rungs .hp-menu button { min-height: 0; border-radius: 999px; background: rgba(27, 27, 31, 0.9); color: #cdcdd5; } body.ng .hso-row.rungs .hp-menu button::after { content: "" !important; } body.ng .hso-row.rungs .hp-menu button::before { content: none; } body.ng .hso-row.rungs .hp-menu button.on { background: #ffc44d; color: #16161a; }
   body.ng .hv-panel :is(.hv-h, .hv-cap, .ac-cap, .hv-note, .hv-ms, .hv-mg, .hv-sub, .hv-key, .hv-more, .ac-lbl, small, .hv-cme-status, .hv-corona-status, .hv-cme-src, .cme-t b, .cme-t small, .cme-sub) { font-size: 11px; }
   body.ng .hv-panel :is(.hv-seg button, .hs-chips button, .hv-mb button) { height: 38px; padding-left: 10px; padding-right: 10px; font-size: 13px; } body.ng .hv-panel :is(.hv-seg, .hs-chips) button::after { inset: -2px 0; }
   body.ng .hv-panel .hs-chips { gap: 6px; }
