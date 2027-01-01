@@ -4694,10 +4694,12 @@
     return out;
   }
   /** How long each of these records of HPCA's lasts [s]: half a spin, 10 s (CMAD §5.2.1), and in slow survey 70 s (§5.6.3, Table 5-14; CDAWeb has none after 2016-01-20). It is the spacing after it, or else before it, where that
-   *  is one of them, for a spin is not 20 s to the millisecond; 70 s between two of 10 are a gap. A record that stands alone is of the mode before it, or else of the one after it. */
+   *  is one of them, for a spin is not 20 s to the millisecond. Six missing records of 10 s leave 70 s too. So a spacing is slow survey's where another one is beside it (70 or 80 s in its files), or where it is the last one: the window can end there
+   *  (the Mac app's SpectrogramRecords). A record that stands alone is of the mode before it, or else of the one after it. */
   function halfSpins(t) {
-    const is = (k, l) => Math.abs(t[k + 1] - t[k] - l) <= 0.05 * l, slow = (k) => AT < Date.UTC(2016, 0, 21) && is(k, 70) && !(is(k - 1, 10) && is(k + 1, 10)), step = (k) => (is(k, 10) || slow(k) ? t[k + 1] - t[k] : 0);
-    const own = Array.from(t, (_, i) => step(i) || step(i - 1)); let last = own.find(Boolean) || 10; return own.map(d => (last = d || last));
+    const is = (k, l, by = 0.05) => Math.abs(t[k + 1] - t[k] - l) <= by * l, long = (k) => is(k, 70, 0.2), slow = (k) => AT < Date.UTC(2016, 0, 21) && long(k) && (long(k - 1) || long(k + 1) || (k === t.length - 2 && is(k, 70)));
+    const step = (k) => (is(k, 10) || (slow(k) && is(k, 70)) ? t[k + 1] - t[k] : slow(k) ? 70 : 0), own = Array.from(t, (_, i) => step(i) || step(i - 1));
+    let last = own.find(Boolean) || 10; return own.map(d => (last = d || last));
   }
   /** H⁺, He⁺⁺, He⁺ and O⁺ spectrograms over ±1 h of the moment: one CDAS request per UTC hour, padded 80 s each side
    *  so every half-spin is whole. */
