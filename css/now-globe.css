@@ -1,7 +1,7 @@
 /* Helios Live at the present, the globe first (js/now-globe.js). The frame is app.css's: the bar, the rail, the title, the
    view buttons, the cards and the Now panel's parts keep their look. Nothing here applies away from ?t=now. */
 body.ng { --ng-strip: 184px; }
-body.ng .ng-hemi, body.ng .ng-strip, body.ng .ng-key, .ng-grab, .ng-cap, .ng-tl, .hv-top { display: none; }   /* (the last four: only on a phone or a tablet, below) */
+body.ng .ng-hemi, body.ng .ng-strip, body.ng .ng-key, .ng-grab, .ng-cap, .ng-tl, .ng-edge, .hv-top { display: none; }   /* (the last five: only on a phone or a tablet, below) */
 body.ng.ng-leo .ng-hemi { display: flex; }
 body.ng.ng-leo .hso-chips > .hso-row:not(.rungs):not(.ng-hemi):not(.ng-lens) { display: none; }   /* the planes turn the GSE views, not the globe */
 /* the lenses (js/lens.js), in one line with the sides of the globe: over the views' row, as wide as it needs to be and clear of the title */
@@ -283,8 +283,8 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 }
 @media (max-width: 699px) and (not ((min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse))), (max-width: 900px) and (orientation: portrait) {
   body.ng { --ng-strip: 138px; --ng-mid: 0px; --ng-end: env(safe-area-inset-bottom); } body.ng.ng-leo { --ng-mid: var(--ng-strip); }
-  /* --ng-sheet: the height of the lines, --ng-head: of what stands over the strip (js/now-globe.js, fitSheet). rest: not less than the home bar takes. foot: where the sheet begins */
-  body.ng #stage-body { --ng-rest: max(var(--ng-sheet, 100px), env(safe-area-inset-bottom)); --ng-foot: calc(var(--ng-rest) + var(--ng-mid) + var(--ng-head, 100px)); }
+  /* --ng-sheet: the height of the lines, --ng-head: of what stands over the strip (js/now-globe.js, fitSheet). rest: not less than the home bar takes. foot: where the sheet begins, or the room of its grip once it is drawn away (down: how far) */
+  body.ng #stage-body { --ng-rest: max(var(--ng-sheet, 0px), env(safe-area-inset-bottom)); --ng-foot: max(calc(var(--ng-rest) + var(--ng-mid) + var(--ng-head, 100px) - var(--ng-down, 0px)), calc(var(--ng-rest) + 38px)); }
   body.ng .hso-title, body.ng .hv-dots, body.ng .ng-fold, body.ng .ng-at, body.ng .ng-col::before, body.ng .ng-strip::before { display: none; }
 
   /* over the globe: the lenses, then the views with View at their end, each row 44 points high for a finger. A row that is wider than the screen fades at its end */
@@ -320,6 +320,10 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .ng-rows { position: absolute; z-index: 7; left: 0; right: 0; bottom: 0; height: var(--ng-rest); margin: 0; padding: 0 14px; box-sizing: border-box; overflow-y: auto; border-top: 1px solid rgba(240, 240, 250, 0.12); background: #0b0b0e; }
   body.ng .ng-col.open .ng-rows { display: block; }
   body.ng .ng-rows, body.ng .now-panel, body.ng .ng-in { touch-action: pan-y; }
+  /* drawn down past its lowest rest the sheet is gone, and its grip waits at the screen's foot, over the home bar */
+  body.ng :is(.ng-head, .ng-strip, .ng-rows) { translate: 0 var(--ng-down, 0px); } .ng-head, .ng-grab i { transition: background-color 0.16s, border-color 0.16s; }
+  body.ng-away .ng-head { border-color: transparent; background: none; pointer-events: none; } body.ng-away :is(.ng-cap, .ng-top, .ng-strip, .ng-rows) { visibility: hidden; }
+  body.ng-away .ng-grab { width: 120px; margin: 0 auto; pointer-events: auto; } body.ng-away .ng-grab i { background: rgba(240, 240, 250, 0.8); box-shadow: 0 0 4px rgba(0, 0, 0, 0.7); } body.ng-away .ng-grab::after { inset: -19px 0 -8px; }
 
   /* the whole key, opened by its line */
   body.ng.ng-leo .ng-key { display: none; }
@@ -415,7 +419,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 
 /* ── a phone on its side, held in the hand: the words in a column at the left, the globe as high as the screen, the lenses at the right. Nothing under the cutout or the home bar ── */
 @media (min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse) {
-  body.ng, body.ng-wait { --ng-l: env(safe-area-inset-left); --ng-r: env(safe-area-inset-right); --ng-b: env(safe-area-inset-bottom); --ng-colw: calc(258px + var(--ng-l)); }
+  body.ng, body.ng-wait { --ng-l: env(safe-area-inset-left); --ng-r: env(safe-area-inset-right); --ng-b: env(safe-area-inset-bottom); --ng-colw: calc(258px + var(--ng-l)); --ng-colx: calc(var(--ng-colw) + (max(var(--ng-l), 8px) - var(--ng-colw)) * var(--ng-off, 0)); }   /* (colx: where the column ends. off: how far it is drawn away, js/now-globe.js, setSide) */
   body.ng { --ng-strip: 146px; }
   :is(body.ng, body.ng-wait) .rail, body.ng .hso-title, body.ng .hso-side.leo, body.ng .hv-dots, body.ng .stage-fs, body.ng .hv-grp[data-for="leo"] .hv-note, body.ng.ng-leo #stage-loading, body.ng .ng-fold, body.ng .ng-at, body.ng .ng-col::before { display: none; }
   @media (max-width: 700px) { :is(body.ng, body.ng-wait) .la-bar { flex-wrap: nowrap; height: 44px; } :is(body.ng, body.ng-wait).helios-app #stage { inset: 44px 0 0 0; } :is(body.ng, body.ng-wait) { --ng-colw: calc(232px + var(--ng-l)) !important; } body.ng .hv-panel { width: calc(var(--ng-colw) + 74px) !important; } body.ng-when .la-pick #live-day { width: 40px; } }   /* (a small phone) */
@@ -431,7 +435,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng-when .la-bar { flex-wrap: wrap; row-gap: 0; height: 92px; align-content: space-around; } body.ng-when .stage :is(.ng-lens, .ng-hemi) { visibility: hidden; } body.ng-when .la-bar::after { content: ""; order: 5; flex: 0 0 100%; } body.ng-when .la-pick > :is(select, .la-date, #live-time, .la-go) { order: 6; } body.ng-when .la-pick select { max-width: 280px; }
   body.ng-when .la-pick :is(select, input, .dd-btn, .la-go) { height: 40px; } body.ng-when .la-pick :is(select, input) { font-size: 16px; } body.ng-when .la-pick #live-time { width: 66px; } body.ng-when .dd-list li { height: 38px; } body.ng-when .la-pick .la-cal { display: none; }
   body.ng .stage .hso-head { inset: 0; padding: 0; z-index: 7; }
-  body.ng .stage .hso-chips, body.ng.ng-leo .stage .hso-chips { left: var(--ng-colw); right: 0; top: 0; bottom: 0; width: auto; translate: none; display: block; }
+  body.ng .stage .hso-chips, body.ng.ng-leo .stage .hso-chips { left: var(--ng-colx); right: 0; top: 0; bottom: 0; width: auto; translate: none; display: block; }
   body.ng .stage .hso-row { flex-wrap: nowrap; justify-content: flex-start; } body.ng .stage .hso-row button { position: relative; flex: none; height: 34px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; } body.ng .stage .hso-row button::after { content: ""; position: absolute; inset: -2.5px; }
   body.ng.ng-leo .stage .hso-chips > .hso-row:not(.rungs):not(.ng-hemi):not(.ng-lens), body.ng:not(.ng-leo) .stage .ng-hemi { display: none; }
   body.ng:not(.ng-leo) .stage .hso-chips > .hso-row:not(.rungs) { margin: 1px calc(10px + var(--ng-r)) 1px 12px; padding: 5px 0; overflow-x: auto; scrollbar-width: none; }
@@ -439,19 +443,25 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .stage .ng-line .hso-row { position: absolute; flex-direction: column; align-items: flex-start; gap: 5px; padding: 6px 0; }
   body.ng .stage .ng-line .ng-hemi { left: 10px; top: 0; }
   body.ng .stage .ng-line .ng-lens { right: 0; top: 0; bottom: 0; gap: 4px; padding: 4px max(10px, var(--ng-r)) max(4px, var(--ng-b)) 10px; box-sizing: border-box; align-items: stretch; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; }
-  body.ng .stage-hso > .hso-zchip, body.ng .stage .hso-chips .hso-zchip { position: absolute; left: 10px; bottom: calc(52px + var(--ng-b)); margin: 0; }
+  body.ng .stage-hso > .hso-zchip, body.ng .stage .hso-chips .hso-zchip { position: absolute; left: 46px; bottom: calc(52px + var(--ng-b)); margin: 0; }
   /* the column: the key in one line, the sentence, the lines */
   body.ng .ng-col { top: 0; bottom: 0; width: var(--ng-colw); padding: 8px 10px 0 calc(14px + var(--ng-l)); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; background: #08080a; border-right: 1px solid rgba(240, 240, 250, 0.1); }
   .ng-cap { position: relative; display: flex; align-items: center; gap: 2px 8px; width: 100%; min-height: 36px; margin: -6px 0 0; padding: 0; border: 0; background: none; color: #aeaeb6; font: 400 11.5px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; text-align: left; }
   body.ng .ng-say { font-size: 16px; } body.ng .ng-top { padding: 0; } body.ng .ng-rows { margin-top: 8px; overflow: visible; }
   body.ng .ng-rows::after { content: none; } body.ng .ng-col::after { content: ""; position: sticky; bottom: 0; display: block; height: 22px; background: linear-gradient(rgba(8, 8, 10, 0), #08080a); pointer-events: none; }
   body.ng .ng-rows button { grid-template-columns: minmax(0, 1fr); gap: 0; min-height: 44px; padding: 5px 22px 5px 8px; } body.ng .ng-rows small { grid-column: 1; }
-  body.ng.ng-leo .ng-key { display: none; } body.ng.ng-leo.ng-keyed .ng-key { display: flex; z-index: 8; left: calc(var(--ng-colw) + 8px); right: auto; top: 8px; bottom: auto; width: max-content; max-width: 330px; flex-flow: column nowrap; align-items: flex-start; gap: 7px; padding: 11px 14px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 12px; background: #131317; font-size: 12px; text-shadow: none; pointer-events: auto; }
+  body.ng.ng-leo .ng-key { display: none; } body.ng.ng-leo.ng-keyed .ng-key { display: flex; z-index: 8; left: calc(var(--ng-colx) + 8px); right: auto; top: 8px; bottom: auto; width: max-content; max-width: 330px; flex-flow: column nowrap; align-items: flex-start; gap: 7px; padding: 11px 14px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 12px; background: #131317; font-size: 12px; text-shadow: none; pointer-events: auto; }
   body.ng .ng-key > span { padding: 0; background: none; } body.ng .ng-key :is(.ng-air, .ng-mags, .nat-key, .sl-row, .ng-cams) { flex-wrap: wrap; justify-content: flex-start; }
+  /* the column's touch bar: what lies at the left is drawn away by it, and it waits at the screen's edge */
+  body.ng .ng-col, body.ng .now-panel, body.ng .ng-place.low, body.ng .stage :is(.craft-card, .nat-card) { translate: calc(var(--ng-colx) - var(--ng-colw)) 0; } body.ng-away .ng-col { visibility: hidden; }
+  .ng-edge { position: absolute; z-index: 9; left: var(--ng-colx); top: calc(60% - 28px); display: block; width: 18px; height: 56px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; } body.ng.ng-leo.ng-timed .ng-edge { top: calc((100% - var(--ng-strip) - var(--ng-b)) / 2 - 28px); }
+  body.ng-one .ng-edge { top: calc(40% - 28px); }   /* (over the button Lens at the globe's lower left) */
+  .ng-edge i { display: block; width: 5px; height: 36px; margin-left: 6px; border-radius: 3px; background: rgba(240, 240, 250, 0.55); box-shadow: 0 0 4px rgba(0, 0, 0, 0.7); } body.ng-away .ng-edge i { background: rgba(240, 240, 250, 0.8); }
+  .ng-edge::after { content: ""; position: absolute; inset: 0 -26px 0 -1px; } .ng-edge:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; border-radius: 8px; }
   /* the strip of time, behind its button at the globe's foot */
-  body.ng.ng-leo .ng-tl { position: absolute; z-index: 6; display: block; left: calc(var(--ng-colw) + 10px); bottom: calc(8px + var(--ng-b)); height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(27, 27, 31, 0.9); color: #cdcdd5; font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; } .ng-tl::after { content: ""; position: absolute; inset: -5px; }
-  body.ng.ng-leo.ng-timed .ng-tl { bottom: calc(var(--ng-strip) + var(--ng-b) + 6px); background: #f0f0fa; color: #0b0b0e; } .ng-tl:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
-  body.ng .ng-strip { left: var(--ng-colw); right: 0; bottom: 0; height: calc(var(--ng-strip) + var(--ng-b)); padding: 0 var(--ng-r) var(--ng-b) 0; background: #08080a; } body.ng.ng-leo:not(.ng-timed) .ng-strip { display: none; } body.ng .ng-strip::before { display: none; } body.ng .ng-track { right: var(--ng-r); bottom: var(--ng-b); }
+  body.ng.ng-leo .ng-tl { position: absolute; z-index: 6; display: block; left: calc(var(--ng-colx) + 10px); bottom: calc(8px + var(--ng-b)); height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(27, 27, 31, 0.9); color: #cdcdd5; font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; } .ng-tl::after { content: ""; position: absolute; inset: -5px; }
+  body.ng.ng-leo.ng-timed .ng-tl { left: calc(var(--ng-colx) + 50px); bottom: calc(var(--ng-strip) + var(--ng-b) + 6px); background: #f0f0fa; color: #0b0b0e; } .ng-tl:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
+  body.ng .ng-strip { left: var(--ng-colx); right: 0; bottom: 0; height: calc(var(--ng-strip) + var(--ng-b)); padding: 0 var(--ng-r) var(--ng-b) 0; background: #08080a; } body.ng.ng-leo:not(.ng-timed) .ng-strip { display: none; } body.ng .ng-strip::before { display: none; } body.ng .ng-track { right: var(--ng-r); bottom: var(--ng-b); }
   body.ng .ng-play::after { content: ""; position: absolute; inset: -14px -8px 0; } body.ng .ng-back { right: calc(14px + var(--ng-r)); } body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
   body.ng.ng-timed .stage :is(.ng-hemi, .ng-lens), body.ng.ng-timed .hso-zchip { visibility: hidden; }   /* (the strip lies where they stand: its button closes it) */
   /* what is opened lies over the column: a reading, the key of the events, a place, View. Never over the globe's middle */
@@ -464,7 +474,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng .hv-panel .ac-skyrow { flex-wrap: wrap; }
   body:has(#la-bar .hv-btn[aria-expanded="true"]) :is(.ng-hemi, .ng-tl) { visibility: hidden; }   /* (View reaches over them) */
   body.ng .stage .hso-side, body.ng .hv-side-note { display: none; }   /* (View has the switches of these cards, as on a phone held upright) */
-  body.ng:not(.ng-leo) .hso-time { left: calc(var(--ng-colw) + 10px); right: calc(10px + var(--ng-r)); bottom: calc(10px + var(--ng-b)); width: auto; translate: none; }
+  body.ng:not(.ng-leo) .hso-time { left: calc(var(--ng-colx) + 10px); right: calc(10px + var(--ng-r)); bottom: calc(10px + var(--ng-b)); width: auto; translate: none; }
 }
 /* a low window on a computer (a laptop at 200 %): the words at the left, the globe and its strip at the right. A phone on its side has its own (above) */
 @media (min-width: 700px) and (max-height: 559px) and (not (pointer: coarse)) {

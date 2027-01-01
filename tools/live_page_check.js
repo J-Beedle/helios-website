@@ -314,8 +314,8 @@ CHECKS["the oval's note and the magnetometers' key"] = async (open) => {
 };
 
 CHECKS["the cameras' side of the present on a phone"] = async (open) => {
-  for (const [w, h, clear] of [[390, 844, true], [360, 780, true], [412, 785, true], [360, 640, true], [320, 568, false], [1440, 900, true]]) {
-    const P = await open("app.html?t=now", { answer: none, w, h }), at = `${w} × ${h}`; await P.until(`return !!window.__scene && document.body.classList.contains("ng-leo") && !!document.querySelector('[data-hemi="cameras"]')`); await wait(600);
+  for (const [w, h, clear, sheet] of [[390, 844, true], [360, 780, true], [412, 785, true], [360, 640, true], [320, 568, true], [320, 568, false, "middle"], [1440, 900, true]]) {   // (sheet: where the reader left it, if not low as the first time)
+    const P = await open("app.html?t=now", { answer: none, w, h, hook: sheet ? `localStorage.setItem("helios-now-sheet", "${sheet}");` : "" }), at = `${w} × ${h}`; await P.until(`return !!window.__scene && document.body.classList.contains("ng-leo") && !!document.querySelector('[data-hemi="cameras"]')`); await wait(600);
     // (between the rows of buttons at the top and the buttons of the sides: the sentence is in the sheet)
     const words = await P.js(`const foot = Math.max(...[...document.querySelectorAll(".hso-row.rungs, .ng-lens")].map(e => e.getBoundingClientRect().bottom)) - document.querySelector("#stage-body").getBoundingClientRect().top; document.querySelector('[data-hemi="cameras"]').click(); return foot`); await wait(1800);
     const v = await P.js(`const d = __scene.earthDisc, c = __scene.leoCam, y = (la) => d.y - d.r * Math.sin((la - c.lat) * Math.PI / 180);
