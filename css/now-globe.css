@@ -504,7 +504,7 @@ body.ng.ng-leo .hv-panel .hv-part > .hv-seg.four { grid-template-columns: repeat
   body.ng:not(.ng-leo) .hso-time { left: 312px; right: 12px; bottom: 10px; translate: none; }
 }
 /* lower still: the signs of the weather stand where the drawing would push them out of sight */
-@media (min-width: 700px) and (max-height: 459px) and (not (pointer: coarse)) { body.ng .ng-place .ng-sky { display: none; } body.ng .ng-place .ng-tab { padding: 16px 44px 0 11px; } }
+@media (min-width: 700px) and (max-height: 459px) and (not (pointer: coarse)) { body.ng .ng-place .ng-sky { display: none; } body.ng .ng-place .ng-tab { padding: 13px 44px 0 11px; } }
 body.ng:not(.ng-leo) .ng-place { display: none; }
 
 /* full screen, and nobody moves (js/now-globe.js, rest): what is not the picture fades. The sentence, the lines, the globe and the strip stay */
