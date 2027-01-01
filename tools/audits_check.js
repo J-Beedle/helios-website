@@ -46,7 +46,7 @@ const store = () => [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE =
 const zeroes = () => [line(live, "const pos ="), line(live, "const seen = (x)"), line(live, "const orZeros =")];
 const reader = () => [line(live, "const NUMERAL ="), line(live, "const num = (x)")];
 
-const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
+const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), line(hso, "const missed ="), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
 /** The CSV rows the window would write for one spectrogram: table() on its own over the set. */
 function csv(S, spec = "s", craft = {}, range = null) {
   const T = Array.from(S.t), ctx = { T0, LMN: ["L", "M", "N"], cfg: { mission: "c4" }, D0: { n: 1, craft: { 1: craft } }, plainText: (x) => String(x), legendOf: (l) => l.label };
@@ -344,7 +344,7 @@ group("the four-spacecraft panel has the same rule", () => {
 
 // ───────────────────────── 4. a reduced record's electrons ─────────────────────────
 group("reduced: beside a hole the electrons are the ion record's own", () => {
-  const { onIonGrid } = cut([fn(hso, "lower"), fn(hso, "cadence"), line(hso, "const NOT_AVG ="), fn(hso, "boxSet"), fn(hso, "onIonGrid")], ["onIonGrid"]);
+  const { onIonGrid } = cut([fn(hso, "lower"), line(hso, "const missed ="), fn(hso, "cadence"), line(hso, "const NOT_AVG ="), fn(hso, "boxSet"), fn(hso, "onIonGrid")], ["onIonGrid"]);
   const te = Float64Array.from({ length: 40 }, (_, i) => i * 0.03), n = Float32Array.from(te, t => (t < 0.449 ? 1 : 100));
   const E = { t: te, dt: 0.03, n, cols: { n: 1 }, lift: true, none: new Uint8Array(40) }, I = { t: Float64Array.from([0, 0.15, 0.3, 0.9, 1.05]), dt: 0.15 };
   const r = onIonGrid(E, I);

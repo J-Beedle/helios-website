@@ -236,10 +236,12 @@
    *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
    *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns).
    *  The spacing before the first record behind a gap is the gap, and three times that is no limit: a record alone between two gaps was painted to the next one. A slow mode of unknown length needs it so. Where the length of
-   *  the records is known (S.lasts, s, one for all or one each; or its own ends), nothing is guessed: each is carried to one three lengths away at most (and a hundredth, the tags are not even to the microsecond), and 8 s, and else ends with its own length. So is the first.
-   *  A source that can send one record of several (S.slow: THEMIS, PEACE, SWEA, TRACERS, DSP) has longer spacings with nothing missing. Inside such a mode the spacing before a record says so. The first of it, and one behind a gap, is carried on where the same spacing
-   *  comes again: beside it, or elsewhere twice in a row where it is that of such a mode, 16 records and more, or where it comes often. So is the only spacing of 16 to 180 records at the very start or end of a set, which can be a mode that the window cuts. Two or three
-   *  records say nothing of it, and are as before. The Mac app has the same rule and a table of each source's length (SpectrogramRecords, docs/SPECTROGRAM-RECORDS.md, 2027-01-01). */
+   *  the records is known (S.lasts, s, one for all or one each; or its own ends), nothing is guessed: two records over one and a half lengths apart have a missing one between them, as in the lines (missed()), and the first ends with its own length. Until 2027-01-01
+   *  up to three lengths, and 8 s, were painted over. So they still are in a set of unknown length.
+   *  A source that can send one record of several (S.slow: THEMIS, PEACE, SWEA, TRACERS, DSP) has longer spacings with nothing missing. Inside such a mode the spacing before a record says so, and up to three of them are painted over, as before. The first of it, and one behind a gap, is
+   *  carried on where the same spacing comes again: beside it, or elsewhere twice in a row where it is that of such a mode, 16 records and more, or where it comes often. So is the only spacing of 16 to 180 records at the very start or end of a set, which can be a mode
+   *  that the window cuts, and, up to three records and 8 s, the first and the last one of a set and the one in front of such a mode. Two or three records say nothing of it, and are as before. The Mac app has a table of each source's length (SpectrogramRecords,
+   *  docs/SPECTROGRAM-RECORDS.md, 2027-01-01). */
   function cadence(S) {
     const t = S.t, st = [];
     for (let i = 1; i < t.length; i += Math.max(1, Math.floor(t.length / 500))) st.push(t[i] - t[i - 1]);
@@ -274,9 +276,13 @@
     const atAnEnd = (i, own) => step[i] > 16 * long(i) && step[i] < 180 * long(i) && (i === last - 1 || (i === 0 && step[1] > own));
     const reaches = (i, follows) => {                        // follows: the record before reaches this one
       if (!long || (S.slow && last < 3)) return step[i] <= unknown(i);
-      const own = Math.max(3.01 * long(i), 8);
-      if (!S.slow || step[i] <= own) return step[i] <= own;
-      return follows && step[i - 1] > 0 ? step[i] <= 3 * step[i - 1] : comes(i) || atAnEnd(i, own);
+      const one = long(i), before = follows ? step[i - 1] : 0;
+      if (!missed(step[i], one, long(i + 1))) return true;
+      if (!S.slow) return false;
+      const own = Math.max(3.01 * one, 8), most = Math.max(3 * before, own);
+      if (missed(before, one, one)) return step[i] <= most;  // inside a slower mode
+      if (step[i] > most) return !before && (comes(i) || atAnEnd(i, own));
+      return comes(i) || i === 0 || i === last - 1 || (missed(step[i + 1], one, one) && comes(i + 1));   // a short one: a slower mode's, or the one in front of a slower mode
     };
     const near = []; for (let i = 0; i < last; i++) near.push(reaches(i, i > 0 && near[i - 1]));
     const joined = (i) => i >= 0 && i < last && near[i];
@@ -690,6 +696,22 @@
     if (hi - lo > 7) lo = hi - 7;
     return [lo, hi];
   }
+  /** Where FPI's burst meets fast survey, or burst meets burst: the time from the end of the last record drawn before it to the first one after it, as [from, to, whether a record is missing there, the last record as [S, i]]. The lines go by the same records
+   *  (runs()) and the same test, so the picture is white where they stop. Where none is missing it has no gap: the survey record that began in the burst is drawn there, or else the last one is carried on. */
+  function seams(D, ds) {
+    const S = D.sv[ds], B = D.bu && D.bu[ds], out = [];
+    if (!B || !S.lift || !B.lift) return out;
+    const meet = (p, L, i) => { if (p) { const [A, k] = p, from = A.t[k] + A.lasts, to = L.t[i]; if (to > from) out.push([from, to, missed(to - A.t[k], A.lasts, L.lasts), p]); } };
+    let p = null, cur = -Infinity;
+    for (const [s, e] of D.segs[ds] || []) {
+      const i0 = lower(S.t, cur), i1 = lower(S.t, s);
+      if (i1 > i0) { meet(p, S, i0); p = [S, i1 - 1]; }
+      meet(p, B, lower(B.t, s)); p = [B, lower(B.t, e) - 1]; cur = e;
+    }
+    const i = lower(S.t, cur);
+    if (i < S.t.length) meet(p, S, i);
+    return out;
+  }
   function spectrogram(ctx, R, a, b, D, ds, burst, dpr, win) {
     const W = Math.max(1, Math.round(R.w * dpr)), H = Math.max(1, Math.round(R.h * dpr));
     // live: each 8-bit flux re-read on the window's own color range (specRange)
@@ -713,17 +735,18 @@
       maps.set(key, m);
       return m;
     };
-    const segs = burst && D.bu ? D.segs[ds] || [] : [];
-    let si = 0;
+    const segs = burst && D.bu ? D.segs[ds] || [] : [], meets = burst ? seams(D, ds) : [];
+    let si = 0, mi = 0, lit = false;
     R.filled = false;                                      // whether an empty cell of a sample in the range was drawn with the value before it: the README says so (table())
     const colMax = new Uint8Array(H), chan = [], seen = [], used = [];
     for (let x = 0; x < W; x++) {
       const t = a + (x + 0.5) / W * (b - a);
       while (si < segs.length && segs[si][1] < t) si++;
-      const L = si < segs.length && segs[si][0] <= t ? D.bu : D.sv, S = L[ds], tt = S.begin || S.t, nc = S.cols.spec;   // tt: when each record begins
-      const i = lower(tt, t + 1e-6) - 1;                     // the record whose accumulation covers t
-      const ok = i >= 0 && t <= S.until[i];                  // it is carried into a gap no further than this (cadence)
-      const rm = ok ? rows(L, S.eidx[i]) : null, base = i * nc;
+      let S = (si < segs.length && segs[si][0] <= t ? D.bu : D.sv)[ds], i = lower(S.begin || S.t, t + 1e-6) - 1;   // the record whose accumulation covers t
+      let ok = i >= 0 && t <= S.until[i];                    // it is carried into a gap no further than this (cadence)
+      while (mi < meets.length && meets[mi][1] <= t) mi++;
+      if (mi < meets.length && t > meets[mi][0] && (meets[mi][2] || !ok)) { ok = !meets[mi][2]; [S, i] = meets[mi][3]; }
+      const L = S === D.sv[ds] ? D.sv : D.bu, tt = S.begin || S.t, nc = S.cols.spec;   // tt: when each record begins
       // live, as Helios (MMSStackPlot.drawSpectrogram): where more records than pixels, each channel's MAX over the
       // records in the pixel column, so a narrow high-flux structure survives being zoomed out
       let many = false;
@@ -748,6 +771,10 @@
           }
         }
       }
+      // a record between two gaps, narrower than a column and between the middles of two of them, is drawn in the second one (Helios paints every column that a record touches)
+      const lone = !ok && !many && !lit && i >= 0 && tt[i] > t - (b - a) / W;
+      lit = ok || many; ok = ok || lone;
+      const rm = ok ? rows(L, S.eidx[i]) : null, base = i * nc;
       // an isolated empty cell takes the value before it: never in a sample whose energies are not known (S.tabled), nor from a sample on another
       // energy table, whose channels are other energies, nor across a gap, from a sample that is not itself carried on to this one (Helios's holdRow)
       const fill = S.fillGaps && i > 0 && i + 1 < tt.length && S.until[i - 1] >= tt[i] && (!S.tabled || S.tabled[i]) && S.eidx[i - 1] === S.eidx[i] && S.eidx[i + 1] === S.eidx[i], spc = S.spec;
@@ -3884,7 +3911,7 @@
         const long = Array.from(S.end, (t, i) => t - S.begin[i]).sort((p, q) => p - q);
         readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n${S.energies ? `${S.energies}\n` : ""}`;
       }
-      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record. Where only one record of many is sent, it is as long as the spacing before it. The last of the loaded samples is drawn to its own end.\n";
+      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record, and so does the last of the loaded samples. Where only one record of many is sent, these two are as long as the spacing before them.\n";
       if (T.fpi) readme += "FPI's times mark the start of each record (CMAD §4.3.1.1), and these files keep them. A record lasts 4.5 s in fast survey. In burst it lasts 150 ms for ions and 30 ms for electrons. V⊥ and −V×B are at the middle of each record.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;

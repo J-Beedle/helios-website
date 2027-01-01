@@ -38,7 +38,7 @@ function page(T0, gz) {
   const parts = [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const iso ="), line(live, "const sec ="), span(live, "  function spec8(", "  /** J = e"), fn(live, "hapiTime"),
     span(live, "  async function gunzip(", "  /** One HAPI request"), span(live, "  const CSA =", "  // ───────────────────────── frames and the Sun"),
     line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="),
-    ...["lower", "cadence", "edges", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
+    line(hso, "const missed ="), ...(hso.includes("function seams(") ? [fn(hso, "seams")] : []), ...["lower", "cadence", "edges", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
     // the figure's own lines that leave out a subplot with nothing in the window [a, b]
     "const accessor = (line) => (S) => (i) => S[line.v][i];", `function rowsIn(D, a, b, rows) {\n${span(hso, "        const inWin = ", "        if (kept.length) rows = kept;")}        return kept.map(r => r.key);\n}`];
   c.api = vm.runInContext(`"use strict";${parts.join("\n")}\n({ set, spec8, peaceSpectra: (C, a, b) => peaceSpectra(C, a, b, () => {}), lower, cadence, edges, specRange, spectrogram, table, dataFiles, rowsIn })`, vm.createContext(c));

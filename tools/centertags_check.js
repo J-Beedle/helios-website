@@ -69,7 +69,7 @@ function page(T0, csv, LIVE = true, file = () => null) {
   const parts = [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE ="), line(live, "const SILENT ="), span(live, "  const ION32 =", "  const iso ="), line(live, "const iso ="), line(live, "const sec ="),
     line(live, "const NUMERAL ="), line(live, "const num = (x)"), fn(live, "parseCSV"), fn(live, "hapiTime"), span(live, "  const stack = ", "  /** Box-car means"), fn(live, "themis"), span(live, "  const MAVEN_END =", "  /** STEREO-A, as Helios's"), fn(live, "columnSpec"), /function halfSpins/.test(live) ? fn(live, "halfSpins") : "const halfSpins = (t) => t;", span(live, "  const GEOTAIL_SCIENCE_END =", "  // ───────────────────────── TRACERS"),
     line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const csvField ="), line(hso, "const isoMs ="), line(hso, "const BASE ="),
-    span(hso, "  const unpack = ", "  /** The manifest and the context"), ...["lower", "cadence", "edges", "loadMission", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
+    span(hso, "  const unpack = ", "  /** The manifest and the context"), line(hso, "const missed ="), ...(hso.includes("function seams(") ? [fn(hso, "seams")] : []), ...["lower", "cadence", "edges", "loadMission", "runs", "specRange", "spectrogram", "table", "dataFiles"].map(name => fn(hso, name)),
     // the rows a window can have, and what a window does with those that come later or that its address names
     line(hso, "const COL ="), line(hso, "const INK ="), span(hso, "  const Vc = ", "  // ───────────────────────── the corrections, as Helios"), fn(hso, "soloURL"), span(hso, "  const keyOf =", "  /** ?solo= with a name"), fn(hso, "solo"),
     `const A = { a: 0, b: SPAN, setFocus() {} }, side = { hidden: true }, avail = (k) => has(W.view, C.mission, k), $ = () => ({ style: {} });
@@ -170,7 +170,7 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     ok(!D.sv.fgm.begin && Math.abs(D.sv.fgm.t[7] - fgm[7]) <= 0.001, "THEMIS: B stands at its tags");
   }
 
-  const HELD = "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record. Where only one record of many is sent, it is as long as the spacing before it. The last of the loaded samples is drawn to its own end.";
+  const HELD = "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record, and so does the last of the loaded samples. Where only one record of many is sent, these two are as long as the spacing before them.";
   // ── 2. full mode: every 32nd spin, then every 128th; a sample is still one spin long, begins half a spin before its tag
   //       and stands until the next; the last one in the window has its next one from after the window ──
   for (const [SPIN, withB] of [[2.741, true], [3.36, true], [3.0, false]]) {
@@ -759,11 +759,13 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       const fast = [...steady(10, 0, 4.5), 81, ...steady(10, 121.5, 4.5)], all = (n, v) => new Array(n).fill(v), other = all(21, 4.5); other[10] = 40.5;
       same(every(4.5, ...fast), all(21, 4.5), "FPI's fast survey, a record alone between two gaps: 4.5 s, as every other one");
       for (const d of [0.03, 0.15]) same(every(d, 0, d, 2 * d, 20, 45, 45 + d), all(6, d), `a burst record of ${d} s alone between two gaps: its own length`);
-      same([every(4.5, 0, 4.5, 9, 18, 31.5), every(4.5, 0, 4.5, 9, 18, 36, 40.5), every(0.15, 0, 0.15, 0.3, 0.6, 0.75)].map(v => v.slice(2, 4)), [[9, 13.5], [9, 4.5], [0.3, 0.15]], "FPI, one record missing: the one behind the hole is carried over two missing ones, as any record is, and over no more");
+      // until 2027-01-01 one or two missing records were painted over, and in burst all of up to 8 s (the owner: "Should spectrograms show them as white too?" "Yes")
+      same([every(4.5, 0, 4.5, 9, 18, 31.5), every(4.5, 0, 4.5, 9, 18, 36, 40.5), every(0.15, 0, 0.15, 0.3, 0.6, 0.75), every(0.03, 0, 0.03, 0.06, 0.12, 0.15)].map(v => v.slice(2, 4)), [[4.5, 4.5], [4.5, 4.5], [0.15, 0.15], [0.03, 0.03]], "FPI, one record missing: the one before it and the one behind it end with their own length");
       same([every(4.5, 0), every(4.5, 0, 4.5, 9, 300), every(4.5, ...steady(5, 0, 4.5))], [[4.5], all(4, 4.5), all(5, 4.5)], "FPI: one record, the last one behind a gap, and no gap");
       // the first record too: in a set of few it took the spacing after it for the usual one, and was painted over all of it while the next ones were not
-      same([every(4.5, 0, 60), every(4.5, 0, 300, 600), every(0.15, 0, 20), every(4.5, 0, 300, 309, 313.5)], [all(2, 4.5), all(3, 4.5), all(2, 0.15), [4.5, 9, 4.5, 4.5]], "FPI, few records, each alone: none is painted further than it lasts, the first neither");
-      same([13.50004, 13.49996].map(d => every(4.5, 0, 4.5, 9, 9 + d, 13.5 + d)[2]), [13.50004, 13.49996], "FPI, two records missing: the one before them is carried over them, whatever the last digits of the tags are");
+      same([every(4.5, 0, 60), every(4.5, 0, 300, 600), every(0.15, 0, 20), every(4.5, 0, 300, 309, 313.5)], [all(2, 4.5), all(3, 4.5), all(2, 0.15), all(4, 4.5)], "FPI, few records, each alone: none is painted further than it lasts, the first neither");
+      same([13.50004, 13.49996].map(d => every(4.5, 0, 4.5, 9, 9 + d, 13.5 + d)[2]), [4.5, 4.5], "FPI, two records missing: the one before them ends with its own length, whatever the last digits of the tags are");
+      same([4.5 + 26e-6, 4.5 - 26e-6, 4.501, 6.7].map(d => every(4.5, 0, 4.5, 4.5 + d, 9 + d)[1]), [4.500026, 4.499974, 4.501, 6.7], "FPI, tags that are not even, up to one and a half records apart: no gap");
       same(every(0, ...fast), other, "a source whose records have no known length: to the next one, as before, since it may be a slow mode");
       same(every(0, ...steady(20, 0, 4), ...steady(6, 76 + 259, 259), ...steady(5, 76 + 259 * 7, 4)).slice(19, 27), [4, ...all(6, 259), 4], "such a mode, THEMIS's 259 s between two of 4 s: whole");
       // the other sources (2027-01-01; the Mac app's SpectrogramRecords). at(length, slow, starts): one that gives its ends (mid) or not
@@ -779,6 +781,20 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
         same([of({ lasts: 3, slow: true }, 0, 384), of({ lasts: 3, slow: true }, 0, 384, 768)].map(v => v.slice(0, -1)), [[384], [384, 384]], "two and three records of such a source: as before, nobody can tell");
         const t = steady(8, 0, 6.4), g = [...steady(60, 100, 0.05)], r = of({ lasts: 0.05, slow: true }, ...t, ...g, ...steady(8, 110, 6.4)); same([r.slice(0, 7), r.slice(8, 67), r.slice(68, 75)], [all(7, 6.4), all(59, 0.05), all(7, 6.4)], "TRACERS's electrons, one every 6.4 s and 20 a second: no stripe"); ok(r[7] <= 6.41 && r[67] <= 8, "…and none is painted over the gap between the two modes");
         same(of({ lasts: 0.3055, slow: true }, ...steady(6, 0, 39.9), ...steady(40, 300, 0.312)).slice(0, 5), all(5, 39.9), "TRACERS's ions, one every 39.9 s: no stripe");
+      }
+      { // one record missing, and two: a gap in every source whose record length is known, as in FPI's lines. It was painted over up to three lengths, 8 s at least
+        for (const [who, long, step, slow] of [["THEMIS's ESA", 3, 3, 1], ["PEACE", 4.13, 4.13, 1], ["SWEA", 2, 2, 1], ["DSP", 2, 2, 1], ["TRACERS's electrons", 0.05, 0.05, 1], ["TRACERS's ions", 0.3055, 0.312, 1], ["HPCA", 10.02, 10.02], ["Geotail's LEP", 64, 64], ["Geotail's EPIC", 96, 97.4]]) for (const lost of [[20], [20, 21], [20, 40]]) for (const [form, o] of [["one length", { lasts: long }], ["own ends", { mid: long, starts: true }]]) {
+          const t = steady(61, 0, step).filter((_, i) => !lost.includes(i)), g = of({ ...o, slow: !!slow }, ...t), one = form === "own ends" ? step : long, wrong = g.flatMap((v, i) => (Math.abs(v - (i === t.length - 1 ? one : i + 1 < t.length && t[i + 1] - t[i] > 1.5 * step ? one : step)) > 0.002 ? [[i, v]] : []));
+          same(wrong, [], `${who} (${form}), ${lost.length} of 61 records missing: white from the end of the one before`);
+        }
+        // and no false one where a faster and a slower mode meet
+        const whole = (o, t) => of(o, ...t).slice(0, -1).flatMap((v, i) => (Math.abs(v - (t[i + 1] - t[i])) > 0.02 * (t[i + 1] - t[i]) ? [[+t[i].toFixed(2), v]] : [])), modes = (...m) => m.reduce((t, [n, dt]) => t.concat(steady(n, t[t.length - 1] + dt, dt)), [0]);
+        for (const [who, o, ...m] of [["SWEA, 2 s, then 4 s, then 2 s", { starts: true, mid: 2, slow: true }, [30, 2], [30, 4], [30, 2]], ["SWEA, with an odd step at each change", { starts: true, mid: 2, slow: true }, [30, 2], [1, 3.4], [30, 4], [1, 5.3], [30, 2]], ["PEACE, every spin, then every second one", { starts: true, mid: 4.1, slow: true }, [30, 4.13], [30, 8.26], [30, 4.13]],
+          ["THEMIS, full mode of 32 spins after 128", { starts: true, mid: 2.76, slow: true }, [20, 353.7], [1, 176.85], [20, 88.43], [1, 146.46], [20, 353.7]], ["TRACERS's electrons", { lasts: 0.05, slow: true }, [20, 6.4], [1, 3.1], [200, 0.05], [1, 4.2], [20, 6.4]], ["TRACERS's ions", { lasts: 0.3055, slow: true }, [20, 39.9], [90, 0.312]],
+          ["a window that begins and ends in SWEA's 4 s", { starts: true, mid: 2, slow: true }, [1, 4], [30, 2], [1, 4]], ["Geotail's EPIC, 96 to 97.9 s", { starts: true, mid: 96 }, [9, 96], [9, 97.9], [9, 96.4]], ["a source of no known length", {}, [20, 2.5], [1, 5], [20, 2.5], [1, 7.9], [20, 2.5]]]) same(whole(o, modes(...m)), [], `${who}: no gap`);
+        // HPCA in September 2015, as its files have it: slow survey with a spacing of 10 s and one of 80 s in it, and 50 s where fast survey begins
+        { const P = page(Date.UTC(2015, 8, 19), () => null); P.AT = Date.UTC(2015, 8, 19); const t = modes([13, 70], [1, 10], [13, 70], [1, 80], [5, 70], [1, 50], [30, 9.9998], [12, 70]), o = (t) => ({ lasts: P.api.halfSpins(Float64Array.from(t)) }); same(whole(o(t), t), [], "HPCA, slow survey, fast survey and slow survey: no gap");
+          const cut = t.filter((_, i) => i !== 5 && i !== 45); same(whole(o(cut), cut).map(q => q[1]), [70, 9.9998].map(v => +v.toFixed(3)), "…and with one record of each taken out, two"); }
       }
       { // one spacing of a slow mode at the very start or end of a window can be all it holds of that mode: it is carried on, as in Helios. In the middle it is a gap, and so is one too short or too long for a mode
         const at = (k, ...t) => both(3, ...t).map(v => v[k]), fast = steady(30, 0, 3), two = (v) => [v, v];   // (the last of `fast` is at 87 s)
