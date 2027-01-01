@@ -760,7 +760,10 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       same(every(4.5, ...fast), all(21, 4.5), "FPI's fast survey, a record alone between two gaps: 4.5 s, as every other one");
       for (const d of [0.03, 0.15]) same(every(d, 0, d, 2 * d, 20, 45, 45 + d), all(6, d), `a burst record of ${d} s alone between two gaps: its own length`);
       same([every(4.5, 0, 4.5, 9, 18, 31.5), every(4.5, 0, 4.5, 9, 18, 36, 40.5), every(0.15, 0, 0.15, 0.3, 0.6, 0.75)].map(v => v.slice(2, 4)), [[9, 13.5], [9, 4.5], [0.3, 0.15]], "FPI, one record missing: the one behind the hole is carried over two missing ones, as any record is, and over no more");
-      same([every(4.5, 0), every(4.5, 0, 4.5, 9, 300), every(4.5, ...steady(5, 0, 4.5))], [[8], all(4, 4.5), all(5, 4.5)], "FPI: one record, the last one behind a gap, and no gap");
+      same([every(4.5, 0), every(4.5, 0, 4.5, 9, 300), every(4.5, ...steady(5, 0, 4.5))], [[4.5], all(4, 4.5), all(5, 4.5)], "FPI: one record, the last one behind a gap, and no gap");
+      // the first record too: in a set of few it took the spacing after it for the usual one, and was painted over all of it while the next ones were not
+      same([every(4.5, 0, 60), every(4.5, 0, 300, 600), every(0.15, 0, 20), every(4.5, 0, 300, 309, 313.5)], [all(2, 4.5), all(3, 4.5), all(2, 0.15), [4.5, 9, 4.5, 4.5]], "FPI, few records, each alone: none is painted further than it lasts, the first neither");
+      same([13.50004, 13.49996].map(d => every(4.5, 0, 4.5, 9, 9 + d, 13.5 + d)[2]), [13.50004, 13.49996], "FPI, two records missing: the one before them is carried over them, whatever the last digits of the tags are");
       same(every(0, ...fast), other, "a source whose records have no known length: to the next one, as before, since it may be a slow mode");
       same(every(0, ...steady(20, 0, 4), ...steady(6, 76 + 259, 259), ...steady(5, 76 + 259 * 7, 4)).slice(19, 27), [4, ...all(6, 259), 4], "such a mode, THEMIS's 259 s between two of 4 s: whole");
     }
