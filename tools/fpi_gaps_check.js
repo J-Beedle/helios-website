@@ -3,7 +3,7 @@
  *   - A missing record is a gap in the line: in fast survey (4.5 s) and in burst (150 ms for ions, 30 ms for electrons), whether the file has no record there or one without a moment.
  *     Until January 2027 a line ran straight across every hole shorter than a minute.
  *   - Two records have a hole between them where they are over one and a half records apart, of the longer ones where burst meets fast survey. An ordinary seam keeps its line.
- *   - A record alone is a dot. A despiked record is there and is bridged, as before.
+ *   - A record alone is a dot. A removed outlier is a gap too, in every instrument's line (the owner, 2027-01-01). Until then the line ran across it.
  *   - A long window has more records than pixels. No hole goes with the thinning, and none comes from it.
  *   - Every row that is made of FPI's records has the rule, and no other row has.
  *   - The tracker shows no value inside a hole.
@@ -121,10 +121,20 @@ const field = (from, to, dt) => { const t = grid(from, Math.ceil((to - from) / d
     ok(k >= 0 && drawn(D, "fzEx", k, 0, 130, 1300).gaps === 0, "−Vₑ×B, at the middle of its records: a seam keeps its line");
   }
 
-  // ── 3. a despiked record is there ──
-  { const S = fpi(grid(0, 101, FAST), FAST); S.n[40] = 9e5; cfg.outliers = true; const q = drawn(craft({ dis: S }), "n", 0, 0, 450, 1000); cfg.outliers = false;
-    same(q.gaps, 0, "a despiked record is bridged, as before");
-    const T = fpi(without(grid(0, 101, FAST), 60), FAST); T.n[40] = 9e5; cfg.outliers = true; same(drawn(craft({ dis: T }), "n", 0, 0, 450, 1000).pieces, [[0, 265.5], [274.5, 450]], "…and a missing one beside it is not"); cfg.outliers = false; }
+  // ── 3. a removed outlier is a gap, in FPI's line by the same test, and in every other instrument's ──
+  { const S = fpi(grid(0, 101, FAST), FAST); S.n[40] = 9e5; const D = craft({ dis: S }), of = (D, row, k, to = 450, smooth = false) => { Object.assign(cfg, { outliers: true, smooth, smoothW: 5 }); const q = drawn(D, row, k, 0, to, 1000); Object.assign(cfg, { outliers: false, smooth: false }); return q; };
+    same(of(D, "n", 0).pieces, [[0, 175.5], [184.5, 450]], "a removed outlier is a gap, as in Helios"); same(drawn(D, "n", 0, 0, 450, 1000).gaps, 0, "…and there is none while the correction is off");
+    same(of(D, "n", 0, 450, true).pieces, [[0, 175.5], [184.5, 450]], "…also where the line is smoothed");
+    const T = fpi(without(grid(0, 101, FAST), 60), FAST); T.n[40] = 9e5; same(of(craft({ dis: T }), "n", 0).pieces, [[0, 175.5], [184.5, 265.5], [274.5, 450]], "…and a missing one beside it is another");
+    const V = fpi(grid(0, 101, FAST), FAST); V.v.forEach((_, i) => { V.v[i] = 50 + Math.sin(i); }); V.v[3 * 40 + 1] = 9e6; same([0, 1, 2].map(k => of(craft({ dis: V }), "vi", A.KINDS.vi.lines.findIndex(l => l.c === k)).gaps), [1, 1, 1], "a vector is removed as one: a gap in all three of its lines");
+    for (const ds of ["dis", "des"]) { const L = LONG[ds], k = ds === "dis" ? 0 : 1, sv = fpi(grid(0, 30, FAST), FAST), bu = fpi(grid(18.15, Math.round(40 / L), L), L); bu.n[50] = 9e5; same(of(craft({ [ds]: sv }, { [ds]: bu }), "n", k, 130).gaps, 1, `${ds}, one removed in the burst: one gap, and none at the seams`); }
+    // another instrument: the electric field, 32 a second. Its fill is bridged, as before
+    const t = grid(0, 3200, 1 / 32), e = new Float32Array(9600).map((_, i) => 1 + Math.sin(i / 50)), E = (spoil) => { const x = e.slice(); spoil(x); return craft({ dis: fpi(grid(0, 30, FAST), FAST), efi: { t: Float64Array.from(t), e: x, cols: { t: 1, e: 3 } } }); }, kE = A.KINDS.e.lines.findIndex(l => l.ds === "efi");
+    const q = (spoil, smooth) => of(E(spoil), "e", kE, 10, smooth); ok(kE >= 0, "E has a line of EDP's");
+    same(q(x => { x[3 * 100] = 9e5; }).pieces, [[0, +(99 / 32).toFixed(4)], [+(101 / 32).toFixed(4), 10]], "E, a removed outlier: a gap there"); same(q(x => { x[3 * 100] = 9e5; }, true).gaps, 1, "…smoothed too");
+    same(q(x => { x.fill(NaN, 300, 330); }).gaps, 0, "E, ten samples of fill: bridged, as before"); same(q(() => {}).gaps, 0, "E, nothing removed: one line");
+    const alone = q(x => { for (const i of [100, 102]) x[3 * i] = 9e5; }); same([alone.dots, alone.gaps], [[+(101 / 32).toFixed(4)], 2], "E, a sample alone between two removed ones: a dot");
+    const long = of(E(x => { x[3 * 1600] = 9e5; }), "e", kE, 100), fine = drawn(E(() => {}), "e", kE, 0, 100, 300).gaps; same([long.gaps, fine], [1, 0], "E, more samples than pixels: the gap is asked for before they are thinned out"); }
 
   // ── 4. long windows: more records than pixels ──
   for (const [ds, L] of [["dis", FAST], ["des", 0.03]]) {

@@ -522,7 +522,7 @@
     ctx.restore();
   }
   /** Where a line breaks (Helios's MMSStackPlot.drawLine): only where the spacing exceeds max(3 × the median of the last five
-   *  spacings, 60 s); a non-finite sample (fill, a despiked point) is skipped and the line bridged over it. isGap(t), then note(t). */
+   *  spacings, 60 s); a non-finite sample (fill) is skipped and the line bridged over it. isGap(t), then note(t). A removed outlier breaks it too (stroke()). */
   function breaks() {
     // (the same rule without an allocation per sample: no spacing under 60 s is a gap, so the median of the last five is
     // only worked out for the rare longer one)
@@ -573,12 +573,12 @@
     ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
     ctx.strokeStyle = color; ctx.lineWidth = width || 1.1; ctx.lineJoin = "round"; ctx.beginPath();
     // A set that lifts (FPI) has the pen up where a record is missing, as in Helios (TraceLine.path with IonRecords.holes): nothing is drawn across it. Every record is asked, before any
-    // is thinned out, so a long window has the same holes as a short one. A record without a moment is a missing one; one that is there and not drawn (a despiked point) is not. A record alone is a
+    // is thinned out, so a long window has the same holes as a short one. A record without a moment is a missing one, and so is a removed outlier (the owner, 2027-01-01; until then the line ran across it). A line of other records has the pen up at a removed outlier too (f.cut). A record alone is a
     // dot, two points across where its neighbors are over three points away; closer ones, and the few that lie within the line's width, are as wide as the line, or many of them would be a thick one.
     const w = width || 1.1, r = w / 0.9, alone = [];
-    let pen = false, n = 0, fx = 0, rx = 0, ry = 0, dots = false, before = Infinity, had = NaN, long = 0;
+    let pen = false, n = 0, fx = 0, rx = 0, ry = 0, dots = false, before = Infinity, had = NaN, long = 0, seen = -Infinity, took = false;
     const up = (after = Infinity) => {
-      if (dots && pen) {
+      if (pen && (dots || Math.min(before, after) < Infinity)) {   // (beside a removed outlier the time to it is known, at any other break of such a line it is not)
         if (n === 1 && Math.min(before, after) * kx > 3 * r) alone.push([rx, ry]);
         else if (rx - fx < w) { const c = (fx + rx - w) / 2; ctx.moveTo(c, ry); ctx.lineTo(c + w, ry); }
       }
@@ -587,6 +587,16 @@
     /** The seconds without a record before record i of L, 0 where none is missing. (By the tags themselves: V⊥ is drawn at the middle of its records, which moves survey and burst by other times.) */
     const hole = (L, i) => { const dt = L.t[i] - had, lost = missed(dt, long, L.lasts); had = L.t[i]; long = L.lasts; return lost ? dt : 0; };
     const { isGap, note } = breaks();
+    /** The seconds without a value before record i, whose value is y, where the pen has to be up, or 0. */
+    const empty = (f, L, i, y) => {
+      if (f.lift) return isFinite(y) ? hole(L, i) : 0;
+      if (!f.cut) return 0;
+      if (f.cut(i)) took = true;
+      if (!isFinite(yOf(y))) return 0;
+      const dt = took ? L.t[i] - seen : 0;
+      seen = L.t[i]; took = false;
+      return dt;
+    };
     for (const [L, i0, i1] of rr) {
       const f = acc(L);
       if (!f) continue;
@@ -595,10 +605,9 @@
       if (sh) for (let i = j0; i < j1; i++) t[i] = t0[i] + sh;
       if (j1 - j0 < R.w * px * 3) {
         for (let i = j0; i < j1; i++) {
-          const y0 = f(i);
-          const gone = f.lift && !(!isFinite(y0) && f.lift(i)) ? hole(L, i) : 0;
+          const y0 = f(i), gone = empty(f, L, i, y0);
           if (gone) up(gone);
-          if (!isFinite(yOf(y0))) continue;                  // not placeable (fill, a despiked point, ≤ 0 on a log row): bridged
+          if (!isFinite(yOf(y0))) continue;                  // not placeable (fill, ≤ 0 on a log row): bridged
           if (!gone && isGap(t[i])) up();
           note(t[i]);
           const X = R.x + (t[i] - a) * kx, Y = yOf(y0);
@@ -616,8 +625,7 @@
           c = null;
         };
         for (let i = j0; i < j1; i++) {
-          const y = f(i), ti = t[i];
-          const gone = f.lift && !(!isFinite(y) && f.lift(i)) ? hole(L, i) : 0;
+          const y = f(i), ti = t[i], gone = empty(f, L, i, y);
           if (gone) { flush(); up(gone); }
           if (!isFinite(yOf(y))) continue;
           if (!gone && isGap(ti)) { flush(); up(); }
@@ -1550,10 +1558,10 @@
           else f = component(line, S, line.c);
         }
         if (!f) return null;
-        const raw = f;                                     // before the corrections: a missing record is not a despiked one
         const n = S.t.length, id = `${line.ds}.${line.name || line.label}.${line.c ?? ""}|${cfg.spintone}${line.rot && R ? `|${R.flat().map(x => x.toFixed(5)).join()}` : ""}`;
+        let bad = null;                                    // the removed outliers
         if (cfg.outliers && spikes(line, rowKey)) {
-          const bad = memo(S, `bad|${line.vec ? `${line.name}|${cfg.spintone}` : id}`, () => {
+          bad = memo(S, `bad|${line.vec ? `${line.name}|${cfg.spintone}` : id}`, () => {
             if (!line.vec) return outliers(Float64Array.from({ length: n }, (_, i) => f(i)));
             const out = new Uint8Array(n);
             for (let c = 0; c < 3; c++) { const g = component(line, S, c), fl = outliers(Float64Array.from({ length: n }, (_, i) => g(i))); for (let i = 0; i < n; i++) out[i] |= fl[i]; }
@@ -1567,7 +1575,7 @@
                                   () => boxcar(Float64Array.from({ length: n }, (_, i) => g(i)), cfg.smoothW));
           f = (i) => arr[i];
         }
-        if (S.lift) { const g = f; f = (i) => g(i); f.lift = (i) => !isFinite(raw(i)); }
+        if (S.lift || bad) { const g = f; f = (i) => g(i); if (S.lift) f.lift = true; else f.cut = (i) => bad[i] === 1; }   // (where its line has the pen up: stroke())
         return f;
       };
     }
@@ -3394,7 +3402,7 @@
         if (mms) h += tk.ck('data-fig="spintone"', "Spin-tone correct Vₑ", C.spintone, "Subtract the FPI spin-tone estimate from Vₑ; J, J·E′ and V⊥ follow")
           + (C.spintone ? tk.note("Vₑ − FPI spin-tone estimate; J, J·E′, V⊥ follow.") : "");
         h += tk.ck('data-fig="outliers"', "Remove outliers", C.outliers, "Drop instrumental spikes from the line quantities")
-          + (C.outliers ? tk.note("Drops samples >10σ from a rolling median (σ from the median absolute deviation). Runs longer than 3 samples are kept, so jets survive. B and spectrograms untouched.") : "");
+          + (C.outliers ? tk.note("Drops samples >10σ from a rolling median (σ from the median absolute deviation). Each one is a gap in its line. Runs longer than 3 samples are kept, so jets survive. B and spectrograms untouched.") : "");
         if (mms) {
           h += tk.ck('data-fig="smooth"', "Smooth traces", C.smooth, "Boxcar-smooth the line quantities on the figure; spectrograms are unaffected");
           if (C.smooth) h += tk.opt("Width", tk.sel('data-fig="smoothW"', [3, 5, 10, 20, 30, 50, 100].map(w => [w, String(w)]), C.smoothW) + `<span class="tk-unit">samples</span>`) + tk.note(smoothNote());
