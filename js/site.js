@@ -25,21 +25,22 @@
   window.addEventListener("scroll", () => {
     const y = window.scrollY;
     head.classList.toggle("solid", y > window.innerHeight * 0.6);
-    if (!document.body.classList.contains("menu-open")) head.classList.toggle("hidden", y > lastY && y > 200);
+    if (!head.querySelector('[aria-expanded="true"]')) head.classList.toggle("hidden", y > lastY && y > 200);
     lastY = y;
   }, { passive: true });
 
   // ── the menu ──
   const menuBtn = $("#menu-btn");
   function menu(open) {
+    if (open && window.LiveMenu) window.LiveMenu.fold();      // (js/live-menu.js: the list under Helios Live)
     document.body.classList.toggle("menu-open", open);
     menuBtn.setAttribute("aria-expanded", String(open));
     head.classList.remove("hidden");
   }
   menuBtn.addEventListener("click", () => menu(!document.body.classList.contains("menu-open")));
   $("#scrim").addEventListener("click", () => menu(false));
-  $$("#drawer a").forEach(a => a.addEventListener("click", () => menu(false)));
-  document.addEventListener("keydown", e => { if (e.key === "Escape") menu(false); });
+  $("#drawer").addEventListener("click", e => { const a = e.target.closest("a"); if (a && !a.matches("[data-live-menu]")) menu(false); });
+  document.addEventListener("keydown", e => { if (e.key !== "Escape") return; const inside = $("#drawer").contains(document.activeElement); menu(false); if (inside) menuBtn.focus(); });
 
   // ── on the home page, the section you're in is underlined in the header ──
   const homeLinks = $$(".nav a").filter(a => (a.getAttribute("href") || "").startsWith("#"));
