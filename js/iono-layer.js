@@ -33,6 +33,8 @@
   // ───────────────────────── the scales of color ─────────────────────────
   /** Colors at places from 0 to 1, with straight lines between them (ITMRamp). Violet, for the seas are blue and the aurora is green. */
   const evenly = (hex) => hex.map((c, i) => [i / (hex.length - 1), c]);
+  // (TEC is yellow since 2026-12-31, as in the Mac app: violet is the wind's.)
+  const YELLOW = evenly([0x484500, 0x5a5700, 0x6e6a00, 0x827d00, 0x969101, 0xaba501, 0xc1ba01, 0xd7cf00, 0xece535]);
   const VIOLET = evenly([0x460d95, 0x572bab, 0x6843bf, 0x7a5bd1, 0x8d72e3, 0xa18af2, 0xb5a2ff, 0xc9befe, 0xded9fe]), ORANGE = evenly([0x793800, 0x914502, 0xab5202, 0xc56005, 0xd6742f, 0xe58b50, 0xf3a16f, 0xfeb98f, 0xffd4bb]),
     BOTH = [[0, 0x6aa2e1], [0.25, 0x3983cf], [0.425, 0x0264b4], [0.5, 0x383838], [0.575, 0xb51f27], [0.75, 0xd04f4c], [1, 0xe47b74]];
   function colorOf(ramp, t) {
@@ -44,7 +46,7 @@
   /** The quantities. usual: the scale's ends, in the file's units, chosen for the Mac app from the storm of January 20, 2026. limit: the ends that a reader may give, and the least width.
    *  per: the unit of the fields for the ends. clear: up to this value nothing is drawn. */
   const Q = {
-    tec: { label: "TEC", name: "TEC", unit: "TECU", ramp: VIOLET, dense: "rising", usual: [0, 100], ticks: [0, 25, 50, 75, 100], limit: [0, 400, 2], curve: true, say: "Vertical total electron content. 1 TECU is 10¹⁶ electrons per square meter." },
+    tec: { label: "TEC", name: "TEC", unit: "TECU", ramp: YELLOW, dense: "rising", usual: [0, 100], ticks: [0, 25, 50, 75, 100], limit: [0, 400, 2], curve: true, say: "Vertical total electron content. 1 TECU is 10¹⁶ electrons per square meter." },
     anomaly: { label: "Anomaly", name: "TEC anomaly", unit: "TECU", ramp: BOTH, dense: "fromZero", both: true, usual: [-30, 30], ticks: [-30, -15, 0, 15, 30], limit: [0, 200, 1], curve: true, say: "TEC minus its 30-day median. Red is above the median. Blue is below it." },
     height: { label: "Height", name: "Peak height, hmF2", unit: "km", ramp: VIOLET, dense: "constant", usual: [200, 500], ticks: [200, 300, 400, 500], limit: [100, 1000, 10], curve: true, say: "Height of the F2 layer's peak." },
     density: { label: "Density", name: "Peak density, NmF2", unit: "m⁻³", ramp: VIOLET, dense: "rising", log: true, usual: [3e10, 3e12], ticks: [3e10, 1e11, 1e12, 3e12], limit: [1e9, 1e14, 1.5], per: 1e11, field: "10¹¹ m⁻³", curve: true, say: "Peak electron density of the F2 layer." },
