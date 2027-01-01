@@ -228,7 +228,8 @@
    *  are rounded, so two spins that meet to within a tenth of a spin share one edge. Every other set begins at its tags.
    *  A set with spectra also gets the time to which each record is painted (S.until): to where the next one begins, but into
    *  a gap no further than three of the spacings before it, 8 s at least; the last one of a set that knows its ends stops at
-   *  its own. The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
+   *  its own, and in every other set it is as long as the last spacing that is no gap (Helios's lastStep; it was held to three spacings, past the end of
+   *  its data). The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
    *  (Helios's capOfAll), in every other set S.dt. In a set of few records that can be the gap after it, which was painted over whole. So it takes no
    *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
    *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns). */
@@ -252,11 +253,9 @@
       if (S.begin) usual = step.slice().sort()[Math.min(Math.floor(last * 0.9), last - 1)];
       if (last > 1) usual = Math.min(usual, step.reduce((m, s, i) => (s > m && s <= 3 * beside(i) ? s : m), 0));
     }
-    S.until = Float64Array.from(tt, (from, i) => {
-      if (S.end && i === last) return S.end[i];
-      const held = from + Math.max(3 * (i > 0 ? from - tt[i - 1] : usual), 8);
-      return i < last ? Math.min(held, tt[i + 1]) : held;
-    });
+    const held = (i) => Math.max(3 * (i > 0 ? tt[i] - tt[i - 1] : usual), 8);
+    S.until = Float64Array.from(tt, (from, i) => (i < last ? Math.min(from + held(i), tt[i + 1]) : S.end ? S.end[i] : from + held(i)));
+    if (last > 0 && !S.end) for (let i = last - 1; i >= 0; i--) if (tt[i + 1] - tt[i] <= held(i)) { S.until[last] = tt[last] + Math.min(tt[i + 1] - tt[i], held(last)); break; }
   }
   /** Energy-bin edges (log10 eV) for each energy table of the given record sets, and the axis they span. */
   function edges(list) {
