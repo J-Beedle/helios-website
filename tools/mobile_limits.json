@@ -11,6 +11,8 @@
     "noend": { "most": 0, "says": "scrollers whose end cannot be seen" },
     "nohint": { "most": 2, "says": "scrollers that nothing shows to go on (two may: the long text About the data and a list of years)" },
     "stuck": { "most": 0, "says": "parts of a scroller where a finger does not scroll" },
+    "hidden": { "least": 95, "says": "% of the globe on the screen that is free of the sheet once it is drawn away" },
+    "tab": { "least": 44, "says": "points of its bar that a finger hits then" },
     "sideways": { "most": 0, "says": "px the page scrolls sideways" },
     "down": { "most": 0, "says": "px the page scrolls down" }
   },
