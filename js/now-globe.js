@@ -141,8 +141,8 @@
     if (r < f.r) f.whole = { x: clamp(f.x, left + r / 0.94, Math.max(left + r / 0.94, w - cards - r / 0.94)), y: (top + low) / 2, r: Math.max(r, f.r * 0.3) };
     return f;
   }
-  /** For the other views: what the sheet and the time bar take of the figure's foot, and the column of its left side (phones, upright tablets). */
-  frame.room = (h) => (narrow() ? { foot: h - footY(h) + 54 + 12 * gone(), left: 0 } : sideQ.matches ? { foot: 66, left: edge.offsetLeft + 18 * flank.off } : { foot: 0, left: 0 });
+  /** For the other views: what the sheet and the time bar take of the figure's foot, and the column with its touch bar of its left side (phones, upright tablets). */
+  frame.room = (h) => (narrow() ? { foot: h - footY(h) + 54 + 12 * gone(), left: 0 } : sideQ.matches ? { foot: 66, left: edge.offsetLeft + 18 } : { foot: 0, left: 0 });
   /** Its own place there: large, its night side in the free part of the screen, behind the strip of time. */
   function stands(w, h, k = smaller()) {
     const foot = strip.height || 120;
