@@ -3,7 +3,7 @@
  * one another or lie under the cutout, what scrolls and whether its end can be seen. In headless Chrome with a phone's viewport, touch and safe areas, with made-up answers from the
  * other checks' fixtures (a day of the G5 storm's kind, when most people look). No request leaves this computer.
  *
- *   node tools/mobile_check.js [sizes]        under two minutes for all, about half a minute for a group; needs Chrome (else it says so and passes). sizes: names as "393x660", with commas, or a group: phone, side, ipad, ipadside, split
+ *   node tools/mobile_check.js [sizes]        about three minutes for all, about a minute for a group; needs Chrome (else it says so and passes). sizes: names as "393x660", with commas, or a group: phone, side, ipad, ipadside, split
  *   SITE=<another copy of the site>           measures that one, with its own files
  *   LIMITS=<file> | none                      the limits it holds to (tools/mobile_limits.json where nothing is named)
  *   HANDS=1                                   with sizes: the movements of a finger too (without sizes they always are)
@@ -229,11 +229,14 @@ const drawn = async (T, [x, y], [dx, dy], ms = 20, end = "touchEnd") => { const 
 const hide = async (T) => { const b = await bar(T); if (b && !b.away) { const H = await T.js("return innerHeight"); await drawn(T, [b.x, b.y], b.side ? [-200, 0] : [0, H - 12 - b.y]); } }, unhide = async (T) => { const b = await bar(T); if (b && b.away) { await T.finger(b.x, b.y); await wait(450); } };
 /** How far around the bar a finger still hits it: the smaller side, points. */
 const reach = (T) => T.js(`${BAR} if (!b) return null; const hit = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && (e === b || b.contains(e)); }, X = Math.max(1, r.x + r.width / 2), Y = r.y + r.height / 2, go = (dx, dy) => { let n = 0; while (n < 80 && hit(X + dx * (n + 1), Y + dy * (n + 1))) n++; return n; }; return hit(X, Y) ? Math.min(go(-1, 0) + go(1, 0) + 1, go(0, -1) + go(0, 1) + 1) : 0;`);
+/** The time of the globe moved off the present by so many hours, and back to the present. */
+const moved = (T, hours) => T.js(`HSO_STAGE.setTime((Date.now() - HSO_STAGE.epoch) / 1000 + ${hours} * 3600)`), present = async (T) => { await T.js("HSO_STAGE.home()"); await wait(200); };
 const STATES = {
   ...Object.fromEntries(LENSES.map(k => [k, [lens(k), null]])),
   "aurora, a place": [async (T) => { await lens("aurora")(T); await place(T); }, away],
   "weather, a place": [async (T) => { await lens("weather")(T); await place(T); }, away],
   "aurora hidden": [async (T) => { await lens("aurora")(T); await hide(T); }, unhide], "weather hidden": [async (T) => { await lens("weather")(T); await hide(T); }, unhide],
+  "aurora hidden, another hour": [async (T) => { await lens("aurora")(T); await moved(T, -10); await hide(T); await wait(1200); }, async (T) => { await present(T); await unhide(T); }],
   "a place over hidden": [async (T) => { await lens("aurora")(T); await hide(T); await place(T); }, async (T) => { await away(T); await wait(300); await unhide(T); }],
   "the lenses open": [async (T) => { await lens("aurora")(T); await T.press(".hv-btn"); await wait(250); }, async (T) => { if (!await T.press(".hv-top .np-fold")) await T.press(".hv-btn"); }],
   "the weather's settings": [async (T) => { await lens("weather")(T); await T.press(".hv-btn"); await wait(250); }, async (T) => { await T.js("const b = document.querySelector('.hv-btn'); if (b.getAttribute('aria-expanded') === 'true') b.click();"); }],
@@ -257,7 +260,7 @@ const STATES = {
       await T.screen(S, process.env.SHOTS ? 2 : 1); await wait(500);
       if (S.inset[3] || S.inset[2]) notes.add(await T.js("const e = document.createElement('i'); e.style.cssText = 'position: fixed; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.append(e); const p = getComputedStyle(e).padding; e.remove(); return `env(safe-area-inset-*) on a phone on its side: ${p}`"));
       for (const [k, [to, back]] of Object.entries(STATES)) {
-        if (only.length && !only.includes(k)) continue;
+        if (only.length && !only.includes(k) || / another hour/.test(k) && !await bar(T)) continue;   // (the line of that hour is beside the touch bar: none on a tablet on its side)
         try {
           if (LENSES.some(l => k.startsWith(l)) || /reading|date|lenses|settings|About|a place/.test(k)) if (await T.js("return HSO_STAGE.scene.rung !== 'leo'")) { await T.press(".hso-row.rungs [data-rung=leo]"); await T.until("return !!HSO_STAGE.scene.leoSeat()", 3000); await wait(900); }
           const t1 = Date.now(); await to(T); const t2 = Date.now(), m = await T.measure(S); if (/ hidden/.test(k) && !/place/.test(k)) m.tab = await reach(T); (took[k] ||= []).push([t2 - t1, Date.now() - t2]); all.push({ screen: S.name, group: S.group, state: k, ...m }); await T.shot(`${S.name}-${k.replace(/[^\w]+/g, "-")}`); if (back) await back(T);
@@ -313,9 +316,21 @@ const STATES = {
     const h = await bar(T); await drawn(T, [h.x, h.y], side ? [-70, 0] : [0, 90], 8); const i = await see(); is(side ? i.away : i.at > g.at + 20, `${name}: a flick sends it ${side ? "away" : "down"}: ${i.at}`); if (!side && !i.away) { const o = await bar(T); await drawn(T, [o.x, o.y], [0, 70], 8); const p = await see(); is(p.away, `${name}: and a second one away: ${p.at}`); }
     await T.go("app.html?t=now"); await T.until("return !!(window.HSO_STAGE && HSO_STAGE.scene && HSO_STAGE.scene.leoSeat())", 30e3); await wait(500); const j = await see(); is(j.away && j.at === b.at, `${name}: the page opens as it was left: ${j.at}`);
     await key(side ? "ArrowRight" : "ArrowUp"); const k = await see(); await key(side ? "ArrowLeft" : "ArrowDown"); const l = await see(); is(!k.away && l.away, `${name}: the arrow keys bring it and take it away: ${k.at}, ${l.at}`);
+    // with the readings away and the time moved one small line beside the bar says which time the globe shows; at the present there is none
+    const line = () => T.js(`const q = (s) => [...document.querySelectorAll(s)].find(e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })), box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }, e = [...document.querySelectorAll(".ng-then")].find(e => e.textContent && e.checkVisibility({ visibilityProperty: true })), b = e && box(e), bar = q("${side ? ".ng-edge" : ".ng-grab"}"), on = (o) => { const a = o && box(o); return !!a && b[0] < a[2] && a[0] < b[2] && b[1] < a[3] && a[1] < b[3]; };
+      const o = b && document.elementFromPoint((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); return { text: e ? e.textContent.replace(/\\s/g, " ") : "", at: b, lies: b && Object.entries({ bar: q("${side ? ".ng-edge i" : ".ng-grab i"}"), Lens: q(".hv-btn"), Timeline: q(".ng-tl"), views: q(".hso-row.rungs") }).filter(([, o]) => on(o)).map(([k]) => k).join(), hit: !!o && o.closest("button") === bar, mid: b && Math.abs((b[1] + b[3]) / 2 - (box(bar.querySelector("i"))[1] + box(bar.querySelector("i"))[3]) / 2), name: bar ? bar.getAttribute("aria-label").replace(/\\s/g, " ") : "", strip: document.querySelector(".ng-track").getAttribute("aria-valuetext") };`);
+    const m0 = await line(); is(!m0.text && !/The globe shows/.test(m0.name), `${name}: at the present the bar stands alone: "${m0.text}"`);
+    await key(side ? "ArrowRight" : "ArrowUp"); await moved(T, -10); await wait(300); const m1 = await line(); is(!m1.text, `${name}: with the readings there no line says the time a second time: "${m1.text}"`);
+    await hide(T); const m2 = await line(), says = "Dec 30, 22:20 UTC"; is(m2.text === says && (side || m2.strip.startsWith(says)), `${name}: with the readings away it stands beside the bar: "${m2.text}", ${m2.at}${side ? "" : `; the strip of time says "${m2.strip}"`}`);   // (on its side the strip is drawn once it is opened)
+    is(m2.at && m2.at[0] >= S0.inset[3] * (side ? 0 : 1) && m2.at[2] <= S0.w - S0.inset[1] && m2.at[3] <= S0.h - S0.inset[2] && !m2.lies && m2.mid < 3, `${name}: it is on the screen, in one line with the bar, and lies neither on it nor on Lens: ${m2.at}, on ${m2.lies || "nothing"}, ${m2.mid} px off`);
+    is(m2.name.includes(`The globe shows ${says}.`), `${name}: a screen reader hears it with the bar: "${m2.name}"`); await T.shot(`then-${name}`);
+    await moved(T, 20); await wait(300); const m3 = await line(); is(m3.text === "Jan 1, 04:20 UTC" && m3.name.includes(m3.text), `${name}: and it goes with the time: "${m3.text}"`);
+    await view("mag")[0](T); const m4 = await line(); is(!m4.text, `${name}: another view has its own time bar, and no such line: "${m4.text}"`); await T.press(".hso-row.rungs [data-rung=leo]"); await T.until("return !!HSO_STAGE.scene.leoSeat()", 3000); await wait(900);
+    const m5 = await line(); is(m5.hit, `${name}: a finger hits it`); if (m5.at) await T.finger((m5.at[0] + m5.at[2]) / 2, (m5.at[1] + m5.at[3]) / 2); await wait(500); const m6 = await see(); is(!m6.away && m6.words === 3 && !(await line()).text, `${name}: a touch of it brings the readings back: ${m6.at}`);
+    await hide(T); const m7 = await line(); await present(T); const m8 = await line(); is(!!m7.text && !m8.text && !/The globe shows/.test(m8.name), `${name}: back at the present it is gone: "${m7.text}", "${m8.text}"`);
     if (T.errors.length) is(false, `errors in the page: ${T.errors.slice(0, 2).join(" | ")}`); await T.close();
   };
-  if (!await run(parts, (name, e) => broke.push(`${name} broke: ${e && e.stack || e}`), 170e3)) return;
+  if (!await run(parts, (name, e) => broke.push(`${name} broke: ${e && e.stack || e}`), 330e3)) return;
 
   // ───────────────────────── the table ─────────────────────────
   const min = (f, l) => { const v = l.map(f).filter(v => v !== undefined && v !== null && isFinite(v)); return v.length ? Math.min(...v) : null; }, uniq = (l) => { const m = new Map(); for (const x of l) { const k = `${x.where}|${x.what}`; if (!m.has(k)) m.set(k, x); } return [...m.values()]; };
