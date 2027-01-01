@@ -234,7 +234,9 @@
    *  the spacings before it, and than 8 s. The first has no spacing before it: in such a set it takes the coarsest usual one, that at 90 % of them
    *  (Helios's capOfAll), in every other set S.dt. In a set of few records that can be the gap after it, which was painted over whole. So it takes no
    *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
-   *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns). */
+   *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns).
+   *  The spacing before the first record behind a gap is the gap, and three times that is no limit: a record alone between two gaps was painted to the next one. A slow mode of unknown length needs it so. Where the length of
+   *  the records is known (S.lasts, s: MMS's FPI), a record behind a hole, over one and a half of its lengths (Helios's IonRecords.holes), is carried to one three lengths away at most, and 8 s, and else ends with its own length. */
   function cadence(S) {
     const t = S.t, st = [];
     for (let i = 1; i < t.length; i += Math.max(1, Math.floor(t.length / 500))) st.push(t[i] - t[i - 1]);
@@ -255,13 +257,14 @@
       if (S.begin) usual = step.slice().sort()[Math.min(Math.floor(last * 0.9), last - 1)];
       if (last > 1) usual = Math.min(usual, step.reduce((m, s, i) => (s > m && s <= 3 * beside(i) ? s : m), 0));
     }
-    const held = (i) => Math.max(3 * (i > 0 ? tt[i] - tt[i - 1] : usual), 8);
+    const behind = (i) => S.lasts > 0 && i > 0 && tt[i] - tt[i - 1] > 1.5 * S.lasts + 1.2e-6;
+    const held = (i) => Math.max(3 * (behind(i) ? S.lasts : i > 0 ? tt[i] - tt[i - 1] : usual), 8);
     const joined = (i) => i >= 0 && i < last && tt[i + 1] - tt[i] <= held(i);
     let own = null; for (let i = 0; i < last && own === null; i++) if (joined(i)) own = tt[i + 1] - tt[i];   // (before the first of them: the first one after)
     // one record of many is sent (THEMIS's full mode, every 32nd spin): before a gap it stands for as many as the one before it, as in Helios
     const many = (i) => i < last && joined(i - 1) && tt[i] - tt[i - 1] > 16 * (S.end[i] - S.begin[i]);
     S.until = new Float64Array(t.length);
-    for (let i = 0; i <= last; i++) { if (joined(i)) { S.until[i] = tt[i + 1]; own = tt[i + 1] - tt[i]; } else S.until[i] = S.end ? Math.max(S.end[i], many(i) ? tt[i] + tt[i] - tt[i - 1] : 0) : tt[i] + (own === null ? held(i) : Math.min(own, held(i))); }
+    for (let i = 0; i <= last; i++) { if (joined(i)) { S.until[i] = tt[i + 1]; own = tt[i + 1] - tt[i]; } else S.until[i] = S.end ? Math.max(S.end[i], many(i) ? tt[i] + tt[i] - tt[i - 1] : 0) : tt[i] + (behind(i) ? S.lasts : own === null ? held(i) : Math.min(own, held(i))); }
   }
   /** Energy-bin edges (log10 eV) for each energy table of the given record sets, and the axis they span. */
   function edges(list) {
@@ -314,6 +317,7 @@
     const e = D.m.craft[n], bufs = await Promise.all([e.survey.file, e.burst.file].map(fetchBuf));
     const C = { sv: unpack(bufs[0], e.survey.arrays), bu: unpack(bufs[1], e.burst.arrays), kind: "mms" };
     D.bytes += bufs[0].byteLength + bufs[1].byteLength;
+    Object.assign(C.sv.dis, { lasts: 4.5 }); Object.assign(C.sv.des, { lasts: 4.5 }); Object.assign(C.bu.dis, { lasts: 0.15 }); Object.assign(C.bu.des, { lasts: 0.03 });   // (FPI's records, as in the live window)
     for (const L of [C.sv, C.bu]) for (const ds of ["fgm", "dis", "des"]) cadence(L[ds]);
     // where each instrument has burst data
     C.segs = {};

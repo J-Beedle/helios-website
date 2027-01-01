@@ -1131,10 +1131,11 @@
     return gapFilled(set({
       t: [f64(r.t), 1], ...fpiMoments(r, 32, withST),
       spec: [spec8(flux, n, nc, sp), nc], etab: [Float32Array.from(fpiAssumed(sp, AT)), nc], eidx: [new Uint8Array(n), 1],
-    }));
+    }), 4.5);
   }
-  // fillGaps: an isolated empty cell of the spectrogram takes its neighbor. lift: a line stops at a missing record (hso.js stroke)
-  const gapFilled = (S) => { S.fillGaps = S.lift = true; return S; };
+  // fillGaps: an isolated empty cell of the spectrogram takes its neighbor. lift: a line stops at a missing record (hso.js stroke). lasts: how long one
+  // of FPI's records is [s], so that one alone between two gaps is painted no further (hso.js cadence)
+  const gapFilled = (S, lasts) => { S.fillGaps = S.lift = true; S.lasts = lasts; return S; };
   /** Burst moments: columns parity, spectrum[32], n, V[3], (spin tone[3],) T∥, T⊥, in HAPI's order. */
   function fpiBurstSet(r, sp, withST) {
     const n = r.n, eidx = new Uint8Array(n);
@@ -1142,7 +1143,7 @@
     return gapFilled(set({
       t: [f64(r.t), 1], ...fpiMoments(r, 33, withST),
       spec: [spec8(stack(r.cols, 1, 32), n, 32, sp), 32], etab: [Float32Array.from(AT < Date.UTC(2016, 8, 26) ? FPI_EB[sp].flat() : fpiAssumed(sp, AT).concat(fpiAssumed(sp, AT))), 32], eidx: [eidx, 1],
-    }));
+    }), sp === "des" ? 0.03 : 0.15);
   }
   /** Where a probe was in BURST and in FAST survey over the four hours, from the files CDAWeb holds (Helios's
    *  modeCoverage): FGM burst files are one per burst segment, FPI-DIS fast files carry the fast-survey stretches.

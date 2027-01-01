@@ -753,6 +753,16 @@ const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
       // before a gap too (the owner, 2026-12-31): it was carried three spacings into it, 8 s at least
       const at = (k, mid, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1] }; if (mid) Object.assign(S, { mid, starts: true }); P.api.cadence(S); return S.until[k] - starts[k]; };
       same([at(2, 0, 0, 4.5, 9, 300, 304.5), at(4, 0, 0, 0.15, 0.3, 0.45, 0.6, 60), at(2, 3, 0, 3, 6, 60, 63), at(3, 0, 0, 4.5, 9, 300, 2000, 2004.5), at(2, 3, 0, FULL, 2 * FULL, 9 * FULL, 10 * FULL)].map(v => +v.toFixed(6)), [4.5, 0.15, 3, 4.5, FULL], "one before a gap is as long as the spacing before it, alone between two gaps too; full mode's stands for its 32 spins");
+      // the first record behind a gap has the gap before it, and three times that is no limit: one of 4.5 s alone between two gaps was painted over 40 s (2027-01-01). FPI's records have a known length, and none is carried past it
+      // over a hole (Helios's SpectrogramColumns with IonRecords.holes, and the cases of its tests). lasts: that length, as js/hso-live.js gives it
+      const every = (lasts, ...starts) => { const S = { t: Float64Array.from(starts), spec: [1], ...(lasts ? { lasts } : {}) }; P.api.cadence(S); return Array.from(S.until, (u, i) => +(u - starts[i]).toFixed(6)); };
+      const fast = [...steady(10, 0, 4.5), 81, ...steady(10, 121.5, 4.5)], all = (n, v) => new Array(n).fill(v), other = all(21, 4.5); other[10] = 40.5;
+      same(every(4.5, ...fast), all(21, 4.5), "FPI's fast survey, a record alone between two gaps: 4.5 s, as every other one");
+      for (const d of [0.03, 0.15]) same(every(d, 0, d, 2 * d, 20, 45, 45 + d), all(6, d), `a burst record of ${d} s alone between two gaps: its own length`);
+      same([every(4.5, 0, 4.5, 9, 18, 31.5), every(4.5, 0, 4.5, 9, 18, 36, 40.5), every(0.15, 0, 0.15, 0.3, 0.6, 0.75)].map(v => v.slice(2, 4)), [[9, 13.5], [9, 4.5], [0.3, 0.15]], "FPI, one record missing: the one behind the hole is carried over two missing ones, as any record is, and over no more");
+      same([every(4.5, 0), every(4.5, 0, 4.5, 9, 300), every(4.5, ...steady(5, 0, 4.5))], [[8], all(4, 4.5), all(5, 4.5)], "FPI: one record, the last one behind a gap, and no gap");
+      same(every(0, ...fast), other, "a source whose records have no known length: to the next one, as before, since it may be a slow mode");
+      same(every(0, ...steady(20, 0, 4), ...steady(6, 76 + 259, 259), ...steady(5, 76 + 259 * 7, 4)).slice(19, 27), [4, ...all(6, 259), 4], "such a mode, THEMIS's 259 s between two of 4 s: whole");
     }
     // what a window keeps: its drawn records and the flag of the sweep (it is not asked for again), and none of the answers they were made from
     if (gc) {

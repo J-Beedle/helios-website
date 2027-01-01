@@ -199,6 +199,7 @@ group("FPI: zeros in every moment are no measurement (fast and burst, ions and e
     if (st) ok(nan3(S.vst, 1) && S.vst[0] === 1, `${who}: no spin tone where there is no velocity`);
     same(Array.from(S.none || []), [0, 1, 0, 0], `${who}: the record is counted, a fill is not`);
     ok(S.lift === true, `${who}: its lines stop at a missing record`);
+    same(S.lasts, burst ? (sp === "des" ? 0.03 : 0.15) : 4.5, `${who}: how long a record is, for the columns of its spectrogram`);
   }
 });
 group("no moment, no current; a true current of 0 stays 0", () => {
