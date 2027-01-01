@@ -287,12 +287,13 @@ body.ng:not(.ng-leo) .hso-chips > .hso-view .hv-word { position: absolute; left:
 body.ng .hso-planets { margin-right: calc(-1 * var(--ng-more, 0px)); }   /* (js/now-globe.js, planetRoom) */
 /* (as wide as the longest name of a lens, where it stands in the views' line: they keep their place from lens to lens) */
 @media (min-width: 700px) { .hso-chips > .hso-view .hv-lens b { text-align: left; } .hso-chips > .hso-view .hv-lens b::after { content: "Space weather"; content: "Space weather" / ""; display: block; height: 0; overflow: hidden; visibility: hidden; } } @media (pointer: fine) and (min-width: 1300px) and (min-height: 560px) { .hso-chips > .hso-view .hv-lens b::after { display: none; } }
-/* a planet's card, and the one of the Interstellar view, end under the lines of buttons, in a low window of a computer too, and at a past date. What has no room is scrolled to, under its heading; a light foot says that there is more */
-@media (min-width: 701px) and (min-height: 560px), (min-width: 701px) and (not (pointer: coarse)) {
-  body.helios-app .stage :is(.hso-jupbox, .hso-far) { max-height: calc(100% - 196px); } body.helios-app .hso-jupbox > * { flex: none; }
-  body.helios-app :is(.hso-jupbox > .hso-jup, .hso-far):not(.min) { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: linear-gradient(rgba(22, 22, 26, 0), #16161a 60%) bottom / 100% 40px no-repeat local, linear-gradient(rgba(240, 240, 250, 0), rgba(240, 240, 250, 0.16)) bottom / 100% 16px no-repeat scroll, #16161a; }
-  body.helios-app :is(.hso-jupbox > .hso-jup, .hso-far):not(.min) :is(.jc-h, .hf-h) { position: sticky; top: 0; z-index: 1; background: #16161a; }
-}
+/* a planet's card, the picture of a moon of Jupiter and the card of the Interstellar view end under the lines of buttons, in a low window of a computer and on a phone too, and at a past date. What has no room is scrolled to, under its heading; a light foot says that there is more.
+   A phone on its side has little room under the three lines of a past date: there the card may reach over the lowest, never over View or out of the picture, where its minus could not be pressed */
+body.helios-app .stage :is(.hso-jupbox, .hso-far) { max-height: calc(100% - 196px); } body.helios-app .stage :is(.hso-jupbox > div, .hso-far) { max-width: calc(100vw - 28px); } body.helios-app .hso-jupbox > * { flex: none; } body.helios-app .hso-jmoon canvas { max-width: 100%; height: auto; }
+@media (max-width: 700px) { body.helios-app .stage :is(.hso-jupbox, .hso-far) { max-height: calc(100% - 210px); } }
+@media (min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse) { body.helios-app .stage :is(.hso-jupbox, .hso-far) { max-height: min(max(102px, 100% - 210px), 100% - 132px); } body.helios-app.ng .stage :is(.hso-jupbox, .hso-far) { max-height: calc(100% - 138px); } }
+body.helios-app :is(.hso-jupbox > div, .hso-far):not(.min) { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: linear-gradient(rgba(22, 22, 26, 0), #16161a 60%) bottom / 100% 40px no-repeat local, linear-gradient(rgba(240, 240, 250, 0), rgba(240, 240, 250, 0.16)) bottom / 100% 16px no-repeat scroll, #16161a; }
+body.helios-app :is(.hso-jupbox > div, .hso-far):not(.min) :is(.jc-h, .jm-h, .hf-h) { position: sticky; top: 0; z-index: 1; background: #16161a; }
 /* (with a mouse the views keep their place to the pixel when another one is picked: the other views have the row of planes over them. Where there is room the button stands left of the row, which is then centered as there) */
 @media (pointer: fine) and (min-width: 960px) and (min-height: 721px) { body.ng.ng-leo .stage .hso-chips:has(> .hso-view) { margin-top: 27px; } body.ng:not(.ng-leo) .stage .hso-chips:has(> .hso-view) { grid-template-rows: 27px; } .hso-chips:has(> .hso-view) > :is(.hso-view, .hso-row.rungs) { grid-row: 2; } .hso-chips:has(> .hso-view) > .hso-row:not(.rungs) { grid-row: 1; align-self: start; margin-top: 0; } }
 /* (the longest name of a lens beside the longest line of the title) */
@@ -401,7 +402,7 @@ body.ng.ng-leo .hv-panel .hv-part > .hv-seg.four { grid-template-columns: repeat
   /* the cards of the other views: over the time bar, not behind the lines */
   body.helios-app.ng .stage :is(.hso-side, .hso-far, .hso-jupbox) { right: 12px; bottom: calc(var(--ng-foot) + 62px); }
   body.ng .stage .hso-side { max-height: calc(100% - var(--ng-foot) - 170px); }
-  body.ng .stage :is(.hso-far, .hso-jup) { max-width: calc(100vw - 24px); max-height: calc(100% - var(--ng-foot) - 170px); overflow-y: auto; overscroll-behavior: contain; }
+  body.ng .stage :is(.hso-far, .hso-jupbox > div) { max-width: calc(100vw - 24px); } body.ng .stage :is(.hso-far, .hso-jupbox) { max-height: calc(100% - var(--ng-foot) - 170px); }
   body.ng.ng-leo #stage-loading { display: none; }             /* the lines say what is asked for */
   body.ng:not(.ng-leo) .hso-time { bottom: calc(var(--ng-foot) + 17px); left: 12px; right: 12px; width: auto; translate: none; }
 

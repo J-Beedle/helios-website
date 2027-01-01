@@ -511,7 +511,7 @@ body.now-mode .hso-toast { z-index: 8; }   /* over the Now panel */
 .hso-row.rungs .hp-pill.on { background: #ffc44d; color: #16161a; cursor: pointer; }
 .hp-menu { position: absolute; top: calc(100% + 5px); left: 50%; z-index: 20; display: grid; min-width: 132px; padding: 4px; border: 1px solid rgba(240, 240, 250, 0.14); border-radius: 9px; background: rgba(18, 18, 22, 0.97); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); transform: translateX(-50%); }
 .hp-menu[hidden] { display: none; }
-body.helios-app:not(.ng) .stage .hso-chips:has(.hp-pill[aria-expanded="true"]) { z-index: 9; }   /* over the cards of the globe, which reach up to it in a low window (the present: css/now-globe.css) */
+body.helios-app:not(.ng) .stage .hso-chips:has(.hp-pill[aria-expanded="true"]) { z-index: 4; }   /* over the cards of the globe (3), which reach up to it in a low window, and under a data window (.stage-wins is 4 too, and comes later), whose bar the buttons would cover (the present: css/now-globe.css) */
 .hp-menu.up { top: auto; bottom: calc(100% + 9px); min-width: 84px; }
 .hp-menu.up button { position: relative; padding: 6px 10px 6px 24px; border-radius: 6px; font-variant-numeric: tabular-nums; text-align: left; }
 .hp-menu.up button:hover { background: rgba(240, 240, 250, 0.1); }
@@ -787,7 +787,7 @@ body.helios-app:not(.ng) .stage .hso-chips:has(.hp-pill[aria-expanded="true"]) {
   body.helios-app .stage .hso-chips { gap: 8px; } body.helios-app .stage .hso-row { gap: 8px 6px; }
   body.helios-app .stage .hso-row button { height: 28px; padding: 0 12px; font-size: 12px; } @media (max-width: 1240px) { body.helios-app .stage .hso-row button { padding: 0 10px; } } body.helios-app .stage .hso-row button::after { inset: -4px -3px; }
   body.helios-app .hp-menu button { min-height: 38px; font-size: 13px; }
-  @media (max-width: 900px) { .stage .hso-compare { margin-top: 70px; } }   /* (under the third row of view buttons) */
+  @media (max-width: 1050px) { .stage .hso-compare { margin-top: 70px; } }   /* (under the third row of view buttons, which reaches as far left as the Compare buttons reach right) */
   .hso-compare { gap: 8px; } .hso-compare button { padding: 6px 11px; } body.helios-app .hso-compare button::after { inset: -5px -4px; } body.helios-app .hso-compare .dd-btn { height: 28px; }
   /* the time bar */
   .hso-time .ht-play { position: relative; } .hso-time .ht-play::after { content: ""; position: absolute; inset: -11px -8px; } body.helios-app .hso-time .ht-speed::after { inset: -13px -5px; } body.helios-app .hso-time .ht-event::after { inset: -13px -7px; }

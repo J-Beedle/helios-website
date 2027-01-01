@@ -166,6 +166,21 @@ CHECKS["a new window and the time bar"] = async (open) => {
   }
 };
 
+CHECKS["the Planets list beside a window"] = async (open) => {
+  for (const [w, h] of [[1280, 560], [1440, 900]]) {
+    const P = await open(`app.html?t=${AT}&open=psp`, { answer: none, hook: GIVE, w, h }); await P.until(`return !!document.querySelector(".fw")`); await P.js(`__give("psp")`); await wait(600);
+    const bar = () => P.js(`const f = document.querySelector(".fw"), r = f.querySelector(".fw-bar").getBoundingClientRect(), n = []; for (let x = r.left + 4; x < r.right - 4; x += 12) for (const y of [r.top + 5, (r.top + r.bottom) / 2, r.bottom - 5]) if (!f.contains(document.elementFromPoint(x, y))) n.push([x, y].map(Math.round)); return n.length`);
+    eq(await bar(), 0, `${w} × ${h}: the window's bar is whole`); await P.js(`document.querySelector(".hp-pill").click()`); await wait(200); eq([await bar(), await P.js(`return !document.querySelector(".hp-menu").hidden`)], [0, true], `${w} × ${h}: and with the list of planets open no button of the views lies over it`); await P.close();
+  }
+};
+
+CHECKS["windows closed by the keyboard"] = async (open) => {
+  const P = await open(`app.html?t=${AT}&open=psp,idx`, { answer: none, hook: GIVE, ...D }); await P.until(`return document.querySelectorAll(".fw").length === 2`); await P.js(`__give("psp"); __give("idx");`); await wait(600);
+  const at = () => P.js(`const a = document.activeElement, w = a.closest(".fw"); return [a === document.body ? "nowhere" : a.getAttribute("aria-label") || a.textContent.trim(), [...document.querySelectorAll(".fw")].filter(f => !f.hidden).length, !w || !w.hidden]`), enter = async () => { for (const type of ["keyDown", "keyUp"]) await P.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined }); await wait(200); };
+  await P.js(`[...document.querySelectorAll(".fw")].pop().querySelector(".tl-m").focus()`); await enter(); const m = await at(); ok(/^Restore the .* window$/.test(m[0]) && m[1] === 1, `minimized, the keyboard stands on its button in the dock: ${m}`); await enter(); eq(await at(), ["Minimize", 2, true], "Enter there brings it back, and the keyboard with it");
+  await P.js(`[...document.querySelectorAll(".fw")].pop().querySelector(".tl-c").focus()`); await enter(); eq(await at(), ["Close", 1, true], "one closed: the keyboard goes on to the other"); await enter(); eq(await at(), [await P.js(`return document.querySelector(".hso-row.rungs .on").textContent.trim()`), 0, true], "both closed: on to the button of the view"); await P.close();
+};
+
 CHECKS["names beside many lines"] = async (open) => {
   const P = await open(`app.html?t=${AT}&open=sta`, { answer: none, hook: TEXTS + GIVE, ...D }); await P.until(`return !!document.querySelector(".fw")`);
   await P.js(`const N = 14; __give("sta", { sv: Object.fromEntries(["fgm", "dis", "stx", "het", "hfr", "lfr"].map(k => [k, __set()])), relabel: { stHet: { lines: Array.from({ length: N }, (_, j) => ({ ds: "het", name: "f", c: j, color: "#001af2", label: (10 + j) + " MeV" })) } } });`); await P.until(`return __texts.some(t => /MeV/.test(t[0]))`, 8e3); await wait(500);
