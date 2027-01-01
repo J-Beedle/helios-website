@@ -91,7 +91,7 @@
   // ───────────────────────── the quiet lines ─────────────────────────
   /** A dash while a feed is asked for (the sentence says so, once), and that it does not answer. */
   const WAIT = "–", waiting = (m, feed) => (m.asked(feed) ? WAIT : "no answer");
-  const FILE = { field: "NOAA's file of the field", aurora: "NOAA's aurora forecast", rtsw: "NOAA's wind from L1", kpFc: "NOAA's Kp forecast", kp: "NOAA's Kp", xray: "NOAA's X-rays from GOES" };
+  const FILE = { field: "NOAA's file of the field", aurora: "NOAA's aurora forecast", rtsw: "NOAA's wind from L1", kpFc: "NOAA's Kp forecast", kp: "NOAA's Kp", xray: "NOAA's X-rays from GOES", prot: "NOAA's protons from GOES", dst: "Kyoto's Dst, which NOAA passes on,", scales: "NOAA's scales and chances", regions: "NOAA's list of active regions" };
   /** Under it: which file is not there, once that takes long, and when it is asked for again (js/now-state.js, lack). */
   function lacking(m, feed) {
     const q = m.lack ? m.lack(feed) : null;
@@ -558,16 +558,35 @@
   /** "today 12–3 PM AKST": the same hours on the reader's own clock, for a reader who does not think in UTC. Zone and kind of clock (12 or 24 hours) are the browser's, or given: { zone, h12 }.
    *  now: for "today", "tonight" (from 6 PM) and "tomorrow". On a clock that goes by UTC, and where a browser does not tell its zone: the hours in UTC. */
   const ZONES = ["en-US", "en-CA", "en-GB", "en-AU", "en-NZ", "en-IN", "en-ZA"], clocks = new Map();   // (a zone has its letters only in the English of its own part of the world: CET is GMT+1 in en-US)
-  function ownHours(t, now = Date.now(), own = {}) {
+  /** That clock: { h12, at(ms): { h, m, week, day: the number of its day }, name(ms): the zone's letters }, or null where it goes by UTC and where the browser does not tell. */
+  function ownClock(own = {}) {
     try {
       const zone = own.zone || Intl.DateTimeFormat().resolvedOptions().timeZone, h12 = own.h12 ?? !!new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
-      if (!zone || /^(Etc\/)?(UTC|GMT|UCT|Zulu|Universal)$/.test(zone)) return threeHours(t);
+      if (!zone || /^(Etc\/)?(UTC|GMT|UCT|Zulu|Universal)$/.test(zone)) return null;
       if (!clocks.has(zone)) clocks.set(zone, { f: new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", weekday: "short", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }), z: ZONES.map(l => new Intl.DateTimeFormat(l, { timeZone: zone, timeZoneName: "short" })) });
       const { f, z } = clocks.get(zone), at = (ms) => { const p = Object.fromEntries(f.formatToParts(ms).map(x => [x.type, x.value])); return { h: +p.hour % 24, m: +p.minute, week: p.weekday, day: Date.UTC(+p.year, p.month - 1, +p.day) / DAY }; };
-      const a = at(t), b = at(t + 3 * H), days = a.day - at(now).day, names = z.map(x => x.formatToParts(t).find(y => y.type === "timeZoneName").value);
-      const part = (x) => (x.h < 12 ? "AM" : "PM"), hour = (x) => (h12 ? `${x.h % 12 || 12}${x.m ? `:${two(x.m)}` : ""}` : `${two(x.h)}:${two(x.m)}`);
-      return `${days === 0 ? (a.h >= 18 ? "tonight" : "today") : days === 1 ? "tomorrow" : a.week} ${hour(a)}${h12 && part(a) !== part(b) ? `\u00a0${part(a)}` : ""}–${hour(b)}${h12 ? `\u00a0${part(b)}` : ""}\u00a0${names.find(n => !/^(GMT|UTC)[+\-\u2212]/.test(n)) || names[0]}`;
-    } catch (e) { return threeHours(t); }
+      const name = (ms) => { const names = z.map(x => x.formatToParts(ms).find(y => y.type === "timeZoneName").value); return names.find(n => !/^(GMT|UTC)[+\-\u2212]/.test(n)) || names[0]; };
+      return at(Date.now()) && { h12, at, name };
+    } catch (e) { return null; }
+  }
+  function ownHours(t, now = Date.now(), own = {}) {
+    const c = ownClock(own);
+    if (!c) return threeHours(t);
+    const { h12, at } = c, a = at(t), b = at(t + 3 * H), days = a.day - at(now).day;
+    const part = (x) => (x.h < 12 ? "AM" : "PM"), hour = (x) => (h12 ? `${x.h % 12 || 12}${x.m ? `:${two(x.m)}` : ""}` : `${two(x.h)}:${two(x.m)}`);
+    return `${days === 0 ? (a.h >= 18 ? "tonight" : "today") : days === 1 ? "tomorrow" : a.week} ${hour(a)}${h12 && part(a) !== part(b) ? `\u00a0${part(a)}` : ""}–${hour(b)}${h12 ? `\u00a0${part(b)}` : ""}\u00a0${c.name(t)}`;
+  }
+  /** One time on that clock: "7:53 PM AKST", and where it is another day there "tomorrow 1 PM AKST", "Sun 1 PM AKST". On a clock that goes by UTC: "04:53 UTC", "tomorrow 22:00 UTC". hour: to the full hour, for what is
+   *  known to some hours only. */
+  function ownTime(t, now = Date.now(), own = {}, hour = false) {
+    const c = ownClock(own), ms = hour ? Math.round(t / H) * H : t, a = c ? c.at(ms) : null;
+    const days = c ? a.day - c.at(now).day : Math.floor(ms / DAY) - Math.floor(now / DAY), day_ = days === 0 ? "" : days === 1 ? "tomorrow " : days === -1 ? "yesterday " : `${c ? a.week : WEEK[new Date(ms).getUTCDay()]} `;
+    return `${day_}${!c ? utc(ms) : c.h12 ? `${a.h % 12 || 12}${a.m || !hour ? `:${two(a.m)}` : ""}\u00a0${a.h < 12 ? "AM" : "PM"}\u00a0${c.name(ms)}` : `${two(a.h)}:${two(a.m)}\u00a0${c.name(ms)}`}`;
+  }
+  /** The day on that clock, in a sentence: "today", "tomorrow", "on Sunday". */
+  function ownDay(t, now = Date.now(), own = {}) {
+    const c = ownClock(own), days = c ? c.at(t).day - c.at(now).day : Math.floor(t / DAY) - Math.floor(now / DAY), week = c ? c.at(t).week : WEEK[new Date(t).getUTCDay()];
+    return days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : `on ${{ Sun: "Sunday", Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday" }[week]}`;
   }
   /** Both: "today 12–3 PM AKST (Fri 21–00 UTC)". */
   const bothHours = (t, now, own) => { const mine = ownHours(t, now, own), utcs = threeHours(t); return mine === utcs ? utcs : `${mine} (${utcs})`; };
@@ -600,7 +619,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { lineName, lineSays, threeHours, ownHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, lineSays, threeHours, ownHours, bothHours, ownTime, ownDay, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, stateNow, lines, windLine, craftLine, awaited, again, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

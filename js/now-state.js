@@ -123,6 +123,20 @@
     const standoff = (n, v, bz) => N.shueR0(Math.max(N.flowPressure(n, v), 0.01), isFinite(bz) ? bz : 0);
     m.standoff = here && isFinite(here.n) && isFinite(here.v) ? standoff(here.n, here.v, here.bz) : NaN;
     m.geo = N.GEO_RE;
+    // … its pressure [nPa], the same model in the wind that stands in where none is measured (2 nPa, B_z 0), and the bow shock's nose (Jelínek et al. 2012)
+    m.pressure = here ? N.flowPressure(here.n, here.v) : NaN;
+    m.usual = N.shueR0(2, 0);
+    m.bow = isFinite(m.pressure) ? N.jelinekR0(Math.max(m.pressure, 0.01)) : NaN;
+    // the mean B_z of the last quarter of an hour at Earth, NaN with fewer than ten minutes of it: what drives a storm is not one minute's
+    const lately = m.windOK ? rows.filter(q => q.arr > t - 15 * MIN && q.arr <= t + R.HERE && isFinite(q.bz)).map(q => q.bz) : [];
+    m.south = lately.length >= 10 ? R.mean(lately) : NaN;
+
+    // ── around Earth: the ring current's index, and the electrons where the geosynchronous satellites are ──
+    m.dst = last(D.dst); m.dstOld = !!m.dst && !fresh("dst"); m.dstLow = highest((D.dst || []).filter(q => q.t > t - DAY), q => -q.v);
+    m.electrons = fresh("elec") ? last(D.elec) : null;
+
+    // ── the Sun's active regions, asked for while its view is open (js/hso-now.js, "regions") ──
+    m.regions = D.regions || null; m.regionsOld = !!m.regions && !fresh("regions");
 
     // ── what is forecast ──
     m.kpNext = highest((D.kpFc || []).filter(b => b.t + 3 * H > t && b.t < t + 3 * DAY), b => b.k);   // with the hours that run
@@ -130,6 +144,9 @@
     m.kpLacks = 0;
     let known = Math.floor(t / (3 * H)) * 3 * H + 3 * H;
     for (const b of D.kpFc || []) if (b.t + 3 * H > t && b.t < t + 3 * DAY) { m.kpLacks += Math.max(0, b.t - known) / H; known = Math.max(known, b.t + 3 * H); }
+    // NOAA's chances for today and the two days after [%], the highest of a day: a minor or moderate radio blackout (R1, R2), a strong one (R3 or more), a radiation storm (S1 or more)
+    const days = (D.scales && D.scales.fc || []).filter(q => q.t + DAY > t), top = (k) => { const a = days.map(q => q[k]).filter(Number.isFinite); return a.length ? Math.max(...a) : null; };
+    m.outlook = days.length && (top("rMinor") ?? top("rMajor") ?? top("s")) !== null ? { blackout: top("rMinor"), strong: top("rMajor"), radiation: top("s") } : null;
     m.watches = (D.alerts || []).filter(a => a.kind === "watch" && a.gDays).map(a => ({ issued: a.issued, days: a.gDays }));
     m.warnings = (D.alerts || []).filter(a => a.kind === "warning" && a.k >= 5 && isFinite(a.until)).map(a => ({ k: a.k, more: a.kMore, until: a.until }));
     m.protonWarning = highest((D.alerts || []).filter(a => a.kind === "warning" && a.s > 0 && a.until > t), a => a.s);
@@ -141,7 +158,8 @@
     const day = (q) => q > t - DAY && q <= t;
     m.flaresKnown = !!D.flares;
     const flares = R.flaresOf(D.flares, D.flare, t);           // with the one that NOAA's list of the week does not have yet
-    m.flare = highest(flares.filter(q => day(q.maxT)), q => R.classFlux(q.max));
+    m.flares = flares.filter(q => day(q.maxT)).sort((a, b) => b.maxT - a.maxT);   // the newest first
+    m.flare = highest(m.flares.slice().reverse(), q => R.classFlux(q.max));
     const blocks = N.kpBlocks(t);
     m.kpRun = blocks.find(b => b.running) || null;
     m.kpMax = R.kpHighest(blocks, t);

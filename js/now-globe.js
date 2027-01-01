@@ -5,7 +5,7 @@
  * of time runs from the last day through the present and the wind on its way from L1 to the next three days.
  *
  * That is the lens Space weather (js/lens.js). Under every other one the sentence, the lines and the charts are away: the globe has their room, and the strip is one thin line of time ("a quiet lens",
- * below). The other views have the sentence and the lines under every lens.
+ * below). The other views have a sentence and lines under every lens, each its own: the Sun's beside the Sun, the magnetosphere's beside it (js/now-views.js, js/now-views-far.js).
  *
  * This file is the page: it builds the parts, moves them, and answers the pointer and the keys. What they show comes from
  *   js/hso-now.js     NOAA's feeds and the Now panel's sections      js/now-state.js   the state, read from those answers
@@ -74,7 +74,25 @@
   const state = () => (kept && Math.abs(now() - kept.t) < 1000 ? kept : (kept = NowState.read({ N, sun, CME: window.CME, t: now() })));
   /** What the words are told of the view. (far: a view that is not of the Earth) */
   const FAR = ["sun", "mercury", "mars", "jupiter", "interstellar"];
-  const view = () => { const away = !document.body.classList.contains("ng-leo"); return { south: hemi === "south", away, far: away && !!scene && FAR.includes(scene.rung), forecast: light.forecast(), had: light.had }; };
+  const view = () => { const away = !document.body.classList.contains("ng-leo"); return { south: hemi === "south", away, far: away && FAR.includes(inFront()), forecast: light.forecast(), had: light.had }; };
+  /** The view in front: the one that the picture goes to while it is zoomed through (passing), and before the view is drawn the address's. */
+  let passing = null;
+  const inFront = () => passing || (scene ? scene.rung : (/[#&]rung=([a-z0-9]+)/.exec(location.hash) || [])[1] || "leo");
+  /** What the column says of itself to a screen reader. */
+  const NAMES = { mag: "The magnetosphere at the present", moon: "The Moon at the present", l1: "L1 at the present", sun: "The Sun at the present", mars: "Mars at the present", mercury: "Mercury at the present", jupiter: "Jupiter at the present", interstellar: "The far heliosphere at the present" };
+  const V = window.NowViews || {}, BESIDE = ["sun", "mag", "l1"];   // (BESIDE: the views of js/now-views.js, which need nothing but the state)
+  /** What a view adds to the state for its words: js/now-views-far.js makes it of the page's tables and models, null where they are not there. */
+  const around = () => ({ sun, stage });
+  const added = (k, m) => (BESIDE.includes(k) ? { waited: performance.now() } : V.farData ? V.farData(k, m, around()) : null);
+  /** The sentence and the lines beside the view in front: { say, lines }. The globe has js/now-words.js's. So has a view that no file has words for, and one whose tables are not there. */
+  function told(m, v) {
+    const k = inFront(), d = v.away && typeof V[k] === "function" ? added(k, m) : null;
+    if (d) return V[k](m, d);
+    const say = W.sentence(m, v, performance.now());
+    return { say, lines: W.lines(m, v, say, looked).map(q => ({ ...q, opens: q.key })) };
+  }
+  /** The sentence while the globe or the view shows another time. */
+  const toldAt = (m, v) => (v.away && !BESIDE.includes(inFront()) && V.farAt && V.farAt(inFront(), shownMs, m, around())) || W.sentenceAt(shownMs, N.kpAt(shownMs), v);
 
   // ── the six lines folded away, so that a view is free: kept in this browser. The far views open with them folded ──
   const LINES = "helios-now-lines";
@@ -377,33 +395,46 @@
   function render() {
     if (!col) return;
     const onFold = !!document.activeElement && document.activeElement.classList.contains("ng-fold");   // the keyboard stays on it when it is drawn again
-    const m = state(), v = view(), said = W.sentence(m, v, performance.now()), rows = W.lines(m, v, said, looked);
+    const m = state(), v = view(), k = inFront(), turned = k !== linesOf, { say: said, lines: rows } = told(m, v);
     const top = $(".ng-top", col), list = $(".ng-rows", col);
-    top.setAttribute("aria-live", moved || hushed() ? "off" : "polite");    // (the strip says the time while it is moved, and under a quiet lens nothing of it is said)
+    linesOf = k; N.look(scene ? scene.rung : k);                            // (what one view's lines alone are made of is asked for while it is open: js/hso-now.js)
+    col.setAttribute("aria-label", (v.away && NAMES[k]) || "The present");
+    top.setAttribute("aria-live", (moved && !turned) || hushed() ? "off" : "polite");    // (the strip says the time while it is moved, and under a quiet lens nothing of it is said. Another view is told politely: its sentence is)
     const shut = folded(), words = shut ? "Show the lines of the present" : "Hide these lines";
-    put(top, `<h2 class="ng-say">${esc(moved ? W.sentenceAt(shownMs, N.kpAt(shownMs), v) : said)}</h2>`
+    put(top, `<h2 class="ng-say">${esc(moved ? toldAt(m, v) : said)}</h2>`
       + `<button type="button" class="ng-fold" data-ng="fold" aria-expanded="${!shut}" aria-label="${words}" title="${words}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="${shut ? "M2.5 4.5 6 8l3.5-3.5" : "M2.5 7.5 6 4l3.5 3.5"}"/></svg></button>`
       + (moved && !shut ? `<p class="ng-at">Below, the present</p>` : ""));
-    reserve($(".ng-say", top), v);
+    reserve($(".ng-say", top), v, m, turned);
     if (onFold && document.activeElement !== $(".ng-fold", top)) $(".ng-fold", top).focus({ preventScroll: true });
     col.classList.toggle("then", moved); col.classList.toggle("shut", shut);
     const had = list.contains(document.activeElement) ? document.activeElement.dataset.row : null;
-    const row = (key, inside, cls = "") => `<li${key === "all" ? ' class="ng-all"' : ""}><button type="button" data-row="${key}" class="${cls}" aria-expanded="${opened === key}">${inside}</button></li>`;
-    put(list, rows.map(r => row(r.key, `<span>${r.name}</span><b>${value(r.value)}</b>${r.small || r.wait ? `<small>${markup(r.small)}</small>` : ""}`, r.warn ? "warn" : r.wait ? "wait" : "")).join("") + row("all", `<span>All readings</span><small>${esc(W.updated(m))}</small>`));
-    if (had && !list.contains(document.activeElement)) $(`[data-row="${had}"]`, list).focus({ preventScroll: true });
+    // (opens: the part behind a line. A line without one is no button)
+    const row = (key, inside, cls = "", opens = key, title = "") => `<li${key === "all" ? ' class="ng-all"' : ""}>${opens ? `<button type="button" data-row="${key}" data-part="${opens}" class="${cls}" aria-expanded="${opened === opens}"` : `<div data-row="${key}" class="ng-fact ${cls}"`}${title ? ` title="${esc(title)}"` : ""}>${inside}${opens ? "</button>" : "</div>"}</li>`;
+    put(list, rows.map(r => row(r.key, `<span>${r.name}</span><b>${value(r.value)}</b>${r.small || r.wait ? `<small>${markup(r.small)}</small>` : ""}`, r.warn ? "warn" : r.wait ? "wait" : "", r.opens, r.title)).join("") + row("all", `<span>All readings</span><small>${esc(W.updated(m))}</small>`));
+    if (had && !list.contains(document.activeElement)) ($(`button[data-row="${had}"]`, list) || $("button", list)).focus({ preventScroll: true });
     if (opened === "aurora") auroraPart(m, v);
     else inPanel(m);
     key(v);
     aheadSwitch();
-    if (!hushed()) fitLines(top, list);
+    if (!hushed()) fitLines(top, list, turned);
+    // (what a planet's, the Moon's and the far heliosphere's lines are made of comes with the view's own tables, and nothing here is told when: a line that waits is looked at again each second)
+    clearTimeout(looksAgain);
+    if (v.away && !BESIDE.includes(k) && typeof V[k] === "function" && !document.hidden && rows.some(r => r.wait)) looksAgain = setTimeout(render, 1000);
     fitSheet(); fitSide();
     body.style.setProperty("--ng-part", `${col.offsetTop + top.offsetTop + top.offsetHeight + 14}px`);   // the opened part starts under the sentence
   }
-  /** While the time is moved the sentence keeps the height of the longest it can have, so that the lines under it stand still. */
-  let tallest = { key: "", h: 0 };
-  function reserve(h2, v) {
-    if (!moved || narrow()) return;
-    const B = 3 * H, says = [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v));
+  let looksAgain = 0;
+  let linesOf = null;                                          // the view whose lines stand there
+  /** While the time is moved the sentence keeps the height of the longest it can have, so that the lines under it stand still. So they do from one of the other views near Earth to the next: each has the height of
+   *  the longest of their sentences. */
+  let tallest = { key: "", h: 0 }, near = [];
+  function reserve(h2, v, m, turned) {
+    if (narrow() || !(moved || v.away)) { h2.style.minHeight = ""; return; }
+    const B = 3 * H, says = moved ? [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v)) : [h2.textContent];
+    if (v.away && side() === "near") {
+      if (!moved || turned) near = [...BESIDE, "moon"].map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; return d ? V[k](m, d).say : ""; });   // (the present's, as they were when the time was moved)
+      says.push(...near);
+    }
     const longest = says.sort((a, b) => b.length - a.length).slice(0, 4), key = `${h2.clientWidth}|${innerWidth}|${innerHeight}|${longest.join("|")}`;
     if (tallest.key !== key) {
       const probe = h2.cloneNode();
@@ -418,31 +449,40 @@
    *  they close up, then leave out their second lines, and what still does not fit is reached by scrolling. Looked at again when the words or
    *  the screen change, and not while the time is moved: they stay as they are then. (To a finger, Play reaches 7 px over the strip.) */
   let fitted = "";
-  function fitLines(top, list) {
+  function fitLines(top, list, turned = false) {
     if (narrow() || lowQ.matches || opened || folded()) { if (fitted) { fitted = ""; col.classList.remove("tight", "brief"); list.style.maxHeight = ""; } return; }
     const room = body.clientHeight - (onGlobe() ? (quiet.u ? strip.track.offsetHeight : strip.height) + (touchQ.matches ? 8 : 6) : 62) - (col.offsetTop + list.offsetTop), is = `${room}|${body.clientWidth}|${list.textContent}`;
     if (is === fitted) return;
     fitted = is; list.style.maxHeight = "";
-    if (!moved) for (const c of ["", "tight", "brief"]) { col.classList.toggle("tight", !!c); col.classList.toggle("brief", c === "brief"); if (list.offsetHeight <= room) break; }
+    if (!moved || turned) for (const c of ["", "tight", "brief"]) { col.classList.toggle("tight", !!c); col.classList.toggle("brief", c === "brief"); if (list.offsetHeight <= room) break; }
     if (list.offsetHeight > room) list.style.maxHeight = `${Math.max(room, 60)}px`;
   }
   /** The parts of the Now panel (js/hso-now.js, its sections) behind each line, and their titles. */
   const PARTS = {
     wind: [["wind", "mp"], "Solar wind"], ahead: [["cond", "alerts"], () => W.aheadName(state())], day: [["geo"], "Last 24 hours"],
     sun: [["sun"], "Radio and radiation"], craft: [["mp", "craft"], "Magnetopause and spacecraft"], all: ["all", "All readings"],
+    // beside the other views (js/now-views.js): with no section of that panel a part has this page's words alone
+    cmes: [[], "Solar eruptions (CMEs)"], flares: [["sun"], "Flares"], regions: [[], "Active regions"], radiation: [["cond", "sun"], "Radiation"], mp: [["mp"], "Magnetopause and bow shock"], ring: [["geo"], "Ring current"],
   };
+  /** The part of that name, its title a text: of those above, or of js/now-views-far.js. null: no such part. */
+  function partOf(k) {
+    const q = PARTS[k] ? PARTS[k] : V.farParts && V.farParts[k] ? [[], () => { const m = state(), d = added(inFront(), m); return d ? V.farParts[k].title(m, d) : ""; }] : null;
+    return q && [q[0], typeof q[1] === "function" ? q[1]() : q[1]];
+  }
+  /** Another view has other lines: a part that none of them opens is closed, without moving the keyboard's place. */
+  function keepPart() { if (opened && opened !== "all" && !told(state(), view()).lines.some(q => q.opens === opened)) open(opened, true); }
   /** Opens the part behind a line, or closes it. The keyboard goes with it: to the part's Close button, and back to the line. still: it stays where it is. */
   function open(k, still = false) {
     const was = opened, mark = was === "day" && fromMark ? chosen : null;
     opened = opened === k ? null : k; chosen = null; fromMark = false;
     col.classList.toggle("open", !!opened);
-    const [keys, title] = PARTS[opened] || [null, ""];
+    const [keys, title] = (opened && partOf(opened)) || [null, ""];
     if (opened === "craft" || opened === "all") window.dispatchEvent(new Event("hso-craft"));   // (js/hso-live.js asks for the spacecraft's positions, if it has not)
-    N.show(keys, typeof title === "function" ? title() : title);
+    N.show(keys, title);
     part.hidden = opened !== "aurora";
     render(); refit();
     if (still) return strip.draw();
-    const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : $(`[data-row="${was}"]`, col);
+    const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : $(`[data-part="${was}"]`, col);
     if (!opened && mark && onGlobe() && strip.focus(mark)) return strip.draw();   // (it was opened by its mark on the strip)
     if (to) to.focus({ preventScroll: true });
     strip.draw();
@@ -476,7 +516,7 @@
 
   // ── what the sections of the Now panel do not hold: the last day's list, the CMEs on their way, the Sun's picture ──
   function inPanel(m) {
-    const panel = $(".now-panel:not(.ng-det) .np-body", body), fill = { day: dayPart, ahead: cmePart, sun: sunPart }[opened];
+    const panel = $(".now-panel:not(.ng-det) .np-body", body), fill = filling(opened);
     if (!panel || !fill) { if (extra) extra.remove(); extraFor = null; return; }
     // (the panel makes its contents anew when a number changes, and with them this part's place in it: the part, where it was scrolled to and the keyboard's place in it stay)
     if (!extra) { extra = make("div", "ng-x"); extra.addEventListener("focusin", (e) => { extraFocus = e.target.dataset.do ? [e.target.closest("li").dataset.i, e.target.dataset.do] : null; }); document.addEventListener("focusin", (e) => { if (!extra.contains(e.target)) extraFocus = null; }); document.addEventListener("pointerdown", (e) => { if (!extra.contains(e.target)) extraFocus = null; }, true); }
@@ -489,6 +529,13 @@
     if (!box.dataset.kept) { box.dataset.kept = "1"; box.addEventListener("scroll", () => { if (extra.isConnected) extraScroll = box.scrollTop; }, { passive: true }); }
   }
   let extra = null, extraFor = null, extraFocus = null, extraScroll = 0;
+  /** What a part says beside that panel's sections: a function of the state, or null. The hours of a CME stand on the reader's own clock beside the other views, and in UTC with it. */
+  const filling = (k) => ({ day: dayPart, ahead: document.body.classList.contains("ng-leo") || !V.cmesPart ? cmePart : (m) => `${listPart(V.hoursPart(m))}${cmePart(m, V.cmesPart)}`, sun: sunPart,
+    cmes: (m) => cmePart(m, V.cmesPart), flares: (m) => listPart(V.flaresPart(m)) + sunPart(m), regions: (m) => listPart(V.regionsPart(m)), radiation: (m) => listPart(V.radiationPart(m)), mp: (m) => listPart(V.magnetopausePart(m)), ring: (m) => listPart(V.ringPart(m)) })[k]
+    || (k && V.farParts && V.farParts[k] ? (m) => { const d = added(inFront(), m); return d ? V.farParts[k].html(m, d) : ""; } : null);
+  /** js/now-views.js's lists as markup: { list: [{ text, more }], note: [sentences], link: { url, text } }. */
+  const listPart = ({ list = [], note: says = [], link = null }) => (list.length ? `<ul class="ng-ev">${list.map(x => `<li><span>${markup(x.text)}</span><em>${markup(x.more)}</em></li>`).join("")}</ul>` : "")
+    + says.map((x, i) => `<p class="np-n">${markup(x)}${link && i === says.length - 1 ? ` <a href="${esc(link.url)}" ${LINK}>${esc(link.text)}</a>` : ""}</p>`).join("");
 
   // ── the last day's list: each event with its sign, its line and time, and, opened, what it is (js/now-events.js) ──
   let chosen = null, fromMark = false;               // the event that is opened; whether its mark on the strip opened it
@@ -551,8 +598,8 @@
     const { says, links } = E.explain(e);
     return `<div class="ng-what">${says.map(s => `<p>${inBz(s)}</p>`).join("")}<p class="ng-more"><button type="button" data-do="moment">${shown ? "Back to now" : "Show this moment"}</button>${links.map(l => `<a href="${esc(l.url)}" ${LINK}>${esc(l.text)}</a>`).join("")}</p></div>`;
   }
-  function cmePart(m) {
-    const { list, note: said } = W.cmePart(m), by = (x) => (x.link ? `<a href="${esc(x.link)}" ${LINK}>NASA DONKI</a>` : "NASA DONKI");
+  function cmePart(m, words = W.cmePart) {
+    const { list, note: said } = words(m), by = (x) => (x.link ? `<a href="${esc(x.link)}" ${LINK}>NASA DONKI</a>` : "NASA DONKI");
     return (list.length ? `<ul class="ng-ev">${list.map(x => `<li><span>${esc(x.text)}</span><em>${x.runs}, ${by(x)}</em></li>`).join("")}</ul>` : "") + note(said);
   }
   function sunPart(m) {
@@ -814,7 +861,7 @@
   // ── the page opens afresh after its two hours (js/hso-now.js, recenter): what is open is handed on, in this tab alone ──
   const HANDED = "helios-now-handed";
   let came = null;
-  try { came = R.handed(sessionStorage.getItem(HANDED), now()); sessionStorage.removeItem(HANDED); } catch (e) { /* it opens as it always does */ }
+  try { came = R.handed(sessionStorage.getItem(HANDED), now(), ["aurora", ...Object.keys(PARTS), ...Object.keys(V.farParts || {})]); sessionStorage.removeItem(HANDED); } catch (e) { /* it opens as it always does */ }
   N.busy = () => strip.busy() || strip.held || card.classList.contains("held");
   N.leaving = () => { try { sessionStorage.setItem(HANDED, JSON.stringify({ t: now(), rung: scene ? scene.rung : "leo", opened, place, hemi, held: sideHeld, card: seats && seats.wish })); } catch (e) { /* the same */ } };
   function takeUp() {
@@ -826,7 +873,7 @@
     if (c.held) { if (c.hemi !== hemi) turnTo(c.hemi); }
     else if (c.place) { hemi = c.place.lat < 0 ? "south" : "north"; scene.setLeo({ look: lookAt(c.place), still: true }); press(false); }
     const on = document.activeElement;
-    if (c.opened && c.opened !== opened && !hushed()) { open(c.opened); if (on && on !== document.body) on.focus({ preventScroll: true }); else document.activeElement.blur(); }
+    if (c.opened && c.opened !== opened && !hushed() && (c.opened === "all" || told(state(), view()).lines.some(q => q.opens === c.opened))) { open(c.opened); if (on && on !== document.body) on.focus({ preventScroll: true }); else document.activeElement.blur(); }
   }
 
   // ───────────────────────── the page ─────────────────────────
@@ -879,7 +926,7 @@
       const row = e.target.closest("[data-row]"), b = e.target.closest("[data-ng]"), ev = e.target.closest(".ng-list [data-do]");
       if (ev) inList(ev);
       if (b && b.dataset.ng === "unsign") openSigns(false);
-      if (row) open(row.dataset.row);
+      if (row && row.dataset.part) open(row.dataset.part);
       if (b && b.dataset.ng === "fold") foldLines();
       if (b && b.dataset.ng === "key") openKey(b.getAttribute("aria-expanded") !== "true");
       if (b && b.dataset.ng === "strip") openStrip(b.getAttribute("aria-expanded") !== "true");
@@ -981,7 +1028,7 @@
       else { el.style.display = "block"; const gone = () => { el.style.display = ""; }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
     };
     // zooming through (js/zoomview.js): they change as the picture does, and the page is told once it stands still ("hso-rung")
-    window.addEventListener("hso-pass", (e) => { own(e.detail === "leo"); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); seats.away(); lay(); openKey(false); } });
+    window.addEventListener("hso-pass", (e) => { passing = e.detail; own(e.detail === "leo"); keepPart(); render(); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); seats.away(); lay(); openKey(false); } });
     /** On a phone the row of views is wider than the screen: a view come to by a zoom has its button in sight. */
     const inView = () => {
       const row = $(".hso-row.rungs", document), b = row && [...row.querySelectorAll("[aria-pressed=true], .on")].find(e => e.offsetWidth);   // (a planet: the button of their list)
@@ -999,7 +1046,8 @@
     window.addEventListener("hso-layers", hinted);
     const rung = () => {
       const on = onGlobe();
-      own(on); planetRoom();
+      passing = null; own(on); planetRoom();
+      keepPart(); render();                                    // (at once, in the frame that shows the view)
       inView();
       hinted();
       if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); seats.away(); lay(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
