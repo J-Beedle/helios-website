@@ -164,7 +164,7 @@
     function coversNow() {
       const now = performance.now(); if (now - boxesAt < 450) return boxesOver; boxesAt = now;
       const c = o.after.getBoundingClientRect(), of = (o.stage.closest && o.stage.closest("#stage")) || o.stage; boxesOver = (o.covers ? o.covers() : []).slice();
-      for (const el of of.querySelectorAll(".ng-top, .ng-rows, .now-panel, .ng-strip, .ng-key, .ng-hemi, .ng-place")) { const r = el.getBoundingClientRect(); if (r.width > 1 && r.height > 1) boxesOver.push([r.left - c.left - 5, r.top - c.top - 4, r.right - c.left + 5, r.bottom - c.top + 4]); }
+      for (const el of of.querySelectorAll(".ng-top, .ng-rows, .now-panel, .ng-strip, .ng-key, .hv-btn, .ng-place")) { const r = el.getBoundingClientRect(); if (r.width > 1 && r.height > 1) boxesOver.push([r.left - c.left - 5, r.top - c.top - 4, r.right - c.left + 5, r.bottom - c.top + 4]); }
       return boxesOver;
     }
     let soon = 0;

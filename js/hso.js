@@ -4858,10 +4858,10 @@
       if (saved.groundPick === "mag") st.groundPick = "mag";
       if (saved.lensed === true) { st.aurora = st.auroraPick; st.ground = st.groundPick; }
     } catch (e) { /* the defaults */ }
-    // LENS: the one the address names first, then the layers' own words over it. The row, the cards by lens and the View panel's Layers are the present's (js/now-globe.js)
+    // LENS: the one the address names first, then the layers' own words over it. The button Lens and the cards by lens are the present's (js/now-globe.js)
     const lensed = !!window.Lens && LIVE && !!SRC.now && !!window.NOW_GLOBE && !!scene.weather, asked = window.Lens && scene.weather ? Lens.fromLink(location.search) : null, SEARCH = asked ? Lens.search(location.search) : location.search;
     if (window.Lens) Lens.keep(st);
-    if (asked) Object.assign(st, lensed ? Lens.set(asked, st) : Lens.beside(asked, st));   // (a moment of the past has no row to bring the aurora back with: there a lens is its layer, beside the aurora)
+    if (asked) Object.assign(st, lensed ? Lens.set(asked, st) : Lens.beside(asked, st));   // (a moment of the past has no lenses to bring the aurora back with: there a lens is its layer, beside the aurora)
     if (scene.weather) Object.assign(st, WeatherCard.fromLink(SEARCH));
     if (scene.nature) Object.assign(st, NatureCard.fromLink(SEARCH));   // NATURE
     const natHere = !!scene.nature && (st.nature !== "off" || T0 > Date.now() - 36 * 3600e3);   // (they are events of now: a moment opened from the past has no switch for them, but for an address that names them)
@@ -4872,14 +4872,14 @@
     // the switches of the layers in the panel of a phone, where the cards have no room (css/now-globe.css). At the present they come first: the settings of what is drawn, before all else in View
     const phoneRows = `${LIVE && window.NOW_GLOBE && scene.ground ? `<div class="hv-grp hv-phone" data-for="leo"><div class="hv-part" data-part="aurora"><p class="hv-h">Sky images</p>${skySeg}</div>
         <div class="hv-part" data-part="ground"><p class="hv-h">Magnetometers</p><div class="hv-seg two" role="group" aria-label="Magnetometers"><button data-ground="off">Off</button><button data-ground="mag">On</button></div><p class="hv-cap hv-mag-cap"></p></div>${[["weather", scene.weather && WeatherCard.phone], ["nature", natHere && NatureCard.phone], ["satellites", scene.satellites && SatellitesCard.phone]].map(([k, rows]) => (rows ? `<div class="hv-part" data-part="${k}">${rows}</div>` : "")).join("")}</div>` : ""}${scene.iono ? IonoCard.phone : ""}`;
-    // LENS: on a phone and a tablet (Lens.ONE) this button is "Lens" on the present's globe, and its panel has the lenses first, then what belongs to the one picked, more layers, and the globe's
-    // own switches behind one line. In the other views, and at a moment of the past, it is View. css/now-globe.css, "one button, Lens", shows the one or the other
-    const oneQ = lensed ? matchMedia(Lens.ONE) : null, one = () => !!oneQ && Lens.one() && rungNow === "leo";
+    // LENS: on the present's globe this button is "Lens", and its panel has the lenses first, then the sides of the globe, more layers, and the globe's own switches behind one line. In the other
+    // views, and at a moment of the past, it is View. css/now-globe.css, "one button, Lens", shows the one or the other, and js/now-globe.js, settle, gives it its place
+    const one = () => lensed && rungNow === "leo";
     const box = document.createElement("div");
     box.className = "hso-view";
     box.innerHTML = `<button class="hv-btn" aria-expanded="false" title="What the view draws: missions, field lines and boundaries"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14 5.4 8 8.6 2 5.4zM2.6 8.3 8 11.2l5.4-2.9M2.6 11 8 13.9l5.4-2.9"/></svg>${lensed ? `<span class="hv-word">View</span><span class="hv-lens"><i>Lens</i><b></b></span>` : "View"}<span class="hv-dots" aria-hidden="true"></span><svg class="hv-ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg></button>
-      <div class="hv-panel" hidden>${LIVE && window.NOW_GLOBE ? `<div class="np-h np-one hv-top"><b>View</b><button type="button" class="np-fold" aria-label="Close">×</button></div>${lensed ? `<div class="hv-grp hv-pick" data-for="leo"><div class="hv-lenses" role="group" aria-label="Lens: what the globe shows">${Lens.html}</div><div class="hv-look" hidden><span class="ac-lbl">Look at</span></div></div>` : ""}<div class="hv-first">${phoneRows}</div>` : ""}
-        ${lensed ? `<div class="hv-grp hv-also" data-for="leo">${Lens.also}</div><div class="hv-grp hv-phone hv-beside" data-for="leo"></div><div class="hv-grp hv-globe" data-for="leo"><button type="button" class="hv-mh" aria-expanded="false"><span>More for the globe</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button></div>` : ""}
+      <div class="hv-panel" hidden>${LIVE && window.NOW_GLOBE ? `<div class="np-h np-one hv-top"><b>View</b><button type="button" class="np-fold" aria-label="Close">×</button></div>${lensed ? `<div class="hv-grp hv-pick" data-for="leo"><div class="hv-lenses" role="group" aria-label="Lens: what the globe shows">${Lens.html}</div></div>` : ""}<div class="hv-first">${phoneRows}</div>` : ""}
+        ${lensed ? `<div class="hv-grp hv-look" data-for="leo"><span class="ac-lbl">Look at</span></div><div class="hv-grp hv-also" data-for="leo">${Lens.also}</div><div class="hv-grp hv-phone hv-beside" data-for="leo"></div><div class="hv-grp hv-globe" data-for="leo"><button type="button" class="hv-mh" aria-expanded="false"><span>More for the globe</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button></div>` : ""}
         <div class="hv-rest">
         <div class="hv-miss">
         <button class="hv-mh" type="button" aria-expanded="false" title="Choose which missions' orbits and icons are drawn"><span class="hv-h">Missions</span><span class="hv-ms"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg></button>
@@ -4904,7 +4904,6 @@
         <p class="hv-cap hv-belt-cap"></p></div>
         <p class="hv-note">Helios, the Mac app, also traces through T01.</p>
         </div>
-        ${lensed ? `<div class="hv-grp hv-layers" data-for="leo">${Lens.chips}</div>` : ""}
         ${LIVE ? `<div class="hv-grp" data-for="leo"><p class="hv-h">Globe</p><label class="hv-row"><input type="checkbox" data-view="cityLights"><span>City lights<small>NASA's Black Marble 2016, a composite. Not of this moment.</small></span></label><p class="hv-note">${lensed ? "Each layer that is on has its own panel at the lower right of this view." : `The oval and the sky images have their own panel, Aurora, at the lower right of this view.${scene.ground ? " So do the magnetometers, under Ground." : ""}`}</p></div>` : ""}
         ${LIVE && window.NOW_GLOBE ? "" : phoneRows}
         ${LIVE && (window.CME || window.CORONA) ? `<div class="hv-grp" data-for="sunside"><p class="hv-note hv-side-note"></p></div>` : ""}
@@ -5069,6 +5068,7 @@
     // On a tablet and a phone the other views' cards start folded too: open, they cover the figure)
     const NARROW = 1100;
     const showGroup = (r) => {
+      if (lensed && (r === "leo") !== (rungNow === "leo")) shut();   // (Lens and View: one button, two panels)
       if (tuckedOn !== r) { tucked = host.clientWidth > 0 && (r === "leo" ? !!window.NOW_GLOBE || host.clientWidth < NARROW : host.clientWidth < 900 || host.clientHeight < 480); tuckedOn = r; shown = r === "leo" ? shownOnLEO : new Set(); }
       group = groupOf(r); rungNow = r;
       let any = false;
@@ -5326,29 +5326,20 @@
     };
     // a click on the Sun, on the Sun view: the coronagraph discs on and the view turned to them (the button below)
     window.addEventListener("hso-sun-click", () => { if (scene.rung !== "sun") return; st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); });
-    // LENS: the row of buttons over the globe, at the present (js/now-globe.js gives it its place)
-    const row = lensed && host.querySelector(".hso-chips") ? document.createElement("div") : null;
-    if (row) {
-      row.className = "hso-row ng-lens"; row.setAttribute("role", "group"); row.setAttribute("aria-label", "Lens: what the globe shows"); row.innerHTML = Lens.html;
-      host.querySelector(".hso-chips").append(row);
-      row.addEventListener("click", (e) => { const b = e.target.closest("[data-lens]"); if (b) toLens(b.dataset.lens); });
-    }
+    // LENS: one is picked in the button's panel
     const toLens = (key) => { pickLens(key); sync(); window.dispatchEvent(new CustomEvent("hso-lens", { detail: key })); };
-    if (oneQ) oneQ.addEventListener("change", () => { shut(); sync(); });
     /** One lens: its layers alone, and its cards. Its card comes open where there is room beside the globe and the reader has not folded it; the aurora's, a long one, opens at its own +. */
     const pickLens = (key) => { led = key; Object.assign(st, Lens.set(key, st)); there.clear(); for (const c of Lens.CARDS[key] || []) there.add(c); showLens(key); };
     const showLens = (key) => { shownOnLEO.clear(); if (key !== "aurora" && host.clientWidth >= NARROW - 100 && host.clientHeight >= 600) for (const c of Lens.CARDS[key] || []) if (!st[`${c}Min`]) shownOnLEO.add(c); };
     const syncLens = () => {
       if (!lensed) return;
-      const lit = Lens.of(st), on = Lens.layers(st);
-      if (row) for (const b of row.children) b.setAttribute("aria-pressed", String(b.dataset.lens === lit));
-      const says = Lens.says(st), lead = leader(), beside = Lens.besides(lead);
+      const on = Lens.layers(st), says = Lens.says(st), lead = leader(), beside = Lens.besides(lead);
       box.querySelector(".hv-lens b").textContent = says;
       if (one()) { btn.setAttribute("aria-label", `Lens: ${says}. Opens the choice of what the globe shows`); btn.title = "What the globe shows"; } else btn.removeAttribute("aria-label");
       box.querySelector(".hv-top b").textContent = one() ? "Lens" : "View";
       for (const b of box.querySelectorAll("[data-lens]")) b.setAttribute("aria-pressed", String(b.dataset.lens === (lead || "none")));
-      for (const b of box.querySelectorAll(".hv-also [data-layer]")) b.hidden = !beside.includes(b.dataset.layer);
-      box.querySelector(".hv-look").hidden = lead !== "aurora";
+      const ground = side && side.querySelector('[data-for="ground"]');   // (where its card is on the screen, the magnetometers' switch is there)
+      for (const b of box.querySelectorAll(".hv-also [data-layer]")) b.hidden = !beside.includes(b.dataset.layer) || (b.dataset.layer === "magnetometers" && !!ground && !!ground.offsetParent);
       each("[data-layer]", b => b.setAttribute("aria-pressed", String(on[b.dataset.layer])));
       const k = JSON.stringify(on); if (k !== drawnNow) { drawnNow = k; window.dispatchEvent(new CustomEvent("hso-layers")); }   // (the key under the globe: js/now-globe.js)
     };
@@ -5432,7 +5423,7 @@
     window.addEventListener("hso-side-tuck", () => { if (side && !side.hidden) { tucked = true; shown.clear(); sync(); } });
     const SIDE_ON = ["cme", "cmeEarthOnly", "corona"], SIDE_FLIP = ["coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch"], SIDE_MIN = ["cmeMin", "coronaMin", "auroraMin", "groundMin", "weatherMin", "natureMin", "ionoMin", "satellitesMin"];
     const onClick = (e) => {
-      const ln = lensed && e.target.closest("[data-lens]"); if (ln) { toLens(ln.dataset.lens); return; }   // LENS: in the panel of a phone and a tablet
+      const ln = lensed && e.target.closest("[data-lens]"); if (ln) { toLens(ln.dataset.lens); return; }
       const mg = e.target.closest(".hv-globe .hv-mh"); if (mg) { const open = mg.getAttribute("aria-expanded") !== "true"; mg.setAttribute("aria-expanded", String(open)); box.querySelector(".hv-rest").classList.toggle("on", open); if (open) mg.scrollIntoView({ block: "start", behavior: "smooth" }); return; }
       const ly = lensed && e.target.closest("[data-layer]");   // LENS: one more, or one less
       if (ly) { const was = Lens.layers(st)[ly.dataset.layer]; Object.assign(st, Lens.flip(ly.dataset.layer, st)); if (was) for (const c of ly.dataset.layer === "magnetometers" ? ["ground"] : ly.dataset.layer === "aurora" ? ["aurora", "ground"] : Lens.CARDS[ly.dataset.layer]) there.delete(c); sync(); return; }

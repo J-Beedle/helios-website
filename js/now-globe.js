@@ -43,7 +43,6 @@
   const narrowQ = matchMedia(`(max-width: 699px) and (not (${SIDE})), (max-width: 900px) and (orientation: portrait)`), lowQ = matchMedia(`(min-width: 700px) and (max-height: 559px), ${SIDE}`);
   const sideQ = matchMedia(SIDE);   // (that phone itself, not a low window on a computer: css, "a phone on its side, held in the hand")
   const calmQ = matchMedia("(prefers-reduced-motion: reduce)"), touchQ = matchMedia("(pointer: coarse)");
-  const oneQ = matchMedia(window.Lens ? Lens.ONE : "not all"), one = () => !!window.Lens && Lens.one();   // (one button, Lens, in the place of the rows of lenses and sides: js/lens.js)
   const narrow = () => narrowQ.matches, sheeted = () => narrow() || sideQ.matches;   // (sheeted: the card of a place takes the place of the words and is not moved)
 
   // ── a text of js/now-words.js as markup: escaped, its subscripts (B_z, R_E) set, a level of NOAA's scales as a pill ──
@@ -56,7 +55,7 @@
 
   // ───────────────────────── what is shown ─────────────────────────
   let stage = null, scene = null;                              // the drawn view, once js/hso.js has it up
-  let body = null, col = null, part = null, card = null, keyEl = null, hemiEl = null, lineEl = null;
+  let body = null, col = null, part = null, card = null, keyEl = null, hemiEl = null;
   let shownMs = N.at, moved = false;                           // the time the globe shows, and whether it was moved off the present
   let place = null, hemi = "north", opened = null;             // the place asked about; the side of the globe in front; the line opened
   let sun = null;                                              // js/cme.js's model of DONKI's CMEs and shocks
@@ -104,7 +103,7 @@
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
-      for (const el of [...body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .ng-hemi, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card`), ...(sideQ.matches ? document.querySelectorAll("#la-bar .hv-btn") : [])]) {
+      for (const el of [...body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card`), ...(sideQ.matches ? document.querySelectorAll("#la-bar .hv-btn") : [])]) {
         if (!el.offsetWidth) continue;
         const r = el.getBoundingClientRect();
         if (el.matches(".hso-title")) { out.push([0, 0, $(".ng-top", body).getBoundingClientRect().right - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
@@ -196,12 +195,6 @@
     if (key === "radio" || key === "ionosphere") { const n = scene.noon; to({ lat: clamp(n.lat, -12, 12), lon: n.lon }); }
     else if (key === "events") { seek = performance.now(); toEvents(to); setTimeout(() => toEvents(to), 2600); toEvents.to = to; }
     else if (byLens) turnTo(hemi);
-  }
-  /** A row of lenses that is wider than its screen (a low window): the one picked comes to its middle. */
-  function lensInView(glide = false) {
-    const b = one() ? null : $(".ng-lens [aria-pressed=true]", body), row = b && b.parentElement;
-    if (row && row.scrollWidth > row.clientWidth + 2) row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2, behavior: glide && !calmQ.matches ? "smooth" : "auto" });
-    else if (b && !glide) b.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   /** Once its events have come: they are asked for when the lens is picked. */
   function toEvents(to = toEvents.to) {
@@ -734,8 +727,7 @@
     part = make("section", "now-panel ng-det", "Aurora"); part.hidden = true; part.innerHTML = whole(AURORA_HTML);
     card = make("section", "ng-place", "The place you chose"); card.hidden = true; card.innerHTML = CARD_HTML;
     keyEl = make("p", "ng-key"); keyEl.id = "ng-key";
-    lineEl = make("div", "ng-line");
-    hemiEl = make("div", "hso-row ng-hemi", "Side of the globe"); hemiEl.setAttribute("role", "group"); hemiEl.innerHTML = HEMI_HTML;
+    hemiEl = make("div", "hv-seg ng-hemi", "Side of the globe"); hemiEl.setAttribute("role", "group"); hemiEl.innerHTML = HEMI_HTML;
     body.append(col, part, card, keyEl, strip.el, tl);
     seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: sheeted, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
     // the way past the bar, for the keyboard
@@ -743,7 +735,7 @@
     skip.addEventListener("click", () => { const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
     sheetMoves();
-    settle(); for (const Q of [narrowQ, sideQ, oneQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); requestAnimationFrame(() => lensInView()); });
+    settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); lay(); render(); });
     const laidOut = new ResizeObserver(() => { if (narrow()) { lay(); if (scene) scene.redraw(); } }); laidOut.observe(card);
     // the cards of marks come with their layers: each is watched from then on (one that is hidden has no height)
     new MutationObserver((all) => { for (const m of all) for (const e of m.addedNodes) if (e.matches && e.matches(".craft-card, .nat-card")) laidOut.observe(e); }).observe(body, { childList: true });
@@ -802,19 +794,19 @@
     if (window.StageWait && StageWait.night) StageWait.night(frame, SIDES.north.lat);
     render(); strip.draw();
   }
-  /** The sides stand with the lenses, over the view's buttons. On a phone and a tablet the button Lens has both (js/lens.js, Lens.one): there the sides stand in its panel, under "Look at".
-   *  On a phone the way back from a zoom stands at the globe's foot: it pushed the views' buttons over the sentence. */
+  /** The sides of the globe stand in the panel of the button Lens (js/hso.js), under "Look at". That button is View in the other views, at the figure's upper right. On the globe it stands before
+   *  the row of views; on a phone and an upright tablet at the globe's lower left over the sheet, in reach of a thumb (css). On a phone the way back from a zoom stands at the globe's foot too. */
   const homes = new Map();                      // what stands in the bar, and where it came from
   function settle() {
-    const bar = $("#la-bar", document), view = $(".hso-view", bar) || $(".hso-view", body), inBar = sideQ.matches && !!scene;
+    const bar = $("#la-bar", document), view = $(".hso-view", bar) || $(".hso-view", body), look = $(".hv-look", document), inBar = sideQ.matches && !!scene;
     for (const el of [$(".hso-row.rungs", bar) || $(".hso-row.rungs", body), view]) if (el) {   // (a phone on its side has no height to give: the views and View stand in the bar)
       if (inBar && !bar.contains(el)) { const at = document.createComment("its place"); homes.set(el, at); el.before(at); $(el === view ? ".la-sp" : ".la-pick", bar).before(el); }
       else if (!inBar && homes.has(el)) { homes.get(el).replaceWith(el); homes.delete(el); }
     }
     $(".ng-head", col).toggleAttribute("data-scene-clear", sheeted());
-    const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), lens = $(".ng-lens", body), low = narrow() || !chips, look = $(".hv-look", document);
-    document.body.classList.toggle("ng-one", one()); hemiEl.className = one() ? "hv-seg ng-hemi" : "hso-row ng-hemi";
-    if (one() || !chips) { (look || body).append(hemiEl); if (lens) chips.append(lens); lineEl.remove(); } else { lineEl.append(hemiEl, ...(lens ? [lens] : [])); chips.prepend(lineEl); }
+    const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), low = narrow() || !chips;
+    if (look && !look.contains(hemiEl)) look.append(hemiEl);
+    if (view && !inBar) { const first = look && !low && document.body.classList.contains("ng-leo"); if (first !== chips?.contains(view)) { if (first) chips.prepend(view); else body.append(view); } }
     if (zoom) { if (low || !rungs || inBar) body.append(zoom); else rungs.after(zoom); }
   }
   function start() {
@@ -839,7 +831,7 @@
     const own = (on) => {
       const was = document.body.classList.contains("ng-leo"), el = strip.el;
       if (was === on) return;
-      document.body.classList.toggle("ng-leo", on);
+      document.body.classList.toggle("ng-leo", on); settle();
       if (calmQ.matches || !el.animate) return;
       if (on) el.animate([{ opacity: 0 }, { opacity: 1 }], 260);
       else { el.style.display = "block"; const gone = () => { el.style.display = ""; }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
@@ -872,7 +864,6 @@
     window.addEventListener("hso-rung", rung); rung();
     takeUp();
     if (window.Lens) face(Lens.fromLink(location.search), true);
-    lensInView();
     if (window.CME) {
       sun = CME.model(soon); sun.want(now());
       setInterval(() => { if (!document.hidden) sun.want(now()); }, 10 * MIN);   // (that file asks DONKI again only when it is due)
@@ -882,7 +873,7 @@
   window.addEventListener("hso-time", (e) => { shownMs = e.detail.t * 1000 + (stage ? stage.epoch : N.at - 2 * H); moved = e.detail.scrub; strip.draw(); render(); });
   window.addEventListener("hso-aurora", () => key());
   window.addEventListener("hso-ground", () => key()); window.addEventListener("hso-weather", () => key()); window.addEventListener("hso-nature", () => { key(); toEvents(); }); window.addEventListener("hso-iono", () => key()); window.addEventListener("hso-satellites", () => key());
-  window.addEventListener("hso-lens", (e) => { face(e.detail); requestAnimationFrame(() => lensInView(true)); });   // (js/hso.js: a lens was picked)
+  window.addEventListener("hso-lens", (e) => { face(e.detail); });   // (js/hso.js: a lens was picked)
   window.addEventListener("hso-layers", () => key());         // (a layer went on or off)
   window.addEventListener("hso-to-now", () => { if (moved) strip.home(); });   // (the bar's button Now: js/app-page.js)
   window.addEventListener("hso-ready", start);
