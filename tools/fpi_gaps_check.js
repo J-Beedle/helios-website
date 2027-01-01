@@ -123,6 +123,22 @@ const field = (from, to, dt) => { const t = grid(from, Math.ceil((to - from) / d
     const I = fpi(grid(0, 400, 0.15).filter((_, i) => i !== 100), 0.15), E = fpi(grid(0, 2000, 0.03).filter((_, i) => i < 1000 || i >= 1015), 0.03); A.cadence(I); A.cadence(E);
     const M = A.onIonGrid(E, I), D = craft({ des: M });
     same([M.lasts, drawn(D, "n", 1, 0, 60, 2000).pieces.map(p => p.map(x => +x.toFixed(2)))], [0.15, [[0, 14.85], [15.15, 29.85], [30.45, 59.85]]], "the averaged electrons: their gaps");
+    // beside a hole a mean has its own record's five electrons, and none of the hole's: with one ion record missing, and with most of them missing (the usual spacing is then no record's length). The tags are a little off, as the packaged ones are
+    for (const [what, kept, m = 400] of [["one ion record missing", (i) => i !== 100], ["two of three missing", (i) => i % 3 === 0], ["the first and the last there, and ten", (i) => i < 10 || i > 395]]) {
+      const ions = fpi(grid(0, m, 0.15).filter((_, i) => kept(i)), 0.15), el = fpi(grid(-2e-5, 5 * m, 0.03), 0.03); el.n.forEach((_, i) => { el.n[i] = i; }); A.cadence(ions); A.cadence(el);
+      const mean = A.onIonGrid(el, ions), off = [...ions.t].map((t, k) => [+t.toFixed(2), mean.n[k], 5 * Math.round(t / 0.15) + 2]).filter(([, got, want]) => Math.abs(got - want) > 1e-3);
+      same(off, [], `the averaged electrons, ${what}: each mean is of its own record's five`);
+    }
+  }
+
+  { // the burst of a window ends with its last record, however many are missing in it: a survey record after that is drawn. (Until January 2027 it ended with the usual spacing, which is no record's length where most are missing)
+    const shape = (S) => Object.assign(S, { etab: Float32Array.from([10, 100]), cols: { ...S.cols, etab: 2 } }), sv = { fgm: field(-5, 140, 0.0625), dis: shape(fpi(grid(0, 30, FAST), FAST)), des: shape(fpi(grid(0, 30, FAST), FAST)) };
+    for (const [what, kept] of [["none missing", () => true], ["one missing", (i) => i !== 90], ["two of three missing", (i) => i % 3 === 0]]) {
+      const bu = { fgm: field(18, 58, 0.0078125) }; for (const ds of ["dis", "des"]) bu[ds] = shape(fpi(grid(18.15, Math.round(40 / LONG[ds]), LONG[ds]).filter((_, i) => kept(i)), LONG[ds]));
+      const c = vm.createContext({ console, LIVE: true, window: { dispatchEvent: () => {} }, CustomEvent: class {}, SRC: { craft: async () => ({ kind: "mms", sv, burst: Promise.resolve(bu) }) } });
+      const C = await vm.runInContext(`"use strict"; ${["lower", "cadence", "edges", "loadCraft"].map(f => fn(hso, f)).join("")}(loadCraft)`, c)({ craft: {} }, 1); await new Promise(r => setTimeout(r, 0));
+      for (const ds of ["dis", "des"]) { const t = bu[ds].t, end = C.segs[ds].at(-1)[1] - t[t.length - 1]; ok(C.segs[ds].length === 1 && Math.abs(end - LONG[ds]) < 1e-3, `${ds}, ${what}: the burst ends ${+end.toFixed(3)} s after its last record began, not ${LONG[ds]}`); }
+    }
   }
 
   // ── 5. which rows ──

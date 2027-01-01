@@ -293,11 +293,11 @@
         C.bu = Object.assign(bu, C.extraBu || {});
         for (const ds of ["fgm", "dis", "des"]) {
           const B = bu[ds], t = B.t, out = [];
-          cadence(B);
+          cadence(B); const own = B.lasts || B.dt;           // (how long a record is: the usual spacing is more where many are missing)
           if (t.length) {
             let st = t[0];
-            for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([st, t[i - 1] + B.dt]); st = t[i]; }
-            out.push([st, t[t.length - 1] + B.dt]);
+            for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([st, t[i - 1] + own]); st = t[i]; }
+            out.push([st, t[t.length - 1] + own]);
           }
           C.segs[ds] = out;
         }
@@ -321,10 +321,10 @@
     // where each instrument has burst data
     C.segs = {};
     for (const ds of ["fgm", "dis", "des"]) {
-      const B = C.bu[ds], t = B.t, out = [];
+      const B = C.bu[ds], t = B.t, own = B.lasts || B.dt, out = [];
       let s = t[0];
-      for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([s, t[i - 1] + B.dt]); s = t[i]; }
-      out.push([s, t[t.length - 1] + B.dt]);
+      for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([s, t[i - 1] + own]); s = t[i]; }
+      out.push([s, t[t.length - 1] + own]);
       C.segs[ds] = out;
     }
     C.erange = { dis: edges([C.sv.dis, C.bu.dis]), des: edges([C.sv.des, C.bu.des]) };
@@ -1439,12 +1439,12 @@
     return boxSet(S, grid, grid.map(t => t - step / 2), grid.map(t => t + step / 2));
   }
   /** onIonGrid: the electron records inside each ion record's accumulation [tᵢ, tᵢ₊₁), on the ion stamps. Beside a hole
-   *  in the ions the record is its own length and no more (1.1 of it at most): the electrons of the hole are not its. */
+   *  in the ions the record is its own length and no more (where that is not known, 1.1 of the usual spacing at most): the electrons of the hole are not its. */
   function onIonGrid(E, I) {
     if (!E || !I || I.t.length < 2) return E;
     // Helios's desRecords: the electron records whose MIDDLE falls in the ion record's accumulation (stamps are starts)
-    const g = I.t, h = (E.dt || 0) / 2, lo = Float64Array.from(g, t => t - h);
-    const hi = Float64Array.from(g, (t, k) => (k + 1 < g.length ? Math.min(g[k + 1], t + 1.1 * I.dt) : t + I.dt) - h);
+    const g = I.t, h = (E.lasts || E.dt || 0) / 2, lo = Float64Array.from(g, t => t - h);
+    const hi = Float64Array.from(g, (t, k) => (k + 1 < g.length ? Math.min(g[k + 1], t + (I.lasts || 1.1 * I.dt)) : t + (I.lasts || I.dt)) - h);
     return boxSet(E, g, lo, hi, I.lasts);
   }
   function tierOf(span) { return span <= 1200 ? "native" : span <= 7200 ? "reduced" : "survey"; }
