@@ -465,7 +465,7 @@
       + `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}">${mark[v] || ""}<span>${esc(k)}</span><em>${esc(note || said[v] || "")}</em></li>`).join("")}</ul>`
       + `<span class="ld-foot">The view opens in a moment. What comes later is added.</span></span>`;
   }
-  const narrow = window.matchMedia("(max-width: 1000px)");      // a phone's bar and a tablet's have room for a few letters: more of them would take the room of the list of events
+  const narrow = window.matchMedia("(max-width: 1080px)");      // a phone's bar and a tablet's have room for a few letters: more of them would take the room of the list of events, and move the fields of the date
   let told = null;
   const lines = (tasks) => `<ul>${tasks.map(([k, v, , note]) => `<li class="${esc(v)}"><span>${esc(k)}</span><b>${esc(note || word[v] || "")}</b></li>`).join("")}</ul>`;
   /** NOAA's other files that the present's globe shows (the wind's, the monitor's position and Kp are among the tasks already), as lines of the list. */

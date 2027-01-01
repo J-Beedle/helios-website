@@ -775,6 +775,7 @@ body.helios-app:not(.ng) .stage .hso-chips:has(.hp-pill[aria-expanded="true"]) {
   /* the bar, the lists of its date */
   body.helios-app .la-bar :is(.la-pick select, .la-pick input, .dd-btn, .la-go, .la-now, .la-btn, .la-status) { height: 36px; } body.helios-app .la-pick #live-cal, body.helios-app .la-pick #live-date { width: 36px; height: 36px; }
   @media (max-width: 1240px) { body.helios-app .la-pick select { max-width: min(200px, calc(100vw - 960px)); } } @media (max-width: 1080px) { body.helios-app .la-pick select { max-width: 170px; } } @media (max-width: 860px) { body.helios-app .la-pick select { max-width: 120px; } }
+  @media (max-width: 1000px) { body.helios-app :is(.la-tag, .la-utc) { display: none; } }   /* (the list of events had room for one letter) */
   @media (max-width: 860px) { body.helios-app .la-status { min-width: 0; width: 100px; } body.helios-app .la-pick select { max-width: 132px; } body.helios-app .la-bar { gap: 8px; } }
   body.helios-app .la-status { border-radius: 18px; } body.helios-app .dd-list li { height: 38px; font-size: 14px; }
   .la-bar .wordmark, .la-x { position: relative; } .la-bar .wordmark::after { content: ""; position: absolute; inset: -14px -4px; } .la-x::after { content: ""; position: absolute; inset: -7px; }

@@ -244,7 +244,7 @@ CHECKS["the loading pill in the bar"] = async (open) => {
         return { n: all.length, under: all.filter(under).map(name), away: all.filter(e => !reached(e)).map(name), out: all.filter(out).map(name), at: [...bar.querySelectorAll("#live-event, .la-go")].map(e => Math.round(e.getBoundingClientRect().left)), cut: pill.scrollWidth > pill.clientWidth + 1, on: reached(pill) && p.left >= 0 && p.right <= innerWidth }`);
       at0.push(v.at.join()); delete v.at; eq(v, { n: v.n, under: [], away: [], out: [], cut: false, on: true }, `${w} px${hand ? ", touch" : ""}, ${k}: the pill covers nothing in the bar, and every control is whole`); ok(v.n >= 7, `${w} px: the bar has its fields: ${v.n}`);
     }
-    if (w > 1080) eq(new Set(at0).size, 1, `${w} px${hand ? ", touch" : ""}: the fields stay where they are whatever the pill says: ${at0.join(" | ")}`);
+    eq(new Set(at0).size, 1, `${w} px${hand ? ", touch" : ""}: the fields stay where they are whatever the pill says: ${at0.join(" | ")}`);
     await P.click("#la-status"); await wait(100); eq(await P.js(`const r = document.querySelector("#la-tasks").getBoundingClientRect(); return [r.width > 200, r.left >= 0, r.right <= innerWidth, r.bottom <= innerHeight, document.querySelector("#la-status").getAttribute("aria-expanded")]`), [true, true, true, true, "true"], `${w} px: a tap opens its list on the screen`);
     await P.click("#la-status");
   }
