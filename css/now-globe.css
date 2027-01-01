@@ -406,12 +406,12 @@ body.ng.ng-leo .hv-panel .hv-part > .hv-seg.four { grid-template-columns: repeat
 @media (max-width: 699px) and (max-height: 600px) and (not ((min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse))) { body.ng { --ng-strip: 127px; } body.ng .ng-top { padding: 0 16px 4px; } body.ng .ng-grab { height: 22px; } .ng-grab::after { inset: -14px calc(50% - 60px) 0; } }
 @media (max-width: 374px) { body.ng .ng-say { font-size: 16px; } }   /* (a low screen: its height goes to the globe) */
 
-body.ng-away.ng-leo .ng-then:not(:empty) { position: absolute; display: block; padding: 3px 8px; border-radius: 999px; background: rgba(8, 8, 10, 0.72); color: #f2f2fa; font: 500 12px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+body.ng-away.ng-leo:not(.ng-timed) .ng-then:not(:empty) { position: absolute; display: block; padding: 3px 8px; border-radius: 999px; background: rgba(8, 8, 10, 0.72); color: #f2f2fa; font: 500 12px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }   /* (timed: the strip of time, opened on a phone's side, says it itself) */
 
 /* ── fingers: what a phone and a tablet have in common ── */
 @media (pointer: coarse) {
   body.ng, body.ng-wait, .hv-btn, .hv-panel, .hv-panel :is(button, label, summary) { touch-action: manipulation; }                                         /* (two quick presses enlarged the page) */
-  body.ng :is(.la-bar, .hso-head, .ng-head, .ng-strip, .ng-tl, .np-h, .hv-top, .hso-time) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } body.ng .ng-say { -webkit-user-select: text; user-select: text; }
+  body.ng :is(.la-bar, .hso-head, .ng-head, .ng-edge, .ng-strip, .ng-tl, .np-h, .hv-top, .hso-time) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } body.ng .ng-say { -webkit-user-select: text; user-select: text; }
   body.ng :is(.now-panel, .ng-place, .hv-panel) canvas { touch-action: pan-y; }                 /* (a finger that starts on a figure scrolls what it stands in) */
   body.ng .ng-form input, body.ng .hv-panel input[type="number"] { font-size: 16px; }            /* (under 16 px Safari enlarges the page) */
   body.helios-app.ng .stage .hso-row button:not([aria-pressed="true"]):not(.on):not([role]):hover { background: rgba(27, 27, 31, 0.9); }
@@ -492,7 +492,7 @@ body.ng-away.ng-leo .ng-then:not(:empty) { position: absolute; display: block; p
   body.ng-leo .ng-edge { top: calc(40% - 28px); }   /* (over the button Lens at the globe's lower left) */
   .ng-edge i { display: block; width: 5px; height: 36px; margin-left: 6px; border-radius: 3px; background: rgba(240, 240, 250, 0.55); box-shadow: 0 0 4px rgba(0, 0, 0, 0.7); } body.ng-away .ng-edge i { background: rgba(240, 240, 250, 0.8); }
   .ng-edge::after { content: ""; position: absolute; inset: 0 -26px 0 -1px; } .ng-edge:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; border-radius: 8px; }
-  body.ng-away.ng-leo:not(.ng-timed) .ng-edge .ng-then:not(:empty) { left: 20px; top: 50%; translate: 0 -50%; }   /* (the time that the globe shows, with the column away. The strip of time says it itself) */
+  .ng-edge .ng-then { left: 20px; top: 50%; translate: 0 -50%; }   /* (the time that the globe shows, with the column away) */
   /* the strip of time, behind its button at the globe's foot */
   body.ng.ng-leo .ng-tl { position: absolute; z-index: 6; display: block; left: calc(var(--ng-colx) + 10px); bottom: calc(8px + var(--ng-b)); height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(27, 27, 31, 0.9); color: #cdcdd5; font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; } .ng-tl::after { content: ""; position: absolute; inset: -5px; }
   body.ng.ng-leo.ng-timed .ng-tl { left: calc(var(--ng-colx) + 50px); bottom: calc(var(--ng-strip) + var(--ng-b) + 6px); background: #f0f0fa; color: #0b0b0e; } .ng-tl:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }

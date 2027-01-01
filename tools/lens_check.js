@@ -161,6 +161,11 @@ const PARTS = {
       }
       if (lens === "aurora" && a.before) { ok(await T.panel(true), `${name}: View opens`); const p = await T.js("const p = document.querySelector('.hv-panel').getBoundingClientRect(); return [p.left >= 0, p.right <= innerWidth, p.bottom <= innerHeight, p.width > 250]"); eq(p, [true, true, true, true], `${name}: its panel is on the screen`); await T.shot(`still-${w}-view`); await T.panel(false); }
     }
+    if (w === 1299) {   // the keyboard's place goes along when the button changes its own: as the window grows and shrinks, and in a wide one on the way to the globe
+      const size = async (width) => { await T.send("Emulation.setDeviceMetricsOverride", { width, height: h, deviceScaleFactor: 1, mobile: false, screenWidth: width, screenHeight: h }); await wait(600); }, rung = async (k) => { await T.js(`HSO_STAGE.scene.setRung("${k}")`); await wait(900); }, there = () => T.js("const b = document.querySelector('.hv-btn'); return [document.activeElement === b, Math.round(b.getBoundingClientRect().left)]"), l = [];
+      await rung("mag"); await T.js("document.querySelector('.hv-btn').focus()"); l.push(await there()); await size(1440); l.push(await there()); await rung("leo"); l.push(await there()); await rung("mag"); l.push(await there()); await size(w); l.push(await there());
+      ok(l.every(v => v[0]) && new Set(l.map(v => v[1])).size > 2, `the keyboard stays on the button View wherever it stands: ${JSON.stringify(l)}`);
+    }
     await T.done(name); await T.close();
   } })); },
   async whole(open) {                                          // nothing that View had on the globe is lost

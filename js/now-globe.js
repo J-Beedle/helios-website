@@ -234,11 +234,12 @@
     grabWords();
   }
   function grabWords() {
-    const g = $(".ng-grab", col), say = sheet.at ? `The readings under the globe: ${RESTS[sheet.at]}. Press for the next height, or use the arrow keys.` : `The readings under the globe: hidden. ${then(g)}Press to bring them back, or use the arrow keys.`;
+    const g = $(".ng-grab", col), at = then(g), say = sheet.at ? `The readings under the globe: ${RESTS[sheet.at]}. Press for the next height, or use the arrow keys.` : `The readings under the globe: hidden. ${at}Press to bring them back, or use the arrow keys.`;
     if (g.getAttribute("aria-label") !== say) g.setAttribute("aria-label", say);
   }
   /** With the readings away nothing else on the globe says which time it shows. While that is not the present a small line beside the touch bar does (css, .ng-then). It is a part of the bar: a touch
-   *  of it is one of the bar, and the bar's name for a screen reader has it too. Sets the line of the bar b. -> the sentence for that name, or "". */
+   *  of it is one of the bar, and the bar's name for a screen reader has it too. Sets the line of the bar b, also while it is not drawn, so that no old time waits there. -> the sentence for that
+   *  name, or "". */
   function then(b) {
     const says = moved && onGlobe() ? `${R.day(shownMs)}, ${W.utc(shownMs)}` : "", line = $(".ng-then", b);
     if (line.textContent !== says) line.textContent = says;
@@ -264,7 +265,7 @@
   function setSide(off) { flank.off = off; document.body.style.setProperty("--ng-off", off.toFixed(4)); setSheet(sheet.h); }
   function fitSide() {
     if (!sideQ.matches) return;
-    const to = flank.away && !atLeft().length ? 1 : 0, say = to ? `The readings at the left: hidden. ${then(edge)}Press to bring them back, or use the arrow keys.` : "The readings at the left. Press to hide them, or use the arrow keys.";
+    const to = flank.away && !atLeft().length ? 1 : 0, at = then(edge), say = to ? `The readings at the left: hidden. ${at}Press to bring them back, or use the arrow keys.` : `The readings at the left. ${flank.away ? at : ""}Press to hide them, or use the arrow keys.`;   // (away, with a card in the column's place: the line stands at the card's edge)
     if (edge.getAttribute("aria-label") !== say) { edge.setAttribute("aria-label", say); edge.setAttribute("aria-expanded", String(!to)); }
     if (flank.held || flank.to === to) return;
     flank.to = to; cancelAnimationFrame(flank.gliding); flank.gliding = 0;
@@ -860,7 +861,7 @@
    *  at the globe's lower left over the sheet, in reach of a thumb (css). On a phone the way back from a zoom stands at the globe's foot too. */
   const homes = new Map();                      // what stands in the bar, and where it came from
   function settle() {
-    const bar = $("#la-bar", document), view = $(".hso-view", bar) || $(".hso-view", body), look = $(".hv-look", document), inBar = sideQ.matches && !!scene;
+    const bar = $("#la-bar", document), view = $(".hso-view", bar) || $(".hso-view", body), look = $(".hv-look", document), inBar = sideQ.matches && !!scene, on = document.activeElement, ring = !!on && on.matches(":focus-visible");
     for (const el of [$(".hso-row.rungs", bar) || $(".hso-row.rungs", body), view]) if (el) {   // (a phone on its side has no height to give: the views and View stand in the bar)
       if (inBar && !bar.contains(el)) { const at = document.createComment("its place"); homes.set(el, at); el.before(at); $(el === view ? ".la-sp" : ".la-pick", bar).before(el); }
       else if (!inBar && homes.has(el)) { homes.get(el).replaceWith(el); homes.delete(el); }
@@ -870,6 +871,7 @@
     if (look && !look.contains(hemiEl)) look.append(hemiEl);
     if (view && !inBar) { const first = look && !low && (!roomQ.matches || document.body.classList.contains("ng-leo")); if (first !== chips?.contains(view)) { if (first) chips.prepend(view); else body.append(view); } }
     if (zoom) { if (low || !rungs || inBar) body.append(zoom); else rungs.after(zoom); }
+    if (on && on !== document.activeElement && on.isConnected) on.focus({ preventScroll: true, focusVisible: ring });   // (a button that is moved loses the keyboard's place)
     planetRoom();
   }
   /** The button Planets names the planet whose view it is, and is wider then. The row is centered, so what it is wider stands outside of the row's width, and no button moves. */
