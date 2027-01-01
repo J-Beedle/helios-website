@@ -335,7 +335,7 @@ body.ng.ng-leo .hv-panel .hv-part > .hv-seg.four { grid-template-columns: repeat
   body.ng .ng-strip { z-index: 8; bottom: var(--ng-rest); background: #0b0b0e; }
   body.ng .ng-play { left: 7px; top: 3px; height: 22px; } body.ng .ng-play::after { content: ""; position: absolute; inset: -14px -10px 0; } body.ng .ng-back::after { content: ""; position: absolute; inset: -8px 0; }
   body.ng .ng-rows { position: absolute; z-index: 7; left: 0; right: 0; bottom: 0; height: var(--ng-rest); margin: 0; padding: 0 14px; box-sizing: border-box; overflow-y: auto; border-top: 1px solid rgba(240, 240, 250, 0.12); background: #0b0b0e; }
-  body.ng .ng-col.open .ng-rows { display: block; }
+  body.ng .ng-col.open .ng-rows { display: block; } body.ng-bare .ng-rows li { visibility: hidden; }   /* (bare: only the home bar's room is left of the lines, and half a line stood in it) */
   body.ng .ng-rows, body.ng .now-panel, body.ng .ng-in { touch-action: pan-y; }
   /* drawn down past its lowest rest the sheet is gone, and its grip waits at the screen's foot, over the home bar */
   body.ng :is(.ng-head, .ng-strip, .ng-rows) { translate: 0 var(--ng-down, 0px); } .ng-head, .ng-grab i { transition: background-color 0.16s, border-color 0.16s; }
@@ -392,7 +392,7 @@ body.ng.ng-leo .hv-panel .hv-part > .hv-seg.four { grid-template-columns: repeat
 
 /* ── fingers: what a phone and a tablet have in common ── */
 @media (pointer: coarse) {
-  body.ng, body.ng-wait { touch-action: manipulation; }                                         /* (two quick presses enlarged the page) */
+  body.ng, body.ng-wait, .hv-btn, .hv-panel, .hv-panel :is(button, label, summary) { touch-action: manipulation; }                                         /* (two quick presses enlarged the page) */
   body.ng :is(.la-bar, .hso-head, .ng-head, .ng-strip, .ng-tl, .np-h, .hv-top, .hso-time) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } body.ng .ng-say { -webkit-user-select: text; user-select: text; }
   body.ng :is(.now-panel, .ng-place, .hv-panel) canvas { touch-action: pan-y; }                 /* (a finger that starts on a figure scrolls what it stands in) */
   body.ng .ng-form input, body.ng .hv-panel input[type="number"] { font-size: 16px; }            /* (under 16 px Safari enlarges the page) */
@@ -406,7 +406,7 @@ body.ng.ng-leo .hv-panel .hv-part > .hv-seg.four { grid-template-columns: repeat
 /* ── View as a sheet and the small type of cards: a phone, upright or on its side ── */
 @media (max-width: 699px) and (not ((min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse))), (max-width: 900px) and (orientation: portrait), (min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse) {
   body.ng .hv-panel { box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; background: #0e0e11; box-shadow: none; font-size: 13px; }
-  body.ng .hv-top { display: flex; margin: 0 -16px 10px; padding-left: 16px; }
+  body.ng .hv-top { top: -1px; display: flex; margin: 0 -16px 10px; padding-left: 16px; border-radius: 0; }   /* (a point higher: what scrolls under it showed as a thin line over it) */
   /* the card of a mark on the scene (a satellite, an earthquake, a spacecraft) lies at the foot of the sheet, not half over it */
   body.ng .stage :is(.craft-card, .nat-card) { left: 0 !important; right: 0; top: auto !important; bottom: 0; z-index: 10; transform: none !important; box-sizing: border-box; width: auto; max-width: none; max-height: 62%; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px calc(14px + var(--ng-end)); border: 0; border-radius: 14px 14px 0 0; background: #0e0e11; box-shadow: 0 -1px 0 rgba(240, 240, 250, 0.16); font-size: 13px; }
   body.ng .stage :is(.craft-card p, .craft-card .cc-n, .craft-card .sc-w, .nat-card .nat-c) { font-size: 12px; } body.ng .stage .cc-h b { font-size: 14px; }

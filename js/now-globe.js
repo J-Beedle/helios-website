@@ -219,6 +219,7 @@
   function setSheet(h) {
     sheet.h = h; body.style.setProperty("--ng-sheet", `${Math.round(Math.max(0, h))}px`); body.style.setProperty("--ng-down", `${Math.round(Math.max(0, -h))}px`);
     const on = document.body.classList; on.toggle("ng-high", narrow() && h > sheet.rests[2] + 24);   // (it lies over the buttons on the globe)
+    on.toggle("ng-bare", narrow() && h < 1);
     on.toggle("ng-away", narrow() ? !sheet.at && !sheet.held && h < sheet.rests[0] + 1 : sideQ.matches && flank.away && !flank.held && (flank.off > 0.99 || on.contains("ng-away")));   // (what it says cannot be reached then)
   }
   /** Measured again when the words, the view or the screen have changed. */
