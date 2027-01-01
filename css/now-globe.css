@@ -2,7 +2,7 @@
    view buttons, the cards and the Now panel's parts keep their look. Nothing here applies away from ?t=now. */
 /* --ng-full: the strip of time with its charts; --ng-line: the thin line that it is under a quiet lens (below, "a quiet lens"); --ng-strip: as high as it stands now, u: how far it is on its way to the line */
 body.ng { --ng-full: 184px; --ng-line: 54px; --ng-strip: calc(var(--ng-full) + (var(--ng-line) - var(--ng-full)) * var(--ng-u, 0)); }
-body.ng .ng-strip, body.ng .ng-key, .ng-grab, .ng-cap, .ng-tl, .ng-edge, .ng-low, .hv-top, .ng-then { display: none; }   /* (the last seven: only on a phone or a tablet, below) */
+body.ng .ng-strip, body.ng .ng-key, .ng-grab, .ng-cap, .ng-tl, .ng-edge, .ng-low, .hv-top, .ng-then, .ng-edge :is(svg, .ng-word) { display: none; }   /* (the last of these: only on a phone or a tablet, and the column's tab, below) */
 body.ng.ng-leo .hso-chips > .hso-row:not(.rungs) { display: none; }   /* the planes turn the GSE views, not the globe */
 @media (min-width: 700px) and (min-height: 560px) { body.ng .stage .hso-chips { left: max(50%, 500px); width: max-content; } }
 body.ng.ng-leo .ng-strip { display: block; }
@@ -232,6 +232,24 @@ body.ng-quiet :is(.ng-col, .ng-rows) { pointer-events: none; } body.ng-hushed .n
 
 /* the way back from a zoom, on a phone at the globe's foot (js/now-globe.js, settle) */
 body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
+
+/* ── the column put away by its tab (js/now-globe.js, flank): on a computer, a tablet on its side and a large one upright. The tab stands at the column's right edge beside the sentence, and waits at the left
+   edge of the figure to bring it back. off: how far the column is away. tabx, taby: its right edge, and the sentence's top. (A phone on its side has its bar, below; under a quiet lens there is no column, and no tab) ── */
+@media (min-width: 700px) and (not ((max-width: 900px) and (orientation: portrait))) and (not ((min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse))) {
+  body.ng .ng-col { translate: calc(-100% * var(--ng-off, 0)) 0; } body.ng .ng-col::before { opacity: calc(1 - var(--ng-off, 0)); } body.ng-away .ng-col { visibility: hidden; }
+  body.ng .ng-edge { position: absolute; z-index: 6; left: calc((var(--ng-tabx, 348px) - 8px) * (1 - var(--ng-off, 0))); top: var(--ng-taby, 92px); display: grid; place-items: center; width: 24px; height: 48px; padding: 0; border: 0; border-radius: 7px; background: rgba(27, 27, 31, 0.9); cursor: pointer; touch-action: none; transition: opacity 0.6s; }
+  body.ng .ng-edge[aria-expanded="false"] { border-radius: 0 9px 9px 0; background: rgba(44, 44, 51, 0.95); } body.ng .ng-edge:hover { background: rgba(60, 60, 69, 0.95); }   /* (alone at the edge it is a little lighter) */
+  .ng-edge i { display: none; } body.ng .ng-edge svg { display: block; width: 14px; height: 14px; fill: none; stroke: #cdcdd5; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .ng-edge[aria-expanded="false"] svg { scale: -1 1; } body.ng .ng-edge:is(:hover, [aria-expanded="false"]) svg { stroke: #f2f2fa; }
+  .ng-edge:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; } .ng-edge[aria-expanded="false"]:focus-visible { outline-offset: -2px; }
+  /* its word: at the pointer, and while the keyboard is on it */
+  .ng-edge .ng-word { position: absolute; left: calc(100% + 7px); top: 50%; translate: 0 -50%; padding: 5px 9px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 7px; background: #17171c; color: #f2f2fa; font: 500 12px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; white-space: nowrap; pointer-events: none; }
+  .ng-edge:focus-visible:not(.goes) .ng-word { display: block; } @media (hover: hover) { .ng-edge:hover:not(.goes) .ng-word { display: block; } }
+  @media (pointer: coarse) { .ng-edge::after { content: ""; position: absolute; inset: -2px -20px -2px 0; } }   /* (44 points for a finger, beside those of the button that folds the lines) */
+  body.ng.ng-quiet .ng-edge { display: none; } body.ng:has(.ng-signs:not([hidden])) .ng-edge { visibility: hidden; } body.ng.ng-rest .ng-edge { opacity: 0; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { body.ng .ng-edge { transition: none; } }
+  /* a part that is opened while the column is away (by its mark on the strip of time): under the tab */
+  @media (min-height: 560px) { body.ng.ng-away .now-panel:not(.ng-signs) { top: calc(var(--ng-taby, 92px) + 58px); max-height: calc(100% - var(--ng-taby, 92px) - 134px); } body.ng.ng-leo.ng-away .now-panel:not(.ng-signs) { max-height: calc(100% - var(--ng-taby, 92px) - var(--ng-strip) - 68px); } }
+}
 
 /* across a room */
 @media (min-width: 1700px) and (min-height: 900px) {
@@ -565,6 +583,10 @@ body.ng-away.ng-leo:not(.ng-timed) .ng-then:not(:empty) { position: absolute; di
   body.ng .ng-signs, body.ng.ng-leo .ng-signs { left: 0; top: 0; bottom: 0; }
   body.ng .ng-place .ng-sky { height: 48px; margin-bottom: 4px; } body.ng .ng-tab { position: relative; }
   body.ng:not(.ng-leo) .hso-time { left: 312px; right: 12px; bottom: 10px; translate: none; }
+  /* (the column put away by its tab, which stands at its edge here, under the rows of buttons: they, the strip and the time bar have its room) */
+  body.ng .ng-edge { left: calc(300px * (1 - var(--ng-off, 0))); top: calc(40% - 12px); border-radius: 0 9px 9px 0; } body.ng { --ng-beside: calc(300px * (1 - var(--ng-off, 0))); }
+  body.ng .ng-strip { left: calc(var(--ng-beside) * (1 - var(--ng-v, 0))); } body.ng:not(.ng-leo) .hso-time { left: calc(12px + var(--ng-beside)); }
+  body.ng .stage .hso-chips, body.ng.ng-leo .stage .hso-chips, body.ng:not(.ng-leo) .stage .hso-chips:has(> .hso-view) { left: calc(6px + var(--ng-beside)); }
 }
 @media (min-width: 700px) and (max-width: 1079px) and (max-height: 559px) and (not (pointer: coarse)) { body.ng .stage .hp-menu { left: 0; transform: none; } }   /* (Planets may stand first in the second line: its list stays off the words at the left) */
 @media (min-width: 1080px) and (max-height: 559px) and (not (pointer: coarse)) { body.ng .stage .hso-chips > .hso-row:not(.rungs) { box-sizing: border-box; padding-left: 166px; } }   /* (under the first of the views, where these stand in one line) */

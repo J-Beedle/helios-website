@@ -5884,7 +5884,8 @@
     /** Where the present's words at the left end: its panel, its sentence and its lines (js/now-globe.js). What lies across the foot of a phone does not
      *  count. 0 without them. */
     function pastWords(bw) {
-      const L = layer.getBoundingClientRect(), right = !NOWM ? [] : [...body.querySelectorAll(".now-panel, .ng-rows, .ng-top")].map(e => e.getBoundingClientRect()).filter(q => q.width && q.right - L.left < bw / 2).map(q => q.right - L.left);
+      const L = layer.getBoundingClientRect(), ends = (s) => [...body.querySelectorAll(s)].map(e => e.getBoundingClientRect()).filter(q => q.width && q.right > L.left && q.right - L.left < bw / 2).map(q => q.right - L.left);
+      const words = !NOWM ? [] : ends(".now-panel, .ng-rows, .ng-top"), right = !NOWM || words.length ? words : ends(".ng-edge");   // (put away to the side: what stands there is the tab that brings them back)
       return right.length ? Math.max(...right) + 10 : 0;
     }
     function open(n, pinned = null, rect = null) {

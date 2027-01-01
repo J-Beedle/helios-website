@@ -193,7 +193,7 @@ async function ruler(inset) {
   const tiny = new Map(); for (const [s, z, w] of ink) if (z && z < 10.95) { const k = `${w}|${z}`; if (!tiny.has(k)) tiny.set(k, []); if (!tiny.get(k).includes(s)) tiny.get(k).push(s); } out.ink = [...tiny].map(([k, l]) => ({ where: k.split("|")[0], by: `${k.split("|")[1]} px`, what: l.slice(0, 7).join(", ") }));
   return out;
 }
-module.exports = { ruler, SCREENS };
+module.exports = { ruler, SCREENS, answers, HOOK };
 if (require.main !== module) return;
 
 // ───────────────────────── the states of the page ─────────────────────────
@@ -225,7 +225,7 @@ const lens = (k) => async (T) => { await pick(T, k); await T.until(`const k = do
 const place = async (T) => { const at = await T.js("const s = HSO_STAGE.scene.leoSeat(), c = document.querySelector('#stage-body > canvas'), o = c.getBoundingClientRect(); let best = null; for (let y = s.y - s.r * 0.9; y < s.y + s.r * 0.9; y += 7) for (let x = s.x - s.r * 0.9; x < s.x + s.r * 0.9; x += 7) { const d = Math.hypot(x - s.x, y - s.y); if (d > s.r * 0.9 || document.elementFromPoint(x + o.left, y + o.top) !== c) continue; if (!best || d < best[2]) best = [x + o.left, y + o.top, d]; } return best;"); if (at) await T.finger(at[0], at[1]); await T.until("const c = document.querySelector('.ng-place'); return c && !c.hidden && c.querySelector('.ng-hrs li')", 2500); await wait(350); if (await T.js("return !!document.querySelector('.nat-card:not([hidden]), .sat-card:not([hidden])')")) await wait(200); }, away = async (T) => { await T.press(".ng-off"); await wait(80); };
 // (a name that has found a better place stays where it is for a second and then goes there, over others on its way: measured after that)
 const view = (k) => [async (T) => { await T.press(`.hso-row.rungs [data-rung=${k}]`); await T.until(`return HSO_STAGE.scene.rung === "${k}"`, 3000); await wait(2400); }, null];
-/** The sheet (on its side: the column at the left) drawn away by its touch bar with a finger, and brought back by a touch of it. On a tablet on its side there is neither. */
+/** The sheet (on its side: the column at the left) drawn away by its touch bar with a finger, and brought back by a touch of it. A tablet on its side, and a large one upright, have the tab of the readings there (tools/now_aside_check.js). */
 const BAR = "const b = [...document.querySelectorAll('.ng-grab, .ng-edge')].find(e => e.checkVisibility({ visibilityProperty: true })), r = b && (b.matches('.ng-grab') ? b.firstElementChild : b).getBoundingClientRect(); ";
 const bar = (T) => T.js(`${BAR} return b && { x: r.x + r.width / 2, y: r.y + r.height / 2, side: b.matches('.ng-edge'), away: document.body.classList.contains('ng-away') };`);
 const drawn = async (T, [x, y], [dx, dy], ms = 20, end = "touchEnd") => { const touch = (type, p) => T.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] }); await touch("touchStart", [x, y]);

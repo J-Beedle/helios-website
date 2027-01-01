@@ -111,7 +111,7 @@
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
-      for (const el of [...body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-low, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .hso-zchip, .ng-strip, .ng-key, .ng-place, .ng-then, .nat-card, .sat-card`), ...(sideQ.matches ? document.querySelectorAll("#la-bar .hv-btn") : [])]) {
+      for (const el of [...body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-low, .ng-tl, " : ".ng-edge, "}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .hso-zchip, .ng-strip, .ng-key, .ng-place, .ng-then, .nat-card, .sat-card`), ...(sideQ.matches ? document.querySelectorAll("#la-bar .hv-btn") : [])]) {
         if (!el.offsetWidth || (hushed() && col.contains(el) && !el.matches(".ng-head"))) continue;
         const r = el.getBoundingClientRect();
         if (el.matches(".hso-title")) { out.push([0, 0, Math.max(hushed() ? 0 : $(".ng-top", body).getBoundingClientRect().right, r.right) - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
@@ -144,7 +144,7 @@
 
   /** Where the globe stands on a figure W × H, and `whole`: where it stands zoomed all the way out, all of it in the free part of the screen. */
   function frame(w, h, k) {
-    const f = stands(w, h, k), foot = strip.height || 120, left = sideQ.matches ? beside() : narrow() ? 0 : (lowQ.matches ? 300 : Math.min(330, w * 0.32)) * (1 - quiet.u), top = narrow() ? buttonsFoot() : lowQ.matches ? 8 : 58, cards = w >= 1100 ? 340 : 0;   // (cards: the column of cards at the right)
+    const f = stands(w, h, k), foot = strip.height || 120, left = sideQ.matches ? beside() : narrow() ? 0 : (lowQ.matches ? 300 : Math.min(330, w * 0.32)) * (1 - quiet.u) * (1 - aside()), top = narrow() ? buttonsFoot() : lowQ.matches ? 8 : 58, cards = w >= 1100 ? 340 : 0;   // (cards: the column of cards at the right)
     const low = narrow() ? footY(h) : sideQ.matches ? h - 8 - (lowly() ? lowEl.offsetHeight * (1 - gone()) : 0) : h - foot, r = Math.min((low - top) / 2, (w - left) / 2) * 0.94;
     if (r < f.r) f.whole = { x: clamp(f.x, left + r / 0.94, Math.max(left + r / 0.94, w - cards - r / 0.94)), y: (top + low) / 2, r: Math.max(r, f.r * 0.3) };
     return f;
@@ -157,12 +157,13 @@
     if (sideQ.matches) { const x0 = beside(), free = w - x0; return between(() => ({ x: x0 + free / 2, y: h * 0.5, r: Math.min(h * 0.475, free * 0.48) }), () => ({ x: x0 + free / 2, y: h * 0.54, r: Math.min(h * 0.56, free * 0.48) })); }   // (all its height: the strip of time is behind its button, and the low strip of a quiet lens lies over its foot)
     /** The middle of the room under the buttons, a little lower where the globe is larger than that: the buttons and the line lie over its edges. */
     const middle = (top) => { const r = Math.min(h * 0.6, w * 0.44), half = (h - foot - top) / 2; return { x: w / 2, y: top + half + 0.35 * Math.max(0, r - half), r }; };
-    if (lowQ.matches) return between(() => { const free = w - 300, r = Math.min(h * 0.47, free * 0.48); return { x: 300 + free / 2, y: (h - foot) * 0.5 + r * 0.16, r }; }, () => middle(40));
+    const off = aside();                                       // (with the column away it has that room too, and stands in its middle)
+    if (lowQ.matches) return between(() => { const words = 300 * (1 - off), free = w - words, r = Math.min(h * 0.47, free * 0.48); return { x: words + free / 2, y: (h - foot) * 0.5 + r * 0.16, r }; }, () => middle(40));
     if (narrow()) {   // (with the sheet hidden, or with its key and the line of time alone, in the middle of what is free, and as high as that)
       const free = footY(h), top = buttonsFoot(), u = Math.max(gone(), q), mix = (a, b) => a + (b - a) * u;
       return { x: w / 2, y: mix(free * 0.63, (top + free) / 2), r: Math.min(w * 0.68, mix(free * 0.58, (free - top) * (0.5 + 0.03 * q * (1 - gone())))) * k };
     }
-    return between(() => { const r = Math.min(h * 0.56, w * 0.40), words = Math.min(330, w * 0.32); return { x: Math.max(words + r * 0.86, w * 0.585), y: Math.min(h * 0.565, h - foot * 0.72 - r * 0.62 + 38), r }; }, () => middle(58));
+    return between(() => { const r = Math.min(h * 0.56, w * (0.40 + 0.07 * off)), words = Math.min(330, w * 0.32) * (1 - off); return { x: Math.max(words + r * 0.86, w * (0.585 - 0.085 * off)), y: Math.min(h * 0.565, h - foot * 0.72 - r * 0.62 + 38), r }; }, () => middle(58));
   }
   /** On a phone and an upright tablet: where the rows of buttons over the globe end, and where what lies under it begins: the sheet, or the card of a place in its stead. (Drawn up high
    *  the sheet lies over the globe, which keeps its place.) */
@@ -236,7 +237,7 @@
     sheet.h = h; body.style.setProperty("--ng-sheet", `${Math.round(Math.max(0, h))}px`); document.body.style.setProperty("--ng-down", `${Math.round(Math.max(0, -h))}px`);
     const on = document.body.classList; on.toggle("ng-high", narrow() && h > sheet.rests[2] + 24);   // (it lies over the buttons on the globe)
     on.toggle("ng-bare", narrow() && h < 1);
-    on.toggle("ng-away", narrow() || lowly() ? !rested() && !sheet.held && h < sheet.rests[0] + 1 : sideQ.matches && flank.away && !flank.held && (flank.off > 0.99 || on.contains("ng-away")));   // (what it says cannot be reached then)
+    on.toggle("ng-away", narrow() || lowly() ? !rested() && !sheet.held && h < sheet.rests[0] + 1 : flank.away && !flank.held && (flank.off > 0.99 || on.contains("ng-away")));   // (what it says cannot be reached then)
   }
   /** Measured again when the words, the view or the screen have changed. */
   function fitSheet() {
@@ -257,7 +258,7 @@
    *  of it is one of the bar, and the bar's name for a screen reader has it too. Sets the line of the bar b, also while it is not drawn, so that no old time waits there. -> the sentence for that
    *  name, or "". */
   function then(b) {
-    const says = moved && onGlobe() ? `${R.day(shownMs)}, ${W.utc(shownMs)}` : "", line = $(".ng-then", b);
+    const says = moved && onGlobe() && sheeted() ? `${R.day(shownMs)}, ${W.utc(shownMs)}` : "", line = $(".ng-then", b);
     if (line.textContent !== says) line.textContent = says;
     return says ? `The globe shows ${says}. ` : "";
   }
@@ -275,32 +276,41 @@
     const step = () => { const u = end ? Math.min(1, (performance.now() - t0) / end) : 1; setSheet(from + (to - from) * (1 - (1 - u) ** 3)); sheet.gliding = u < 1 ? requestAnimationFrame(step) : 0; if (scene) scene.redraw(); };
     step();
   }
-  // ───────────────────────── the column at the left, on a phone on its side ─────────────────────────
+  // ───────────────────────── the column at the left, put away to the side ─────────────────────────
   /** Its touch bar stands at its right edge: drawn to the left or pressed, all that lies at the left goes away, and the bar waits at the screen's edge to bring it back. Kept in this browser. A card that
-   *  is opened while the column is away comes in its place, and goes away by the same bar. off: how far it is away (0 to 1). */
+   *  is opened while the column is away comes in its place, and goes away by the same bar. off: how far it is away (0 to 1).
+   *  That is a phone on its side. On a computer, a tablet on its side and a large one upright the bar is a tab beside the sentence, with a sign and, at the pointer, a word (css, "the column put away by its tab"): one
+   *  setting for all views there too. It takes the sentence, the lines and the part that is open under them. A part or a card that is opened later has its own place and its own Close button, and the tab stays where it
+   *  waits; only in a low window, where a part lies in the column's place, does it stand at the part's edge, as on the phone. */
   const COLUMN = "helios-now-column", flank = { away: false, off: 0, to: -1, held: false, gliding: 0 }, edge = make("button", "ng-edge"), THEN = `<i></i><span class="ng-then" data-scene-clear></span>`, CARDS = ".ng-place, .craft-card, .nat-card, .now-panel";
   try { flank.away = localStorage.getItem(COLUMN) === "hidden"; flank.off = flank.away ? 1 : 0; } catch (e) { /* it is there */ }
-  edge.type = "button"; edge.innerHTML = THEN;
+  edge.type = "button"; edge.innerHTML = `${THEN}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M5.7 2.5 2.2 6l3.5 3.5M9.8 2.5 6.3 6l3.5 3.5"/></svg><span class="ng-word"></span>`;
   const beside = () => col.offsetWidth * (1 - flank.off);       // the globe's left end
+  const aside = () => (sheeted() ? 0 : flank.off);              // … and how far the column is away on a computer and such a tablet
   const atLeft = () => [...body.querySelectorAll(CARDS)].filter(e => !e.hidden && e.offsetWidth);
   function setSide(off) { flank.off = off; document.body.style.setProperty("--ng-off", off.toFixed(4)); setSheet(sheet.h); }
   function fitSide(still = calmQ.matches) {
-    if (!sideQ.matches) return;
-    const to = (lowly() || flank.away) && !atLeft().length ? 1 : 0, at = then(edge), say = to ? `The readings at the left: hidden. ${at}Press to bring them back, or use the arrow keys.` : `The readings at the left. ${flank.away ? at : ""}Press to hide them, or use the arrow keys.`;   // (away, with a card in the column's place: the line stands at the card's edge)
-    if (edge.getAttribute("aria-label") !== say) { edge.setAttribute("aria-label", say); edge.setAttribute("aria-expanded", String(!to)); }
+    if (narrow()) return;
+    const hand = sideQ.matches, to = (hand ? (lowly() || flank.away) && !atLeft().length : flank.away && !(lowQ.matches && opened)) ? 1 : 0, at = then(edge), word = to ? "Show the panel" : "Hide this panel", say = !hand ? `${word}: the readings at the left` : to ? `The readings at the left: hidden. ${at}Press to bring them back, or use the arrow keys.` : `The readings at the left. ${flank.away ? at : ""}Press to hide them, or use the arrow keys.`;   // (away, with a card in the column's place: the line stands at the card's edge)
+    if (edge.getAttribute("aria-label") !== say) { edge.setAttribute("aria-label", say); edge.setAttribute("aria-expanded", String(!to)); $(".ng-word", edge).textContent = word; }
+    if (!hand && col.offsetWidth) { body.style.setProperty("--ng-tabx", `${col.offsetWidth}px`); body.style.setProperty("--ng-taby", `${col.offsetTop + $(".ng-top", col).offsetTop}px`); }   // (beside the sentence, wherever the screen's size puts that)
     if (flank.held || flank.to === to) return;
     flank.to = to; cancelAnimationFrame(flank.gliding); flank.gliding = 0;
     const from = flank.off, t0 = performance.now(), end = still || Math.abs(from - to) < 0.01 ? 0 : 240;
-    const step = () => { const u = end ? Math.min(1, (performance.now() - t0) / end) : 1; setSide(from + (to - from) * (1 - (1 - u) ** 3)); flank.gliding = u < 1 ? requestAnimationFrame(step) : 0; if (scene) scene.redraw(); };
+    const step = () => { const u = end ? Math.min(1, (performance.now() - t0) / end) : 1; setSide(from + (to - from) * (1 - (1 - u) ** 3)); flank.gliding = u < 1 ? requestAnimationFrame(step) : 0; edge.classList.toggle("goes", u < 1); if (scene) scene.redraw(); if (u === 1 && !hand) setTimeout(() => { if (scene) scene.redraw(); }, 480); };   // (the names look twice a second at what stands over them: once more when that stands)
     step();
   }
   /** Away with what lies at the left, or the column back. */
   const keepSide = (away) => { flank.away = away; try { if (away) localStorage.setItem(COLUMN, "hidden"); else localStorage.removeItem(COLUMN); } catch (e) { /* this visit only */ } };
   function toSide(away) {
+    const on = document.activeElement, had = away && !!on && (col.contains(on) || !!on.closest(".now-panel"));   // (the keyboard's place is never in what is hidden)
     keepSide(away);
-    if (away) { openKey(false); for (const e of atLeft()) { if (e === card) dropPlace(); else if (e === signsEl) openSigns(false); else if (e === part || !$(".cc-x, .nat-x", e)) { if (opened) open(opened); } else $(".cc-x, .nat-x", e).click(); } }
-    fitSide();
+    if (away && !sideQ.matches) { if (opened) open(opened, true); }
+    else if (away) { openKey(false); for (const e of atLeft()) { if (e === card) dropPlace(); else if (e === signsEl) openSigns(false); else if (e === part || !$(".cc-x, .nat-x", e)) { if (opened) open(opened); } else $(".cc-x, .nat-x", e).click(); } }
+    fitSide(); if (had) edge.focus({ preventScroll: true });
   }
+  /** Where the keyboard goes from a card or a part that is closed: to `to` in the column, or to the tab while that is away. */
+  const backTo = (to) => (flank.away && !narrow() && !hushed() ? edge : to);
   /** Drags `el` up and down: move(dy) while the finger is down, end(dy, speed [px/ms]) when it is lifted, gone() where the system took it away (a call, another app): nothing was decided then.
    *  A press that hardly moves stays a press, and one that goes sideways first is not a drag. */
   function drags(el, may, move, end, gone, across = false) {
@@ -340,7 +350,7 @@
     }
     // the column at the left goes away to the left
     const wide = () => Math.max(1, col.offsetWidth - Math.max(8, parseFloat(getComputedStyle(col).paddingLeft) - 14)); let off0 = 0;   // (how far it goes: css, --ng-colx)
-    drags(edge, () => sideQ.matches, (dx) => { if (!flank.held) { flank.held = true; cancelAnimationFrame(flank.gliding); flank.gliding = 0; off0 = flank.off; } setSide(clamp(off0 - dx / wide(), 0, 1)); if (scene) scene.redraw(); },
+    drags(edge, () => !narrow(), (dx) => { if (!flank.held) { flank.held = true; cancelAnimationFrame(flank.gliding); flank.gliding = 0; off0 = flank.off; } setSide(clamp(off0 - dx / wide(), 0, 1)); if (scene) scene.redraw(); },
       (dx, v) => { flank.held = false; flank.to = -1; toSide(off0 > 0.5 ? !(dx > 24 || v > 0.3) : dx / wide() + v * 0.7 < -0.35); }, () => { flank.held = false; flank.to = -1; fitSide(); }, true);
     edge.addEventListener("click", () => toSide(flank.off < 0.5));
     edge.addEventListener("keydown", (e) => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); toSide(e.key === "ArrowLeft"); });
@@ -444,7 +454,7 @@
     if (still) return strip.draw();
     const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : $(`[data-row="${was}"]`, col);
     if (!opened && mark && onGlobe() && strip.focus(mark)) return strip.draw();   // (it was opened by its mark on the strip)
-    if (to) to.focus({ preventScroll: true });
+    if (to) (opened ? to : backTo(to)).focus({ preventScroll: true });
     strip.draw();
   }
 
@@ -642,7 +652,7 @@
   function dropPlace() {
     const on = card.contains(document.activeElement);
     setPlace(null);
-    const to = on && (hushed() ? $(".hv-btn", document) : $('[data-row="aurora"]', col));
+    const to = on && (hushed() ? $(".hv-btn", document) : backTo($('[data-row="aurora"]', col)));
     if (to && to.offsetWidth) to.focus({ preventScroll: true });
   }
   /** The card's words and pictures, and its place (js/now-seat.js), once a frame. q: the mark on the figure; seen: it is on the side of the globe in front. */
@@ -686,7 +696,7 @@
     const low = lowQ.matches, side = $(".hso-side.leo", body), o = body.getBoundingClientRect(), bar = low ? [...body.querySelectorAll(".hso-view, .stage-fs")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()) : [];
     const rows = $(".hso-chips", body), head = !low && touchQ.matches && rows ? Math.max(96, rows.offsetTop + rows.offsetHeight + rows.offsetParent.offsetTop + 8) : 96;   // (the rows are taller to a finger)
     const keyed = body.clientHeight - strip.height - keyEl.offsetHeight - 9, over = touchQ.matches && keyed - head < 350;                       // (a tablet on its side: over the key, not cut short)
-    return { edge: low && !hushed() ? 306 : 8, column: low ? 0 : Math.round(Math.max(0, ...[...col.querySelectorAll(".ng-rows, .ng-top"), ...body.querySelectorAll(".now-panel")].map(e => (e.offsetWidth ? e.getBoundingClientRect().right - o.left : 0)))),
+    return { edge: hushed() ? 8 : aside() ? 32 : low ? 306 : 8, column: low ? 0 : Math.round(Math.max(0, ...[...col.querySelectorAll(".ng-rows, .ng-top"), ...body.querySelectorAll(".now-panel")].map(e => (e.offsetWidth ? e.getBoundingClientRect().right - o.left : 0)))),
       head: low ? Math.max(6, ...bar.filter(r => r.left - o.left < left + w + 6 && r.right - o.left > left - 6).map(r => r.bottom - o.top + 6)) : head,
       foot: side && side.offsetWidth && left + w > side.offsetLeft - 8 ? side.offsetTop - 8 : low || over ? body.clientHeight - strip.height - 6 : keyed };
   }
@@ -852,11 +862,12 @@
     card = make("section", "ng-place", "The place you chose"); card.hidden = true; card.innerHTML = CARD_HTML;
     keyEl = make("p", "ng-key"); keyEl.id = "ng-key";
     hemiEl = make("div", "hv-seg ng-hemi", "Side of the globe"); hemiEl.setAttribute("role", "group"); hemiEl.innerHTML = HEMI_HTML;
-    body.append(col, part, card, keyEl, lowEl, strip.el, tl, edge);
+    col.id = "ng-col"; edge.setAttribute("aria-controls", col.id);
+    body.append(edge, col, part, card, keyEl, lowEl, strip.el, tl);
     seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: sheeted, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
     // the way past the bar, for the keyboard
     skip = make("button", "ng-skip"); skip.type = "button"; skip.textContent = "Skip to the present";
-    skip.addEventListener("click", () => { if (hushed()) { if (!rested() && (narrow() || lowly())) toRest(1); return strip.track.focus(); } if (narrow() && !sheet.at) toRest(sheet.back); if (sideQ.matches && flank.away) toSide(false); const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
+    skip.addEventListener("click", () => { if (hushed()) { if (!rested() && (narrow() || lowly())) toRest(1); return strip.track.focus(); } if (narrow() && !sheet.at) toRest(sheet.back); if (sideQ.matches && flank.away) toSide(false); if (backTo(null)) return edge.focus(); const to = $(".ng-rows [data-row]", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
     sheetMoves();
     // A finger on the globe opens a card there, and the buttons go to other places: on a slow phone the click of that touch then comes to the one that has come under the finger. It is none of that button's.
