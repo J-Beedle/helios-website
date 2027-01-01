@@ -4813,7 +4813,7 @@
                  nature: "off", natKinds: "quakes.volcanoes.storms.fires.ice", natureMin: false,   // NATURE (js/nature-card.js): the same
                  satellites: "off", satNames: true, satellitesMin: false };                          // SATELLITES (js/satellites-card.js): the same
     if (window.IonoCard) Object.assign(st, IonoCard.START);   // IONO (js/iono-card.js): the same
-    Object.assign(st, { lensed: false, auroraPick: "both", groundPick: "off", wxPick: "both", satPick: "named" });   // LENS (js/lens.js): what was last on in each
+    Object.assign(st, { lensed: false, readings: true, auroraPick: "both", groundPick: "off", wxPick: "both", satPick: "named" });   // LENS (js/lens.js): what was last on in each
     const FLAGS = ["zoomThrough", "lines", "ref", "mp", "bs", "lightDay", "hpModel", "bodies", "jBounds", "jSheet", "jTorus", "jTubes", "jOvals", "jLines",
                    "mBS", "mMPB", "mMaven", "mMoons", "hgMP", "hgBS", "hgEq", "hgOrb", "cityLights", "skyBlend", "skyLight", "skyCorrect", "skySkipCloudy", "skyReports",
                    "cme", "cmeEarthOnly", "cmeBands", "cmeArrivals", "corona", "coronaLasco", "coronaStereo", "coronaKcor", "coronaCcor", "coronaPunch", "coronaDiff", "coronaFollow"];
@@ -5051,7 +5051,11 @@
     const cardsOf = (r) => ({ cme: !!window.CME && (r === "sun" || r === "l1"), corona: !!window.CORONA && r === "sun", aurora: r === "leo" && fits("aurora"), ground: r === "leo" && !!scene.ground && fits("ground"), weather: r === "leo" && !!scene.weather && fits("weather"), nature: r === "leo" && natHere && fits("nature"), iono: r === "leo" && !!scene.iono && fits("iono"), satellites: r === "leo" && satsHere && fits("satellites") });
     /** The lens that leads: the one picked last, as long as it is on; else the first that is. */
     let led = null;
-    const leader = () => { const on = Lens.layers(st); if (!(on[led] || (led === "events" && st.nature === "on"))) led = (Lens.LENSES.find(l => on[l.key]) || {}).key || null; return led; };
+    const leader = () => {
+      const on = Lens.layers(st), leads = (k) => (k === "space" ? st.readings && (on.aurora || Lens.of(st) === "space") : k === "aurora" ? on.aurora && !st.readings : on[k] || (k === "events" && st.nature === "on"));
+      if (!leads(led)) led = (Lens.LENSES.find(l => leads(l.key)) || {}).key || null;
+      return led;
+    };
     /** Which cards stand in the column, and which rows in the View panel of a phone. */
     const syncCards = () => {
       if (!lensed) return;
@@ -5061,7 +5065,7 @@
       // the settings of the lens first, those of the layers beside it under "Also show"
       const first = box.querySelector(".hv-first"), beside = box.querySelector(".hv-beside"), own = first.querySelector(".hv-phone"), lead = leader();
       for (const el of box.querySelectorAll(".hv-part, .io-rows")) {
-        const k = el.dataset.part || "iono", at = one() && k !== "aurora" && !(Lens.CARDS[lead] || []).includes(k) || (one() && k === "aurora" && lead !== "aurora") ? beside : k === "iono" ? first : own;
+        const k = el.dataset.part || "iono", at = one() && !(Lens.CARDS[lead] || []).includes(k) ? beside : k === "iono" ? first : own;
         if (el.parentNode !== at) at.append(el);
       }
       if (rungNow !== "leo") return;
@@ -5332,9 +5336,9 @@
     window.addEventListener("hso-sun-click", () => { if (scene.rung !== "sun") return; st.corona = true; sync(); if (scene.coronaFraming) scene.coronaFraming(); });
     // LENS: one is picked in the button's panel
     const toLens = (key) => { pickLens(key); sync(); window.dispatchEvent(new CustomEvent("hso-lens", { detail: key })); };
-    /** One lens: its layers alone, and its cards. Its card comes open where there is room beside the globe and the reader has not folded it; the aurora's, a long one, opens at its own +. */
+    /** One lens: its layers alone, and its cards. Its card comes open where there is room beside the globe and the reader has not folded it; the aurora's (Space weather has it too), a long one, opens at its own +. */
     const pickLens = (key) => { led = key; Object.assign(st, Lens.set(key, st)); there.clear(); for (const c of Lens.CARDS[key] || []) there.add(c); showLens(key); };
-    const showLens = (key) => { shownOnLEO.clear(); if (key !== "aurora" && host.clientWidth >= NARROW - 100 && host.clientHeight >= 600) for (const c of Lens.CARDS[key] || []) if (!st[`${c}Min`]) shownOnLEO.add(c); };
+    const showLens = (key) => { shownOnLEO.clear(); if (key !== "space" && key !== "aurora" && host.clientWidth >= NARROW - 100 && host.clientHeight >= 600) for (const c of Lens.CARDS[key] || []) if (!st[`${c}Min`]) shownOnLEO.add(c); };
     const syncLens = () => {
       if (!lensed) return;
       const on = Lens.layers(st), says = Lens.says(st), lead = leader(), beside = Lens.besides(lead);
@@ -5345,7 +5349,7 @@
       const ground = side && side.querySelector('[data-for="ground"]');   // (where its card is on the screen, the magnetometers' switch is there)
       for (const b of box.querySelectorAll(".hv-also [data-layer]")) b.hidden = !beside.includes(b.dataset.layer) || (b.dataset.layer === "magnetometers" && !!ground && !!ground.offsetParent);
       each("[data-layer]", b => b.setAttribute("aria-pressed", String(on[b.dataset.layer])));
-      const k = JSON.stringify(on); if (k !== drawnNow) { drawnNow = k; window.dispatchEvent(new CustomEvent("hso-layers")); }   // (the key under the globe: js/now-globe.js)
+      const is = Lens.of(st), k = JSON.stringify([on, is]); if (k !== drawnNow) { drawnNow = k; window.dispatchEvent(new CustomEvent("hso-layers", { detail: is })); }   // (the key under the globe, and whether the readings stand: js/now-globe.js)
     };
     let drawnNow = "";
     let sentHidden = null;
@@ -5495,7 +5499,7 @@
     let downAt = null;
     window.addEventListener("pointerdown", (e) => { downAt = e.pointerType === "mouse" && !panel.hidden && !box.contains(e.target) ? [e.clientX, e.clientY] : null; }, true);
     window.addEventListener("pointerup", (e) => { if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) shut(); downAt = null; }, true);
-    if (lensed) { const first = asked === "none" ? null : asked || Lens.of(st) || "aurora"; led = first; for (const c of Lens.CARDS[first] || []) there.add(c); if (asked) showLens(asked); }   // LENS: the one the page opens with
+    if (lensed) { const first = asked === "none" ? null : asked || Lens.of(st) || "space"; led = first; for (const c of Lens.CARDS[first] || []) there.add(c); if (asked) showLens(asked); }   // LENS: the one the page opens with
     showGroup(scene.rung || "mag");
     sync();
   }

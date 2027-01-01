@@ -522,6 +522,12 @@
       isFinite(bz) ? `Bz ${spokenBz(bz)}${coming ? ", measured at L1 and on its way" : ""}.` : lacks ? "Bz is not known." : "", k >= 0 ? `Event ${k + 1}: ${m.events[k].text}.` : ""].filter(Boolean).join(" ");
     return { flag, short, spoken };
   }
+  /** One time of the thin line that stands for the strip where its charts are away (js/now-strip.js, paintLine): as stripAt, without readings. */
+  function lineAt(m, ms, clock = () => "") {
+    const at = `${day(ms)} ${hm(ms)} UTC`;
+    return { flag: `${at}${clock(ms) ? ` (${clock(ms, true)} your time)` : ""}`, short: at, spoken: `${Math.abs(ms - m.t) < MIN ? "Now, " : ""}${day(ms)}, ${hm(ms)} UTC.` };
+  }
+  const LINE_ABOUT = "The line begins 24 hours ago and ends three days from now. The present is marked on it. The layers on the globe show the time that is picked here, where they have data for it.";
   /** The whole strip in words, for a screen reader: what each part is and what stands in it. */
   function stripAbout(m) {
     const range = (a, b) => { const v = m.rows.filter(r => r.arr > a && r.arr <= b && isFinite(r.bz)).map(r => r.bz); return v.length ? `between ${spokenBz(v.reduce((x, y) => Math.min(x, y))).replace(" nanotesla", "")} and ${spokenBz(v.reduce((x, y) => Math.max(x, y)))}` : ""; };
@@ -566,7 +572,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { lineName, lineSays, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, lineSays, threeHours, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, lines, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

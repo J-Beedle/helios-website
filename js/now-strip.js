@@ -16,12 +16,15 @@
  *
  * It is a slider: dragged, clicked, played or moved with the keys it sets the time of the globe. Near the present it holds on to it.
  *
+ * Under a lens without the readings (js/lens.js) it is one thin line: the same span of time on the same three parts, the present, the time shown, and a few hours and days under it. No charts, no events.
+ *
  *   NowStrip.create(host) → { el, draw(), stop(), busy(), height }
  *     host.state()  js/now-state.js's m          host.data()    the feeds' answers      host.kpAt(ms)  { kp, what } or null
  *     host.blocks() js/now-rules.js's kpBlocks   host.clock(ms) the reader's own clock, "" where that is UTC
  *     host.shown()  the time the globe shows     host.moved()   it is off the present   host.looked()  the last visit, or NaN
  *     host.place()  the place asked about        host.go(ms)    show that time          host.home()    back to the present
  *     host.redraw() draw the globe again         host.open(e)   what that event is       host.signs(button) the key of the signs
+ *     host.thin()   the line, not the charts
  *
  * A mark says its line of the list while the pointer or the keyboard is on it. A click on it opens what the event is (host.open) and leaves the time as it is; the
  * list has a button that goes to the event's moment, as its number on the keyboard does (show), and the time's flag then begins with its name. A finger has the height of
@@ -43,9 +46,9 @@
 
   // ───────────────────────── the scale ─────────────────────────
   /** Three parts on a strip `width` px wide at the present t: { t, width, phone, parts: [past, next, days] }, each part { key, a, b (ms), x0,
-   *  x1 (px) }. ahead: how far ahead the wind is measured [ms]; under ten minutes the middle part is the next hour. */
-  function scale(t, ahead, width) {
-    const phone = width < 700, x0 = phone ? 64 : 88, gap = phone ? 11 : 18, room = width - (phone ? 22 : 38) - x0 - 2 * gap;
+   *  x1 (px) }. ahead: how far ahead the wind is measured [ms]; under ten minutes the middle part is the next hour. thin: the line alone, between the play button and the way back to now. */
+  function scale(t, ahead, width, thin = false) {
+    const phone = width < 700, x0 = thin ? (phone ? 56 : 60) : phone ? 64 : 88, gap = phone ? 11 : 18, room = width - (thin ? (phone ? 74 : 132) : phone ? 22 : 38) - x0 - 2 * gap;
     const mid = ahead > 10 * MIN ? ahead : 60 * MIN, w = [phone ? 0.44 : 0.48, phone ? 0.21 : 0.19], at = [t - DAY, t, t + mid, t + 3 * DAY];
     const x1 = x0 + room * w[0], x2 = x1 + gap, x3 = x2 + room * w[1], x4 = x3 + gap;
     return { t, width, phone, parts: [{ key: "past", a: at[0], b: at[1], x0, x1 }, { key: "next", a: at[1], b: at[2], x0: x2, x1: x3 }, { key: "days", a: at[2], b: at[3], x0: x4, x1: x0 + room + 2 * gap }] };
@@ -299,13 +302,9 @@
       }
     }
 
-    // ── the clock: the present first, then the days, then the hours, each where it lies on no other ──
-    const now = nowX(Z), nowText = `now ${R.hm(Z.t)}`, taken = [];
-    const put = (s, x, size, weight, gap = 5) => { const w = width(s, size, weight), at = clamp(x, P.x0 - 8 + w / 2, Z.width - 2 - w / 2), a = at - w / 2, b = at + w / 2; if (Math.abs(at - x) > w / 2 || taken.some(q => a < q[1] + gap && b > q[0] - gap)) return null; taken.push([a, b]); return at; };
+    const now = nowX(Z);
     text("UTC", P.x0 - 13, Y.clock, { color: FAINT, align: "right", size: 10 });
-    text(nowText, put(nowText, now, 10.5, 600), Y.clock, { color: GREEN, align: "center", weight: 600 });
-    taken[0][0] -= 5; taken[0][1] += 5;
-    for (const k of T.filter(k => k.forms).sort((a, b) => a.first - b.first || a.t - b.t)) for (const s of k.forms) { const at = put(s, k.x, 10, 500); if (at !== null) { text(s, at, Y.clock, { align: "center", size: 10 }); break; } }
+    clock(Z, T, Y.clock, text, width);
 
     // ── the last day's marks, each by its sign, and in words where there is room: the heaviest first, then the shortest names of those left ──
     const list = marks(Z, m.events), words = [];
@@ -340,13 +339,44 @@
       if (on) { c.beginPath(); c.arc(x, foot + 3, 4.5, 0, TAU); c.fillStyle = "#fff"; c.fill(); }
     }
   }
+  /** The line of the clock, its middle at y: the present first, then the days, then the hours, each where it lies on no other. */
+  function clock(Z, T, y, text, width) {
+    const nowText = `now ${R.hm(Z.t)}`, taken = [];
+    const put = (s, x, size, weight, gap = 5) => { const w = width(s, size, weight), at = clamp(x, Z.parts[0].x0 - 8 + w / 2, Z.width - 2 - w / 2), a = at - w / 2, b = at + w / 2; if (Math.abs(at - x) > w / 2 || taken.some(q => a < q[1] + gap && b > q[0] - gap)) return null; taken.push([a, b]); return at; };
+    text(nowText, put(nowText, nowX(Z), 10.5, 600), y, { color: GREEN, align: "center", weight: 600 });
+    taken[0][0] -= 5; taken[0][1] += 5;
+    for (const k of T.filter(k => k.forms).sort((a, b) => a.first - b.first || a.t - b.t)) for (const s of k.forms) { const at = put(s, k.x, 10, 500); if (at !== null) { text(s, at, y, { align: "center", size: 10 }); break; } }
+  }
+  /** The thin line: the three parts of the strip in one line, with a gap where the scale of time changes; the last day stronger than what is to come. The present in green, the time shown as a white knob with its
+   *  flag. q: { m, h, clock, moved, shown, hover } as paint's. */
+  function paintLine(c, Z, q) {
+    const [P, N, D] = Z.parts, y = q.h - 25, now = nowX(Z), T = ticks(Z), flagY = y - 18;
+    const text = (s, x, at, { color = SOFT, align = "left", size = 10.5, weight = 500 } = {}) => { c.font = `${weight} ${size}px ${FONT}`; c.fillStyle = color; c.textAlign = align; c.textBaseline = "middle"; c.fillText(s, x, at); };
+    const width = (s, size = 10.5, weight = 500) => { c.font = `${weight} ${size}px ${FONT}`; return c.measureText(s).width; };
+    const line = (x0, y0, x1, y1, color, w = 1) => { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); }, crisp = (v) => Math.round(v) + 0.5;
+    const knob = (x, r, color) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = color; c.fill(); c.strokeStyle = "rgba(5,5,7,0.9)"; c.lineWidth = 2; c.stroke(); };
+    c.lineCap = "round";
+    for (const p of Z.parts) line(p.x0 + 1.5, y, p.x1 - 1.5, y, p === P ? "rgba(226,227,234,0.72)" : "rgba(226,227,234,0.34)", 3);
+    c.lineCap = "butt";
+    for (const k of T) if (k.long) line(crisp(k.x), y + 4, crisp(k.x), y + 7, FRAME);
+    clock(Z, T, q.h - 10, text, width);
+    line(now, y - 7, now, y + 7, GREEN, 2);
+    const flag = (ms, on) => {
+      const t = W.lineAt(q.m, ms, q.clock), room = D.x1 + 10 - P.x0 + 10, s = [t.flag, t.short].find(x => width(x, 10.5, 600) + 14 <= Math.min(room, Z.phone ? 190 : room)) || t.short, w = width(s, 10.5, 600) + 14, x = xAt(Z, ms), bx = clamp(x - w / 2, P.x0 - 10, D.x1 + 10 - w);
+      if (on) knob(x, 6.5, "#fff"); else line(x, y - 6, x, y + 6, "rgba(255,255,255,0.7)", 1.4);
+      c.beginPath(); c.roundRect(bx, flagY - 8, w, 17, 5); c.fillStyle = on ? "#f0f0fa" : "rgba(38,38,45,0.98)"; c.fill();
+      text(s, bx + w / 2, flagY + 1, { color: on ? "#0b0b0e" : INK, align: "center", weight: 600 });
+    };
+    if (q.hover !== null) flag(tAt(Z, q.hover), false);
+    if (q.moved) flag(q.shown, true); else knob(now, 5.5, GREEN);
+  }
   /** The green line stands in the gap between the last day and the wind on its way. */
   const nowX = (Z) => (Z.parts[0].x1 + Z.parts[1].x0) / 2;
 
   // ───────────────────────── the slider ─────────────────────────
   const HTML = `<button type="button" class="ng-play" aria-label="Play the last day and the forecast" title="Play the last day and the forecast"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="p" d="M3 1.8v8.4L10 6z"/><path class="q" d="M2.6 2h2.4v8H2.6zM7 2h2.4v8H7z"/></svg></button>`
     + `<div class="ng-track" role="slider" tabindex="0" aria-label="Time: the last day, the present and the next three days" aria-valuemin="${-24 * 60}" aria-valuemax="${3 * 24 * 60}" aria-valuenow="0" aria-describedby="ng-about"><canvas aria-hidden="true"></canvas></div><p class="ng-about" id="ng-about"></p>`
-    + `<button type="button" class="ng-back">Back to now</button>`
+    + `<button type="button" class="ng-back" aria-label="Back to now">Back to now</button>`
     + `<button type="button" class="ng-events" aria-haspopup="dialog" aria-expanded="false" title="What do these marks mean?" aria-label="Events: what do these marks mean?">Events<i aria-hidden="true">?</i></button><div class="ng-marks" role="group" aria-label="Events of the last 24 hours, the newest first"></div>`;
   function create(host) {
     const el = document.createElement("div");
@@ -361,18 +391,21 @@
       if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
       const c = cv.getContext("2d"), m = host.state(), moved = host.moved(), shown = moved ? host.shown() : m.t;
       c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
-      Z = scale(m.t, m.ahead, w);
-      const on = moved && picked ? m.events.indexOf(E.again(m.events, picked)) + 1 : 0, list = marks(Z, m.events), key = keyed();
+      const thin = host.thin();
+      Z = scale(m.t, m.ahead, w, thin);
+      const on = moved && picked ? m.events.indexOf(E.again(m.events, picked)) + 1 : 0, list = thin ? [] : marks(Z, m.events), key = keyed();
       setButtons(list, big);
-      paint(c, Z, { m, h, picked: on, open: host.opened(), keys: !mark && key > 0, data: host.data(), blocks: host.blocks(), kpAt: host.kpAt, clock: host.clock, color: host.color, place: host.place(), looked: host.looked(), moved, shown, hover: dragging || playing ? null : hover, mark: dragging || playing ? null : mark ? list[mark.no - 1] || null : key ? list[key - 1] || null : null });
+      { const s = thin && Z.phone ? "Now" : "Back to now"; if (back.textContent !== s) back.textContent = s; }
+      if (thin) paintLine(c, Z, { m, h, clock: host.clock, moved, shown, hover: dragging || playing ? null : hover });
+      else paint(c, Z, { m, h, picked: on, open: host.opened(), keys: !mark && key > 0, data: host.data(), blocks: host.blocks(), kpAt: host.kpAt, clock: host.clock, color: host.color, place: host.place(), looked: host.looked(), moved, shown, hover: dragging || playing ? null : hover, mark: dragging || playing ? null : mark ? list[mark.no - 1] || null : key ? list[key - 1] || null : null });
       el.classList.toggle("off-now", moved);
       // In words for a screen reader. The present's own minute is not read out again while the slider has the focus.
       if (moved || !spokeNow || document.activeElement !== track) {
-        track.setAttribute("aria-valuetext", W.stripAt(m, shown, host.kpAt(shown), host.clock).spoken);
+        track.setAttribute("aria-valuetext", (thin ? W.lineAt(m, shown, host.clock) : W.stripAt(m, shown, host.kpAt(shown), host.clock)).spoken);
         track.setAttribute("aria-valuenow", String(Math.round((shown - m.t) / MIN)));
       }
       spokeNow = !moved;
-      const all = W.stripAbout(m);
+      const all = thin ? W.LINE_ABOUT : W.stripAbout(m);
       if (about.textContent !== all) about.textContent = all;
     }
 
@@ -439,7 +472,7 @@
 
     /** The pointer's place on the strip, and the time there; close to the green line it is the present. */
     const pointer = (e) => (e.clientX - track.getBoundingClientRect().left) / bigness(cv.clientWidth);
-    const under = (e) => markAt(Z, host.state().events, pointer(e), (e.clientY - cv.getBoundingClientRect().top) / bigness(cv.clientWidth), e.pointerType === "touch");
+    const under = (e) => (host.thin() ? null : markAt(Z, host.state().events, pointer(e), (e.clientY - cv.getBoundingClientRect().top) / bigness(cv.clientWidth), e.pointerType === "touch"));
     const timeAt = (x) => (Math.abs(x - nowX(Z)) < 9 ? host.state().t : tAt(Z, x));
     track.addEventListener("pointerdown", (e) => {
       if (e.button || !Z) return;
@@ -479,7 +512,7 @@
       track.classList.remove("held");
       const by = KEYS[e.key] && (e.shiftKey && Math.abs(KEYS[e.key]) < H ? Math.sign(KEYS[e.key]) * 3 * H : KEYS[e.key]);
       if (e.key === " " || e.key === "Enter") start();
-      else if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && Z && host.state().events[e.key - 1]) pick(host.state().events[e.key - 1]);
+      else if (/^[1-9]$/.test(e.key) && !host.thin() && !e.metaKey && !e.ctrlKey && !e.altKey && Z && host.state().events[e.key - 1]) pick(host.state().events[e.key - 1]);
       else if (e.key === "Home") home();
       else if (e.key === "End") { const b = (host.data().kpFc || []).slice(-1)[0], t = host.state().t; stop(); go(clamp(b ? b.t + 1.5 * H : t + 3 * DAY, t, t + 3 * DAY)); }   // the last hours of NOAA's forecast
       else if (by) {
@@ -492,7 +525,7 @@
     el.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
     play.addEventListener("click", start); back.addEventListener("click", () => { home(); track.focus({ preventScroll: true }); });
     new ResizeObserver(draw).observe(track);
-    return { el, draw, stop, home, show: pick, /** The event whose moment is shown, or null. */ get picked() { return host.moved() ? picked : null; }, /** The keyboard on the mark of an event; false where it has none. */ focus(e) { const l = host.state().events, i = l.indexOf(E.again(l, e)); if (i < 0) return false; stop1 = i + 1; draw(); buttons.children[i].focus({ preventScroll: true }); return true; },
+    return { el, track, draw, stop, home, show: pick, /** The event whose moment is shown, or null. */ get picked() { return host.moved() ? picked : null; }, /** The keyboard on the mark of an event; false where it has none. */ focus(e) { const l = host.state().events, i = l.indexOf(E.again(l, e)); if (i < 0) return false; stop1 = i + 1; draw(); buttons.children[i].focus({ preventScroll: true }); return true; },
       /** The time is being moved: no picture of it is asked for yet. */ busy: () => !!moving || !!playing || dragging, get held() { return !!playing || dragging; }, get height() { return el.clientHeight; } };
   }
 

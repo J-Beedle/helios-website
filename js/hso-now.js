@@ -649,7 +649,7 @@
   /** After this long without an answer a line of the present names the file it waits for [ms] (js/now-words.js). */
   const SLOW = 6000;
   const timers = {};
-  let busy = 0;
+  let busy = 0, resting = !SOLO && !!window.Lens && Lens.quiet(location.search) && !/rung=(?!leo)/.test(location.hash);   // (resting: js/now-globe.js says so from then on)
   async function runFeed(key) {
     const F = FEEDS[key], s = state[key] = state[key] || { fails: 0 };
     clearTimeout(timers[key]);
@@ -667,9 +667,17 @@
     schedule(key);
     render();
   }
+  /** What only the readings and their charts are made of. While a lens without them is on the globe none of it is asked for (js/lens.js, js/now-globe.js, "a quiet lens"). The globe and its thin line of
+   *  time go by the wind, Kp, NOAA's forecast of Kp and OVATION's of the aurora. */
+  const READINGS = ["scales", "swmf", "xray", "flare", "prot", "elec", "alerts", "dst", "hp", "flares", "f107"], waits = (key) => resting && READINGS.includes(key);
+  function rest(on) {
+    if (resting === on) return;
+    resting = on;
+    for (const k of READINGS) if (FEEDS[k]) { if (on) clearTimeout(timers[k]); else if (!state[k] || !state[k].loading) schedule(k); }   // (back: what is due is asked for, and nothing else)
+  }
   function schedule(key) {
     clearTimeout(timers[key]);
-    if (document.visibilityState === "hidden") return;            // nothing while the tab is hidden
+    if (document.visibilityState === "hidden" || waits(key)) return;            // nothing while the tab is hidden
     const s = state[key];
     timers[key] = setTimeout(() => runFeed(key), Math.max(0, (s && s.next || 0) - Date.now()));
   }
@@ -689,7 +697,8 @@
   // the first fetch of each feed starts at once, so the scene opens on them
   const first = {};
   if (!window.AURORA_NOW || SOLO) { delete FEEDS.aurora; delete FEEDS.flares; }
-  for (const k of Object.keys(FEEDS)) first[k] = runFeed(k);
+  for (const k of Object.keys(FEEDS)) if (!waits(k)) first[k] = runFeed(k);
+  window.addEventListener("hso-ready", () => { if (!window.NOW_GLOBE) rest(false); });
   window.HSO_NOW = {
     at: AT,
     /** The wind for the view, once the solar wind and the L1 position are in (or failed); `empty`, with what is missing, where no minute of it has a time at Earth yet. */
@@ -737,6 +746,7 @@
     /** The Now panel shows these sections only (each open, under `title`), or all of it ("all"), or nothing (null). */
     show(keys, title) { only = keys; onlyTitle = title || ""; render(); if (panel) panel.scrollTop = 0; },
     get shown() { return only; },
+    rest, READINGS,
     refresh: (k) => { if (FEEDS[k] && !(state[k] && state[k].loading)) return runFeed(k); },
   };
   /** New rows carried to the nose, and on to the drawn view (the boundaries re-drawn from them). */
