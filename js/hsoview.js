@@ -5358,6 +5358,7 @@
       planetPill.classList.toggle("on", !!item);
       planetPill.querySelector("span").textContent = item ? `Planets · ${item.textContent}` : "Planets";
       for (const b of planetMenu.querySelectorAll("[data-rung]")) b.setAttribute("aria-checked", String(b === item));
+      if (planetMenu.contains(document.activeElement)) planetPill.focus({ preventScroll: true });   // (the list is shut: the keyboard's place is its button, not the top of the page)
       planetMenu.hidden = true; planetPill.setAttribute("aria-expanded", "false");
     }
     /** An open menu moved back into the view, where a phone's width would cut it. */

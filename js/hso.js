@@ -5775,6 +5775,8 @@
       if (LIVE) splitHandle();
       syncURL();
     }
+    /** A button pressed by the keyboard (a click without a pointer) that goes away with its window: the keyboard's place goes on to what is there instead, not to the top of the page. */
+    const onward = (e, to) => { if (e.detail === 0 && to) to.focus({ preventScroll: true }); };
     const nameOf = (k) => winMeta(k).name;
     function minimize(W) {
       W.el.hidden = true;
@@ -5782,7 +5784,7 @@
       p.className = "dock-pill"; p.style.setProperty("--c", winMeta(W.n || W.want).col);
       p.innerHTML = `<i class="sw"></i>${nameOf(W.n || W.want)}${W.pinned != null ? ` · ${clock(W.pinned).slice(0, 5)}` : ""}`;
       p.setAttribute("aria-label", `Restore the ${nameOf(W.n || W.want)} window`);
-      p.addEventListener("click", () => restore(W));
+      p.addEventListener("click", (e) => { restore(W); onward(e, $(".tl-m", W.el)); });
       dock.appendChild(p); W.pill = p;
     }
     function restore(W) {
@@ -5964,8 +5966,12 @@
         const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); };
         grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
       });
-      $(".tl-c", el).addEventListener("click", () => close(W));
-      $(".tl-m", el).addEventListener("click", () => minimize(W));
+      $(".tl-c", el).addEventListener("click", (e) => {
+        close(W);
+        const next = wins.filter(w => !w.el.hidden).sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0];      // the window on top now, or the button of the view
+        onward(e, next ? $(".tl-c", next.el) : [...document.querySelectorAll(".hso-row.rungs .on")].find(b => b.checkVisibility()));
+      });
+      $(".tl-m", el).addEventListener("click", (e) => { minimize(W); onward(e, W.pill); });
       const solo_ = LIVE && n !== "sdo" && n !== "corona" && !MARS_WIN.has(n);   // the SDO, Coronagraphs and Mars imagery windows fill the screen instead (no tab of their own)
       if (solo_) { const z_ = $(".tl-z", el); z_.setAttribute("aria-label", "Open in a new tab"); z_.title = "Open this window in a tab of its own (drag the bar to the top edge to fill the screen)"; }
       $(".tl-z", el).addEventListener("click", () => {
