@@ -5761,4 +5761,6 @@
       },
     };
   };
+  /** The boundaries for a wind, and the region of a GSE position against them, for what stands beside the view (js/now-views-far.js: where the Moon is). */
+  Object.assign(window.HSOView, { boundary, region });
 })();
