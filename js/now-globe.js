@@ -41,6 +41,7 @@
   // ── the layouts of css/now-globe.css: a phone or an upright tablet, and a phone on its side ──
   const SIDE = "(min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse)";
   const narrowQ = matchMedia(`(max-width: 699px) and (not (${SIDE})), (max-width: 900px) and (orientation: portrait)`), lowQ = matchMedia(`(min-width: 700px) and (max-height: 559px), ${SIDE}`);
+  const roomQ = matchMedia("(pointer: fine) and (min-width: 1300px) and (min-height: 560px)");   // (room for the button Lens beside the row of views: css, "before the views")
   const sideQ = matchMedia(SIDE);   // (that phone itself, not a low window on a computer: css, "a phone on its side, held in the hand")
   const calmQ = matchMedia("(prefers-reduced-motion: reduce)"), touchQ = matchMedia("(pointer: coarse)");
   const narrow = () => narrowQ.matches, sheeted = () => narrow() || sideQ.matches;   // (sheeted: the card of a place takes the place of the words and is not moved)
@@ -103,7 +104,7 @@
     /** The boxes of the page over the globe. */
     covers() {
       const o = body.getBoundingClientRect(), out = [];
-      for (const el of [...body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .hso-zchip, .ng-strip, .ng-key, .ng-place, .nat-card, .sat-card`), ...(sideQ.matches ? document.querySelectorAll("#la-bar .hv-btn") : [])]) {
+      for (const el of [...body.querySelectorAll(`${sheeted() ? ".ng-head, .ng-tl, " : ""}.hso-title, ${sideQ.matches ? "" : ".hso-chips, "}.ng-top, .ng-rows, .now-panel, .hso-side, .hso-view, .stage-fs, .hso-zchip, .ng-strip, .ng-key, .ng-place, .ng-then, .nat-card, .sat-card`), ...(sideQ.matches ? document.querySelectorAll("#la-bar .hv-btn") : [])]) {
         if (!el.offsetWidth) continue;
         const r = el.getBoundingClientRect();
         if (el.matches(".hso-title")) { out.push([0, 0, $(".ng-top", body).getBoundingClientRect().right - o.left + 24, r.bottom - o.top + 5]); continue; }   // (nor over or beside the title, on the column's dark ground)
@@ -232,7 +233,17 @@
     if (!sheet.held && !sheet.gliding) setSheet(sheet.rests[sheet.at]);
     grabWords();
   }
-  function grabWords() { const g = $(".ng-grab", col), say = sheet.at ? `The readings under the globe: ${RESTS[sheet.at]}. Press for the next height, or use the arrow keys.` : "The readings under the globe: hidden. Press to bring them back, or use the arrow keys."; if (g.getAttribute("aria-label") !== say) g.setAttribute("aria-label", say); }
+  function grabWords() {
+    const g = $(".ng-grab", col), say = sheet.at ? `The readings under the globe: ${RESTS[sheet.at]}. Press for the next height, or use the arrow keys.` : `The readings under the globe: hidden. ${then(g)}Press to bring them back, or use the arrow keys.`;
+    if (g.getAttribute("aria-label") !== say) g.setAttribute("aria-label", say);
+  }
+  /** With the readings away nothing else on the globe says which time it shows. While that is not the present a small line beside the touch bar does (css, .ng-then). It is a part of the bar: a touch
+   *  of it is one of the bar, and the bar's name for a screen reader has it too. Sets the line of the bar b. -> the sentence for that name, or "". */
+  function then(b) {
+    const says = moved && onGlobe() ? `${R.day(shownMs)}, ${W.utc(shownMs)}` : "", line = $(".ng-then", b);
+    if (line.textContent !== says) line.textContent = says;
+    return says ? `The globe shows ${says}. ` : "";
+  }
   function toRest(k) {
     sheet.at = clamp(k, 0, 3); cancelAnimationFrame(sheet.gliding); grabWords();
     if (sheet.at) sheet.back = Math.min(sheet.at, 2); else openKey(false);
@@ -245,15 +256,15 @@
   // ───────────────────────── the column at the left, on a phone on its side ─────────────────────────
   /** Its touch bar stands at its right edge: drawn to the left or pressed, all that lies at the left goes away, and the bar waits at the screen's edge to bring it back. Kept in this browser. A card that
    *  is opened while the column is away comes in its place, and goes away by the same bar. off: how far it is away (0 to 1). */
-  const COLUMN = "helios-now-column", flank = { away: false, off: 0, to: -1, held: false, gliding: 0 }, edge = make("button", "ng-edge"), CARDS = ".ng-place, .craft-card, .nat-card, .now-panel";
+  const COLUMN = "helios-now-column", flank = { away: false, off: 0, to: -1, held: false, gliding: 0 }, edge = make("button", "ng-edge"), THEN = `<i></i><span class="ng-then" data-scene-clear></span>`, CARDS = ".ng-place, .craft-card, .nat-card, .now-panel";
   try { flank.away = localStorage.getItem(COLUMN) === "hidden"; flank.off = flank.away ? 1 : 0; } catch (e) { /* it is there */ }
-  edge.type = "button"; edge.innerHTML = "<i></i>";
+  edge.type = "button"; edge.innerHTML = THEN;
   const beside = () => col.offsetWidth * (1 - flank.off);       // the globe's left end
   const atLeft = () => [...body.querySelectorAll(CARDS)].filter(e => !e.hidden && e.offsetWidth);
   function setSide(off) { flank.off = off; document.body.style.setProperty("--ng-off", off.toFixed(4)); setSheet(sheet.h); }
   function fitSide() {
     if (!sideQ.matches) return;
-    const to = flank.away && !atLeft().length ? 1 : 0, say = to ? "The readings at the left: hidden. Press to bring them back, or use the arrow keys." : "The readings at the left. Press to hide them, or use the arrow keys.";
+    const to = flank.away && !atLeft().length ? 1 : 0, say = to ? `The readings at the left: hidden. ${then(edge)}Press to bring them back, or use the arrow keys.` : "The readings at the left. Press to hide them, or use the arrow keys.";
     if (edge.getAttribute("aria-label") !== say) { edge.setAttribute("aria-label", say); edge.setAttribute("aria-expanded", String(!to)); }
     if (flank.held || flank.to === to) return;
     flank.to = to; cancelAnimationFrame(flank.gliding); flank.gliding = 0;
@@ -362,7 +373,7 @@
     key(v);
     aheadSwitch();
     fitLines(top, list);
-    fitSheet();
+    fitSheet(); fitSide();
     body.style.setProperty("--ng-part", `${col.offsetTop + top.offsetTop + top.offsetHeight + 14}px`);   // the opened part starts under the sentence
   }
   /** While the time is moved the sentence keeps the height of the longest it can have, so that the lines under it stand still. */
@@ -770,7 +781,7 @@
     body = $("#stage-body");
     document.body.classList.add("ng");
     col = make("section", "ng-col", "The present");
-    col.innerHTML = `<div class="ng-head"><button type="button" class="ng-grab"><i></i></button><button type="button" class="ng-cap" data-ng="key" aria-expanded="false" aria-controls="ng-key" title="What the colors and marks mean"></button><div class="ng-top" data-scene-clear></div></div><ul class="ng-rows" data-scene-clear></ul>`;
+    col.innerHTML = `<div class="ng-head"><button type="button" class="ng-grab">${THEN}</button><button type="button" class="ng-cap" data-ng="key" aria-expanded="false" aria-controls="ng-key" title="What the colors and marks mean"></button><div class="ng-top" data-scene-clear></div></div><ul class="ng-rows" data-scene-clear></ul>`;
     const tl = make("button", "ng-tl"); tl.type = "button"; tl.dataset.ng = "strip"; tl.setAttribute("aria-expanded", "false"); tl.textContent = "Timeline"; tl.title = "The last 24 hours and the next three days";
     part = make("section", "now-panel ng-det", "Aurora"); part.hidden = true; part.innerHTML = whole(AURORA_HTML);
     card = make("section", "ng-place", "The place you chose"); card.hidden = true; card.innerHTML = CARD_HTML;
@@ -784,6 +795,7 @@
     document.body.prepend(skip);
     sheetMoves();
     settle(); for (const Q of [narrowQ, sideQ]) Q.addEventListener("change", () => { openKey(false); openStrip(false); settle(); flank.to = -1; setSheet(sheet.h); lay(); render(); });
+    roomQ.addEventListener("change", settle);
     const laidOut = new ResizeObserver(() => { if (sheeted()) { lay(); if (scene) scene.redraw(); } }); for (const e of [card, part]) laidOut.observe(e);
     // the cards of marks come with their layers: each is watched from then on (one that is hidden has no height)
     new MutationObserver((all) => { for (const m of all) for (const e of m.addedNodes) if (e.matches && e.matches(".craft-card, .nat-card, .now-panel")) laidOut.observe(e); }).observe(body, { childList: true });
@@ -843,8 +855,9 @@
     if (window.StageWait && StageWait.night) StageWait.night(frame, SIDES.north.lat);
     render(); strip.draw();
   }
-  /** The sides of the globe stand in the panel of the button Lens (js/hso.js), under "Look at". That button is View in the other views, at the figure's upper right. On the globe it stands before
-   *  the row of views; on a phone and an upright tablet at the globe's lower left over the sheet, in reach of a thumb (css). On a phone the way back from a zoom stands at the globe's foot too. */
+  /** The sides of the globe stand in the panel of the button Lens (js/hso.js), under "Look at". That button is View in the other views. On the globe it stands before the row of views, and View
+   *  takes its place there, so that the row does not move; in a wide window Lens stands beside the row, which has its own place, and View at the figure's upper right. On a phone and an upright tablet Lens stands
+   *  at the globe's lower left over the sheet, in reach of a thumb (css). On a phone the way back from a zoom stands at the globe's foot too. */
   const homes = new Map();                      // what stands in the bar, and where it came from
   function settle() {
     const bar = $("#la-bar", document), view = $(".hso-view", bar) || $(".hso-view", body), look = $(".hv-look", document), inBar = sideQ.matches && !!scene;
@@ -855,8 +868,16 @@
     $(".ng-head", col).toggleAttribute("data-scene-clear", sheeted());
     const chips = $(".hso-chips", body), rungs = $(".hso-row.rungs", body), zoom = $(".hso-zchip", body), low = narrow() || !chips;
     if (look && !look.contains(hemiEl)) look.append(hemiEl);
-    if (view && !inBar) { const first = look && !low && document.body.classList.contains("ng-leo"); if (first !== chips?.contains(view)) { if (first) chips.prepend(view); else body.append(view); } }
+    if (view && !inBar) { const first = look && !low && (!roomQ.matches || document.body.classList.contains("ng-leo")); if (first !== chips?.contains(view)) { if (first) chips.prepend(view); else body.append(view); } }
     if (zoom) { if (low || !rungs || inBar) body.append(zoom); else rungs.after(zoom); }
+    planetRoom();
+  }
+  /** The button Planets names the planet whose view it is, and is wider then. The row is centered, so what it is wider stands outside of the row's width, and no button moves. */
+  function planetRoom() {
+    const all = $(".hso-planets", document), pill = all && $(".hp-pill", all), says = pill && $("span", pill), wide = () => pill.getBoundingClientRect().width;
+    if (!pill) return;
+    const is = says.textContent, w = wide(); says.textContent = "Planets"; const own = wide(); says.textContent = is;
+    all.style.setProperty("--ng-more", `${(w - own).toFixed(2)}px`);
   }
   function start() {
     document.body.classList.remove("ng-wait");
@@ -904,7 +925,7 @@
     window.addEventListener("hso-layers", hinted);
     const rung = () => {
       const on = onGlobe();
-      own(on);
+      own(on); planetRoom();
       inView();
       hinted();
       if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); seats.away(); lay(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)
