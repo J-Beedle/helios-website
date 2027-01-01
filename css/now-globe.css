@@ -274,6 +274,12 @@ body.ng:not(.ng-leo) .hso-chips > .hso-view .hv-word { position: absolute; left:
 .hso-chips > .hso-view > .hv-panel { position: absolute; left: 0; top: calc(100% + 7px); box-sizing: border-box; width: 320px; padding-bottom: 4px; max-height: calc(100vh - var(--ng-strip) - 130px); } body.ng:not(.ng-leo) .hso-chips > .hso-view > .hv-panel { max-height: calc(100vh - 200px); }
 @media (min-width: 700px) and (min-height: 560px) { body.ng.ng-leo .stage .hso-chips:has(> .hso-view) { display: flex; align-items: center; } body.ng.ng-leo .stage .hso-chips:has(> .hso-view) > .hso-zchip { position: absolute; left: 50%; top: calc(100% + 7px); translate: -50%; margin: 0; white-space: nowrap; } }
 body.ng .hso-planets { margin-right: calc(-1 * var(--ng-more, 0px)); }   /* (js/now-globe.js, planetRoom) */
+/* a planet's card ends under the lines of buttons. What has no room is scrolled to, under its heading; a light foot says that there is more */
+@media (min-width: 701px) and (min-height: 560px) {
+  body.ng .stage .hso-jupbox { max-height: calc(100% - 196px); } body.ng .hso-jupbox > * { flex: none; }
+  body.ng .hso-jupbox > .hso-jup:not(.min) { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: linear-gradient(rgba(22, 22, 26, 0), #16161a 60%) bottom / 100% 40px no-repeat local, linear-gradient(rgba(240, 240, 250, 0), rgba(240, 240, 250, 0.16)) bottom / 100% 16px no-repeat scroll, #16161a; }
+  body.ng .hso-jupbox > .hso-jup:not(.min) .jc-h { position: sticky; top: 0; z-index: 1; background: #16161a; }
+}
 /* (with a mouse the views keep their place to the pixel when another one is picked: the other views have the row of planes over them. Where there is room the button stands left of the row, which is then centered as there) */
 @media (pointer: fine) and (min-width: 960px) and (min-height: 721px) { body.ng.ng-leo .stage .hso-chips:has(> .hso-view) { margin-top: 27px; } body.ng:not(.ng-leo) .stage .hso-chips:has(> .hso-view) { grid-template-rows: 27px; } .hso-chips:has(> .hso-view) > :is(.hso-view, .hso-row.rungs) { grid-row: 2; } .hso-chips:has(> .hso-view) > .hso-row:not(.rungs) { grid-row: 1; align-self: start; margin-top: 0; } }
 /* (in a narrow window the line begins right of the title, and the views that have no room in it stand in a second one) */
