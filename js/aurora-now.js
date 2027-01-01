@@ -300,11 +300,15 @@
   }
 
   // ───────────────────────── the oval that is typical for a Kp ─────────────────────────
-  /** The dipole's pole in the north (IGRF-14 at 2025.0). */
-  const POLE = { lat: 80.79, lon: -72.76 };
+  /** The dipole's pole in the north at a time: the first degree of IGRF-14 [nT] at 2025.0 with its change a year, as in the app. (It was that of 2025.0, and the
+   *  dotted line lay up to 0.2° from the app's two years later.) */
+  function pole(ms) {
+    const y = (ms - Date.UTC(2025, 0, 1)) / 31556952e3, g10 = -29350 + 12.6 * y, g11 = -1410.3 + 10 * y, h11 = 4545.5 - 21.5 * y;
+    return { lat: Math.atan2(-g10, Math.hypot(g11, h11)) / DEG, lon: Math.atan2(-h11, -g11) / DEG };
+  }
   /** The dipole's frame at a time: its axis z, and x toward the Sun's meridian, so that angles about z are magnetic local time. */
   function dipole(ms) {
-    const s = sunOver(ms), z = unit(POLE.lat, POLE.lon), sun = unit(s.lat, s.lon), k = sun[0] * z[0] + sun[1] * z[1] + sun[2] * z[2];
+    const s = sunOver(ms), N = pole(ms), z = unit(N.lat, N.lon), sun = unit(s.lat, s.lon), k = sun[0] * z[0] + sun[1] * z[1] + sun[2] * z[2];
     const x = sun.map((v, i) => v - k * z[i]), n = Math.hypot(...x), X = x.map(v => v / n);
     return { z, x: X, y: [z[1] * X[2] - z[2] * X[1], z[2] * X[0] - z[0] * X[2], z[0] * X[1] - z[1] * X[0]] };
   }
@@ -474,7 +478,7 @@
     return best;
   }
 
-  const api = { outline, smooth, lowestIn, degree, ahead, aheadLine, AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, POLE, ring, ovalEdge, ovalPlace, nightOf, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
+  const api = { outline, smooth, lowestIn, degree, ahead, aheadLine, AURORA_AT, SEEN_KP, SIGHT_DEG, SIGHT_KM, DARK, DUSK, SET, pole, ring, ovalEdge, ovalPlace, nightOf, tonight, findTown, MORE, RE, H_KM, LAT0, K, NLON, NLAT, ovation, chance, light, darkTop, darkAt, along, field, sample, under, edge, sightLine, forecast, reach, townsInSight, km, bearing, compass, elevation, unit,
                 sunOver, moonOver, sunHeight, moonAt, nextPass, place, parsePlace, degText, TOWNS, townNear, wrap };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.AURORA_NOW = api;

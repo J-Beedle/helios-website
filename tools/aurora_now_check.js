@@ -112,6 +112,12 @@ ok("the rule's own numbers (Case et al. 2016, equation 5)", A.AURORA_AT === 18 &
     ok(`${name}, ${sg > 0 ? "north" : "south"}: no town is named beyond the line, and none in the dark is left out that has the aurora in sight`, A.TOWNS.every(w => (w[1] < 0) !== (sg < 0) || !dark(w[1], w[2]) || (named.includes(w[0]) === (A.place(Z, w[1], w[2], t).aurora !== "far") && (!named.includes(w[0]) || Math.abs(w[1]) >= Math.min(S[((Math.floor(w[2]) % 360) + 360) % 360], S[((Math.ceil(w[2]) % 360) + 360) % 360]) - 0.1))), named.join(", "));
   } }
 
+// ── the dipole's pole at a date, from the field model's own table (js/igrf14.js) ──
+{ global.self = global.self || global; require("../js/igrf14.js");
+  const T = self.IGRF14, k = T.epochs.indexOf(2025), at = (y) => { const v = (t, r, i) => t[k][i] + (y - 2025) * r[i], x = -v(T.g, T.gSV, 1), e = -v(T.h, T.hSV, 1), z = -v(T.g, T.gSV, 0); return { lat: Math.atan2(z, Math.hypot(x, e)) * 180 / Math.PI, lon: Math.atan2(e, x) * 180 / Math.PI }; };
+  for (const y of [2025, 2027, 2030]) { const p = A.pole(Date.UTC(y, 0, 1)); near(`the dipole's pole at ${y}.0, latitude`, p.lat, at(y).lat, 0.002); near("longitude", p.lon, at(y).lon, 0.005); }
+  ok("it is not that of 2025 for good", A.pole(Date.UTC(2027, 0, 1)).lat - A.pole(Date.UTC(2025, 0, 1)).lat > 0.05); }
+
 // ── the oval typical for a Kp (Starkov 1994, js/hsoview.js's own coefficients) ──
 { const src = require("fs").readFileSync(require("path").join(__dirname, "../js/hsoview.js"), "utf8"), a = src.indexOf("const STARKOV = ["), b = src.indexOf("// The view goes by the UTC minute on show");
   const starkov = a > 0 && b > a ? new Function("DEG", "clamp", `${src.slice(a, b)};return starkovColat;`)(Math.PI / 180, (v, lo, hi) => Math.max(lo, Math.min(hi, v))) : null;
