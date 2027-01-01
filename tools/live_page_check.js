@@ -202,7 +202,7 @@ CHECKS["the present on small screens"] = async (open) => {
   for (const [w, h, full, phone] of [[390, 844, false, true], [320, 640, false, true], [844, 390, true, false], [820, 1180, true, false], [768, 1024, true, false]]) {
     const P = await open("app.html?t=now", { answer: none, w, h }), at = `${w} × ${h}`; await P.until(`return !!window.__scene && document.body.classList.contains("ng")`); await wait(800);
     const v = await P.js(`${SEEN} return { view: seen(".hv-btn"), full: seen(".stage-fs"), when: seen("#live-when"), load: seen(".la-go"), wide: document.documentElement.scrollWidth }`);
-    ok(v.view && v.view.seen && v.view.r <= w, `${at}: View is there: ${JSON.stringify(v.view)}`); eq(!!(v.full && v.full.seen), full, `${at}: full screen, where it fits`); eq(v.wide, w, `${at}: nothing runs past the screen`);
+    ok(v.view && v.view.seen && v.view.r <= w, `${at}: the button Lens is there: ${JSON.stringify(v.view)}`); eq(!!(v.full && v.full.seen), full, `${at}: full screen, where it fits`); eq(v.wide, w, `${at}: nothing runs past the screen`);
     await P.click(".hv-btn"); await wait(300); const p = await P.js(`const r = document.querySelector(".hv-panel").getBoundingClientRect(); return [r.width > 200, r.x >= 0, r.right <= innerWidth, r.bottom <= innerHeight, /own panel, Aurora/.test(document.querySelector(".hv-panel").innerText)]`);
     eq(p, [true, true, true, true, false], `${at}: it opens on the screen, and names no card that is not there`); await P.click(".hv-btn");
     if (phone) {
@@ -240,13 +240,13 @@ CHECKS["the sky images and the magnetometers on a phone at the present"] = async
   for (const [w, h] of [[390, 844], [320, 640], [844, 390]]) {
     const P = await now(w, h), at = `${w} × ${h}`;
     eq(await P.js(`${T} [seen(g), [...g.querySelectorAll(".hv-h, button")].filter(seen).map(e => e.textContent), lit("sky"), lit("ground"), __scene.ground.on]`),
-      [true, ["Sky images", "All", "White light", "Color", "Red line", "Magnetometers", "Off", "On"], "All", "Off", false], `${at}: View has the switches of the aurora's lens, the sky at All and the magnetometers off`);
+      [true, ["Sky images", "All", "White light", "Color", "Red line"], "All", "Off", false], `${at}: the panel Lens has the settings of the aurora, the sky at All and the magnetometers off`);
     const cut = `${T} [...g.querySelectorAll("button, p")].filter(seen).filter(e => { const p = document.querySelector(".hv-panel").getBoundingClientRect(), r = e.getBoundingClientRect(); return e.scrollWidth > e.clientWidth || r.left < p.left || r.right > p.right; }).map(e => e.textContent)`; eq(await P.js(cut), [], `${at}: every word fits`);
-    await P.js(`document.querySelector('.hv-panel [data-layer="weather"]').click()`); await wait(200); eq(await P.js(cut), [], `${at}: and those of the weather's choices, which show with it`); await P.js(`document.querySelector('.hv-phone [data-weather="off"]').click()`);
-    await P.js(`document.querySelector('.hv-phone [data-ground="mag"]').scrollIntoView({ block: "center" })`); ok(await P.click('.hv-phone [data-ground="mag"]') && await P.until(`return __scene.ground.on`, 3e3), `${at}: On switches the magnetometers on`);
+    await P.js(`document.querySelector('.hv-panel [data-layer="weather"]').click()`); await wait(200); eq(await P.js(cut), [], `${at}: and those of the weather's choices, which show with it`); await P.js(`document.querySelector('.hv-also [data-layer="weather"]').click()`);
+    await P.js(`document.querySelector('.hv-also [data-layer="magnetometers"]').scrollIntoView({ block: "center" })`); ok(await P.click('.hv-also [data-layer="magnetometers"]') && await P.until(`return __scene.ground.on`, 3e3), `${at}: their button under Also show switches the magnetometers on`);
     ok(await P.until(`return /INTERMAGNET/.test(document.querySelector(".hv-mag-cap").textContent)`, 5e3), `${at}: and names whose data they are`);
     await P.js(`document.querySelector('.hv-phone [data-sky="red"]').scrollIntoView({ block: "center" })`); await P.click('.hv-phone [data-sky="red"]'); eq(await P.js(`${T} [lit("sky"), lit("ground"), JSON.parse(localStorage.getItem("helios-live-view")).sky]`), ["Red line", "On", "red"], `${at}: the red line is picked, and kept for the next visit`);
-    await P.js(`document.querySelector('.hv-phone [data-ground="off"]').scrollIntoView({ block: "center" })`); await P.click('.hv-phone [data-ground="off"]'); eq(await P.js(`${T} [lit("ground"), __scene.ground.on, document.querySelector(".hv-mag-cap").textContent]`), ["Off", false, "Magnetometer stations: the change from a quiet day."], `${at}: Off switches them off`);
+    await P.js(`document.querySelector('.hv-also [data-layer="magnetometers"]').scrollIntoView({ block: "center" })`); await P.click('.hv-also [data-layer="magnetometers"]'); eq(await P.js(`${T} [lit("ground"), __scene.ground.on, document.querySelector(".hv-mag-cap").textContent]`), ["Off", false, "Magnetometer stations: the change from a quiet day."], `${at}: pressed again, it switches them off`);
     await P.js(`__scene.setRung("mag")`); await wait(300); eq(await P.js(`${T} seen(g)`), false, `${at}: not on another view`); eq(P.errors, [], `${at}: no error`); await P.close();
   }
   // the images switched off on the card of a past moment: no line is lit, and one that is picked brings them back
@@ -316,13 +316,13 @@ CHECKS["the oval's note and the magnetometers' key"] = async (open) => {
 CHECKS["the cameras' side of the present on a phone"] = async (open) => {
   for (const [w, h, clear, sheet] of [[390, 844, true], [360, 780, true], [412, 785, true], [360, 640, true], [320, 568, true], [320, 568, false, "middle"], [1440, 900, true]]) {   // (sheet: where the reader left it, if not low as the first time)
     const P = await open("app.html?t=now", { answer: none, w, h, hook: sheet ? `localStorage.setItem("helios-now-sheet", "${sheet}");` : "" }), at = `${w} × ${h}`; await P.until(`return !!window.__scene && document.body.classList.contains("ng-leo") && !!document.querySelector('[data-hemi="cameras"]')`); await wait(600);
-    // (between the rows of buttons at the top and the buttons of the sides: the sentence is in the sheet)
-    const words = await P.js(`const foot = Math.max(...[...document.querySelectorAll(".hso-row.rungs, .ng-lens")].map(e => e.getBoundingClientRect().bottom)) - document.querySelector("#stage-body").getBoundingClientRect().top; document.querySelector('[data-hemi="cameras"]').click(); return foot`); await wait(1800);
+    // (between the row of views at the top and the button Lens: the sentence is in the sheet)
+    const words = await P.js(`const foot = Math.max(...[...document.querySelectorAll(".hso-row.rungs")].map(e => e.getBoundingClientRect().bottom)) - document.querySelector("#stage-body").getBoundingClientRect().top; document.querySelector('[data-hemi="cameras"]').click(); return foot`); await wait(1800);
     const v = await P.js(`const d = __scene.earthDisc, c = __scene.leoCam, y = (la) => d.y - d.r * Math.sin((la - c.lat) * Math.PI / 180);
-      return { lat: c.lat, iowa: y(41.7), resu: y(74.7), foot: document.querySelector(".ng-hemi").getBoundingClientRect().top - document.querySelector("#stage-body").getBoundingClientRect().top }`);
+      return { lat: c.lat, iowa: y(41.7), resu: y(74.7), foot: document.querySelector(".hv-btn").getBoundingClientRect().top - document.querySelector("#stage-body").getBoundingClientRect().top }`);
     if (w > 700) { near(v.lat, 57, 0.01, `${at}: the camera stands at 57° N`); await P.close(); continue; }
     ok(v.resu >= words + 8, `${at}: the northernmost camera (RESU) stands under the buttons at the top: ${Math.round(v.resu)} under ${Math.round(words)}`);
-    if (clear) ok(v.iowa <= v.foot, `${at}: the southernmost (IOWA) stands above the sides' buttons: ${Math.round(v.iowa)} above ${Math.round(v.foot)}`); else ok(v.resu <= words + 20, `${at}: too low for both, the globe turns no farther than those buttons ask: ${v.lat.toFixed(1)}° N`);
+    if (clear) ok(v.iowa <= v.foot, `${at}: the southernmost (IOWA) stands above the button Lens: ${Math.round(v.iowa)} above ${Math.round(v.foot)}`); else ok(v.resu <= words + 20, `${at}: too low for both, the globe turns no farther than those buttons ask: ${v.lat.toFixed(1)}° N`);
     await P.close();
   }
 };
