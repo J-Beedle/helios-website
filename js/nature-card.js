@@ -1,21 +1,22 @@
 /* The words of the natural events on the LEO view (2026-12-31): their card beside Aurora, Ground and Weather, their rows in the View panel of a phone, their part of the present's key, and
  * their state in the page's address. js/nature-layer.js asks, draws and knows; js/hso.js places the card, keeps the choices and calls render.
  *
- * In the address: ?nature=all, or the kinds with a dot between them: ?nature=quakes.volcanoes.storms.fires.ice
+ * In the address: ?nature=all, or the kinds with a dot between them: ?nature=quakes.volcanoes.storms.fires.ice.plates
  */
 (function (root) {
   "use strict";
-  const { KINDS, ALL, LARGEST, svg } = root.NatureLayer, KIND = Object.fromEntries(KINDS.map(k => [k.key, k]));
+  const { KINDS, EVENTS, ALL, PLATES, LARGEST, svg } = root.NatureLayer, KIND = Object.fromEntries([...KINDS, PLATES].map(k => [k.key, k]));
   const TIP = {
     quakes: "Magnitude 4.5 and up, of the past day. The mark grows with the magnitude. USGS renews its list every minute; this page asks for it every 15 minutes.",
     volcanoes: "Volcanoes with activity in a report of the last 60 days",
     storms: "Tropical cyclones and other severe storms at their last known position, with the way they came. Filled: a sustained wind of 64 kt or more.",
     fires: `The ${LARGEST} largest open wildfires by area, reported in the last 14 days. Prescribed fires are left out.`,
     ice: "Large icebergs at their last known position, 30 days old at most",
+    plates: "The boundaries of the Earth's plates. Teeth mark a subduction zone. They stand on the plate that stays above.",
   };
-  const OFF = "Earthquakes, volcanoes, severe storms, large wildfires and icebergs of the last days.", CREDIT = "Earthquakes: USGS. The other events: NASA's EONET";
+  const OFF = "Earthquakes, volcanoes, severe storms, large wildfires and icebergs of the last days, and the tectonic plates.", CREDIT = "Earthquakes: USGS. The other events: NASA's EONET", PLATED = "Plates: Bird (2003), through Ahlenius, Nordpil (ODC-By 1.0).";
   const seg = (more = "") => `<span class="hv-seg two${more}" role="group" aria-label="Earth events"><button type="button" data-nature="off" title="Nothing is read or drawn.">Off</button><button type="button" data-nature="on" title="Marks at recent events">On</button></span>`;
-  const rows = KINDS.map(k => `<label class="hv-row nat-row" title="${TIP[k.key]}"><input type="checkbox" data-natkind="${k.key}">${svg(k.key)}<span>${k.name}<small data-natsay="${k.key}"></small></span></label>`).join("");
+  const rows = [...KINDS, PLATES].map(k => `<label class="hv-row nat-row" title="${TIP[k.key]}"><input type="checkbox" data-natkind="${k.key}">${svg(k.key)}<span>${k.name}<small data-natsay="${k.key}"></small></span></label>`).join("");
   const list = `<details class="hv-more ac-list nat-list" hidden><summary></summary><div role="group" aria-label="The events drawn: each opens its card"></div></details>`;
 
   /** The card. */
@@ -42,7 +43,7 @@
       put(say, i ? i.kinds[k].say : ""); say.hidden = !say.textContent;
     }
     put(g.querySelector(".nat-say"), i ? i.say : "");
-    const c = g.querySelector(".nat-credit"), more = i && i.sources.length ? `, from ${i.sources.join(", ")}` : "", full = i ? `${CREDIT}${more}.` : "";
+    const c = g.querySelector(".nat-credit"), more = i && i.sources.length ? `, from ${i.sources.join(", ")}` : "", full = i ? [EVENTS.some(k => i.kinds[k].on) && `${CREDIT}${more}.`, i.kinds.plates.on && PLATED].filter(Boolean).join(" ") : "";
     put(c, full); if (c.title !== full) c.title = full;
     // every event drawn as a button: the marks on the globe can be reached with a pointer only. The names are from outside: they are set as text
     const all = g.querySelector(".nat-list"); if (!all) return;
@@ -60,9 +61,14 @@
     if (inside) { const b = [...all.querySelectorAll("[data-natgo]")].find(b => b.dataset.natgo === inside); if (b) b.focus({ preventScroll: true }); }
   }
   /** Their part of the present's key: the sign and the name of each kind that is on the globe now. "" where there is none. */
-  const keyHtml = (i) => (i && i.seen.length ? `<span class="nat-key">${ALL.filter(k => i.seen.includes(k)).map(k => `<span>${svg(k)}${KIND[k].name.toLowerCase()}</span>`).join("")}</span>` : "");
+  const keyHtml = (i) => (i && i.seen.length ? `<span class="nat-key">${EVENTS.filter(k => i.seen.includes(k)).map(k => `<span>${svg(k)}${KIND[k].name.toLowerCase()}</span>`).join("")}${i.seen.includes("plates") ? `<span>${svg("edge")}plate boundary</span><span>${svg("plates")}subduction zone</span>` : ""}</span>` : "");
+  /** The same in the one line over the sentence on a phone. */
+  const caption = (i) => (i.seen.some(k => k !== "plates") || !i.seen.length ? "Marks: recent events on Earth" : "Tectonic plates, a model of 2003");
   /** For the words of the picture. */
-  const spoken = (i) => { const l = i ? ALL.filter(k => i.kinds[k].n).map(k => `${i.kinds[k].n} ${(i.kinds[k].n === 1 ? KIND[k].one : KIND[k].name).toLowerCase()}`) : []; return l.length ? `. Marks on it: ${l.join(", ")}` : ""; };
+  const spoken = (i) => { const l = i ? EVENTS.filter(k => i.kinds[k].n).map(k => `${i.kinds[k].n} ${(i.kinds[k].n === 1 ? KIND[k].one : KIND[k].name).toLowerCase()}`) : []; return `${l.length ? `. Marks on it: ${l.join(", ")}` : ""}${i && i.seen.includes("plates") ? ". Lines on it: the boundaries of the tectonic plates" : ""}`; };
+
+  /** What is kept of an earlier visit. A choice from before the plates were one of the kinds (its `natPlates` is missing) says nothing about them: they are on. */
+  const kept = (saved) => { const l = listed(saved); return (saved.natPlates ? l : l.length ? [...l, "plates"] : ALL).join("."); };
 
   // ── the address ──
   /** The choices an address names, or null where it names none. What it does not know is left out. */
@@ -92,5 +98,5 @@
     return true;
   }
 
-  root.NatureCard = { html, phone, render, keyHtml, spoken, fromLink, toLink, change, listed };
+  root.NatureCard = { html, phone, render, keyHtml, caption, spoken, kept, fromLink, toLink, change, listed };
 })(typeof window === "undefined" ? globalThis : window);

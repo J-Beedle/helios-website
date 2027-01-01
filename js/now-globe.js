@@ -731,7 +731,7 @@
     if (scene.views && scene.views.oval !== false) { const o = f ? null : scene.ovalAt(scene.time), t = W.keyText({ forecast: f }, o && { kp: o.kp, assumed: o.kpFrom === "assumed" }); says.push(t.oval ? `<span>${esc(t.oval)}</span>` : `<span><i class="gl"></i>${esc(t.short.replace(/^green: c/, "C"))}</span>`); }
     if (wx) says.push(`<span class="wx">${scale(!wx.bad && wx.scale)}${esc(WeatherCard.caption(wx))}</span>`);
     if (io) says.push(`<span class="io">${scale(!io.bad && io.scale)}${esc(IonoCard.caption(io))}</span>`);
-    if (nat) says.push(`<span>Marks: recent events on Earth</span>`);
+    if (nat) says.push(`<span>${NatureCard.caption(scene.natureInfo())}</span>`);
     if (sl && !sl.far) says.push(`<span>Satellites, approximate positions</span>`);
     const html = `${says.join("") || "<span>The Earth now</span>"}<b>Key<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg></b>`;
     if (caps[0].dataset.html === html) return;

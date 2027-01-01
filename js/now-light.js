@@ -362,6 +362,8 @@
     }
     /** The codes of the cameras. codes (js/hsoview.js): [{ code, text, lat, lon, lift, off: how far it stands from the mark, font, size, bright, soon }], the first the strongest. */
     const codeWants = (codes) => codes.map((c) => {
+      // (the name of an area, js/nature-layer.js: at any of its places that is free, without a ground under it)
+      if (c.bare) return { key: c.key, text: c.text, font: c.font, size: c.size, color: c.color, least: 0.3, room: 5, high: 15, rides: true, cap: c.cap, seats: () => c.places.map(p => ({ id: p.id, at: [p.lat, p.lon], dx: p.dx, dy: p.dy, cost: p.cost })) };
       const q = { key: c.key || `camera ${c.code}`, text: c.text, font: c.font, size: c.size, color: c.color || (c.bright ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.55)"), plate: [2.5, 6, 3, "rgba(5,5,7,0.62)"], shadow: 3, at: [c.lat, c.lon, c.lift], least: 0.02, room: 0.5, high: 10, rides: true, soon: c.soon };
       q.seats = () => { const w = names.width(q) / 2; return [[c.off + w, 0], [-c.off - w, 0], [0, -c.off - 4.5], [0, c.off + 4.5]].map(([dx, dy], i) => ({ id: i, at: q.at, dx, dy, cost: i * 0.1 })); };
       return q;

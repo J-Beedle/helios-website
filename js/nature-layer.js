@@ -1,10 +1,12 @@
 /* Natural events on the LEO view's globe (2026-12-31): earthquakes from USGS, and volcanoes, severe storms, wildfires and icebergs from NASA's EONET. What is asked for and when,
  * which of them stand at the time shown, their marks, and the small card at a mark. The card in the column and the View panel's rows are js/nature-card.js.
+ * Under them lie the boundaries of the tectonic plates (js/plates.js), one more kind ("plates") with a switch of its own.
  *
  *   NatureLayer.layer({ request (draw again), stage (the figure's element), covers: () => the page's boxes over it [x0, y0, x1, y1], floor(width): the top of what lies along its lower edge,
  *                       look({ lat, lon }): the globe turns there }) → {
  *     on, set({ on, kinds }), pause(on),
  *     begin(ms)                once a redraw: the moment on screen; asks for what is missing
+ *     ground(ctx, view)        the plates' boundaries, on the map and under everything else
  *     draw(ctx, view, taken)   the storms' tracks and the marks; their boxes join `taken`
  *     wants(view)              the names for js/globe-names.js (through js/now-light.js, over: later); names(ctx, view, taken) places them where the view has no such names
  *     hit(x, y, touch), over(id), open(id, turn), close(), seat(view)
@@ -21,6 +23,7 @@
  *   - They are events of now. At a time of the last day: only what had happened by then, each at its last position by then. Ahead of now: those known now, and the card says so.
  *     Earlier than a day ago nothing is drawn, and the card says why.
  *   - EONET keeps events open for a long time. So each kind has a limit for the age of its last position (days, below), and the date is said.
+ *   - The plates are no events. They are of a model of 2003, kept on this site, and are drawn whatever the time is, as long as the layer is on.
  *   - Wildfires: the LARGEST by area. EONET gives hectares for some and acres for others, so they are compared in km². Prescribed fires are left out.
  *
  * The marks differ by shape: a diamond that grows with the magnitude, a mountain, the storm sign of weather maps (it turns the other way in the south, and is filled from 64 kt on),
@@ -40,7 +43,10 @@
     { key: "fires", name: "Wildfires", one: "Wildfire", color: "#ffbe5c", cat: "wildfires", days: 14, fresh: HOUR },
     { key: "ice", name: "Icebergs", one: "Iceberg", color: "#a9dcff", cat: "seaLakeIce", days: 30, fresh: HOUR },
   ];
-  const KIND = Object.fromEntries(KINDS.map(k => [k.key, k])), ALL = KINDS.map(k => k.key);
+  /** The plates: the color is js/plates.js's. */
+  const PLATES = { key: "plates", name: "Tectonic plates", one: "Plate boundary", color: "#e9b9a6" }, PLATES_FILE = "assets/data/plates.json";
+  const KIND = Object.fromEntries([...KINDS, PLATES].map(k => [k.key, k])), EVENTS = KINDS.map(k => k.key), ALL = [...EVENTS, PLATES.key];   // (EVENTS are asked for and have marks; ALL can be switched)
+  const tag = root.document && root.document.currentScript, PARTS = tag && tag.dataset.with ? tag.dataset.with.split(" ") : [];
   /** Who EONET has an event from, by its short name there. */
   const SOURCES = { SIVolcano: "Smithsonian Global Volcanism Program", JTWC: "Joint Typhoon Warning Center", NOAA_NHC: "NOAA National Hurricane Center", NATICE: "U.S. National Ice Center", BYU_ICE: "BYU Antarctic Iceberg Tracking",
     GDACS: "GDACS", IRWIN: "IRWIN (U.S. wildland fires)", EO: "NASA Earth Observatory", AVO: "Alaska Volcano Observatory", InciWeb: "InciWeb", CALFIRE: "CAL FIRE", CEMS: "Copernicus EMS", AU_BOM: "Australian Bureau of Meteorology", ReliefWeb: "ReliefWeb" };
@@ -161,6 +167,8 @@
     return { kind: K.key, title: e.name, sub: e.kind === "volcanoes" && /volcano/i.test(e.name) || e.kind === "ice" && /iceberg/i.test(e.name) ? "" : K.one, lines,
       links: e.from.filter(s => s.url).map(s => ({ text: sourceName(s.id), url: s.url })), by: `${e.from.some(s => !s.url) || !e.from.length ? `Source: ${e.from.map(s => sourceName(s.id)).join(", ") || "not named"}. ` : ""}Through NASA's EONET.` };
   }
+  /** km: to the nearest boundary of the model, over the ground. Said to ten kilometers, for the lines are no better than that. */
+  const nearWords = ({ km, plates: p }) => (km > 300 || !p ? "" : `${km < 10 ? "Less than 10 km" : `About ${Math.round(km / 10) * 10} km`} from the boundary of the ${p[0]} and ${p[1]} plates on this map.`);
   const WHY = { none: "does not answer", slow: "does not answer", busy: "has an error of its own", refused: "refused the request", bad: "sent something that could not be read" };
 
   // ───────────────────────── the marks ─────────────────────────
@@ -171,11 +179,12 @@
     storms: [["M-4.7.6C-5.2-5.6.4-9.6 8-9 4.6-7.6 2.8-5.9 2.4-3.6L0 0ZM4.7-.6C5.2 5.6-.4 9.6-8 9-4.6 7.6-2.8 5.9-2.4 3.6L0 0Z", "fill"], ["M-4.8 0a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0Z", "fill"]],
     fires: [["M.6-9.6C1.6-5.4 6.8-3 6.8 2.4 6.8 6.4 3.8 9 0 9-3.8 9-6.8 6.4-6.8 2.6-6.8.2-5.6-1.7-4.3-3.3-3.9-1.6-3.1-.6-2-.3-2.9-3.8-1.6-7.3.6-9.6Z", "fill"]],
     ice: [["M-7.6 2.6-6.2-4.4-.6-7.2 6-5.4 8 2.6Z", "fill"], ["M-9.2 6.4H9.2", "line"]],
+    plates: [["M-10 4H10", "line"], ["M-7.6 4-3.9-4.2-.2 4ZM1.2 4 4.9-4.2 8.6 4Z", "fill"]], edge: [["M-10 4-3.6-2.6 2.8 2.6 10-4", "line"]],   // (the two lines of the plates: where one goes under, and elsewhere)
   };
   const HOLE = ["M-2.3 0a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0Z", "hole"], DARK = "rgba(5,5,8,0.82)";
   const parts = (kind, open) => (kind === "storms" && open ? [...SHAPES.storms, HOLE] : SHAPES[kind]);
   /** The sign of a kind as markup, for the cards and the key: nothing in it is from outside. */
-  const svg = (kind) => `<svg class="nat-sg" viewBox="-11 -11 22 22" aria-hidden="true">${parts(kind).map(([d, how]) => `<path d="${d}" ${how === "fill" ? `fill="${KIND[kind].color}"` : `fill="${how === "soft" ? `${KIND[kind].color}40` : "none"}" stroke="${KIND[kind].color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"`}/>`).join("")}</svg>`;
+  const svg = (kind, color = (KIND[kind] || PLATES).color) => `<svg class="nat-sg" viewBox="-11 -11 22 22" aria-hidden="true">${parts(kind).map(([d, how]) => `<path d="${d}" ${how === "fill" ? `fill="${color}"` : `fill="${how === "soft" ? `${color}40` : "none"}" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"`}/>`).join("")}</svg>`;
   /** Half the size of a mark [px]: an earthquake's grows by 1.55 for each magnitude. */
   const sizeOf = (kind, size, big) => big * (kind === "quakes" ? clamp(4.4 * 1.55 ** (size - 4.5), 4, 24) : kind === "storms" ? 9 : 6.2);
   const paths = new Map(), pathOf = (d) => { let p = paths.get(d); if (!p) paths.set(d, p = new Path2D(d)); return p; };
@@ -197,9 +206,9 @@
   function layer(o) {
     const st = { on: false, kinds: new Set(ALL), paused: false, ms: 0, told: "", timer: 0, version: 0, picked: null, over: null, back: null, focus: false, box: null }, S = {}, flying = new Set();
     const { retryAfter, restLeft } = root.NowRules || require("./now-rules.js"), rests = new Map(), hostOf = (k) => (k === "quakes" ? USGS : EONET);   // rests: a server → { until: the time that it named, why }
-    for (const k of ALL) S[k] = { events: null, at: 0, why: null, fails: 0, until: 0 };
+    for (const k of EVENTS) S[k] = { events: null, at: 0, why: null, fails: 0, until: 0 };
     let marks = [], card = null, side = 0, shown = { key: "" };
-    const doc = root.document, chosen = () => ALL.filter(k => st.kinds.has(k));
+    const doc = root.document, chosen = () => ALL.filter(k => st.kinds.has(k)), events = () => EVENTS.filter(k => st.kinds.has(k));
 
     // ── what is asked for ──
     const old = (k, now) => !S[k].events || now - S[k].at >= KIND[k].fresh, held = (k, now) => { const r = rests.get(hostOf(k)); return r && restLeft(r.until, now) ? r : null; };
@@ -212,7 +221,7 @@
       const rest = ["volcanoes", "storms", "ice"].filter(k => due(k, now)), kinds = rest.length ? rest : due("fires", now) ? ["fires"] : [];
       if (kinds.length && !flying.has(EONET)) ask(kinds, EONET, `${EONET}?status=open&category=${kinds.map(k => KIND[k].cat).join(",")}&days=${Math.max(...kinds.map(k => KIND[k].days))}`, (j) => parseEonet(j, kinds));
       clearTimeout(st.timer);
-      const next = Math.min(...chosen().map(k => Math.max(S[k].until, (held(k, now) || S[k]).until, S[k].events ? S[k].at + KIND[k].fresh : 0)).filter(t => t > now));
+      const next = Math.min(...events().map(k => Math.max(S[k].until, (held(k, now) || S[k]).until, S[k].events ? S[k].at + KIND[k].fresh : 0)).filter(t => t > now));
       if (Number.isFinite(next)) st.timer = setTimeout(() => o.request(), Math.min(next - now + 200, 2 ** 31 - 1));
     }
     async function ask(kinds, host, url, parse) {
@@ -238,12 +247,34 @@
     // ── which stand now ──
     /** { is: standsFor(), quakes: at(), … }, worked out again when the time or an answer changes. */
     function now() {
-      const n = Date.now(), is = standsFor(st.ms, n), key = [st.version, chosen(), is.T === null ? "" : Math.floor(is.T / 1e4)].join("|");
-      if (shown.key !== key) { shown = { key }; for (const k of ALL) shown[k] = st.kinds.has(k) && S[k].events ? at(k, S[k].events, is.T) : { list: [], left: 0 }; }
+      const n = Date.now(), is = standsFor(st.ms, n), key = [st.version, events(), is.T === null ? "" : Math.floor(is.T / 1e4)].join("|");
+      if (shown.key !== key) { shown = { key }; for (const k of EVENTS) shown[k] = st.kinds.has(k) && S[k].events ? at(k, S[k].events, is.T) : { list: [], left: 0 }; }
       shown.is = is;
       return shown;
     }
-    const find = (id) => { const n = now(); for (const k of ALL) { const x = n[k].list.find(x => x.e.id === id); if (x) return x; } return null; };
+    const find = (id) => { const n = now(); for (const k of EVENTS) { const x = n[k].list.find(x => x.e.id === id); if (x) return x; } return null; };
+
+    // ── the tectonic plates ──
+    /** model: js/plates.js's, once it and its file are here. They are this site's own: a failure is tried again after a minute, at the next redraw. */
+    const plates = { model: null, coming: false, bad: false, until: 0 };
+    const script = (src) => new Promise((ok, no) => { const s = doc.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(src)); }; doc.head.appendChild(s); });
+    async function needPlates() {
+      if (plates.model || plates.coming || Date.now() < plates.until) return;
+      plates.coming = true; tell();
+      try {
+        if (!root.Plates) await Promise.all(PARTS.map(script));
+        const r = await root.fetch(PLATES_FILE, { signal: AbortSignal.timeout(25e3) }); if (!r.ok) throw new Error(`status ${r.status}`);
+        plates.model = root.Plates.of(await r.json()); plates.bad = false;
+      } catch (e) { console.warn("[nature] no tectonic plates:", e.message); plates.bad = true; plates.until = Date.now() + MIN; setTimeout(() => o.request(), MIN + 200); }
+      plates.coming = false; tell(); o.request();
+    }
+    const plated = () => st.on && st.kinds.has("plates");
+    function ground(ctx, V) { if (!plated()) return; needPlates(); if (plates.model) plates.model.paint(ctx, V); }
+    /** For an earthquake's card: how far it is from the nearest boundary, where that is near. */
+    function beside(x) {
+      if (!plated() || !plates.model || x.e.kind !== "quakes") return "";
+      return nearWords(plates.model.near(x.p.lat, x.p.lon));
+    }
 
     // ── drawing ──
     function begin(ms) { st.ms = ms; if (st.on) pump(); }
@@ -280,7 +311,14 @@
       ctx.fillStyle = "#f2f2fa"; ctx.fill(dots); ctx.restore();
     }
     /** The names, the most important first: the one pointed at, storms, earthquakes from magnitude 5.5 on, volcanoes, fires, icebergs; small earthquakes once the globe is drawn larger. */
-    function wants(V) {
+    function wants(V) { return [...eventNames(V), ...plateNames(V)]; }
+    /** The plates' names, after all others: each at one of its places inside the plate that is free. In italics and without a ground of their own, like the names of seas on a map. */
+    function plateNames(V) {
+      if (!plated() || !plates.model) return [];
+      const cap = { left: V.W < 700 ? 6 : 18 };
+      return plates.model.names(V).map(p => ({ key: `plate ${p.code}`, text: p.text, size: p.size, font: p.font, color: "rgba(246,232,226,0.82)", bare: true, places: p.places, wide: p.width, cap }));
+    }
+    function eventNames(V) {
       if (!marks.length) return [];
       const boxes = o.covers(), under = (m) => boxes.some(b => m.q[0] > b[0] && m.q[0] < b[2] && m.q[1] > b[1] && m.q[1] < b[3]);   // (no name for a mark that lies under a button or a card)
       const rank = (m) => (m.lit ? 0 : { storms: 1, quakes: m.x.p.size >= 5.5 ? 2 : 6, volcanoes: 3, fires: 4, ice: 5 }[m.x.e.kind]), size = V.W > 1650 ? 12.5 : 10.5;
@@ -290,11 +328,13 @@
     /** The same where the view has no names of its own that ride on the globe: beside the mark where there is room, else not at all. */
     function names(ctx, V, taken) {
       for (const w of wants(V)) {
-        const p = V.at(w.lat, w.lon); ctx.font = w.font;
+        if (w.bare && w.cap.left <= 0) continue;
+        const p = w.bare ? null : V.at(w.lat, w.lon); ctx.font = w.font;
         const wide = ctx.measureText(w.text).width, h = w.size + 1;
-        const s = [[p[0] + w.off, p[1] - h / 2], [p[0] - w.off - wide, p[1] - h / 2], [p[0] - wide / 2, p[1] - w.off - h], [p[0] - wide / 2, p[1] + w.off]]
+        const s = (w.bare ? w.places.slice().sort((a, b) => a.cost - b.cost).map(s => { const q = V.at(s.lat, s.lon); return [q[0] + s.dx - wide / 2, q[1] + s.dy - h / 2]; }) : [[p[0] + w.off, p[1] - h / 2], [p[0] - w.off - wide, p[1] - h / 2], [p[0] - wide / 2, p[1] - w.off - h], [p[0] - wide / 2, p[1] + w.off]])
           .find(([x, y]) => x > 4 && y > 4 && x + wide < V.W - 4 && y + h < V.H - 4 && !taken.some(t => x < t[0] + t[2] && x + wide > t[0] && y < t[1] + t[3] && y + h > t[1]));
         if (!s) continue;
+        if (w.bare) w.cap.left--;
         ctx.save(); ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(5,5,8,0.75)"; ctx.strokeText(w.text, s[0], s[1] + h / 2); ctx.fillStyle = w.color; ctx.fillText(w.text, s[0], s[1] + h / 2); ctx.restore();
         taken.push([s[0] - 2, s[1] - 1, wide + 4, h + 2]);
       }
@@ -316,7 +356,8 @@
     }
     /** Its words, set as text. */
     function fill(x) {
-      const n = now(), a = about(x, n.is.T, !n.is.then && !n.is.ahead), key = JSON.stringify(a);
+      const n = now(), a = about(x, n.is.T, !n.is.then && !n.is.ahead), fault = beside(x); if (fault) a.lines.push(fault);
+      const key = JSON.stringify(a);
       if (card.dataset.key === key) return;
       const had = card.contains(doc.activeElement);
       card.dataset.key = key;
@@ -371,6 +412,7 @@
     // ── words for the card in the column ──
     const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
     function says(k, n) {
+      if (k === "plates") return { say: !st.kinds.has(k) ? "" : plates.model ? "A model published in 2003, not measured today." : plates.bad ? "The file of the plates did not load." : "Loading.", bad: plates.bad && !plates.model };
       const s = S[k], who = k === "quakes" ? "USGS" : "EONET", T = n.is.T, { list, left } = n[k], t = Date.now(), why = s.why || (old(k, t) && held(k, t) || s).why;   // (held back with the kind that was refused)
       if (!st.kinds.has(k)) return { say: "", bad: false };
       if (T === null) return { say: "", bad: false };
@@ -388,20 +430,20 @@
     /** What the present state is, for the card, the key and the picture's words; null while the layer is off. */
     function info() {
       if (!st.on) return null;
-      const n = now(), { T, ahead, then } = n.is, kinds = Object.fromEntries(ALL.map(k => [k, { on: st.kinds.has(k), n: n[k].list.length, left: n[k].left, ...says(k, n) }]));
-      const from = new Set(); for (const k of ALL) for (const x of n[k].list) for (const s of x.e.from) from.add(s.id);
+      const n = now(), { T, ahead, then } = n.is, kinds = Object.fromEntries(ALL.map(k => [k, { on: st.kinds.has(k), n: n[k] ? n[k].list.length : 0, left: n[k] ? n[k].left : 0, ...says(k, n) }]));
+      const from = new Set(), none = !events().length; for (const k of EVENTS) for (const x of n[k].list) for (const s of x.e.from) from.add(s.id);
       return {
         kinds, picked: st.picked, loading: flying.size > 0,
-        say: T === null ? `These are events of now. None are drawn for ${day(st.ms, true)}, ${hm(st.ms)} UTC.` : ahead ? `The time shown lies ahead. These are the events known now, ${stamp(T)}.` : then ? `Only what had happened by ${stamp(T)}.` : !st.kinds.size ? "No kind is switched on." : "",
-        seen: [...new Set(marks.map(m => m.x.e.kind))], sources: [...from].map(sourceName).sort(),
-        list: ALL.flatMap(k => n[k].list.map(x => ({ id: x.e.id, kind: k, text: k === "quakes" ? `M ${x.e.size.toFixed(1)}  ${x.e.name}` : k === "fires" && x.p.size !== null ? `${x.e.name}, ${area(x.p.size)} km²` : x.e.name }))),
+        say: none ? (st.kinds.size ? "" : "No kind is switched on.") : T === null ? `These are events of now. None are drawn for ${day(st.ms, true)}, ${hm(st.ms)} UTC.` : ahead ? `The time shown lies ahead. These are the events known now, ${stamp(T)}.` : then ? `Only what had happened by ${stamp(T)}.` : "",
+        seen: [...new Set(marks.map(m => m.x.e.kind)), ...(plated() && plates.model ? ["plates"] : [])], sources: [...from].map(sourceName).sort(),
+        list: EVENTS.flatMap(k => n[k].list.map(x => ({ id: x.e.id, kind: k, text: k === "quakes" ? `M ${x.e.size.toFixed(1)}  ${x.e.name}` : k === "fires" && x.p.size !== null ? `${x.e.name}, ${area(x.p.size)} km²` : x.e.name }))),
       };
     }
     /** Where the camera sees most of them from, between 40° south and 40° north ({ lat, lon }); null where there is none. A mark near the edge of the globe counts
      *  little, and one further down than `foot` (in radii of the globe, from its middle), where something lies over the globe, not at all. */
     function middle(foot = 1) {
       const n = now(), v = (la, lo) => { la *= Math.PI / 180; lo *= Math.PI / 180; return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]; };
-      const all = ALL.flatMap(k => n[k].list.map(x => v(x.p.lat, x.p.lon)));
+      const all = EVENTS.flatMap(k => n[k].list.map(x => v(x.p.lat, x.p.lon)));
       let best = null;
       if (all.length) for (let lat = -40; lat <= 40; lat += 10) for (let lon = -180; lon < 180; lon += 10) {
         const c = v(lat, lon), up = v(lat + 90, lon), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -432,14 +474,14 @@
     function pause(p) { if (st.paused === p) return; st.paused = p; if (p) { clearTimeout(st.timer); if (card) card.hidden = true; st.over = null; } else if (st.on) o.request(); }
 
     return {
-      get on() { return st.on; }, set, pause, begin, draw: (ctx, V, taken) => { draw(ctx, V, taken); after(); }, wants, names, hit, over, open, close, seat, info, middle,
+      get on() { return st.on; }, set, pause, begin, ground, draw: (ctx, V, taken) => { draw(ctx, V, taken); after(); }, wants, names, hit, over, open, close, seat, info, middle,
       get picked() { return st.picked; },
       /** For the checks: what is drawn, and where. */
       get marks() { return marks.map(m => ({ id: m.id, kind: m.x.e.kind, x: m.q[0], y: m.q[1], depth: m.q[2], r: m.r, lat: m.x.p.lat, lon: m.x.p.lon, name: m.x.e.name, old: m.old, open: m.open })); },
-      get inside() { return { S, st, flying, card }; },
+      get inside() { return { S, st, flying, card, plates }; },
     };
   }
 
-  root.NatureLayer = { layer, KINDS, ALL, USGS, EONET, LARGEST, parseQuakes, parseEonet, standsFor, at, about, label, svg, sizeOf, sourceName, link, clean, place };
+  root.NatureLayer = { layer, KINDS, EVENTS, ALL, PLATES, nearWords, USGS, EONET, LARGEST, parseQuakes, parseEonet, standsFor, at, about, label, svg, sizeOf, sourceName, link, clean, place };
   if (typeof module !== "undefined" && module.exports) module.exports = root.NatureLayer;
 })(typeof window !== "undefined" ? window : globalThis);

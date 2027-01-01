@@ -3795,6 +3795,7 @@
       const layerView = (leoLayer || (weather && weather.on) || (nature && nature.on) || (iono && iono.on) || (sats && sats.on)) && leoView(e, r);
       if (weather && weather.on) weather.ground(ctx, layerView, dpr);   // WEATHER
       if (iono && iono.on) iono.ground(ctx, layerView, dpr);   // IONO
+      if (nature && nature.on) nature.ground(ctx, layerView);   // NATURE: the tectonic plates' boundaries
       if (leoLayer) leoLayer.under(ctx, layerView, show.oval !== false);
       const mosaicOn = leoLayer && leoLayer.noSky() ? skyRest() : drawMosaic(ctx, dpr);
       if (weather && weather.on) ctx = weather.wind(layerView, dpr) || ctx;   // WEATHER: the trails move on a canvas of their own over all this; what follows lies on another over them
