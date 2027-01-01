@@ -108,7 +108,12 @@ C["the room"] = async (open) => {
   await T.view("l1"); await wait(800); const a = await mms(); await T.tab(); await wait(900); const b = await mms(); ok(a && b && a - b > 40, `L1: the figure moves into the room: MMS from ${a} to ${b}`); await T.tab(); await wait(900); ok(Math.abs(await mms() - a) < 4, "and back");
   // a window of data opens beside the tab, not on it
   await T.tab(); await T.view("sun"); const sun = await T.js("const c = document.querySelector('#stage-body').getBoundingClientRect(); return [c.x + c.width / 2, c.y + 454];"); await T.mouse(...sun); await wait(1500); const wins = await T.js("const B = document.querySelector('#stage-body').getBoundingClientRect(); return [...document.querySelectorAll('#stage-wins > :not(.snap-preview, .snap-split)')].map(e => Math.round(e.getBoundingClientRect().x - B.x));");
-  ok(wins.length > 0 && Math.min(...wins) >= 24, `the Sun's windows open beside the tab: ${wins}`); const v = await T.see(); away(v, "with the Sun's windows"); await done(T, "the room");
+  ok(wins.length > 0 && Math.min(...wins) >= 24, `the Sun's windows open beside the tab: ${wins}`); const v = await T.see(); away(v, "with the Sun's windows");
+  // … and gives way to the readings when they come back, unless the reader has moved it
+  const at = () => T.js("const B = document.querySelector('#stage-body').getBoundingClientRect(); return [...document.querySelectorAll('#stage-wins > :not(.snap-preview, .snap-split)')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x - B.x), Math.round(r.y - B.y), Math.round(r.width)]; }).sort((a, b) => a[0] - b[0]);"), one = await at(), back = await T.tab(), two = await at();
+  shown(back, false, "back, with the Sun's windows"); ok(two[0][0] >= back.right - 20 && two[0][1] === one[0][1] && two[0][2] === one[0][2], `the window that stood in their place goes beside them: ${one[0]} to ${two[0]}, they end at ${back.right}`); eq(two[1], one[1], "the other one stays");
+  await T.tab(); eq(await at(), two, "put away again: the windows stay"); const grip = await T.js(`const r = [...document.querySelectorAll('#stage-wins .fw-bar')].map(e => e.getBoundingClientRect()).sort((a, b) => a.x - b.x)[0]; return [r.x + r.width * 0.75, r.y + 12];`);
+  await T.mouseAt(...grip); await T.mouseAt(...grip, "mousePressed", 1); for (let i = 1; i <= 8; i++) { await T.mouseAt(grip[0] - 30 * i, grip[1] + 4 * i, "mouseMoved", 1); await wait(20); } await T.mouseAt(grip[0] - 240, grip[1] + 32, "mouseReleased"); await wait(300); const own = await at(); ok(own[0][0] < two[0][0] - 200, `drawn to the left by its bar: ${own[0]}`); await T.tab(); eq(await at(), own, "a window that the reader has moved stays where it is"); await done(T, "the room");
 };
 // ───────────────────────── the mouse, the keys, a screen reader ─────────────────────────
 C["hands"] = async (open) => {
@@ -132,6 +137,11 @@ C["a finger"] = async (open) => {
   const T = await page(open, 1180, 740, { touch: true, inset: [0, 0, 20, 0] }); let v = await T.drag(-260); away(v, "drawn to the left with a finger"); eq(v.word, "", "a finger leaves no word behind"); v = await T.drag(80); shown(v, false, "and pulled back"); v = await T.tab(); eq(v.word, "", "nor does a touch"); await T.tab();
   await T.js("document.querySelector('.ng-rows [data-row=aurora]').focus()"); v = await T.drag(-260); away(v, "drawn away with the keyboard in the readings"); eq(v.at, "tab", "the keyboard goes with them"); await T.tab();
   await T.tab(); v = await T.place(); ok(v.card, "a finger on the globe opens the place's card"); away(v, "with that card"); await done(T, "a finger");
+};
+// ───────────────────────── the full screen: on a large one the headline reaches up over the title ─────────────────────────
+C["a full screen"] = async (open) => {
+  for (const [w, h] of [[1440, 900], [2200, 1240]]) { const T = await page(open, w, h), n = `a full screen, ${w}x${h}`; await T.js("await document.querySelector('#stage').requestFullscreen();"); await T.until("return !!document.fullscreenElement", 5000); await wait(900);
+    for (const k of ["leo", "sun"]) { let v = k === "leo" ? await T.see() : await T.view(k); shown(v, false, `${n}, ${k}`); ok(Math.abs(v.tab[1] - v.top) < 32, `${n}, ${k}: beside the headline: ${v.tab[1]}, ${v.top}`); v = await T.tab(); away(v, `${n}, ${k}`); await T.shot(`full-${w}x${h}-${k}`); await T.tab(); } await done(T, n); }
 };
 // ───────────────────────── another shape of the window, with the readings away ─────────────────────────
 C["turned"] = async (open) => {

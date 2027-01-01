@@ -5888,6 +5888,11 @@
       const words = !NOWM ? [] : ends(".now-panel, .ng-rows, .ng-top"), right = !NOWM || words.length ? words : ends(".ng-edge");   // (put away to the side: what stands there is the tab that brings them back)
       return right.length ? Math.max(...right) + 10 : 0;
     }
+    /** The words are back at the left (they had been put away to the side): a window that was opened in their place meanwhile, and that nobody has moved, goes beside them. */
+    window.addEventListener("hso-words", () => {
+      const [bw] = bounds(), from = pastWords(bw);
+      for (const W of wins) { const l = Math.min(from, bw - W.r.w - 8); if (!W.max && !W.snap && l > W.r.l && W.came === `${W.r.l} ${W.r.t}`) { place(W, { l }); W.came = `${l} ${W.r.t}`; } }
+    });
     function open(n, pinned = null, rect = null) {
       if (NOWM && !nowOK(n)) { nowNote(n); return null; }
       const same = wins.find(w => (w.n || w.want) === n && w.pinned === pinned);
@@ -5923,6 +5928,7 @@
         if (from) l0 = Math.max(l0, from + 44 * k);
       }
       place(W, rect || { l: clamp(l0, 8, bw - w - 8), t: clamp(Math.max(430 + 44 * k - h / 2 - 36, 8), 8, bh - h - 8), w, h });
+      W.came = `${W.r.l} ${W.r.t}`;
       front(W);
       // drag the bar to move, the corner to resize; the traffic lights
       const bar = $(".fw-bar", el);

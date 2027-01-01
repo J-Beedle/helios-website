@@ -281,7 +281,8 @@
    *  is opened while the column is away comes in its place, and goes away by the same bar. off: how far it is away (0 to 1).
    *  That is a phone on its side. On a computer, a tablet on its side and a large one upright the bar is a tab beside the sentence, with a sign and, at the pointer, a word (css, "the column put away by its tab"): one
    *  setting for all views there too. It takes the sentence, the lines and the part that is open under them. A part or a card that is opened later has its own place and its own Close button, and the tab stays where it
-   *  waits; only in a low window, where a part lies in the column's place, does it stand at the part's edge, as on the phone. */
+   *  waits; only in a low window, where a part lies in the column's place, does it stand at the part's edge, as on the phone. Once the column is back, js/hso.js is told ("hso-words"): a data window that was opened in
+   *  its place goes beside it. */
   const COLUMN = "helios-now-column", flank = { away: false, off: 0, to: -1, held: false, gliding: 0 }, edge = make("button", "ng-edge"), THEN = `<i></i><span class="ng-then" data-scene-clear></span>`, CARDS = ".ng-place, .craft-card, .nat-card, .now-panel";
   try { flank.away = localStorage.getItem(COLUMN) === "hidden"; flank.off = flank.away ? 1 : 0; } catch (e) { /* it is there */ }
   edge.type = "button"; edge.innerHTML = `${THEN}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M5.7 2.5 2.2 6l3.5 3.5M9.8 2.5 6.3 6l3.5 3.5"/></svg><span class="ng-word"></span>`;
@@ -293,18 +294,21 @@
     if (narrow()) return;
     const hand = sideQ.matches, to = (hand ? (lowly() || flank.away) && !atLeft().length : flank.away && !(lowQ.matches && opened)) ? 1 : 0, at = then(edge), word = to ? "Show the panel" : "Hide this panel", say = !hand ? `${word}: the readings at the left` : to ? `The readings at the left: hidden. ${at}Press to bring them back, or use the arrow keys.` : `The readings at the left. ${flank.away ? at : ""}Press to hide them, or use the arrow keys.`;   // (away, with a card in the column's place: the line stands at the card's edge)
     if (edge.getAttribute("aria-label") !== say) { edge.setAttribute("aria-label", say); edge.setAttribute("aria-expanded", String(!to)); $(".ng-word", edge).textContent = word; }
-    if (!hand && col.offsetWidth) { body.style.setProperty("--ng-tabx", `${col.offsetWidth}px`); body.style.setProperty("--ng-taby", `${col.offsetTop + $(".ng-top", col).offsetTop}px`); }   // (beside the sentence, wherever the screen's size puts that)
+    if (!hand && col.offsetWidth) {                            // (beside the sentence, wherever the screen's size puts that, and under the title, over which the sentence reaches up on a large screen at full size)
+      const title = $(".hso-title", body), under = title && title.offsetWidth ? title.getBoundingClientRect().bottom - body.getBoundingClientRect().top + 4 : 0;
+      body.style.setProperty("--ng-tabx", `${col.offsetWidth}px`); body.style.setProperty("--ng-taby", `${Math.round(Math.max(col.offsetTop + $(".ng-top", col).offsetTop, under))}px`);
+    }
     if (flank.held || flank.to === to) return;
     flank.to = to; cancelAnimationFrame(flank.gliding); flank.gliding = 0;
     const from = flank.off, t0 = performance.now(), end = still || Math.abs(from - to) < 0.01 ? 0 : 240;
-    const step = () => { const u = end ? Math.min(1, (performance.now() - t0) / end) : 1; setSide(from + (to - from) * (1 - (1 - u) ** 3)); flank.gliding = u < 1 ? requestAnimationFrame(step) : 0; edge.classList.toggle("goes", u < 1); if (scene) scene.redraw(); if (u === 1 && !hand) setTimeout(() => { if (scene) scene.redraw(); }, 480); };   // (the names look twice a second at what stands over them: once more when that stands)
+    const step = () => { const u = end ? Math.min(1, (performance.now() - t0) / end) : 1; setSide(from + (to - from) * (1 - (1 - u) ** 3)); flank.gliding = u < 1 ? requestAnimationFrame(step) : 0; edge.classList.toggle("goes", u < 1); if (scene) scene.redraw(); if (u === 1 && flank.back) { flank.back = false; window.dispatchEvent(new Event("hso-words")); } if (u === 1 && !hand) setTimeout(() => { if (scene) scene.redraw(); }, 480); };   // (the names look twice a second at what stands over them: once more when that stands)
     step();
   }
   /** Away with what lies at the left, or the column back. */
   const keepSide = (away) => { flank.away = away; try { if (away) localStorage.setItem(COLUMN, "hidden"); else localStorage.removeItem(COLUMN); } catch (e) { /* this visit only */ } };
   function toSide(away) {
     const on = document.activeElement, had = away && !!on && (col.contains(on) || !!on.closest(".now-panel"));   // (the keyboard's place is never in what is hidden)
-    keepSide(away);
+    flank.back = flank.away && !away && !sideQ.matches; keepSide(away);
     if (away && !sideQ.matches) { if (opened) open(opened, true); }
     else if (away) { openKey(false); for (const e of atLeft()) { if (e === card) dropPlace(); else if (e === signsEl) openSigns(false); else if (e === part || !$(".cc-x, .nat-x", e)) { if (opened) open(opened); } else $(".cc-x, .nat-x", e).click(); } }
     fitSide(); if (had) edge.focus({ preventScroll: true });
