@@ -47,7 +47,7 @@
     const L = m.cmes, n = L.length, line = { key: "cmes", name: "Solar eruptions", opens: "cmes" };
     if (!n) return m.donki === "ready" ? { ...line, value: ["none known on the way"], small: `NASA's DONKI lists no CME due at Earth in five days${isFinite(m.donkiRead) ? `. Read at ${when(m.donkiRead, m.t)}\u00a0UTC` : ""}` }
       : { ...line, value: [m.donki === "unreachable" ? "no answer" : "–"], small: m.donki === "unreachable" ? "NASA's DONKI, which lists CMEs, does not answer" : "asking NASA's DONKI for CMEs", wait: true };
-    const g = L.filter(x => x.glancing).length, x = L[0], give = `give or take ${x.band_h} hours`, whose = x.runs ? "A model's estimate, NASA DONKI" : "By its speed and drag, no model run yet, NASA DONKI";
+    const g = L.filter(x => x.glancing).length, x = L[0], give = `± ${x.band_h} hours`, whose = x.runs ? "A model's estimate, NASA DONKI" : "By its speed and drag, no model run yet, NASA DONKI";
     const at = x.arrival > m.t ? `about ${ownTime(x.arrival, m.t, d.own, true)}, ${give}` : `due ${ownTime(x.arrival, m.t, d.own, true)}, ${give}, and not seen yet`;
     return { ...line, value: [g && g < n ? `${n}\u00a0CMEs: ${n - g} may reach, ${g} may graze Earth` : `${n}\u00a0CME${n > 1 ? "s" : ""} ${may(L)}`], small: said(`${n > 1 ? "the first " : ""}${at}`, whose), title: `${upper(n > 1 ? "the first " : "")}${day(x.arrival)}, ${utc(x.arrival)}` };
   }
@@ -74,10 +74,10 @@
   function flareLine(m) {
     const line = { key: "flares", name: "Flares", opens: "flares" }, x = m.xray, f = m.flare;
     if (!x && !m.flaresKnown) return { ...line, ...awaited(m, "xray") };
-    const now = x ? `X-rays ${R.flareClass(x.v)} at ${utc(x.t)}${m.R ? "" : ", no radio blackout"}. NOAA, GOES` : "X-rays not known";
+    const now = x ? `X-rays now ${R.flareClass(x.v)}${m.R || f ? "" : ", no radio blackout"}. NOAA, GOES, ${utc(x.t)}` : "X-rays not known now";
     const peak = f ? `${f.on ? "so far, " : ""}peak ${when(f.maxT, m.t)}\u00a0UTC` : "";
     if (m.R) return { ...line, value: [{ scale: "R", level: m.R }, `${WORD[m.R]} radio blackout`], small: said(f ? `largest flare ${f.max}, ${peak}` : "", now) };
-    return f ? { ...line, value: [`largest ${f.max}`], small: said(`of the last 24 hours, ${peak}`, now) }
+    return f ? { ...line, value: [`largest ${f.max}`], small: said(`in 24 hours, ${peak}`, now) }
       : { ...line, value: [m.flaresKnown ? "none listed in 24 hours" : `X-rays ${R.flareClass(x.v)}`], small: now };
   }
   const flaresOfDay = (q) => [q.x && `${q.x} of class X`, q.m && `${q.m} of class M`, q.c && `${q.c} of class C`].filter(Boolean);
@@ -104,7 +104,7 @@
     const line = { key: "radiation", name: "Radiation", opens: "radiation" }, p = m.protons, w = m.protonWarning;
     if (!p) return { ...line, ...awaited(m, "prot") };
     return { ...line, value: m.S ? [{ scale: "S", level: m.S }, `${WORD[m.S]} radiation storm`] : ["no radiation storm"], title: w ? `NOAA's warning runs until ${when(w.until, m.t)}\u00a0UTC` : undefined,
-      small: said(`protons ${flux(p.v)}\u00a0pfu at ${utc(p.t)}, NOAA, GOES`, w ? `NOAA warns of S${w.s} or more until ${ownTime(w.until, m.t, d.own)}` : m.S ? "" : "A storm (S1) begins at 10") };
+      small: said(`protons ${flux(p.v)}\u00a0pfu${m.S ? "" : ", a storm begins at 10"}. NOAA, GOES, ${utc(p.t)}`, w ? `NOAA warns of S${w.s} or more until ${ownTime(w.until, m.t, d.own)}` : "") };
   }
   const pace = (v) => (v >= 600 ? "fast" : v >= 450 ? "moderate" : "slow");   // (the words of the panel's figure: js/hso-now.js)
   /** The change on its way from L1, for a line: "Faster wind, 496 km/s, reaches Earth about 7:53 PM AKST, an estimate". */
@@ -125,7 +125,7 @@
     const storm = !p ? "" : g ? `Geomagnetic storm (G${g}): ${ownHours(p.t, m.t, d.own)}` : "", title = g ? `Kp ${kpLabel(p.k)}, ${threeHours(p.t)}` : undefined;
     if (!o) return { ...line, ...awaited(m, "scales", storm), title };
     const pc = (v) => (v === null ? "not known" : `${v}\u00a0%`);
-    return { ...line, value: [`radio blackout: ${pc(o.blackout)}`], small: said("the highest chance of R1 or R2 in one day", `R3 or more: ${pc(o.strong)}`, `Radiation storm: ${pc(o.radiation)}. NOAA's forecast`, storm), title };
+    return { ...line, value: [`radio blackout: ${pc(o.blackout)}`], small: said("the highest chance for one day, NOAA's forecast", `Radiation storm: ${pc(o.radiation)}`, storm), title };
   }
   const sun = (m, d = {}) => told(sunSay(m, d), [cmeLine(m, d), flareLine(m), regionsLine(m), radiationLine(m, d), windAtL1(m, d), outlookLine(m, d)]);
 
@@ -153,7 +153,7 @@
   function magnetopauseLine(m) {
     const line = { key: "mp", name: "Magnetopause", opens: "mp" };
     if (!isFinite(m.standoff) || !m.windOK) return { ...line, ...unknown(m) };
-    return { ...line, value: [`${one(m.standoff)} Earth radii out`], warn: m.standoff < m.geo, small: said("toward the Sun, by a model", `In a wind of 2 nPa: ${one(m.usual)}`, isFinite(m.bow) ? `Bow shock, by a model: ${one(m.bow)}` : "", noBz(m)) };
+    return { ...line, value: [`${one(m.standoff)} Earth radii out`], warn: m.standoff < m.geo, small: said("toward the Sun, by a model", `In a wind of 2 nPa: ${one(m.usual)}`, noBz(m)) };
   }
   /** The wind at Earth, as on the globe, with its pressure. */
   function windAtEarth(m, d) {
@@ -166,7 +166,7 @@
     const line = { key: "ring", name: "Ring current", opens: "ring" }, q = m.dst;
     if (!q) return { ...line, ...awaited(m, "dst") };
     if (m.dstOld) return { ...line, value: ["old data"], small: `Kyoto's last quick-look Dst is ${minus(q.v)} nT, ${when(q.t, m.t)}\u00a0UTC`, warn: true };
-    return { ...line, value: [`Dst ${minus(q.v)} nT, ${dstWord(q.v)}`], small: `${q.v <= -50 ? "strong: it weakens the field at the ground" : "the lower Dst, the stronger the current"}. Kyoto's quick-look value, ${when(q.t, m.t)}\u00a0UTC` };
+    return { ...line, value: [dstWord(q.v)], small: `Dst ${minus(q.v)} nT, which falls as the current grows. Kyoto's quick-look value, ${when(q.t, m.t)}\u00a0UTC` };
   }
   function activityLine(m) {
     const line = { key: "activity", name: "Activity", opens: "day" }, k = m.kpMax, g = kpG(m.kp);
@@ -178,15 +178,15 @@
   const ELECTRONS = 1000;
   function orbitLine(m) {
     const line = { key: "craft", name: "Geosynchronous", opens: "craft" }, e = m.electrons, q = W.craftLine(m), known = isFinite(m.standoff) && m.windOK, inside = known && m.standoff >= m.geo;
-    const many = e && e.v >= ELECTRONS, rate = e ? `Electrons of 2 MeV or more: ${R.thousands(e.v)}\u00a0pfu at ${utc(e.t)}, GOES${many ? ". NOAA alerts from 1,000" : ""}` : "";
+    const many = e && e.v >= ELECTRONS, rate = e ? `Electrons of 2 MeV or more: ${R.thousands(e.v)}\u00a0pfu, GOES, ${utc(e.t)}` : "";
     if (!known) return { ...line, ...q, small: said(q.small, rate), ...(many ? { warn: true } : {}) };
-    return { ...line, value: [many && inside ? "many fast electrons" : q.value[0]], warn: many || !inside, small: many && inside ? said(rate.replace("Electrons", "electrons"), "Inside the magnetosphere, by that model") : said(`at ${m.geo} Earth radii, by that model`, rate) };
+    return { ...line, value: [many && inside ? "many fast electrons" : q.value[0]], warn: many || !inside, small: many && inside ? `${R.thousands(e.v)}\u00a0pfu of 2 MeV or more, above NOAA's alert level of 1,000. GOES, ${utc(e.t)}` : said(`at ${m.geo} Earth radii, by that model`, rate) };
   }
   /** What NOAA warns of or forecasts for the magnetosphere, and the CMEs on their way. The hours are the reader's; the day of a watch is NOAA's, in UTC. */
   function aheadLine(m, d, cmes = cmesShort(m, d.own)) {
     const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), p = m.kpNext, g = p ? kpG(p.k) : 0, lacks = p && m.kpLacks ? `The forecast has no value for ${m.kpLacks} hours` : "";
     const line = { key: "ahead", name: "Next three days", opens: "ahead" }, hours = p ? threeHours(p.t) : "";
-    if (c) return { ...line, value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} until ${ownTime(c.until, m.t, d.own)}`], small: said(`${upper(WORD[c.level])} storm${c.more ? " or stronger" : ""}, NOAA's ${c.by.toLowerCase()}`, g ? `Highest Kp ${kpLabel(p.k)}, ${ownHours(p.t, m.t, d.own)}` : "", cmes), title: [c.day ? "" : `Until ${when(c.until, m.t)}\u00a0UTC`, g ? `Kp ${kpLabel(p.k)}: ${hours}` : ""].filter(Boolean).join(". ") || undefined };
+    if (c) return { ...line, value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} until ${ownTime(c.until, m.t, d.own)}`], small: said(`${upper(WORD[c.level])} storm, NOAA's ${c.by.toLowerCase()}`, g ? `Highest Kp ${kpLabel(p.k)}, ${ownHours(p.t, m.t, d.own)}` : "", cmes), title: [c.day ? "" : `Until ${when(c.until, m.t)}\u00a0UTC`, g ? `Kp ${kpLabel(p.k)}: ${hours}` : ""].filter(Boolean).join(". ") || undefined };
     if (!p) return { ...line, ...awaited(m, "kpFc", cmes) };
     if (g) return { ...line, value: [{ scale: "G", level: g }, `forecast ${ownHours(p.t, m.t, d.own)}`], small: said(`${upper(WORD[g])} storm, Kp ${kpLabel(p.k)}, NOAA's forecast`, lacks, cmes), title: hours };
     return { ...line, value: [`no geomagnetic storm${lacks ? " in the known hours" : ""}`], small: said(`in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks, cmes) };
@@ -234,8 +234,8 @@
   /** What Dst is, and its lowest of the last day. */
   const ringPart = (m) => ({ note: ["The ring current flows around Earth within several Earth radii. It grows in a storm and weakens the magnetic field at the ground.", "Dst is how far the field near the equator lies from its quiet value. Below −50 nT is a moderate storm, below −100 nT an intense one.",
     m.dstLow ? `Lowest in the last 24 hours: ${minus(m.dstLow.v)} nT, ${when(m.dstLow.t, m.t)}\u00a0UTC. These are WDC Kyoto's quick-look values, passed on by NOAA. They can still be corrected.` : ""].filter(Boolean) });
-  /** The hours of the highest Kp in NOAA's forecast, on both clocks: what the line says in the reader's alone. */
-  const hoursPart = (m, d = {}) => { const p = m.kpNext, g = p ? kpG(p.k) : 0; return { note: p ? [`The highest Kp in NOAA's forecast is ${kpLabel(p.k)}${g ? ` (G${g})` : ""}, ${W.bothHours(p.t, m.t, d.own)}.`] : [] }; };
+  /** NOAA's chances, and the hours of the highest Kp in its forecast on both clocks: what the line says in the reader's alone. */
+  const hoursPart = (m, d = {}) => { const p = m.kpNext, g = p ? kpG(p.k) : 0, o = m.outlook, pc = (v) => (v === null ? "not known" : `${v}\u00a0%`); return { note: [...(o ? [`NOAA's highest chance for one of these days: ${pc(o.blackout)} for a radio blackout R1 or R2, ${pc(o.strong)} for R3 or more, ${pc(o.radiation)} for a radiation storm.`] : []), ...(p ? [`The highest Kp in NOAA's forecast is ${kpLabel(p.k)}${g ? ` (G${g})` : ""}, ${W.bothHours(p.t, m.t, d.own)}.`] : [])] }; };
 
   const api = Object.assign(root.NowViews || {}, { sun, mag, l1, cmesPart, regionsPart, flaresPart, radiationPart, magnetopausePart, ringPart, hoursPart, dstWord });
   if (typeof module === "object" && module.exports) module.exports = api;

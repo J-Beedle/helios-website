@@ -73,6 +73,14 @@ const CHECKS = {
     for (const k of ["mag", "sun", "l1"]) { await T.view(k); await wait(500); const s = await T.see(); eq(s.rows, ROWS[k], `402 × 714, ${k}: its lines`); eq(await T.js("const e = document.querySelector('.ng-say'), c = document.querySelector('.ng-head').getBoundingClientRect(), r = e.getBoundingClientRect(); return [r.left >= 0 && r.right <= innerWidth, r.top >= c.top - 1 && r.bottom <= innerHeight, document.documentElement.scrollWidth <= innerWidth]"), [true, true, true], `402 × 714, ${k}: the sentence is on the screen`); await T.shot(`${k}-402`); }
     eq(T.errors, [], "no error"); await T.close();
   },
+  "what the view itself has to say": async (open) => {
+    // (here every archive of NASA's refuses: the view says so at its foot, with a link. The lines reach down there in a window of this height)
+    const T = await present(open, { w: 1280, h: 800 });
+    for (const k of ["mag", "sun", "l1"]) { await T.view(k); const v = await T.until("const e = document.querySelector('.hso-again'); if (!e || e.hidden || !e.offsetWidth) return null; const r = e.getBoundingClientRect(), c = document.querySelector('.ng-rows').getBoundingClientRect(); return { seen: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e, over: r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top, x: Math.round(r.left) };", 15e3);
+      ok(v && v.seen && !v.over, `1280 × 800, ${k}: Ask again is there, clear of the lines: ${JSON.stringify(v)}`); await wait(900); await T.shot(`${k}-1280`);
+      ok(await T.js("return !document.querySelector('.ng-col').classList.contains('brief') && [...document.querySelectorAll('.ng-rows small')].every(e => e.offsetHeight > 0)"), `1280 × 800, ${k}: the second lines, which say whose numbers they are, have their room`); }
+    await T.close();
+  },
   "the time moved": async (open) => {
     const T = await present(open); await T.view("mag"); await T.js("HSO_STAGE.scene.setTime(3000)"); await T.js("window.dispatchEvent(new CustomEvent('hso-time', { detail: { t: 3000, scrub: true } }))"); await wait(150);
     let s = await T.see(); ok(/^\w{3} \d+, \d\d:\d\d UTC\. .*Kp/.test(s.say) && s.live === "off", `another time of the bar: the sentence is of that time, and not read out at each step: ${s.say}, ${s.live}`); eq(s.rows, ROWS.mag, "with the magnetosphere's lines of the present under it");
