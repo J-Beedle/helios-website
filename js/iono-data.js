@@ -32,13 +32,15 @@
     const d = x[1] - x[0];
     return x.length >= 2 && Number.isFinite(d) && d !== 0 && x.every((v, i) => !i || Math.abs(v - x[i - 1] - d) <= 0.01 * Math.abs(d)) ? d : null;
   }
-  /** lats, lons: the middles of the cells [°]. values: by quantity, rows of longitudes, one row a latitude; NaN where there is no number. flag: how much data went in, or null. */
+  let made = 0;
+  /** lats, lons: the middles of the cells [°]. values: by quantity, rows of longitudes, one row a latitude; NaN where there is no number. flag: how much data went in, or null.
+   *  id: no two grids have the same one, for a map can come again with the same time and other numbers. */
   function gridOf(source, time, lats, lons, values, flag = null) {
     const dlat = even(lats), dlon = even(lons), nx = lons.length, ny = lats.length;
     if (!Number.isFinite(time)) throw miss("bad", `${source}: no time`);
     if (!dlat || !(dlon > 0) || Math.abs(nx * dlon - 360) > 0.01 * dlon || lats.some(v => Math.abs(v) > 90) || [lats[0], lats[ny - 1]].some(v => Math.abs(v) + Math.abs(dlat) < 90)) throw miss("bad", `${source}: not an even map of the whole Earth`);
     for (const k in values) if (values[k].length !== nx * ny) throw miss("bad", `${source}: ${values[k].length} numbers on ${nx} × ${ny} cells`);
-    return { source, time, lat0: lats[0], dlat, lon0: lons[0], dlon, nx, ny, values, flag };
+    return { id: ++made, source, time, lat0: lats[0], dlat, lon0: lons[0], dlon, nx, ny, values, flag };
   }
   /** The row and the column of a place, with their fractions: the row kept between the first and the last, the column all the way round. */
   const cellOf = (g, lat, lon) => { const x = (lon - g.lon0) / g.dlon; return [x - Math.floor(x / g.nx) * g.nx, clamp((lat - g.lat0) / g.dlat, 0, g.ny - 1)]; };
@@ -48,6 +50,11 @@
     let sum = 0, of = 0;
     for (const [q, p, w] of [[i, j, (1 - fx) * (1 - fy)], [i1, j, fx * (1 - fy)], [i, j1, (1 - fx) * fy], [i1, j1, fx * fy]]) { const n = v[p * g.nx + q]; if (w > 0 && Number.isFinite(n)) { sum += n * w; of += w; } }
     return of > 1e-9 ? sum / of : NaN;
+  }
+  /** Whether there is a number at a place: its own cell has one, and so has at least half of what at() weighs there. (Where less has one, js/iono-gl.js draws nothing.) */
+  function known(g, quantity, lat, lon) {
+    const v = g.values[quantity], [x, y] = cellOf(g, lat, lon), i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, is = (q, p) => Number.isFinite(v[Math.min(g.ny - 1, p) * g.nx + q % g.nx]);
+    return is(Math.round(x), Math.round(y)) && (is(i, j) * (1 - fx) + is(i + 1, j) * fx) * (1 - fy) + (is(i, j + 1) * (1 - fx) + is(i + 1, j + 1) * fx) * fy > 0.5 - 1e-9;
   }
   /** How much data went into the cell of a place, 0 (none) to 5, or null where the map does not say. */
   const flagAt = (g, lat, lon) => { if (!g.flag) return null; const [x, y] = cellOf(g, lat, lon); return g.flag[Math.round(y) * g.nx + Math.round(x) % g.nx]; };
@@ -82,7 +89,8 @@
   }
 
   // ───────────────────────── D-RAP ─────────────────────────
-  /** The table of the text file: values radio [MHz]. most: the highest; none: no cell is above zero. */
+  /** The table of the text file: values radio [MHz], NaN where there is no number from 0 on. most: the highest, NaN where no cell has one; lacks: how many cells have none;
+   *  none: no radio is absorbed: every cell has a number, and it is zero. (A cell without a number is not one of zero.) */
   function readDRAP(text) {
     let time = NaN, lons = null; const lats = [], v = [];
     for (const line of String(text).split(/\r?\n/)) {
@@ -95,7 +103,8 @@
       } else if (!lons) { const r = nums(line); if (r.length > 2 && r.every(Number.isFinite)) lons = r; }
     }
     if (!lons || lats.length < 2) throw miss("bad", "not a D-RAP table");
-    return Object.assign(gridOf("D-RAP", time, lats, lons, { radio: Float32Array.from(v) }), { none: !v.some(n => n > 0), most: v.reduce((a, n) => (n > a ? n : a), 0) });
+    const has = v.filter(Number.isFinite), lacks = v.length - has.length, most = has.length ? has.reduce((a, n) => Math.max(a, n), 0) : NaN;
+    return Object.assign(gridOf("D-RAP", time, lats, lons, { radio: Float32Array.from(v) }), { none: !lacks && most === 0, lacks, most });
   }
 
   // ───────────────────────── which map ─────────────────────────
@@ -170,7 +179,7 @@
     };
   }
 
-  const api = { create, listOf, readGloTEC, readDRAP, gridOf, at, flagAt, pick, miss, HOST, LIST, DRAP, NEAR, LATE, LIVE, QUANTITIES };
+  const api = { create, listOf, readGloTEC, readDRAP, gridOf, at, known, flagAt, pick, miss, HOST, LIST, DRAP, NEAR, LATE, LIVE, QUANTITIES };
   root.IonoData = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window === "undefined" ? globalThis : window);

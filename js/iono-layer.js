@@ -50,7 +50,7 @@
     anomaly: { label: "Anomaly", name: "TEC anomaly", unit: "TECU", ramp: BOTH, dense: "fromZero", both: true, usual: [-30, 30], ticks: [-30, -15, 0, 15, 30], limit: [0, 200, 1], curve: true, say: "TEC minus its 30-day median. Red is above the median. Blue is below it." },
     height: { label: "Height", name: "Peak height, hmF2", unit: "km", ramp: VIOLET, dense: "constant", usual: [200, 500], ticks: [200, 300, 400, 500], limit: [100, 1000, 10], curve: true, say: "Height of the F2 layer's peak." },
     density: { label: "Density", name: "Peak density, NmF2", unit: "m⁻³", ramp: VIOLET, dense: "rising", log: true, usual: [3e10, 3e12], ticks: [3e10, 1e11, 1e12, 3e12], limit: [1e9, 1e14, 1.5], per: 1e11, field: "10¹¹ m⁻³", curve: true, say: "Peak electron density of the F2 layer." },
-    radio: { label: "Radio", name: "HF absorption", unit: "MHz", ramp: ORANGE, dense: "noneAtZero", usual: [0, 35], ticks: [0, 10, 20, 30], limit: [0, 100, 1], clear: 0.05, say: "Highest radio frequency absorbed by 1 dB. Clear areas have no absorption." },
+    radio: { label: "Radio", name: "HF absorption", unit: "MHz", ramp: ORANGE, dense: "noneAtZero", usual: [0, 35], ticks: [0, 10, 20, 30], limit: [0, 100, 1], clear: 0.05, say: "Highest radio frequency absorbed by 1 dB. Clear areas have no absorption.", partly: "Highest radio frequency absorbed by 1 dB. Clear areas have no absorption or no value." },
   };
   const ELECTRONS = ["tec", "anomaly", "height", "density"], MODES = ["off", ...ELECTRONS, "radio"];
   const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹", power = (n) => (n < 0 ? "⁻" : "") + [...String(Math.abs(n))].map(c => SUP[c]).join("");
@@ -198,22 +198,25 @@
     function info() {
       if (!on()) return null;
       const S = H(), radio = kind() === "radio", ok = fits(S.map, st.ms), bad = !ok && S.bad && S.bad.of === key() ? S.bad : null, run = !ok && !bad && running(), none = ok && radio && S.map.none, at = S.map ? when(S.map.time, st.ms) : "";
+      // (D-RAP's map: most is above zero, zero, or NaN where no cell has a value)
+      const most = ok && radio ? S.map.most : NaN, lacks = !ok || !radio || !S.map.lacks ? "" : Number.isNaN(most) ? "all" : "some", PART = "values for part of the Earth.";
       return {
-        mode: st.mode, radio, ok, none, bad: bad ? bad.why : null, ms: st.ms, map: S.map && (ok || !bad) ? S.map.time : null, scale: ok || !bad ? scale(st.mode) : null, at,
+        mode: st.mode, radio, ok, none, lacks, zero: most === 0, what: lacks ? Q.radio.partly : "", bad: bad ? bad.why : null, ms: st.ms, map: S.map && (ok || !bad) ? S.map.time : null, scale: ok || !bad ? scale(st.mode) : null, at,
         loading: !ok && !bad && !run && !st.lacks && !noCard,
-        say: st.lacks ? "This part of the page did not load." : noCard ? "The ionosphere needs WebGL 2, which this browser does not give." : bad ? whyNot(bad) : run ? "The map comes when the time stands still." : none ? "No absorption now." : "",
+        say: st.lacks ? "This part of the page did not load." : noCard ? "The ionosphere needs WebGL 2, which this browser does not give." : bad ? whyNot(bad) : run ? "The map comes when the time stands still." : none ? "No absorption now."
+          : lacks === "all" ? "The map has no values now." : lacks ? (most > 0 ? `The map has no ${PART}` : `No absorption now where the map has values. It has no ${PART}`) : "",
         model: radio ? "NOAA's D-RAP, a model driven by X-rays and protons." : "NOAA's GloTEC, a model with GPS data taken in.",
-        time: S.map && ok ? `Map of ${at} UTC${radio && !none ? `, ${format("radio", S.map.most)} at most` : ""}.` : "", flagged: !!(S.map && S.map.flag),
+        time: S.map && ok ? `Map of ${at} UTC${most > 0 ? `, ${format("radio", most)} at most${lacks ? " where it has values" : ""}` : ""}.` : "", flagged: !!(S.map && S.map.flag),
       };
     }
-    function tell() { const i = info(), k = i ? JSON.stringify([i.mode, i.ok, i.none, i.bad, i.map, i.at, i.loading, i.say, rangeOf(i.mode)]) : ""; if (k !== st.told) { st.told = k; root.dispatchEvent(new CustomEvent("hso-iono")); } }
+    function tell() { const i = info(), k = i ? JSON.stringify([i.mode, i.ok, i.none, i.lacks, i.bad, i.map, i.at, i.loading, i.say, i.time, rangeOf(i.mode)]) : ""; if (k !== st.told) { st.told = k; root.dispatchEvent(new CustomEvent("hso-iono")); } }
 
     // ── the pointer ──
-    /** What the map has at a place, or null: { value, flag: how much data went in (0 to 5), or null }. */
-    function point(lat, lon) { const S = H(); return on() && fits(S.map, st.ms) ? { value: D.at(S.map, st.mode, lat, lon), flag: D.flagAt(S.map, lat, lon) } : null; }
+    /** What the map has at a place, or null: { value: NaN where there is none, flag: how much data went in (0 to 5), or null }. */
+    function point(lat, lon) { const S = H(); return on() && fits(S.map, st.ms) ? { value: st.mode === "radio" && !D.known(S.map, "radio", lat, lon) ? NaN : D.at(S.map, st.mode, lat, lon), flag: D.flagAt(S.map, lat, lon) } : null; }
     function words(lat, lon) {
       const p = point(lat, lon); if (!p) return "";
-      return st.mode === "radio" ? (p.value > 0.05 ? `Absorbs radio up to ${format("radio", p.value)}` : "No absorption") : `${{ tec: "TEC", anomaly: "TEC anomaly", height: "Peak at", density: "Peak density" }[st.mode]} ${format(st.mode, p.value)}${p.flag === 0 ? " · no GNSS data here" : ""}`;
+      return st.mode === "radio" ? (Number.isNaN(p.value) ? "No value here" : p.value > 0.05 ? `Absorbs radio up to ${format("radio", p.value)}` : "No absorption") : `${{ tec: "TEC", anomaly: "TEC anomaly", height: "Peak at", density: "Peak density" }[st.mode]} ${format(st.mode, p.value)}${p.flag === 0 ? " · no GNSS data here" : ""}`;
     }
     /** The line at the pointer, at (x, y) of the figure; switched on with the weather's. stay: it goes away by itself (a finger leaves no pointer behind). */
     function show(g, x, y, stay) {
@@ -248,7 +251,7 @@
     return {
       get on() { return on(); }, get state() { return st; },
       /** Whether the ground has colors now: the aurora over it then covers them (js/now-light.js). */
-      get colored() { return on() && !st.paused && lit > 0 && !(st.mode === "radio" && H().map && H().map.none); },
+      get colored() { return on() && !st.paused && lit > 0 && !(st.mode === "radio" && H().map && !(H().map.most > 0)); },
       set, pause, begin, ground, point, words, show, away, info,
       /** For the checks. */
       get inside() { return { data, has, G, flight }; },

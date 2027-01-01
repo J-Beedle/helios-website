@@ -106,7 +106,7 @@
         if (cv.width < w || cv.height < h) { cv.width = Math.max(cv.width, w); cv.height = Math.max(cv.height, h); }
         gl.viewport(0, cv.height - h, w, h); gl.useProgram(P.p); gl.bindVertexArray(full);
         const U = P.at, old = was && was.nx === map.nx && was.ny === map.ny && was.lat0 === map.lat0 && was.lon0 === map.lon0 ? was : null;
-        for (const [k, g] of [[0, old || map], [1, map]]) put(k, `${g.source} ${g.time} ${quantity}`, () => W.texture(gl, g.nx, g.ny, gl.RGBA16F, gl.RGBA, gl.FLOAT, texels(g, quantity, scale.per, scale.curve)));
+        for (const [k, g] of [[0, old || map], [1, map]]) put(k, `${g.id} ${quantity}`, () => W.texture(gl, g.nx, g.ny, gl.RGBA16F, gl.RGBA, gl.FLOAT, texels(g, quantity, scale.per, scale.curve)));
         put(2, scale.table, () => W.texture(gl, 256, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, scale.table, { wrap: gl.CLAMP_TO_EDGE }));
         gl.uniform3f(U.disc, x, y, r); gl.uniform1f(U.height, cv.height); gl.uniform1f(U.dim, dim);
         gl.uniform3fv(U.right, V.right); gl.uniform3fv(U.down, V.down); gl.uniform3fv(U.toward, V.toward); gl.uniform3fv(U.sun, V.sun);

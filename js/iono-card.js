@@ -38,7 +38,7 @@
     if (!g) return;
     const k = st.iono, some = k !== "off", electrons = some && k !== "radio", q = some ? Q[k] : null;
     for (const el of g.querySelectorAll(".io-if")) el.hidden = !electrons;
-    put(g.querySelector(".io-what"), q ? q.say : "");
+    put(g.querySelector(".io-what"), q ? (i && i.what) || q.say : "");
     const box = g.querySelector(".wx-scale"), row = g.querySelector(".wx-range"); box.hidden = row.hidden = !some;
     put(g.querySelector(".hs-h b"), k === "radio" ? "Radio" : "Ionosphere");   // (as the lens that shows it)
     if (some) {
@@ -53,15 +53,17 @@
     const say = g.querySelector(".io-say"), said = i ? [i.say, i.loading ? "Loading." : ""].filter(Boolean).join(" ") : ""; if (say.textContent !== said) say.textContent = said;   // (read out by a screen reader when it changes, and so never hidden)
     put(g.querySelector(".io-time"), i ? [i.model, i.time].filter(Boolean).join(" ") : "");
   }
+  /** What stands after the time of a D-RAP map without absorption, or with cells that have no value; "" for any other. short: in a phone's one line. */
+  const tail = (i, short) => { const no = short ? "none" : "no absorption"; return i.none ? `: ${no} now` : i.lacks === "all" ? ": no values" : i.lacks ? `${i.zero ? `: ${no}` : ""}, part unknown` : ""; };
   /** The ionosphere's part of the present's key: the scale with its quantity and unit, the model and the time of its map. "" while it is off. width: of the window [px]. */
   function keyHtml(i, width = 1440) {
     if (!i) return "";
-    const name = i.radio ? "D-RAP" : "GloTEC", about = i.bad ? i.say : i.map ? `${width < 700 ? "" : "NOAA's "}${name} model, map of ${i.at} UTC${i.none ? ": no absorption now" : i.ok ? "" : i.loading ? " (loading)" : " (the time moves)"}` : i.say || "ionosphere: loading";
+    const name = i.radio ? "D-RAP" : "GloTEC", about = i.bad ? i.say : i.map ? `${width < 700 ? "" : "NOAA's "}${name} model, map of ${i.at} UTC${i.ok ? tail(i) : i.loading ? " (loading)" : " (the time moves)"}` : i.say || "ionosphere: loading";
     return `<span class="wx-key io-key">${i.scale ? `<span>${i.scale.name}</span><span class="wx-scale key"><canvas width="256" height="1"></canvas><span>${ticksOf({ ticks: i.scale.short, unit: i.scale.unit })}</span></span>` : ""}<span>${about}</span></span>`;
   }
   const keyPaint = (el, i) => { const cv = el.querySelector(".io-key canvas"); if (cv && i && i.scale) paint(cv, i.scale); };
   /** The key in one line, for a phone (js/now-globe.js): what is drawn, and the time of its map. */
-  const caption = (i) => (i.bad || !i.map ? i.say || "Ionosphere: loading" : `${i.scale ? i.scale.name.replace(/^TEC$/, "Total electron content") : "Ionosphere"}, map of ${i.at} UTC${i.none ? ": none now" : ""}`);
+  const caption = (i) => (i.bad || !i.map ? i.say || "Ionosphere: loading" : `${i.scale ? i.scale.name.replace(/^TEC$/, "Total electron content") : "Ionosphere"}, map of ${i.at} UTC${tail(i, true)}`);
 
   // ── the address ──
   /** The choice an address names, or null. */
