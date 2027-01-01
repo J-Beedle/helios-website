@@ -215,11 +215,11 @@
   // ───────────────────────── the sheet under the globe, on a phone and an upright tablet ─────────────────────────
   /** What is drawn, the sentence, the strip of time and the lines lie in one sheet that is drawn up and down by its top. It rests at four heights: away under the screen's foot, where only its grip is
    *  left (the globe is at its largest), then told by how much of the lines is seen: nothing, the first of them, and as many as there are or have room. A press on the grip goes to the next one, the
-   *  arrow keys up and down. From away a press or a short pull brings back the height it had. All but the highest are kept in this browser: the page never opens with the globe covered. The lines
+   *  arrow keys up and down. From away a press or a short pull brings back the height it had. The first time it is low. All but the highest are kept in this browser: the page never opens with the globe covered. The lines
    *  scroll by themselves, and the strip keeps its own finger. */
-  const SHEET = "helios-now-sheet", RESTS = ["hidden", "low", "middle", "high"], TAB = 26, sheet = { at: 2, back: 2, h: 100, rests: [-200, 0, 100, 100], held: false, gliding: 0 };   // (h under 0: so far is it drawn down; back: where it was before it went away)
+  const SHEET = "helios-now-sheet", RESTS = ["hidden", "low", "middle", "high"], TAB = 26, sheet = { at: 1, back: 1, h: 0, rests: [-200, 0, 100, 100], held: false, gliding: 0 };   // (h under 0: so far is it drawn down; back: where it was before it went away)
   let laid = { on: false, h: 0, t0: -1e9 };                    // the card of a place, laid over the sheet: its height, and since when it is there or gone
-  try { const [at, back] = (localStorage.getItem(SHEET) || "").split(" "); sheet.back = (at === "hidden" ? back : at) === "low" ? 1 : 2; sheet.at = at === "hidden" ? 0 : sheet.back; } catch (e) { /* as it opens */ }
+  try { const [at, back] = (localStorage.getItem(SHEET) || "").split(" "); sheet.back = /middle|high/.test(at === "hidden" ? back : at) ? 2 : 1; sheet.at = at === "hidden" ? 0 : sheet.back; } catch (e) { /* as it opens */ }   // (the first time: low)
   /** How far the sheet is away: 0 at its low rest and higher, 1 when it is gone. */
   const gone = () => (narrow() ? clamp(sheet.h / sheet.rests[0], 0, 1) : 0);
   function setSheet(h) {

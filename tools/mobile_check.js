@@ -7,7 +7,7 @@
  *   SITE=<another copy of the site>           measures that one, with its own files
  *   LIMITS=<file> | none                      the limits it holds to (tools/mobile_limits.json where nothing is named)
  *   HANDS=1                                   with sizes: the movements of a finger too (without sizes they always are)
- *   DAY=quiet                                 a day without a storm        STATES=<names, commas>   only these       JSON=<file> writes every number       SHOTS=<folder> writes pictures
+ *   DAY=quiet                                 a day without a storm        STATES=<names, commas, or ; where a name has one>   only these       JSON=<file> writes every number       SHOTS=<folder> writes pictures
  *   LIST=1                                    names every fault, not the first few
  *
  * What it cannot see is what only Safari does: its bars that come and go, the zoom at a field with small type, a long press, the date picker. tools/mobile_check.js measures the page alone.
@@ -242,7 +242,7 @@ const STATES = {
 };
 
 (async () => {
-  const want = (process.argv[2] || "").split(",").filter(Boolean), only = (process.env.STATES || "").split(",").map(s => s.trim()).filter(Boolean), list = SCREENS.filter(S => !want.length || want.includes(S.name) || want.includes(S.group)); if (!list.length) { console.log(`no such size. There are: ${SCREENS.map(s => s.name).join(", ")}, and phone, side, ipad, ipadside, split`); process.exit(2); }
+  const want = (process.argv[2] || "").split(",").filter(Boolean), only = (process.env.STATES || "").split(/;/.test(process.env.STATES) ? ";" : ",").map(s => s.trim()).filter(Boolean), list = SCREENS.filter(S => !want.length || want.includes(S.name) || want.includes(S.group)); if (!list.length) { console.log(`no such size. There are: ${SCREENS.map(s => s.name).join(", ")}, and phone, side, ipad, ipadside, split`); process.exit(2); }
   const all = [], took = {}, notes = new Set(), t0 = Date.now(), broke = [], past = {};
   // four tabs side by side, each with a screen after another: a page is opened once and turned
   const lots = [[], [], [], []]; list.forEach((S, i) => lots[i % 4].push(S));

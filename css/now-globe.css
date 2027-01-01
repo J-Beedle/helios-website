@@ -284,7 +284,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 @media (max-width: 699px) and (not ((min-width: 560px) and (max-height: 559px) and (orientation: landscape) and (pointer: coarse))), (max-width: 900px) and (orientation: portrait) {
   body.ng { --ng-strip: 138px; --ng-mid: 0px; --ng-end: env(safe-area-inset-bottom); } body.ng.ng-leo { --ng-mid: var(--ng-strip); }
   /* --ng-sheet: the height of the lines, --ng-head: of what stands over the strip (js/now-globe.js, fitSheet). rest: not less than the home bar takes. foot: where the sheet begins, or the room of its grip once it is drawn away (down: how far) */
-  body.ng #stage-body { --ng-rest: max(var(--ng-sheet, 100px), env(safe-area-inset-bottom)); --ng-foot: max(calc(var(--ng-rest) + var(--ng-mid) + var(--ng-head, 100px) - var(--ng-down, 0px)), calc(var(--ng-rest) + 38px)); }
+  body.ng #stage-body { --ng-rest: max(var(--ng-sheet, 0px), env(safe-area-inset-bottom)); --ng-foot: max(calc(var(--ng-rest) + var(--ng-mid) + var(--ng-head, 100px) - var(--ng-down, 0px)), calc(var(--ng-rest) + 38px)); }
   body.ng .hso-title, body.ng .hv-dots, body.ng .ng-fold, body.ng .ng-at, body.ng .ng-col::before, body.ng .ng-strip::before { display: none; }
 
   /* over the globe: the lenses, then the views with View at their end, each row 44 points high for a finger. A row that is wider than the screen fades at its end */
