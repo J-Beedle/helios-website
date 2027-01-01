@@ -375,7 +375,7 @@
   const DOI = "https://doi.org/10.1002/2015SW001320", TIPS = "https://www.spaceweather.gov/content/tips-viewing-aurora", LINK = 'target="_blank" rel="noopener noreferrer"';
   const AURORA_HTML = `<div class="np-h np-one"><b>Aurora</b><button type="button" class="np-fold" data-ng="shut" title="Close (Esc)" aria-label="Close">×</button></div>
     <form class="ng-form"><label for="ng-place">A place: ${touchQ.matches ? "tap" : "click"} the globe, or type a town or latitude and longitude</label>
-      <span><input id="ng-place" list="ng-towns" autocomplete="off" spellcheck="false" placeholder="Edmonton, or 52.4, −113.5" aria-describedby="ng-bad"><button type="submit">Show</button></span>
+      <span><input id="ng-place" ${touchQ.matches ? `autocapitalize="words" autocorrect="off" enterkeyhint="go"` : `list="ng-towns"`} autocomplete="off" spellcheck="false" placeholder="Edmonton, or 52.4, −113.5" aria-describedby="ng-bad"><button type="submit">Show</button></span>${touchQ.matches ? `<div class="ng-near" role="group" aria-label="Towns" hidden></div>` : ""}
       <datalist id="ng-towns">${A.TOWNS.concat(A.MORE).map(t => t[0]).sort((a, b) => a.localeCompare(b)).map(t => `<option value="${t}"></option>`).join("")}</datalist>
       <em class="ng-bad" id="ng-bad" role="alert"></em></form>
     <div class="ng-pl" data-t="place" hidden></div><p data-t="time"></p><p data-t="sight"></p><p data-t="power"></p><p class="np-n" data-t="green"></p>
@@ -385,10 +385,12 @@
     <label class="ng-ck" data-ahead hidden><input type="checkbox" data-ng-ahead><span>Show the dotted line</span></label>
     <p class="np-n">The cameras' newest pictures lie over the forecast. A ring round a camera shows how much cloud the nearest airport reports. The thick part of the ring is the part of the sky that is covered. Without a report there is no ring.</p>
     <p class="np-n">The cloud forecast for a place you choose comes from <a href="https://open-meteo.com/" ${LINK}>Open-Meteo.com</a>. For it the place is sent there, rounded to 0.25° of latitude and longitude. <a href="${TIPS}" ${LINK}>NOAA's tips on viewing the aurora</a></p>`;
+  /** On a narrow screen no line ends between a number and its sign. */
+  const whole = (s) => (touchQ.matches ? s.replace(/(\d) %/g, "$1\u00a0%").replace(/\bKp (\d)/g, "Kp\u00a0$1") : s);
   function auroraPart(m, v) {
     const side = v.south ? -1 : 1, other = moved ? { ms: shownMs, kp: N.kpAt(shownMs), forecast: !!light.forecast(shownMs) } : null;
     const t = W.auroraPart(m, v, v.forecast ? A.townsInSight(v.forecast, side, m.t) : [], N.data.hp, other, aheadOf(side));
-    for (const k of ["time", "sight", "power", "green", "ahead"]) { const el = $(`[data-t="${k}"]`, part); el.textContent = t[k]; el.hidden = !t[k]; }
+    for (const k of ["time", "sight", "power", "green", "ahead"]) { const el = $(`[data-t="${k}"]`, part); el.textContent = whole(t[k] || ""); el.hidden = !t[k]; }
     // on a phone the part covers the place's card: its lines stand here
     const at = $('[data-t="place"]', part), sky = place && sheeted() ? skyWords() : null, p = sky ? placeWords(sky) : null;
     at.hidden = !p;
@@ -728,7 +730,7 @@
     col = make("section", "ng-col", "The present");
     col.innerHTML = `<div class="ng-head"><button type="button" class="ng-grab"><i></i></button><button type="button" class="ng-cap" data-ng="key" aria-expanded="false" aria-controls="ng-key" title="What the colors and marks mean"></button><div class="ng-top" data-scene-clear></div></div><ul class="ng-rows" data-scene-clear></ul>`;
     const tl = make("button", "ng-tl"); tl.type = "button"; tl.dataset.ng = "strip"; tl.setAttribute("aria-expanded", "false"); tl.textContent = "Timeline"; tl.title = "The last 24 hours and the next three days";
-    part = make("section", "now-panel ng-det", "Aurora"); part.hidden = true; part.innerHTML = AURORA_HTML;
+    part = make("section", "now-panel ng-det", "Aurora"); part.hidden = true; part.innerHTML = whole(AURORA_HTML);
     card = make("section", "ng-place", "The place you chose"); card.hidden = true; card.innerHTML = CARD_HTML;
     keyEl = make("p", "ng-key"); keyEl.id = "ng-key";
     lineEl = make("div", "ng-line");
@@ -769,8 +771,18 @@
       aheadSwitch();
       if (scene) scene.redraw();
     });
+    // for a finger the towns that fit what is typed stand in a row under the field: the list that Safari makes of them lies over the field and takes what is typed
+    const near = $(".ng-near", part), plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ø/gi, "o").replace(/[’'.]/g, "").toLowerCase();
+    if (near) {
+      const names = A.TOWNS.concat(A.MORE).map(t => t[0]).sort((a, b) => a.localeCompare(b));
+      $("#ng-place", part).addEventListener("input", (e) => {
+        const s = plain(e.target.value.trim()), l = !s ? [] : [...names.filter(n => plain(n).startsWith(s)), ...names.filter(n => plain(n).includes(` ${s}`))].slice(0, 4);
+        near.hidden = !l.length; near.replaceChildren(...l.map(n => { const b = make("button", ""); b.type = "button"; b.textContent = n; return b; }));
+      });
+      near.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $("#ng-place", part).value = b.textContent; near.hidden = true; $(".ng-form", part).requestSubmit(); });
+    }
     part.addEventListener("submit", (e) => {
-      e.preventDefault();
+      e.preventDefault(); if (near) near.hidden = true;
       const field = $("#ng-place", part), p = A.parsePlace(field.value) || A.findTown(field.value);
       $("#ng-bad", part).textContent = p ? "" : "Not among this page's towns. Latitude and longitude always work: 52.4, −113.5";
       field.setAttribute("aria-invalid", String(!p));
@@ -780,6 +792,8 @@
       if (sheeted()) { field.blur(); if (opened) open(opened); }   // (a phone: the card is the answer, and this part lies over it)
       press(false); setPlace(p);
     });
+    // the ring of the keyboard's place is for a keyboard: a part that a finger opens takes the focus without it
+    addEventListener("pointerdown", (e) => document.body.classList.toggle("ng-finger", e.pointerType === "touch"), true); addEventListener("keydown", () => document.body.classList.remove("ng-finger"), true);
     for (const el of [part, card]) for (const ev of ["pointerdown", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });   // not the globe's
     if (!window.HSO_STAGE) document.body.classList.add("ng-wait");
     document.body.classList.toggle("ng-leo", !/rung=(?!leo)/.test(location.hash));   // the strip is there from the first moment

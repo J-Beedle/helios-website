@@ -375,6 +375,8 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   body.ng :is(.now-panel, .ng-place, .hv-panel) canvas { touch-action: pan-y; }                 /* (a finger that starts on a figure scrolls what it stands in) */
   body.ng .ng-form input, body.ng .hv-panel input[type="number"] { font-size: 16px; }            /* (under 16 px Safari enlarges the page) */
   body.helios-app.ng .stage .hso-row button:not([aria-pressed="true"]):not(.on):not([role]):hover { background: rgba(27, 27, 31, 0.9); }
+  body.ng.ng-finger.ng-finger .stage button:focus-visible { outline: none; }
+  .ng-near { display: flex; flex-wrap: wrap; gap: 6px; } .ng-near[hidden] { display: none; } .ng-near button { height: 36px; }
   .ng-rows button:hover { background: none; }                                                    /* (after a touch the line stayed lit) */
   .ng-off { width: 36px; height: 36px; } .ng-off::after { inset: -4px; }
 }
