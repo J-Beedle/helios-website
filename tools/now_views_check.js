@@ -157,6 +157,6 @@ const VIEWS = ["sun", "mag", "l1"], BAD = /NaN|undefined|null|Infinity|Invalid|\
     const none = await page("quiet", NOW, (url, a) => (/solar_regions/.test(url) ? [] : a), "sun"); is(parts(none.V.sun(none.m, AK).lines[2]), "no answer", "an empty file"); }
   ok(!/\d (nPa|nT|MeV|km\/s|hours|minutes) /.test(JSON.stringify([V.sun(calm(), AK), V.mag(calm(), AK), V.l1(calm(), AK)])), "no line breaks between a number and its unit");
   Date.now = clock;
-  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), order = ["now-rules", "now-words", "now-views", "now-globe"].map(f => html.indexOf(`<script src="js/${f}.js`)); ok(order.every((x, i) => x > 0 && (!i || x > order[i - 1])), "app.html loads it after the words, before the page"); ok(/Beside the other views/.test(html) && /active regions with sunspots/.test(html), "About the data names what the Sun's view asks for");
+  const html = fs.readFileSync(path.join(ROOT, "app.html"), "utf8"), order = ["now-rules", "now-words", "now-views", "now-globe"].map(f => html.indexOf(`<script src="js/${f}.js`)); ok(order.every((x, i) => x > 0 && (!i || x > order[i - 1])), "app.html loads it after the words, before the page"); ok(/Beside the views of the Sun, the magnetosphere, L1, the Moon/.test(html) && /active regions with sunspots/.test(html), "About the data names what the Sun's view asks for");
   console.log(`${passes} checks passed, ${fails} failed`); process.exit(fails ? 1 : 0);
 })();
