@@ -23,7 +23,8 @@
    and −236 about Mercury); a page cannot (Horizons sends no cross-origin header). So assets/data/mercury.json (written
    by tools/mercury_data.js) holds Horizons states at chosen instants, and the page flies between them under Mercury's
    gravity (with J2 and C22) and the Sun's. The instants are chosen so that this flight stays within 2 km of Horizons'
-   10-minute states. */
+   10-minute states. Horizons' −121 is ESA's trajectory of its orbiter MPO. JAXA's Mio flew with it until
+   2026-12-09 22:47 UTC; Horizons has no trajectory for Mio. */
 (function () {
   "use strict";
   const DEG = Math.PI / 180, TAU = 2 * Math.PI;
@@ -424,18 +425,27 @@
 
   // ───────────────────────── BepiColombo: Horizons, from the bundled table ─────────────────────────
   // Launched 2018-10-20 01:45 UTC. The six flybys' closest approaches (Horizons, read by Helios on 2026-11-05) and the
-  // arrival: the table covers each flyby ±4 days and 2026-11-01 to the end of Horizons' trajectory, 2027-04-10.
+  // arrival: the table covers each flyby ±4 days and 2026-11-01 to the end of Horizons' trajectory, 2027-04-10. ESA's
+  // trajectory is fitted to the craft's tracking through the table's `fit`. After that it is a prediction, with the burns planned.
+  // The burn that put it into orbit began on 2026-11-21 at 18:24 UTC (ESA). Mio separated on 2026-12-09 at 22:47 UTC
+  // (Horizons' note of 2026-12-15, ESA; neither says whether that is the time there or, 11 minutes later, on Earth): from
+  // then on the craft drawn is MPO alone.
   const BEPI_LAUNCH = Date.UTC(2018, 9, 20, 1, 45);
   const BEPI_FLYBYS = [Date.UTC(2021, 9, 1, 23, 35), Date.UTC(2022, 5, 23, 9, 44), Date.UTC(2023, 5, 19, 19, 34), Date.UTC(2024, 8, 4, 21, 49), Date.UTC(2024, 11, 1, 14, 24), Date.UTC(2025, 0, 8, 5, 59)];
   const BEPI_ARRIVAL = Date.UTC(2026, 10, 1), BEPI_END = Date.UTC(2027, 3, 10, 23, 59, 59);
+  const BEPI_MOI = Date.UTC(2026, 10, 21, 18, 24), BEPI_SPLIT = Date.UTC(2026, 11, 9, 22, 47);
   const BEPI_WINDOWS = BEPI_FLYBYS.map(t => [t - 4 * 864e5, t + 4 * 864e5]).concat([[BEPI_ARRIVAL, BEPI_END]]);
   const bepi = (ms) => tabled("bepi", ms);
+  /** What Horizons' object is at ms: the stack, and after Mio left it, ESA's orbiter. */
+  const bepiName = (ms) => (ms < BEPI_SPLIT ? "BepiColombo" : "BepiColombo MPO");
+  /** Why Mio is not drawn beside MPO, in two sentences; null before the two separated and where MPO is not drawn either. */
+  const mioAbsence = (ms) => (ms >= BEPI_SPLIT && bepi(ms) ? "JAXA's orbiter Mio separated from MPO on 2026-12-09. JPL Horizons has no trajectory for Mio, so it is not drawn." : null);
   /** The date Horizons' trajectory stops being fitted to tracking and becomes ESA's prediction (from the table). */
   const bepiFit = () => (DATA && DATA.bepi && DATA.bepi.fit ? Date.parse(DATA.bepi.fit + "T23:59:59Z") : null);
   /** Why BepiColombo is not drawn at ms, in a sentence; null while it is, and before its launch. */
   function bepiAbsence(ms) {
     if (ms < BEPI_LAUNCH) return null;
-    if (ms > BEPI_END) return "JPL Horizons' BepiColombo trajectory ends on 2027-04-10.";
+    if (ms > BEPI_END) return "The page's trajectory for BepiColombo, from JPL Horizons, ends on 2027-04-10.";
     if (!BEPI_WINDOWS.some(w => ms >= w[0] && ms <= w[1])) return "BepiColombo is not near Mercury at this moment. It is drawn at its six flybys (2021 to 2025) and from 2026-11-01.";
     if (!DATA) return "Loading BepiColombo's positions…";
     return bepi(ms) ? null : "No BepiColombo position for this moment.";
@@ -460,18 +470,18 @@
       ms, model, mso: F, bodyToMso: b2m, chi, rss, vt: tangentialSpeed(ms), mp: WIRES.mp, bs: WIRES.bs, sheathMid: WIRES.mid, fade: FADE,
       standoff: { mp: rss, bs: bsNose(model.bs) }, magEquator: MAG_EQUATOR,
       messenger: me, messengerPath: mePath, messengerNote: messengerAbsence(ms),
-      bepi: bs ? { pos: toMso(bs.r), alt: len(bs.r) - RM, predicted: fit !== null && ms > fit } : null, bepiOrbit: bs ? orbitOf("bepi", bs, F) : [], bepiNote: bepiAbsence(ms),
+      bepi: bs ? { pos: toMso(bs.r), alt: len(bs.r) - RM, name: bepiName(ms), predicted: fit !== null && ms > fit, fit: fit === null ? null : DATA.bepi.fit } : null, mioNote: mioAbsence(ms), bepiOrbit: bs ? orbitOf("bepi", bs, F) : [], bepiNote: bepiAbsence(ms),
       subsolar: subsolar(ms), taa: trueAnomaly(ms), sunDistance: sunDistance(ms), earthDistance: au, earthDir: scl(components(F, earth), 1 / au),
     };
   }
 
   const api = {
     RM, RM_IAU, MU, ZD, ZD_KM, J2, C22, AU_KM, C_KM_S, MODELS, TAIL_X, FADE, MESSENGER_COLOR: 0xFFC857, BEPI_COLOR: 0x7FD3FF,
-    MES_LAUNCH, MES_MOI, MES_IMPACT, MES_FLYBYS, MES_ORBIT, MES_WINDOWS, BEPI_LAUNCH, BEPI_FLYBYS, BEPI_ARRIVAL, BEPI_END, BEPI_WINDOWS,
+    MES_LAUNCH, MES_MOI, MES_IMPACT, MES_FLYBYS, MES_ORBIT, MES_WINDOWS, BEPI_LAUNCH, BEPI_FLYBYS, BEPI_ARRIVAL, BEPI_MOI, BEPI_SPLIT, BEPI_END, BEPI_WINDOWS,
     planet, iau, body, mso, msm, matrix, apply, transpose, components, vectorOf, subsolar, sunDistance, earthFromMercury, east360,
     velocity, tangentialSpeed, aberration, trueAnomaly,
     modelOf, rssOf, shueR, shueRho, bsNose, bsRho, mpProfile, bsProfile, aberratedAxes, axial, region, wire,
-    load, get ready() { return !!DATA; }, segments, local, tabled, bepi, ellipse, apoapsis, bepiFit, bepiAbsence,
+    load, get ready() { return !!DATA; }, segments, local, tabled, bepi, ellipse, apoapsis, bepiFit, bepiName, bepiAbsence, mioAbsence,
     spin, fly, trackOf, stepFor,
     inOrbit, loadMessenger, messengerPds, messengerPath, messengerAbsence, get messengerState() { return MS.state; }, get messengerPeriod() { return MS.period; },
     scene,
