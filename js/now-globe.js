@@ -1033,16 +1033,16 @@
     const oval = $(".hso-side .ac-oval", body);
     if (oval) oval.insertAdjacentHTML("afterend", `<label class="hv-row" data-ahead hidden><input type="checkbox" data-ng-ahead><span>Dotted line for the highest forecast Kp</span></label>`);
     const hint = $(".hso-title span", body), said = hint && hint.textContent;
-    /** The globe's own controls come and go with it: the strip of time, the key and the three sides. */
+    /** The globe's own controls come and go with it: the strip of time, the key and the three sides. While the strip fades it still takes its room in a phone's sheet: once it is gone the other view is fitted again. */
     const own = (on) => {
       const was = document.body.classList.contains("ng-leo"), el = strip.el;
       if (was === on) return;
       document.body.classList.toggle("ng-leo", on); settle();
       if (quiet.on) { glide(); askReadings(); }
-      if (calmQ.matches || !el.animate) return;
+      if (calmQ.matches || !el.animate) return refit();
       if (quiet.on && !narrow() && !sideQ.matches) { if (!on) col.animate([{ opacity: 0 }, { opacity: 1 }], 260); else { col.style.display = "block"; const gone = () => { col.style.display = ""; }; col.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); } }
       if (on) el.animate([{ opacity: 0 }, { opacity: 1 }], 260);
-      else { el.style.display = "block"; const gone = () => { el.style.display = ""; }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
+      else { el.style.display = "block"; const gone = () => { el.style.display = ""; refit(); }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
     };
     // zooming through (js/zoomview.js): they change as the picture does, and the page is told once it stands still ("hso-rung")
     window.addEventListener("hso-pass", (e) => { passing = e.detail; own(e.detail === "leo"); keepPart(); render(); if (e.detail !== "leo") { openSigns(false); strip.stop(); card.hidden = true; cloudFc.rest(); seats.away(); lay(); openKey(false); } });

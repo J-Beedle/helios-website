@@ -120,6 +120,20 @@ const CHECKS = {
       ok(o.high && o.under > 0 && o.over > 0 && (o.n > 0) === FAR.some(q => q[0] === k), `402 × 714, ${k}, the sheet at its highest: the buttons, the cards and the time bar are clear of one another: ${JSON.stringify(o)}`); await T.shot(`${k}-402-up`); }
     eq(T.errors, [], "no error"); await T.close();
   },
+  "a phone: where the view stands over the sheet": async (open) => {
+    // the strip of time fades for 180 ms when the globe is left, and takes its room in the sheet as long: a view that was fitted then stood high and small, until something else drew it again
+    for (const calm of [false, true]) {
+      const T = await present(open, { set: "quiet", w: 402, h: 874 }), how = calm ? "without motion" : "as it opens";
+      if (calm) await T.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await T.js("document.querySelector('.ng-col .ng-grab').click()"); await wait(700);
+      await T.js("const s = HSO_STAGE.scene, r = s.redraw; window.__fit = []; s.redraw = (...a) => { window.__fit.push([s.rung, document.querySelector('.ng-strip').clientHeight]); return r.apply(s, a); };");
+      await T.view("sun"); await wait(1500);
+      const fits = await T.js("return window.__fit"); ok(fits.some(([k, h]) => k === "sun" && h === 0), `the Sun on a phone, ${how}: it is drawn again once the strip is gone: ${JSON.stringify(fits)}`);
+      const sun = () => T.js("const c = document.querySelector('#stage-body canvas'), g = c.getContext('2d'), z = c.width / c.offsetWidth, x = Math.round(c.width / 2), h = c.height, d = g.getImageData(x, 0, 1, h).data; const ys = []; for (let y = 0; y < h; y++) if (d[4 * y] > 240 && d[4 * y + 1] > 220 && d[4 * y + 2] < 140) ys.push(y / z); return ys.length ? Math.round((ys[0] + ys[ys.length - 1]) / 2) : null;");
+      const at = await sun(); await T.js("HSO_STAGE.scene.redraw()"); await wait(400); eq([typeof at, at], ["number", await sun()], `the Sun on a phone, ${how}: it stands where a fresh picture has it`);
+      await T.shot(`sun-phone-${calm ? "calm" : "open"}`); eq(T.errors, [], "no error"); await T.close();
+    }
+  },
   "what the view itself has to say": async (open) => {
     // (here every archive of NASA's refuses: the view says so at its foot, with a link. The lines reach down there in a window of this height)
     const T = await present(open, { w: 1280, h: 800 });
