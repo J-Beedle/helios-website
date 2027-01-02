@@ -340,6 +340,19 @@
     return `Earth ${fmt0(miss)}° outside the cone (${hitOddsShort(miss)}) · ` + (e ? `${e.glancing ? "may graze" : "at"} Earth ${short(e.arrival)} ${UT()} ± ${ENLIL_BAND_H} h (WSA–Enlil)` : `1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note}`);
   }
 
+  /** A time for the card: in UTC, and where own(t) has words for it, a time still to come on the reader's own clock, those first: "tomorrow 11:10 AM AKST (12-28 20:10 UTC)". */
+  const when = (t, own) => { const mine = own ? own(t) : "", u = `${short(t)} ${UT()}`; return mine ? `${mine} (${u})` : u; };
+  /** The line of a front in the card beside the present (app.html?t=now). As earthLine and glancingLine, with two differences: a coming time is on the reader's clock too, and where most runs call the arrival a glancing
+   *  blow it is the runs' own, the one that the lines beside the view have. The front drawn goes by the drag model then, and can be many hours apart: drawnBy says so. */
+  function cardLine(f, ms, own) {
+    const e = enlilEarth(f.cme), run = (word) => `${word} Earth ${when(e.arrival, own)} ± ${ENLIL_BAND_H} h (WSA–Enlil)`, drag = (word) => `${word}1 AU ${when(f.time1AU, own)} ${f.travel.note}`;
+    if (f.earthInCone) return e && e.glancing ? `Earth in cone · ${run(e.arrival > ms ? "may graze" : "may have grazed")}` : f.time1AU > ms ? `Earth in cone (${hitOddsShort(0)}) · ${drag("")}` : `Earth in cone · ${drag("passed ")}`;
+    const miss = Math.max(0, f.earthMiss);
+    return f.aim !== "glancing" ? "" : `Earth ${fmt0(miss)}° outside the cone (${hitOddsShort(miss)}) · ${e ? run(e.glancing ? "may graze" : "at") : drag("")}`;
+  }
+  /** "The front is drawn by the drag model: 1 AU 01-02 06:00 UTC ± 15 h", for a front whose card line has a run's time and which is not tied to that; else "". */
+  const drawnBy = (f) => { const e = enlilEarth(f.cme); return e && e.glancing && f.aim !== "away" ? `The front is drawn by ${f.travel.kind === "constantSpeed" ? "its speed alone" : "the drag model"}: 1 AU ${short(f.time1AU)} ${UT()} ${f.travel.note.replace(/ \(.*\)$/, "")}.` : ""; };
+
   // ───────────────────────── the source region (CMESource.swift) ─────────────────────────
   /** "S22W10" → { lat, lon } [deg], north and west positive; null when unreadable. */
   function sourceDirection(s) {
@@ -639,7 +652,7 @@
   const api = {
     model, month, monthsFor, cmeURL, ipsURL, isFresh, parseCMEs, parseShocks,
     sunLon, turnZ, sunAxes, heeqToGSE, axisOf, earthOffset, travel, enlilEarth, atEarth, toEarth, ENLIL_BAND_H, earthRuns, enlilElsewhere, Travel, Front, front, innerFront, fronts, shown,
-    labelPriority, distanceFade, shortLabel, label, earthLine, glancingLine, markWords, hitOdds, hitOddsShort, sourceDirection, sourceOffset,
+    labelPriority, distanceFade, shortLabel, label, earthLine, glancingLine, when, cardLine, drawnBy, markWords, hitOdds, hitOddsShort, sourceDirection, sourceOffset,
     sourceMismatch, sourceNote, menuTitle, detail, more, enlilLines, shortInstrument, arrivals, shockCraft, short, stamp,
     FULL_AU, MAX_AU, START_KM, AU_KM, RE_KM, EDGE_SPREAD_DEG, GLANCING_DEG, WIND, GAMMA, CATALOG_START,
   };

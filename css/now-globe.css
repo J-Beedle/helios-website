@@ -13,7 +13,7 @@ body.ng.ng-leo .hso-side.leo { bottom: calc(var(--ng-strip) + var(--ng-key, 25px
 body.ng.ng-leo .stage-dock { bottom: calc(var(--ng-strip) + 8px); }
 .ng-skip { position: fixed; z-index: 60; left: 12px; top: -60px; height: 34px; padding: 0 14px; border: 1px solid rgba(240, 240, 250, 0.3); border-radius: 8px; background: #17171c; color: #f2f2fa; font: 600 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
 .ng-skip:focus { top: 5px; outline: 2px solid #ffc44d; outline-offset: 1px; }
-body.ng-wait .hso-compare, body.ng-wait .hso-chips, body.ng-wait .hso-time { visibility: hidden; }   /* until the view stands */
+body.ng-wait .hso-chips, body.ng-wait .hso-time { visibility: hidden; } body.ng-wait .hso-compare { display: none; }   /* until the view stands. (The comparison has no room kept: the present has none, and the panel's tab would stand lower and then jump) */
 body.ng.ng-leo #stage-loading { padding-bottom: calc(var(--ng-strip) + 14px); }
 body.ng.ng-leo #stage-loading .ld-card { max-height: min(46vh, 420px); }
 
@@ -621,7 +621,7 @@ body.ng.ng-rest .stage { cursor: none; }
   body.ng .np-fold { position: relative; } body.ng .np-fold::after { content: ""; position: absolute; inset: -10px -9px; } body.ng .np-sec > summary { min-height: 38px; align-items: center; }
   body.ng .ng-form :is(input, button) { height: 38px; } body.ng .ng-more button { height: 38px; padding: 0 14px; font-size: 12.5px; } body.ng .ng-more a { padding: 10px 0; } body.ng .ng-list li > button { min-height: 40px; }
   body.ng .now-panel::after { content: ""; position: sticky; z-index: 2; bottom: 0; display: block; height: 22px; background: linear-gradient(transparent, var(--ng-card, #0e0e11)); pointer-events: none; }
-  body.ng:not(.ng-leo) .hso-time .ht-play::after { inset: -5px -9px -11px -5px; } body.ng .ng-col.tight .ng-rows { margin-top: 3px; }
+  body.ng:not(.ng-leo) .hso-time .ht-play::after { inset: -5px -9px -11px -5px; } body.ng.ng-leo .ng-col.tight .ng-rows { margin-top: 3px; }
 }
 /* the rows over the globe keep clear of the headline at the left: beside it, or over it where the screen is tall */
 @media (pointer: coarse) and (min-width: 901px) and (max-width: 1240px) and (min-height: 560px) {

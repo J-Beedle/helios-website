@@ -839,14 +839,14 @@
     { k: "sun", label: "Sun · 195 Å", src: "images/animations/suvi/primary/195/latest.png", href: "https://www.swpc.noaa.gov/products/goes-solar-ultraviolet-imager-suvi", alt: "The Sun in extreme ultraviolet, GOES SUVI 195 Å" },
     { k: "c3", label: "Corona · C3", src: "images/animations/lasco-c3/latest.jpg", href: "https://www.swpc.noaa.gov/products/lasco-coronagraph", alt: "The outer corona, SOHO LASCO C3 coronagraph" },
     { k: "aur", label: "Aurora forecast", src: "images/animations/ovation/north/latest.jpg", href: "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast", alt: "OVATION's aurora forecast, northern hemisphere" },
-    { k: "enlil", label: "Solar wind forecast · WSA-Enlil", src: "images/animations/enlil/latest.jpg", href: "https://www.swpc.noaa.gov/products/wsa-enlil-solar-wind-prediction", alt: "WSA-Enlil's solar wind prediction", wide: true },
+    { k: "enlil", label: "Solar wind forecast · WSA–Enlil", src: "images/animations/enlil/latest.jpg", href: "https://www.swpc.noaa.gov/products/wsa-enlil-solar-wind-prediction", alt: "WSA–Enlil's solar wind prediction", wide: true },
   ];
   function buildImages() {
     const d = document.createElement("details");
     d.className = "np-sec np-img"; d.dataset.k = "images"; d.open = secOpen.images;
     d.innerHTML = `<summary class="np-s"><span>Sun and aurora</span><em>NOAA SWPC's latest images</em></summary><div class="np-imgs">`
       + IMAGES.map(i => `<a class="${i.wide ? "w" : ""}" href="${i.href}" target="_blank" rel="noopener noreferrer" title="${esc(i.alt)}: open NOAA SWPC's page"><img data-k="${i.k}" alt="${esc(i.alt)}" decoding="async"><span>${esc(i.label)}</span></a>`).join("")
-      + `</div><p class="np-n">Refreshed every 15 minutes while this is open. Served by NOAA SWPC: GOES SUVI, SOHO LASCO (ESA and NASA), OVATION and WSA-Enlil.</p>`;
+      + `</div><p class="np-n">Refreshed every 15 minutes while this is open. Served by NOAA SWPC: GOES SUVI, SOHO LASCO (ESA and NASA), OVATION and WSA–Enlil.</p>`;
     return d;
   }
   function loadImages() {
@@ -1096,7 +1096,7 @@
     const pct = (p, title) => `<i class="np-pc" title="${title}">${p === null ? "–" : `${p}%`}</i>`;
     const fc = sc.fc || [], gap = `<span class="gap"></span>`;
     let g = `<div class="np-cond" style="--n:${fc.length}"><span></span><span class="hd">Now</span><span class="hd" title="The highest in the last 24 hours">24 h</span>${gap}`
-      + fc.map((d, i) => `<span class="hd" title="NOAA's forecast for ${day(d.t)}">${i ? DOW[new Date(d.t).getUTCDay()] : "Today"}</span>`).join("");
+      + fc.map((d) => `<span class="hd" title="NOAA's forecast for ${day(d.t)}, from 00 to 24 UTC">${DOW[new Date(d.t).getUTCDay()]}</span>`).join("");
     g += `<span class="lb" title="${SCALE_NAME.R}, from the X-rays of solar flares">Radio</span>${lv("R", sc.now.R, "now")}${lv("R", sc.max ? sc.max.R : null, "the last 24 hours' highest")}${gap}`
       + fc.map(d => pct(d.rMinor, `${day(d.t)}: ${d.rMinor ?? "–"} % chance of R1–R2 (an M-class flare), ${d.rMajor ?? "–"} % of R3 or more (X-class)`)).join("");
     g += `<span class="lb" title="${SCALE_NAME.S}, from energetic protons">Radiation</span>${lv("S", sc.now.S, "now")}${lv("S", sc.max ? sc.max.S : null, "the last 24 hours' highest")}${gap}`
@@ -1177,7 +1177,7 @@
     h += `<div class="np-body">`;
 
     // ── the NOAA scales: now, the last day's highest, and the forecast ──
-    h += sec("cond", "Conditions", "NOAA scales · now and the outlook", condGrid(sc));
+    h += sec("cond", "Conditions", "NOAA scales · days in UTC", condGrid(sc));
     const nAl = data.alerts ? data.alerts.length : 0;
     h += sec("alerts", "Alerts", data.alerts ? (nAl ? `${nAl} in effect or new · NOAA SWPC` : "none in effect") : "NOAA SWPC", alertsBlock(now));
 
@@ -1205,7 +1205,7 @@
       const R0 = isFinite(pN) ? shueR0(pN, bzN) : NaN, R0L = isFinite(pL) ? shueR0(pL, bzL) : NaN, RB = isFinite(pN) ? jelinekR0(pN) : NaN;
       const inside = R0 < GEO_RE, insideL = R0L < GEO_RE, sw = data.swmf;
       mpArgs = { R0, p: pN, bz: bzN, R0L, pL, bzL, RB, swmf: sw ? sw.noon : NaN };
-      h += sec("mp", "Magnetopause", nose && isFinite(dpN) ? "model, for the wind reaching Earth" : "model, for an assumed wind", `<div class="np-mp">${figSlot("mp")}<div>`
+      h += sec("mp", "Magnetopause", nose && isFinite(dpN) ? "model, for the wind at Earth" : "model, for an assumed wind", `<div class="np-mp">${figSlot("mp")}<div>`
         + `<p class="np-r0"><b>${f(R0, 1)}</b> R<sub>E</sub></p><p class="np-sub">standoff · Shue et al. 1998</p>`
         + (lacks ? `<p class="np-sub np-for">for an assumed ${sub(lacks.of)}</p>` : "")
         + (!isFinite(dpN) ? "" : inside ? `<p class="np-caution"><b>Inside geosynchronous orbit</b>GEO satellites may be in the magnetosheath</p>` : `<p class="np-good"><i>✓</i>Outside geosynchronous orbit</p>`)
@@ -1257,7 +1257,7 @@
       const dpN = flowPressure(nose.n, nose.v), dpL = flowPressure(lastRow.n, lastRow.v);
       const row = (k, a, b) => `<tr><th>${k}</th><td>${a}</td><td>${b}</td></tr>`;
       m += `<table class="np-t"><thead><tr><th></th><td>Reaching Earth</td><td>Newest at L1</td></tr></thead><tbody>`
-        + row("Measured at L1, UTC", `${hm(nose.row.t)}`, `${hm(lastRow.t)}`) + row("Reaches the nose, UTC", `${hm(nose.row.arr)}`, isFinite(lastRow.arr) ? `${hm(lastRow.arr)}` : "—")
+        + row("Measured at L1, UTC", `${hm(nose.row.t)}`, `${hm(lastRow.t)}`) + row("Reaches the nose, UTC", `${hm(nose.row.arr)}`, isFinite(lastRow.arr) ? `${hm(lastRow.arr)}${readers(lastRow.arr, now) ? `<br>${window.NowWords.soonTime(lastRow.arr, now)}` : ""}` : "—")
         + row("Speed, km/s", f(nose.v, 0), f(lastRow.v, 0)) + row("Density, cm⁻³", f(nose.n, 2), f(lastRow.n, 2)) + row("Pressure, nPa", f(dpN, 2), f(dpL, 2))
         + row("B<sub>z</sub> GSM, nT", sg(nose.bz, 1), sg(lastRow.bz, 1)) + row("B<sub>t</sub>, nT", f(nose.bt, 1), f(lastRow.bt, 1)) + `</tbody></table>`;
       m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${lastRow.tB ? ` The magnetic field is ${esc(lastRow.srcB || "another monitor")}'s, measured at ${hm(lastRow.tB)}\u00a0UTC and carried ${isFinite(lastRow.xB) ? `from its own X = ${f(lastRow.xB, 0)} R<sub>E</sub>` : "by SWPC's propagation"}: plasma and field are joined by the time they reach the nose.` : ""}${lentText(lastRow.lent, lastRow.src || lastRow.srcB)}${lentText(lastRow.lentB, lastRow.srcB)}${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${due(lastRow.tSwpc, now)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
@@ -1265,7 +1265,7 @@
     if (kp) m += `<p class="np-n">Kp, 3-hour: ${f(kp.k, 2)} for ${hm(kp.t)}–${hm(kp.t + 3 * 3600e3)} UTC${isFinite(kp.n) ? ` (${kp.n} stations)` : ""}${run ? `; estimated ${f(run.k, 2)} so far since ${hm(run.t)} UTC` : ""}.${sw2(data.swmf)}</p>`;
     {
       const x = last(data.xray), p = last(data.prot), e = last(data.elec), d = last(data.dst), hp = data.hp, bits = [];
-      if (x) bits.push(`X-rays (0.1–0.8 nm) ${x.v.toExponential(1)} W/m² at ${hm(x.t)}`);
+      if (x) bits.push(`X-rays (0.1–0.8 nm) ${x.v.toExponential(1)} W/m² at ${hm(x.t)} UTC`);
       if (p) bits.push(`protons ≥10 MeV ${f(p.v, 2)} pfu`);
       if (e) bits.push(`electrons ≥2 MeV ${Math.round(e.v).toLocaleString("en-US")} pfu (NOAA's alert level is 1,000)`);
       if (bits.length) m += `<p class="np-n">GOES, the primary satellite: ${bits.join("; ")}.</p>`;
@@ -1286,7 +1286,12 @@
     // Rebuilding the panel's contents put its scroll back at the top on every update (user report, 2026-11-15): the
     // position is kept across the rebuild.
     const scroll = panel.scrollTop;
-    if (panel.dataset.html !== h) { panel.innerHTML = h; panel.dataset.html = h; }
+    if (panel.dataset.html !== h) {
+      // (the keyboard's place too: on the button or link where it was, and not nowhere, each time that a number changes)
+      const on = document.activeElement, stops = () => [...panel.querySelectorAll("button, a[href], summary")].filter(e => !e.closest(".ng-x") && !(imgBox && imgBox.contains(e))), at = panel.contains(on) ? stops().indexOf(on) : -1, seen = at >= 0 && on.matches(":focus-visible");
+      panel.innerHTML = h; panel.dataset.html = h;
+      if (at >= 0) { const L = stops(), e = L.find(q => q.dataset.now && q.dataset.now === on.dataset.now) || L[Math.min(at, L.length - 1)]; if (e) e.focus({ preventScroll: true, focusVisible: seen }); }
+    }
     // SWPC's images go back in above "Numbers and sources": the same node, so its pictures are not fetched again
     const body = panel.querySelector(".np-body"), moreEl = body && body.querySelector('[data-k="more"]');
     if (body && imgBox && imgBox.parentNode !== body) body.insertBefore(imgBox, moreEl);

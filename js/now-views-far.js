@@ -79,7 +79,7 @@
   function planetSays(d, own) {
     const q = d.cme, due = q.list.filter(x => x.arrival > d.t), c = q.list[q.list.length - 1];
     if (due.length) return cmesSay(due, d.t, own, q.name);
-    if (c) return `A solar eruption (CME) ${past(c, q.name)} ${W.ownDay(c.arrival, d.t, own, true)}.`;
+    if (c) return `A solar eruption (CME) ${past(c, q.name)} ${W.ownDay(c.arrival, d.t, own)}.`;
     return `${lightSays(d)} ${noneSay(asList(q, d.t), "No model run brings a solar eruption there.")}`;
   }
   /** Their line: the hour of the first, or in what none is listed. The headline has how many they are. */
@@ -99,7 +99,7 @@
   /** What the line opens: each CME with its arrival on both clocks, its runs and its page at DONKI. */
   function cmePart(m, d) {
     const q = d.cme, LINK = 'target="_blank" rel="noopener noreferrer"';
-    const rows = q.list.slice(0, 6).map(x => `<li><span>${esc(`The CME of ${day(x.cme.start)}, ${thousands(x.cme.analysis.speed)}${NB}km/s, ${x.arrival > d.t ? `${may([x], q.name)} about` : past(x, q.name)} ${bothTimes(x.arrival, d.t, d.own)}`)}</span><em>${x.runs > 1 ? `${x.runs} WSA–Enlil runs${x.latest - x.earliest >= H ? `, ${Math.round((x.latest - x.earliest) / H)}${NB}hours apart` : ""}` : "a WSA–Enlil run"}, ${x.cme.link ? `<a href="${esc(x.cme.link)}" ${LINK}>NASA DONKI</a>` : "NASA DONKI"}</em></li>`).join("");
+    const rows = q.list.slice(0, 6).map(x => `<li><span>${esc(`The CME of ${day(x.cme.start)}, ${thousands(x.cme.analysis.speed)}${NB}km/s, ${x.arrival > d.t ? may([x], q.name) : past(x, q.name)} ${W.about(bothTimes(x.arrival, d.t, d.own), true)}`)}</span><em>${x.runs > 1 ? `${x.runs} WSA–Enlil runs${x.latest - x.earliest >= H ? `, ${Math.round((x.latest - x.earliest) / H)}${NB}hours apart` : ""}` : "a WSA–Enlil run"}, ${x.cme.link ? `<a href="${esc(x.cme.link)}" ${LINK}>NASA DONKI</a>` : "NASA DONKI"}</em></li>`).join("");
     const note = [];
     if (q.state === "asking") note.push("Asking NASA's DONKI for CMEs.");
     else if (q.state === "unreachable") note.push(q.list.length ? "NASA's DONKI did not send its whole list, so more may be on their way." : "NASA's DONKI does not answer, so CMEs on their way are not known here.");

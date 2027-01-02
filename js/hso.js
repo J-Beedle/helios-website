@@ -5230,6 +5230,7 @@
       const d = mk("div", "hv-cme-detail"), a = mk("p", "", f.detail);
       d.append(a);
       if (f.enlil.length) d.append(mk("p", "runs", f.enlil.join("\n")));
+      if (window.NOW_GLOBE && f.drawnBy) d.append(mk("p", "", f.drawnBy));
       if (f.link) {
         const p = mk("p", "hv-cme-link"), l = mk("a", "", "This CME in DONKI");
         l.href = f.link; l.target = "_blank"; l.rel = "noopener"; p.append(l); d.append(p);
@@ -5244,6 +5245,8 @@
       return li;
     };
     let cmeShownKey = "";
+    /** Beside the present a CME still to come has its hour on the reader's own clock, and in UTC after it (js/now-words.js). */
+    const ownOf = (t) => (window.NowWords && NowWords.coming(t, Date.now()) ? NowWords.ownTime(t, Date.now()) : ""), says = (x, line) => (window.NOW_GLOBE && x.card ? x.card(ownOf) : line);
     const renderCME = () => {
       const g = side && side.querySelector('[data-for="cme"]');
       if (!g || !scene.cmeInfo) return;
@@ -5252,12 +5255,12 @@
       if (scene.cmeSelect) scene.cmeSelect(f ? f.id : "");
       g.querySelector(".hv-cme-status").textContent = info.status;
       list.hidden = !fr.length;
-      const key = JSON.stringify([fr.map(x => [x.id, x.no, x.lines, x.color]), ar, f && [f.id, f.detail, f.enlil]]);
+      const key = JSON.stringify([fr.map(x => [x.id, x.no, x.lines, x.color, says(x)]), ar, ar.map(a => says(a)), f && [f.id, f.detail, f.enlil]]);
       if (key === cmeShownKey) return;
       cmeShownKey = key;
       const at = list.scrollTop, had = list.contains(document.activeElement) ? [document.activeElement.dataset.cme, document.activeElement.dataset.at || ""] : null;
-      const rows = fr.map(x => { const li = cmeRow(x.no, x.color, x.id, x.lines[0].replace(/^CME /, ""), x.lines[1], x === f); if (x === f) li.append(cmeDetail(x)); return li; });
-      if (ar.length) rows.push(mk("li", "cme-sub", "Arrivals at other spacecraft (WSA–Enlil)"), ...ar.map(a => { const li = cmeRow(a.no, a.color, a.id, a.place, a.line.replace(/^WSA–Enlil: /, ""), !!f && f.id === a.id); li.firstChild.dataset.at = a.place; li.firstChild.removeAttribute("aria-expanded"); return li; }));
+      const rows = fr.map(x => { const li = cmeRow(x.no, x.color, x.id, x.lines[0].replace(/^CME /, ""), says(x, x.lines[1]), x === f); if (x === f) li.append(cmeDetail(x)); return li; });
+      if (ar.length) rows.push(mk("li", "cme-sub", "Arrivals at other spacecraft (WSA–Enlil)"), ...ar.map(a => { const li = cmeRow(a.no, a.color, a.id, a.place, says(a, a.line).replace(/^WSA–Enlil: /, ""), !!f && f.id === a.id); li.firstChild.dataset.at = a.place; li.firstChild.removeAttribute("aria-expanded"); return li; }));
       list.replaceChildren(...rows);
       fitList();
       list.scrollTop = at;
@@ -5974,13 +5977,13 @@
      *  count. 0 without them. */
     function pastWords(bw) {
       const L = layer.getBoundingClientRect(), ends = (s) => [...body.querySelectorAll(s)].map(e => e.getBoundingClientRect()).filter(q => q.width && q.right > L.left && q.right - L.left < bw / 2).map(q => q.right - L.left);
-      const words = !NOWM ? [] : ends(".now-panel, .ng-rows, .ng-top"), right = !NOWM || words.length ? words : ends(".ng-edge");   // (put away to the side: what stands there is the tab that brings them back)
+      const right = !NOWM ? [] : ends(".now-panel, .ng-rows, .ng-top, .ng-edge");   // (the tab that puts them away stands at their right edge, and alone there while they are away)
       return right.length ? Math.max(...right) + 10 : 0;
     }
     /** The words are back at the left (they had been put away to the side): a window that was opened in their place meanwhile, and that nobody has moved, goes beside them. */
     window.addEventListener("hso-words", () => {
-      const [bw] = bounds(), from = pastWords(bw);
-      for (const W of wins) { const l = Math.min(from, bw - W.r.w - 8); if (!W.max && !W.snap && l > W.r.l && W.came === `${W.r.l} ${W.r.t}`) { place(W, { l }); W.came = `${l} ${W.r.t}`; } }
+      const [bw] = bounds(), from = pastWords(bw), Q = wins.filter(W => !W.max && !W.snap && from > W.r.l && W.came === `${W.r.l} ${W.r.t}`), step = from - Math.min(...Q.map(W => W.r.l));   // (by one step, all of them: two that came one behind the other would else lie exactly on each other)
+      for (const W of Q) { const l = Math.min(W.r.l + step, bw - W.r.w - 8); if (l > W.r.l) { place(W, { l }); W.came = `${l} ${W.r.t}`; } }
     });
     function open(n, pinned = null, rect = null) {
       if (NOWM && !nowOK(n)) { nowNote(n); return null; }

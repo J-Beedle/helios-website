@@ -757,7 +757,7 @@
         return { w: W, h: Math.max(100, H - top), ox: u ? f.x + (g.x - f.x) * u : f.x, oy: u ? f.y + (g.y - f.y) * u : f.y, r: f.r };
       }
       const room = roomOf(H), h = Math.max(100, H - top - (room.foot || (H < 420 ? 48 : 0)));   // a phone on its side: the scene stands above the time bar
-      const left = room.left || (k === "l1" ? cardLeft(W) : 0);   // L1's monitors would lie under the present's open panel: the view fits beside it
+      const left = room.left || (k === "l1" || (k === "moon" && W < 1500) ? cardLeft(W) : 0);   // L1's monitors would lie under the present's open panel: the view fits beside it. So would the Moon, but in a wide window
       const up = k === "leo" && W >= 600 && H > W * 1.1 && (window.HsoDevice || {}).hand ? Math.min(H * 0.08, 90) : 0;   // (an upright iPad: the cards at the globe's foot reach over less of it)
       return { w: W - left, h, ox: (W + left) / 2, oy: h / 2 + top - up };
     }
@@ -2057,8 +2057,8 @@
           used.set(e.fleetName, k + 1);
           const q = pt(r), tone = cmeTone(f), rad = 11 + 4 * k, lit = chosen(f), no = String.fromCharCode(97 + cmeAt.length % 26);
           ctx.beginPath(); ctx.arc(q[0], q[1], rad, 0, TAU); stroke(ctx, rgba(tone, lit || dt >= 0 ? 0.9 : 0.5), lit ? 2 : 1.2, [3, 3]);
-          const line = `WSA–Enlil: CME ${CME.short(f.cme.start)} predicted here ${CME.short(e.arrival)} ${clockName()}${e.glancing ? " (glancing)" : ""}`;
-          cmeAt.push({ no, id: f.id, color: rgba(tone), place: e.fleetName, line });
+          const said = (at) => `WSA–Enlil: CME ${CME.short(f.cme.start)} predicted here ${at}${e.glancing ? " (glancing)" : ""}`, line = said(`${CME.short(e.arrival)} ${clockName()}`);
+          cmeAt.push({ no, id: f.id, color: rgba(tone), place: e.fleetName, line, card: (own) => said(CME.when(e.arrival, own)) });
           if (!onCanvas(q)) continue;
           const at = [];
           for (const g of [rad + 9, rad + 22, rad + 38]) for (const t of [-0.8, -2.3, 0.8, 2.3, 0, Math.PI]) at.push([q[0] + Math.cos(t) * g, q[1] + Math.sin(t) * g]);
@@ -4714,9 +4714,9 @@
     }
     /** The formation at the time shown, where MMS is shown and all four have a position, else null. */
     const formationNow = () => (shows("mms") ? formationAt(time) : null);
-    /** The insets' foot: on a narrow figure they stand above the time bar, which reaches under them there. */
-    const insets = () => P.W >= 520 && P.H >= 420, insetsLeft = () => P.W - 12 - (formationNow() ? 176 : 48);   // whether the formation and the clock angle have room, and where they begin
-    const insetFoot = () => P.H - (P.W < 800 ? 80 : 46);
+    /** The insets' foot: on a narrow figure they stand above the time bar, which reaches under them there. So they do on an upright tablet, where the bar stands over the present's sheet (roomOf). */
+    const insets = () => P.W >= 520 && P.H - roomOf(P.H).foot >= 420, insetsLeft = () => P.W - 12 - (formationNow() ? 176 : 48);   // whether the formation and the clock angle have room, and where they begin
+    const insetFoot = () => { const f = roomOf(P.H).foot; return P.H - (f ? f + 46 : P.W < 800 ? 80 : 46); };
     function drawInsets(ctx, w) {
       const W = P.W, H = P.H, foot = insetFoot(), F = formationNow();
       // the TQF and the mean separation, bottom right; not under a time bar that reaches there (a phone)
@@ -5663,8 +5663,8 @@
             if (m.status === "unreachable") status += " A month could not be read.";
           }
         }
-        // (no, lines: a front's number on the scene and its two lines there; arrivals: the predicted arrivals drawn, by letter)
-        return { status, arrivals: fronts.length ? cmeAt.slice() : [], fronts: fronts.map((f, i) => ({ id: f.id, no: String(i + 1), lines: cmeLines(f, ms), title: CME.menuTitle(f), aim: f.aim, color: rgba(cmeTone(f)), detail: CME.more(f), link: (f.cme && f.cme.link) || "",
+        // (no, lines: a front's number on the scene and its two lines there; arrivals: the predicted arrivals drawn, by letter; card(own): the second line as the card beside the present has it, js/cme.js's cardLine)
+        return { status, arrivals: fronts.length ? cmeAt.slice() : [], fronts: fronts.map((f, i) => ({ id: f.id, no: String(i + 1), lines: cmeLines(f, ms), card: (own) => CME.cardLine(f, ms, own), drawnBy: CME.drawnBy(f), title: CME.menuTitle(f), aim: f.aim, color: rgba(cmeTone(f)), detail: CME.more(f), link: (f.cme && f.cme.link) || "",
                                                     enlil: CME.enlilLines(f).filter(l => f.aim !== "away" || !/^(Kp:|Smallest|Duration:)/.test(l)) })) };
       },
       /** The CME picked in the card ("" for none), and the one under the pointer there: lit on the Sun view. */
