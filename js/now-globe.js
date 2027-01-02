@@ -101,10 +101,11 @@
   const toldAt = (m, v) => (v.away && !BESIDE.includes(inFront()) && V.farAt && V.farAt(inFront(), shownMs, m, around())) || W.sentenceAt(shownMs, N.kpAt(shownMs), v, m);
 
   // ── the six lines folded away, so that a view is free: kept in this browser. The far views open with them folded ──
-  const FAR_OPENS_FOLDED = true;                               // false: a far view (DISTANT, today Mars alone) opens with its lines in full, as the views near Earth do. The one place where that is chosen
   const LINES = "helios-now-lines";
-  const DISTANT = ["mars"], fold = { near: false, far: FAR_OPENS_FOLDED }, side = () => (DISTANT.includes(inFront()) ? "far" : "near");   // (the view in front, so that on the way to it nothing opens that folds again there)
+  const DISTANT = ["mars"], fold = { near: false, far: true }, side = () => (DISTANT.includes(inFront()) ? "far" : "near");   // (the view in front, so that on the way to it nothing opens that folds again there)
   try { fold.near = localStorage.getItem(LINES) === "folded"; } catch (e) { /* they stand open */ }
+  const FAR_OPENS_FOLDED = true;                               // false: a far view (DISTANT, today Mars alone) opens with its lines in full, as the views near Earth do. The one place where that is chosen
+  fold.far = FAR_OPENS_FOLDED;
   const folded = () => fold[side()] && !narrow() && !lowQ.matches;
   function foldLines() {
     fold[side()] = !fold[side()];

@@ -1288,7 +1288,7 @@
     const scroll = panel.scrollTop;
     if (panel.dataset.html !== h) {
       // (the keyboard's place too: on the button or link where it was, and not nowhere, each time that a number changes)
-      const on = document.activeElement, stops = () => [...panel.querySelectorAll("button, a[href], summary")].filter(e => !e.closest(".ng-x") && !(imgBox && imgBox.contains(e))), at = panel.contains(on) ? stops().indexOf(on) : -1, seen = at >= 0 && on.matches(":focus-visible");
+      const on = document.activeElement, stops = () => [...panel.querySelectorAll("button, a[href], summary")].filter(e => !e.closest(".ng-x") && !(imgBox && imgBox.contains(e))), at = on && on !== document.body && panel.contains(on) ? stops().indexOf(on) : -1, seen = at >= 0 && on.matches(":focus-visible");
       panel.innerHTML = h; panel.dataset.html = h;
       if (at >= 0) { const L = stops(), e = L.find(q => q.dataset.now && q.dataset.now === on.dataset.now) || L[Math.min(at, L.length - 1)]; if (e) e.focus({ preventScroll: true, focusVisible: seen }); }
     }
