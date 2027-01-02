@@ -92,7 +92,7 @@
     return { say, lines: W.lines(m, v, say, looked).map(q => ({ ...q, opens: q.key })) };
   }
   /** The sentence while the globe or the view shows another time. */
-  const toldAt = (m, v) => (v.away && !BESIDE.includes(inFront()) && V.farAt && V.farAt(inFront(), shownMs, m, around())) || W.sentenceAt(shownMs, N.kpAt(shownMs), v);
+  const toldAt = (m, v) => (v.away && !BESIDE.includes(inFront()) && V.farAt && V.farAt(inFront(), shownMs, m, around())) || W.sentenceAt(shownMs, N.kpAt(shownMs), v, m);
 
   // ── the six lines folded away, so that a view is free: kept in this browser. The far views open with them folded ──
   const LINES = "helios-now-lines";
@@ -282,9 +282,9 @@
    *  of it is one of the bar, and the bar's name for a screen reader has it too. Sets the line of the bar b, also while it is not drawn, so that no old time waits there. -> the sentence for that
    *  name, or "". */
   function then(b) {
-    const says = moved && onGlobe() && sheeted() ? `${R.day(shownMs)}, ${W.utc(shownMs)}` : "", line = $(".ng-then", b);
+    const on = moved && onGlobe() && sheeted(), says = on ? R.upper(W.shownTime(shownMs, now())) : "", line = $(".ng-then", b);
     if (line.textContent !== says) line.textContent = says;
-    return says ? `The globe shows ${says}. ` : "";
+    return on ? `The globe shows ${W.coming(shownMs, now()) ? W.bothTimes(shownMs, now(), undefined, false) : says}. ` : "";   // (a coming time in UTC too: the strip that has both is away)
   }
   function toRest(k) {
     cancelAnimationFrame(sheet.gliding);
@@ -456,7 +456,7 @@
   function reserve(h2, v, m, turned) {
     if (narrow() || !(moved || v.away) || (folded() && side() === "far")) { h2.style.minHeight = ""; return; }
     const B = 3 * H, byKp = !v.away || BESIDE.includes(inFront()) || !V.farAt;   // (the other views' sentences of a moved time are their own, and not known beforehand: the tallest so far counts)
-    const says = moved && byKp ? [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v)) : [h2.textContent];
+    const says = moved && byKp ? [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v, m)) : [h2.textContent];
     if (v.away) {
       if (!moved || turned || kin.of !== side()) kin = { of: side(), says: (side() === "near" ? [...BESIDE, "moon"] : DISTANT).map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; const q = d ? V[k](m, d) : null; return q ? q.room || q.say : ""; }) };   // (the present's, as they were when the time was moved)
       says.push(...kin.says);
@@ -563,8 +563,8 @@
     if (!box.dataset.kept) { box.dataset.kept = "1"; box.addEventListener("scroll", () => { if (extra.isConnected) extraScroll = box.scrollTop; }, { passive: true }); }
   }
   let extra = null, extraFor = null, extraFocus = null, extraScroll = 0;
-  /** What a part says beside that panel's sections: a function of the state, or null. The hours of a CME stand on the reader's own clock beside the other views, and in UTC with it. */
-  const filling = (k) => ({ day: dayPart, ahead: document.body.classList.contains("ng-leo") || !V.cmesPart ? cmePart : (m) => `${listPart(V.hoursPart(m, { sun: inFront() === "sun" }))}${cmePart(m, V.cmesPart)}`, sun: sunPart,
+  /** What a part says beside that panel's sections: a function of the state, or null. The hours of a CME and of a storm stand on the reader's own clock, and in UTC with it. */
+  const filling = (k) => ({ day: dayPart, ahead: document.body.classList.contains("ng-leo") || !V.cmesPart ? (m) => `${W.ownClock() && R.kpG((m.kpNext || {}).k) ? note(W.peakSays(m)) : ""}${cmePart(m)}` : (m) => `${listPart(V.hoursPart(m, { sun: inFront() === "sun" }))}${cmePart(m, V.cmesPart)}`, sun: sunPart,
     cmes: (m) => cmePart(m, V.cmesPart), flares: (m) => listPart(V.flaresPart(m)) + sunPart(m), regions: (m) => listPart(V.regionsPart(m)), radiation: (m) => listPart(V.radiationPart(m)), mp: (m) => listPart(V.magnetopausePart(m)), ring: (m) => listPart(V.ringPart(m)) })[k]
     || (k && V.farParts && V.farParts[k] ? (m) => { const d = added(inFront(), m); return d ? V.farParts[k].html(m, d) : ""; } : null);
   /** js/now-views.js's lists as markup: { list: [{ text, more }], note: [sentences], link: { url, text } }. */
@@ -708,7 +708,7 @@
   let lit = true;
   function placeWords(sky = null) {
     const f = lit ? light.forecast(shownMs) : null;
-    return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f || !lit ? null : typical(), night: lit ? tonight() : null, sky, aurora: lit });
+    return W.place(A.place(f, place.lat, place.lon, shownMs), { at: f ? f.at : null, t: shownMs, now: now(), clock, rep: reported(), then: moved && !!scene && !!scene.airSky && scene.airSky.asked(place.lat, place.lon), typical: f || !lit ? null : typical(), night: lit ? tonight() : null, sky, aurora: lit });
   }
   /** Whether the reader's language region measures in Fahrenheit: the United States, its territories, and the few others. (By the browser's own way to write numbers; nothing is asked.) */
   const inF = /-(US|PR|GU|VI|AS|MP|UM|BS|BZ|KY|PW|FM|MH|LR)\b/i.test(new Intl.NumberFormat().resolvedOptions().locale);
@@ -753,7 +753,7 @@
     say('[data-t="where"]', p.where); say('[data-t="sky"]', sky.say); say('[data-t="fell"]', sky.fell); say('[data-t="cloud"]', p.cloud); say('[data-t="light"]', p.light); say('[data-t="moon"]', p.moon); say('[data-t="tonight"]', p.tonight);
     say('[data-t="marks"]', p.best && row ? W.MARKED : ""); say(".ng-ps", `${p.note}${drawn ? ` ${W.DRAWN}` : ""}`); say('[data-t="sent"]', `${town ? `This place: ${where}. ` : ""}${sky.sky.hours ? W.cloudsBy(sky.sky) : ""}`.trim());
     if (card.hidden) { card.hidden = false; requestAnimationFrame(() => scene.redraw()); }   // the names on the globe keep off it, too
-    const X = f || (lit && N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = W.skySays(drawn, t);
+    const X = f || (lit && N.kpAt(t) ? light.typical(V) : null), pic = $(".ng-sky", card), told = W.skySays(drawn, t, { now: now() });
     if (pic.getAttribute("aria-label") !== told) pic.setAttribute("aria-label", told);
     if (window.SKY_FROM && !strip.held) SKY_FROM.draw(pic, { lat: place.lat, lon: place.lon, ms: t, F: X && X.F, id: X ? X.id : "none", toward: p.toward, geo: V.geo, stars: stage && stage.stars, sky: drawn, when: W.drawnAt(sky, { t, now: now() }) });
     card.classList.toggle("low", sheeted()); card.classList.toggle("wx", !lit);
@@ -788,8 +788,8 @@
     if (!keyEl || !scene) return;
     const f = light.forecast(shownMs), info = scene.auroraInfo ? scene.auroraInfo() : null, bits = [];
     if (scene.views && scene.views.oval !== false) {
-      const o = f ? null : scene.ovalAt(scene.time), t = W.keyText({ forecast: f }, o && { kp: o.kp, assumed: o.kpFrom === "assumed" });
-      bits.push(t.oval ? `<span class="ng-oval">${esc(t.oval)}</span>` : `<span class="ng-pc"><i class="gl"></i>${esc(t.chance)}${esc(t.time)}</span>`);
+      const o = f ? null : scene.ovalAt(scene.time), t = W.keyText({ forecast: f }, o && { kp: o.kp, assumed: o.kpFrom === "assumed" }, { t: now() });
+      bits.push(t.oval ? `<span class="ng-oval">${esc(t.oval)}</span>` : `<span class="ng-pc"${t.title ? ` title="${esc(t.title)}"` : ""}><i class="gl"></i>${esc(t.chance)}${esc(t.time)}</span>`);
     }
     // the networks by the colors of the marks on the part of the globe in front of the reader
     const W0 = body.clientWidth, H0 = body.clientHeight - strip.height, inView = (scene.stationMarks || []).filter(q => q.x > 0 && q.x < W0 && q.y > 0 && q.y < H0), seen = new Set(inView.map(q => q.ink));
@@ -818,7 +818,7 @@
   /** On a phone the key is folded away. What stands of it, over the sentence, is one line: the scale of what is drawn, its name and its time. A press on it opens the whole key. */
   function caption({ wx, io, sl, nat }) {
     const caps = body.querySelectorAll(".ng-cap"), says = [], scale = (S) => (S ? `<canvas class="sc" width="256" height="1"></canvas>` : ""), f = light.forecast(shownMs);
-    if (scene.views && scene.views.oval !== false) { const o = f ? null : scene.ovalAt(scene.time), t = W.keyText({ forecast: f }, o && { kp: o.kp, assumed: o.kpFrom === "assumed" }); says.push(t.oval ? `<span>${esc(t.oval)}</span>` : `<span><i class="gl"></i>${esc(t.short.replace(/^green: c/, "C"))}</span>`); }
+    if (scene.views && scene.views.oval !== false) { const o = f ? null : scene.ovalAt(scene.time), t = W.keyText({ forecast: f }, o && { kp: o.kp, assumed: o.kpFrom === "assumed" }, { t: now() }); says.push(t.oval ? `<span>${esc(t.oval)}</span>` : `<span><i class="gl"></i>${esc(t.short.replace(/^green: c/, "C"))}</span>`); }
     if (wx) says.push(`<span class="wx">${scale(!wx.bad && wx.scale)}${esc(WeatherCard.caption(wx))}</span>`);
     if (io) says.push(`<span class="io">${scale(!io.bad && io.scale)}${esc(IonoCard.caption(io))}</span>`);
     if (nat) says.push(`<span>${NatureCard.caption(scene.natureInfo())}</span>`);
@@ -1041,7 +1041,7 @@
     scene.setLeo({ frame, look: { ...SIDES.north, at: nightOf }, still: true, layer: {   // (it stands there at once: the globe that waited has this place already)
       ...light.layer, over: (...a) => { light.layer.over(...a); keySoon(); }, noSky, newest: now, moving: () => strip.held,
       forecast: (t) => !!light.forecast(stage.epoch + t * 1000),   // the light of the forecast stands in the place of the view's own oval
-      words: () => `OVATION, NOAA SWPC · the chance of aurora overhead, ${W.keyText({ forecast: light.forecast(shownMs) }).time}`,
+      words: () => `OVATION, NOAA SWPC · the chance of aurora overhead, ${W.keyText({ forecast: light.forecast(shownMs) }, null, { t: now() }).both}`,
       ground: (g) => { place = g; $("#ng-place", part).value = `${g.lat.toFixed(1)}, ${g.lon.toFixed(1)}`; setPlace(g); },
       drop: () => { if (place) dropPlace(); },
       place: () => place,                                       // (a space station's card says when it comes over it: js/satellites-layer.js)

@@ -90,7 +90,7 @@ const at = (hm) => Date.parse(`2026-12-25T${hm}:00Z`), hook = (start, rate, more
 const see = (T) => T.js("return window.__see();"), shot = async (T, name) => { if (!process.env.SHOTS) return; const r = await T.send("Page.captureScreenshot", { format: "png" }); fs.mkdirSync(process.env.SHOTS, { recursive: true }); fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), Buffer.from(r.data, "base64")); };
 /** The present, opened at `start` UTC with this plan, its field lines on (T89, as the View panel sets it). hold: the clock stops once it is open. */
 async function now(open, start, more, { rate = 1, hold, w = 1440, h = 900, model = "t89", view = "" } = {}) {
-  const T = await open(`app.html?t=now${view || "#rung=mag"}`, { hook: hook(start, rate, more, hold), answer: () => null, w, h });
+  const T = await open(`app.html?t=now${view || "#rung=mag"}`, { hook: hook(start, rate, more, hold), answer: () => null, w, h, zone: "America/Anchorage" });
   T.ready = async () => { ok(await T.until("return !!(window.HSO_STAGE && window.HSO_STAGE.scene && document.querySelector('[data-model=t89]'));"), "the view opens"); await T.js("window.HSO_NOW.show('all', 'All readings');"); if (model) await T.js(`document.querySelector('[data-model=${model}]').click();`); await T.js("return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));"); };
   /** Lets the page's clock run on at `r` times until this is true. */
   T.run = async (code, r = 60, ms = 30e3, most = Infinity) => { const v = await T.js(`return window.__clock.until(() => { ${code} }, ${r}, ${ms}, ${most});`); await wait(250); await T.js("window.__clock.rate(0);"); return v; };   // (the data list follows within 60 ms)
@@ -198,7 +198,7 @@ const PARTS = {
   async ahead(open) {
     const T = await now(open, "13:30", `wind: () => [1, 2, 3, 4].map(i => ({ t: ${D("13:20")} + i * MIN, v: 600, n: 12 })), mag: () => [1, 2, 3, 4].map(i => ({ t: ${D("13:20")} + i * MIN, bz: -9, bt: 11 })), hour: () => ({ fail: true }),`);
     await T.ready(); let s = await see(T);
-    eq([s.dp, s.bz, s.windTask, s.mp], ["assumed", 0, "none on its way", "10.3 RE"], "all of the wind is still on its way"); has(s.wind, /The first wind measured reaches Earth at 14:00 UTC\. The boundaries are drawn for 2 nPa and Bz 0\./, "the panel says when it arrives"); await shot(T, "ahead-1");
+    eq([s.dp, s.bz, s.windTask, s.mp], ["assumed", 0, "none on its way", "10.3 RE"], "all of the wind is still on its way"); has(s.wind, /The first wind measured reaches Earth at 5:00 AM AKST \(14:00 UTC\)\. The boundaries are drawn for 2 nPa and Bz 0\./, "the panel says when it arrives"); await shot(T, "ahead-1");
     await T.to("14:02", 120); s = await see(T); eq([s.dp, s.bz, s.windTask], [8.64, -9, "ok ✓"], "and then it is drawn"); eq(s.mp, `${s.nose.toFixed(1)} RE`, "the panel's standoff is the drawn one"); await shot(T, "ahead-2");
   },
   async noBz(open) {

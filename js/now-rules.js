@@ -88,8 +88,8 @@
   /** What the present's boundaries are drawn for where something of the wind is missing: { line: why, and what is assumed; why: the first of the two alone; of: what is assumed }, null where nothing is.
    *  w: { v, n, bz, bt }, NaN for what is missing, {} where no minute has arrived. Then, next: when the first of those still on their way arrives [ms]; untimed: why
    *  the measured ones have no time at Earth, "speed" (they have none), "asked" or "none" (the L1 monitor's position is still to come, or not to be had);
-   *  asked: the wind itself is still asked for. */
-  function assumed(w, { next = NaN, untimed = null, asked = false } = {}) {
+   *  asked: the wind itself is still asked for; time(ms): how the first arrival is written, its day's name first where it has one. */
+  function assumed(w, { next = NaN, untimed = null, asked = false, time = (ms) => `${hm(ms)}\u00a0UTC` } = {}) {
     const bz = !isFinite(w.bz), bt = !isFinite(w.bt), no = noPressure(w);
     if (!no) {
       const of = [bz && "Bz 0", bt && "5 nT"].filter(Boolean).join(" and ");
@@ -100,7 +100,7 @@
       const all = [...no.split(" and "), ...(bz ? ["Bz"] : [])], end = all.pop();
       return lacking(`The solar wind's ${all.length ? `${all.join(", ")} and ${end} are` : `${end} is`} missing`, of);
     }
-    const why = isFinite(next) ? `The first wind measured reaches Earth at ${hm(next)}\u00a0UTC.` : untimed === "speed" ? "The solar wind's speed is missing. Without it the wind cannot be timed to Earth."
+    const why = isFinite(next) ? `The first wind measured reaches Earth ${time(next).replace(/^(?=\d)/, "at ")}.` : untimed === "speed" ? "The solar wind's speed is missing. Without it the wind cannot be timed to Earth."
       : untimed ? `NOAA's position of the L1 monitor ${untimed === "asked" ? "has not come yet" : "is missing"}. Without it the wind cannot be timed to Earth.`
       : asked ? "NOAA's solar wind has not come yet." : "";
     return why ? { line: `${why} The boundaries are drawn for ${of}.`, why, of } : { line: `No solar wind at Earth for this minute. The boundaries are drawn for an assumed ${of}.`, why: "No solar wind at Earth for this minute.", of };
@@ -249,11 +249,11 @@
   /** "may arrive", or "may graze Earth" where each of the CMEs is only glancing. list: [{ glancing }]. */
   const mayCome = (list) => (list.every(c => c.glancing) ? "may graze Earth" : "may arrive");
   /** "A CME may arrive Dec 25", "2 CMEs may arrive Dec 25 and 26", "A CME may graze Earth Dec 25", or that they are due; and that no model run has come yet, where that is so
-   *  of all of them. list: js/cme.js's toEarth. */
-  function cmesText(list, now) {
+   *  of all of them. list: js/cme.js's toEarth. on(times, past): the days in words, where they are to be the reader's own (js/now-words.js, ownDays). */
+  function cmesText(list, now, on = days) {
     if (!list.length) return "";
     const late = list.every(c => c.arrival <= now), n = list.length;
-    return `${n > 1 ? `${n}\u00a0CMEs` : "A CME"} ${late ? (list.every(c => c.glancing) ? "may have grazed Earth" : `${n > 1 ? "were" : "was"} due`) : mayCome(list)} ${days(list.map(c => c.arrival)).replace(/ /g, "\u00a0")}${list.every(c => c.runs === 0) ? ", no model run yet" : ""}`;
+    return `${n > 1 ? `${n}\u00a0CMEs` : "A CME"} ${late ? (list.every(c => c.glancing) ? "may have grazed Earth" : `${n > 1 ? "were" : "was"} due`) : mayCome(list)} ${on(list.map(c => c.arrival), late).replace(/ /g, "\u00a0")}${list.every(c => c.runs === 0) ? ", no model run yet" : ""}`;
   }
   /** NOAA SWPC's messages (products/alerts.json) as what is in effect: a warning until its "Valid To" (or "Now Valid Until"), a watch
    *  through the last day it names, an alert or summary for a day after it is issued. The newest of a product decides, in effect
@@ -321,10 +321,10 @@
     return d ? { level: d.g, by: "Watch", day: d.t, text: `${upper(WORD[d.g])} storm (G${d.g}) possible ${day(d.t)}` } : null;
   }
   /** m: { now, watches: [{ days: [{ t, g }], issued }], warnings: [{ k, more, until }], kpHist: [{ t, k }], flares: [{ max, maxT, sat }],
-   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null, glancing, link: its page at DONKI }], shocks: [{ time }], fronts, inside: [{ from, to, more: it may have lasted longer }], sMax: { level, t, flux (where the storm was on before), src } }
+   *  kp: kpBlocks' in the place of kpHist, reached: the K alerts [{ k, t }], coming: js/cme.js's toEarth, left: [{ start, speed, arrival or null, glancing, link: its page at DONKI }], days: as cmesText's on, shocks: [{ time }], fronts, inside: [{ from, to, more: it may have lasted longer }], sMax: { level, t, flux (where the storm was on before), src } }
    *  → { next: [...], past: [...] }: { t, time (as written), text, src, kind, w (its weight), look (a storm's: the time to show it at), link (a CME's page at DONKI) } newest first; next: the soonest last. */
   function happened(m) {
-    const now = m.now, next = [], past = [], from = now - DAY;
+    const now = m.now, next = [], past = [], from = now - DAY, on = m.days || days;
     // changes in the wind. One line for one thing: a jump that DONKI lists as a shock is the shock's line, and of the day's
     // southward turns the strongest alone stands
     const jump = (f) => f.kind === "jump", listed = (f) => (m.shocks || []).some(s => Math.abs(s.time - f.t) <= 40 * MIN);
@@ -335,14 +335,14 @@
       else e.text = `${f.arr > now ? "Faster wind reaches" : "Faster wind reached"} Earth, ${thousands(f.v)} km/s${f.bz <= -5 ? `, Bz ${minus(f.bz, 0)} nT` : ""}`;
       (f.arr > now ? next : past).push(e);
     }
-    if ((m.coming || []).length) { const c = m.coming.find(q => q.arrival > now) || m.coming[m.coming.length - 1]; next.push({ t: Math.max(c.arrival, now + 3), time: day(c.arrival), kind: "cme", w: 8, src: "NASA DONKI", text: cmesText(m.coming, now) }); }
+    if ((m.coming || []).length) { const c = m.coming.find(q => q.arrival > now) || m.coming[m.coming.length - 1]; next.push({ t: Math.max(c.arrival, now + 3), time: day(c.arrival), kind: "cme", w: 8, src: "NASA DONKI", text: cmesText(m.coming, now, on) }); }
     // NOAA's warning in effect: a K index of 5 is G1, of 9 G5
     const w5 = (m.warnings || []).filter(w => w.k >= 5 && w.until > now).sort((a, b) => b.k - a.k)[0];
     if (w5) { const g = Math.min(5, w5.k - 4); next.push({ t: now + 1, time: "Now", kind: "warning", w: 9, level: g, src: "NOAA warning", text: `${upper(WORD[g])} storm${w5.more ? " or stronger" : ""} (G${g}) expected until ${when(w5.until, now)}` }); }
     // a CME that left within the day and may come to Earth, with the day alone (the app's words); several are one line
     const left = (m.left || []).filter(c => c.start > from && c.start <= now && isFinite(c.arrival ?? NaN)).sort((a, b) => b.speed - a.speed);
-    if (left.length > 2) past.push({ t: left[0].start, kind: "cme", w: 8, src: "NASA DONKI", text: `${left.length} CMEs left the Sun, the fastest at ${thousands(left[0].speed)} km/s, and ${mayCome(left)} ${days(left.map(c => c.arrival))}` });
-    else for (const c of left) past.push({ t: c.start, kind: "cme", w: 8, src: "NASA DONKI", text: `CME at ${thousands(c.speed)} km/s, ${mayCome([c])} ${day(c.arrival)}`, ...(c.link ? { link: c.link } : {}) });
+    if (left.length > 2) past.push({ t: left[0].start, kind: "cme", w: 8, src: "NASA DONKI", text: `${left.length} CMEs left the Sun, the fastest at ${thousands(left[0].speed)} km/s, and ${mayCome(left)} ${on(left.map(c => c.arrival))}` });
+    else for (const c of left) past.push({ t: c.start, kind: "cme", w: 8, src: "NASA DONKI", text: `CME at ${thousands(c.speed)} km/s, ${mayCome([c])} ${on([c.arrival])}`, ...(c.link ? { link: c.link } : {}) });
     // a watch: the day with the highest level (the other days are in the Kp forecast); it happened when NOAA issued it
     for (const w of m.watches || []) for (const d of (w.days || []).filter(q => q.t + DAY > now && q.g > 0).sort((a, b) => b.g - a.g || a.t - b.t).slice(0, 1)) {
       if (w.issued > from) past.push({ t: w.issued, kind: "watch", w: 6, src: "NOAA", text: `Watch: ${WORD[d.g]} storm (G${d.g}) possible ${day(d.t)}` });

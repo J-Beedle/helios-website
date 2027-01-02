@@ -19,9 +19,9 @@ const ROWS = { leo: ["aurora", "wind", "ahead", "day", "sun", "craft", "all"], s
   mars: ["cmes", "data", "bounds", "face", "far", "all"], mercury: ["cmes", "data", "bounds", "face", "far", "all"], jupiter: ["juno", "io", "bounds", "cmes", "far", "all"], interstellar: ["voyager1", "voyager2", "newHorizons", "edge", "data", "all"] };
 const FAR = [["mars", "Mars at the present"], ["mercury", "Mercury at the present"], ["jupiter", "Jupiter at the present"], ["interstellar", "The far heliosphere at the present"]];
 /** The present with the answers of a set. T.asked: the addresses at NOAA that were asked for. */
-async function present(open, { set = "storm", hash = "", w = 1440, h = 900, hook, change = (url, a) => a } = {}) {
+async function present(open, { set = "storm", hash = "", w = 1440, h = 900, hook, zone = "America/Anchorage", change = (url, a) => a } = {}) {
   const answer = SETS.open(set), asked = [];
-  const T = await open(`app.html?t=now${hash}`, { w, h, hook, answer: async (url) => { const u = new URL(url); if (u.hostname === "services.swpc.noaa.gov") asked.push(u.pathname); if (!/noaa\.gov$|ccmc\.gsfc\.nasa\.gov$/.test(u.hostname)) return null;
+  const T = await open(`app.html?t=now${hash}`, { w, h, zone, hook, answer: async (url) => { const u = new URL(url); if (u.hostname === "services.swpc.noaa.gov") asked.push(u.pathname); if (!/noaa\.gov$|ccmc\.gsfc\.nasa\.gov$/.test(u.hostname)) return null;
     const a = change(url, await answer(url)); return a === undefined || a === "fail" || a === "stall" ? null : { body: typeof a === "string" ? a : JSON.stringify(a), type: typeof a === "string" ? "text/plain" : "application/json" }; } });
   T.asked = asked; T.see = () => T.js(SEE);
   T.shot = async (name) => { if (!process.env.SHOTS) return; const r = await T.send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), Buffer.from(r.data, "base64")); };
@@ -153,11 +153,14 @@ const CHECKS = {
   },
   "the time moved": async (open) => {
     const T = await present(open, { set: "quiet" }); await T.view("mag"); await T.js("HSO_STAGE.scene.setTime(3000)"); await T.js("window.dispatchEvent(new CustomEvent('hso-time', { detail: { t: 3000, scrub: true } }))"); await wait(150);
-    let s = await T.see(); ok(/^\w{3} \d+, \d\d:\d\d UTC\. .*Kp/.test(s.say) && s.live === "off", `another time of the bar: the sentence is of that time, and not read out at each step: ${s.say}, ${s.live}`); eq(s.rows, ROWS.mag, "with the magnetosphere's lines of the present under it");
+    let s = await T.see(); ok(/^\w{3} \d+, \d\d:\d\d UTC\. .*Kp/.test(s.say) && s.live === "off", `another time of the bar, one that has passed: the sentence is of that time, and not read out at each step: ${s.say}, ${s.live}`); eq(s.rows, ROWS.mag, "with the magnetosphere's lines of the present under it");
     ok(await T.js("return document.querySelector('.ng-at').textContent") === "Below, the present", "which the column says");
     // the same by the bar itself, and on to the far views: their lines stand at one height then too, also where they are opened only now
     await T.js("const e = document.querySelector('.hso-time .ht-slider'); e.value = +e.value - 1800; e.dispatchEvent(new Event('input', { bubbles: true }))"); await T.view("mars"); await T.js("document.querySelector('.ng-fold').click()"); await wait(200); const tops = [];
     for (const [k] of FAR) { await T.view(k); await T.until("return !/UTC\\.$/.test(document.querySelector('.ng-say').textContent)", 5e3); await wait(200); s = await T.see(); tops.push(s.at[1]); ok(/^\w{3} \d+, \d\d:\d\d UTC\. \w/.test(s.say), `${k}: the sentence is of that time: ${s.say}`); } eq(new Set(tops).size, 1, `another time of the bar, the far views: their lines at one height: ${tops.join()}`);
+    // the bar's end is still to come: on the reader's own clock, beside every view
+    await T.js("const e = document.querySelector('.hso-time .ht-slider'); e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true }))"); await wait(300);
+    for (const [k] of [...FAR, ["mag"]]) { await T.view(k); await T.until("return !/AKST\\.$/.test(document.querySelector('.ng-say').textContent)", 5e3); await wait(200); s = await T.see(); ok(/^(Tonight|Today|Tomorrow) \d?\d:\d\d [AP]M AKST\. \w/.test(s.say), `${k}: a coming time: ${s.say}`); }
     eq(T.errors, [], "no error"); await T.close();
   },
 };

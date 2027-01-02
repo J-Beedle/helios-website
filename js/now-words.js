@@ -11,7 +11,9 @@
  *   - One fact a sentence. Measured, estimated, forecast and modeled are told apart in the words.
  *   - The aurora "may be seen": the rule (js/aurora-now.js) speaks of a clear dark sky, and cloud is not in it. For a chosen place the cloud forecast is said beside it.
  *   - What nobody has answered is not claimed, and never looks like "nothing happens".
- *   - Every time says UTC. NOAA's Kp stands for three hours, and those hours are named.
+ *   - What was measured, read or updated says UTC. What is coming (a forecast's hour, the end of a warning, a change on its way from L1, a CME) stands on the reader's own clock with its zone's
+ *     letters, and its hour in UTC in the line's title or in the opened part. m.own is that clock where it is given ({ zone, h12 }), else it is the browser's. Where it goes by UTC, or a browser
+ *     does not tell, all of it is in UTC. NOAA's days (a watch's, its outlook's) are days in UTC. NOAA's Kp stands for three hours, and those hours are named.
  *   - A CME has its day. The hour stands only where "give or take 12 hours" (15 before its first model run) stands beside it.
  *
  * In a text, "_z" and "_E" after a letter are subscripts, as in the app: B_z, R_E. A value is a list of parts, each a text or
@@ -65,9 +67,9 @@
     // else what is on its way from L1
     if (m.front) {
       const f = m.front, south = f.bz <= -5;
-      if (f.kind === "turn" && again(m)) return `${word} The magnetic field turns south again about ${utc(f.arr)} and may brighten the aurora.`;
+      if (f.kind === "turn" && again(m)) return `${word} The magnetic field turns south again about ${dueAt(m, f.arr)} and may brighten the aurora.`;
       const what = f.kind === "turn" ? "A southward magnetic field" : south ? "Faster wind with a southward field" : "Faster wind";
-      return `${word} ${what} reaches Earth about ${utc(f.arr)}${south ? " and may brighten the aurora" : ""}.`;
+      return `${word} ${what} reaches Earth about ${dueAt(m, f.arr)}${south ? " and may brighten the aurora" : ""}.`;
     }
     // no line: the aurora is too faint for one, or it stands where the sky is not dark. An old forecast says nothing of now
     if (old(m, v.forecast)) return word;
@@ -80,9 +82,9 @@
   const SOME = 3;
   /** Whether a southward turn on its way finds the field at Earth southward already. */
   const again = (m) => !!m.wind && m.wind.bz <= -2;
-  /** The sentence for another time of the strip. kp: { kp, what } of that time, or null. (The reader's own clock is on the strip's flag.) */
-  function sentenceAt(ms, kp, v = {}) {
-    const at = `${day(ms)}, ${utc(ms)}.`;
+  /** The sentence for another time of the strip. kp: { kp, what } of that time, or null. m: { t: the present, own }: a time that is still to come stands on the reader's own clock. (The strip's flag has both.) */
+  function sentenceAt(ms, kp, v = {}, m = {}) {
+    const at = `${upper(shownTime(ms, m.t, m.own))}.`;
     if (!kp) return `${at} Kp is not known for this time.`;
     const said = `${kpWord(kp.kp)}${kp.what === "forecast" ? " in NOAA's forecast" : ""}, Kp ${kpLabel(kp.kp)}${kp.what === "estimated" ? " (estimated)" : ""}.`;
     return `${at} ${v.far ? `At Earth: ${said}` : upper(said)}`;
@@ -92,13 +94,19 @@
   /** A dash while a feed is asked for (the sentence says so, once), and that it does not answer. */
   const WAIT = "–", waiting = (m, feed) => (m.asked(feed) ? WAIT : "no answer");
   const FILE = { field: "NOAA's file of the field", aurora: "NOAA's aurora forecast", rtsw: "NOAA's wind from L1", kpFc: "NOAA's Kp forecast", kp: "NOAA's Kp", xray: "NOAA's X-rays from GOES", prot: "NOAA's protons from GOES", dst: "NOAA's copy of Kyoto's Dst", scales: "NOAA's scales and chances", regions: "NOAA's list of active regions" };
+  const atTime = (s) => s.replace(/^(?=\d)/, "at ");   // "at 8:15 PM AKST", and "tomorrow 12:15 AM EST" without it
+  /** A coming time in a line: on the reader's own clock. Where that goes by UTC, and once the time has passed (an old forecast's hour), as u has it. */
+  const dueAt = (m, t, u = utc(t)) => (coming(t, m.t, m.own) ? ownTime(t, m.t, m.own) : u);
   /** Under it: which file is not there, once that takes long, and when it is asked for again (js/now-state.js, lack). */
   function lacking(m, feed) {
     const q = m.lack ? m.lack(feed) : null;
-    return !q ? "" : q.late ? `waiting for ${FILE[feed]}` : `${FILE[feed]} did not come. ${q.next - m.t > MIN ? `Asked again at ${utc(q.next)}` : "Asking again"}`;
+    return !q ? "" : q.late ? `waiting for ${FILE[feed]}` : `${FILE[feed]} did not come. ${q.next - m.t > MIN ? `Asked again ${atTime(dueAt(m, q.next))}` : "Asking again"}`;
   }
+  /** The title of a line that names a coming time: the same in UTC. None where the line has it in UTC itself. */
+  const inTitle = (m, ...a) => { const s = a.filter(Boolean).join(". "); return s && ownClock(m.own) ? { title: s } : {}; };
   /** A line whose file is not there: it keeps the room of the words that come (wait: js/now-globe.js). */
-  const awaited = (m, feed, more = "") => ({ value: [waiting(m, feed)], small: [lacking(m, feed), more].filter(Boolean).join(". "), wait: true });
+  const awaited = (m, feed, more = "") => ({ value: [waiting(m, feed)], small: [lacking(m, feed), more].filter(Boolean).join(". "), wait: true, ...againAt(m, feed) });
+  const againAt = (m, feed) => { const q = m.lack ? m.lack(feed) : null; return q && q.next - m.t > MIN ? inTitle(m, `Asked again at ${utc(q.next)}`) : {}; };
   function auroraLine(m, v, said) {
     const g = v.forecast, r = reachOf(v);
     if (!g) {
@@ -110,16 +118,16 @@
     const where = no ? "" : town ? `near ${town.name}` : `near ${Math.abs(top.lat)}° ${side(top.lat)}, ${Math.abs(Math.round(top.lon))}° ${top.lon < 0 ? "W" : "E"}`;
     const late = old(m, g);
     const dark = !lit && r.any.p - top.p >= 5 ? ", in the dark" : "";   // (a higher chance stands in daylight)
-    const small = [where && `${where}${dark}.`, r.low !== null && !late && !/as far/.test(said) ? `In sight from ${A.degree(r.low)}° ${v.south ? "S" : "N"}.` : "", `${late ? "Old forecast, for" : "Forecast for"} ${utc(g.at)}`];
-    return { value: [no ? "none forecast" : lit ? "only in daylight" : `up to ${top.p}\u00a0% chance overhead`], small: small.filter(Boolean).join(" "), warn: late };
+    const small = [where && `${where}${dark}.`, r.low !== null && !late && !/as far/.test(said) ? `In sight from ${A.degree(r.low)}° ${v.south ? "S" : "N"}.` : "", `${late ? "Old forecast, for" : "Forecast for"} ${dueAt(m, g.at)}`];
+    return { value: [no ? "none forecast" : lit ? "only in daylight" : `up to ${top.p}\u00a0% chance overhead`], small: small.filter(Boolean).join(" "), warn: late, ...inTitle(m, g.at > m.t && `Forecast for ${utc(g.at)}, from the wind measured at ${utc(g.obs)}`) };
   }
   function windLine(m) {
     if (m.wind && m.windOK) {
       const f = m.front, small = !f ? `now at Earth, measured at L1${isFinite(m.wind.t) ? ` at ${utc(m.wind.t)}` : ""}`
-        : `${f.kind === "turn" ? `${again(m) ? "south again" : "turning south"}, to ${signed(f.bz)} nT,` : `faster, ${whole(f.v)} km/s,`} about ${utc(f.arr)}, an estimate`, field = isFinite(m.wind.bz) ? "" : lacking(m, "field");
-      return { value: [`${whole(m.wind.v)} km/s, B_z ${signed(m.wind.bz)} nT`], small: [small, field && field[0].toUpperCase() + field.slice(1)].filter(Boolean).join(". ") };
+        : `${f.kind === "turn" ? `${again(m) ? "south again" : "turning south"}, to ${signed(f.bz)} nT,` : `faster, ${whole(f.v)} km/s,`} about ${dueAt(m, f.arr)}, an estimate`, field = isFinite(m.wind.bz) ? "" : lacking(m, "field");
+      return { value: [`${whole(m.wind.v)} km/s, B_z ${signed(m.wind.bz)} nT`], small: [small, field && field[0].toUpperCase() + field.slice(1)].filter(Boolean).join(". "), ...inTitle(m, f && `About ${utc(f.arr)}`) };
     }
-    if (m.comes) return { value: [`${whole(m.l1.v)} km/s, B_z ${signed(m.l1.bz)} nT`], small: `at L1 at ${utc(m.l1.t)}. The first of it reaches Earth about ${utc(m.comes.arr)}` };
+    if (m.comes) return { value: [`${whole(m.l1.v)} km/s, B_z ${signed(m.l1.bz)} nT`], small: `at L1 at ${utc(m.l1.t)}. The first of it reaches Earth about ${dueAt(m, m.comes.arr)}`, ...inTitle(m, `About ${utc(m.comes.arr)}`) };
     if (m.untimed === "asked") return { value: [WAIT], small: "", wait: true };
     if (m.untimed) return { value: [`${whole(m.l1.v)} km/s, B_z ${signed(m.l1.bz)} nT`], small: `at L1 at ${utc(m.l1.t)}. ${m.untimed === "speed" ? "Its speed is missing, so when" : "When"} it reaches Earth is not known` };
     if (m.l1) return { value: ["old data"], small: `the last minute from L1 is ${ago(m.t - m.l1.t)} old`, warn: true };
@@ -129,17 +137,29 @@
   const aheadName = (m) => (m.cmes.some(x => x.arrival > m.t + 3 * DAY) ? "Next five days" : "Next three days");
   /** "The forecast has no value for 9 hours"; empty where it has them all. */
   const forecastLacks = (m) => (m.kpNext && m.kpLacks ? `The forecast has no value for ${m.kpLacks} hours` : "");
-  /** NOAA's warning, else its watch, else a storm in its forecast, else a radiation storm it warns of, else the CMEs on their way. */
+  /** The CMEs on their way with the days on which they may come, on the reader's own clock: "A CME may arrive tomorrow", "2 CMEs may arrive on Thursday and Friday". */
+  const cmesComing = (m) => R.cmesText(m.cmes, m.t, (times, past) => ownDays(times, m.t, m.own, past));
+  /** The same on the strip of time, whose axis has the days in UTC. Where the reader's are other ones, or "tomorrow" is not the day after the axis's today, the axis's own stand with them: "A CME may arrive on Thursday
+   *  (Dec 25 UTC)". → [the sentence, its days alone] */
+  function cmesOnStrip(m) {
+    const c = ownClock(m.own), times = m.cmes.map(x => x.arrival), list = (of) => [...new Set(times.map(of))].sort().join();
+    let on = ""; const say = R.cmesText(m.cmes, m.t, (t, past) => (on = ownDays(t, m.t, m.own, past)));
+    const other = c && (list(t => dayOf(c, Math.round(t / H) * H)) !== list(t => dayOf(null, t)) || (/today|tomorrow/.test(on) && dayOf(c, m.t) !== dayOf(null, m.t))) ? ` (${R.days(times).replace(/ /g, "\u00a0")}\u00a0UTC)` : "";
+    return [`${say}${other}`, `${on.replace(/^(on|from) /, "")}${other}`];
+  }
+  /** NOAA's warning, else its watch, else a storm in its forecast, else a radiation storm it warns of, else the CMEs on their way. A watch has NOAA's day, which is one in UTC. */
   function aheadLine(m) {
-    const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), cmes = R.cmesText(m.cmes, m.t), p = m.kpNext, w = m.protonWarning, lacks = forecastLacks(m);
-    const until = (ms) => `until ${when(ms, m.t)}\u00a0UTC`, S = w ? `Radiation storm (S${w.s} or more) expected ${until(w.until)}` : "";
-    const small = (...a) => a.filter(Boolean).join(". ");
+    const c = R.chip({ now: m.t, watches: m.watches, warnings: m.warnings }), cmes = cmesComing(m), p = m.kpNext, g = p ? kpG(p.k) : 0, w = m.protonWarning, lacks = forecastLacks(m);
+    const until = (ms) => `until ${dueAt(m, ms, `${when(ms, m.t)}\u00a0UTC`)}`, till = (ms) => `until ${nearUTC(ms, m.t)}`, S = w ? `Radiation storm (S${w.s} or more) expected ${until(w.until)}` : "";
+    const small = (...a) => a.filter(Boolean).join(". "), first = m.cmes.find(x => x.arrival > m.t) || m.cmes[0];
+    // the same in UTC, in the order in which the line has it
+    const title = inTitle(m, c && !c.day ? `The storm: ${till(c.until)}` : "", !c && g ? `Kp ${kpLabel(p.k)}: ${threeHours(p.t)}` : "", w ? `The radiation storm: ${till(w.until)}` : "", first && `${m.cmes.length > 1 ? "The first CME" : "The CME"}: about ${inUTC(first.arrival)}`);
     if (c) return { value: [{ scale: "G", level: c.level }, c.day ? `possible ${day(c.day)}` : `${c.more ? "or more" : "expected"} ${until(c.until)}`],
-      small: small(`${upper(WORD[c.level])} storm${c.more ? " or stronger" : ""}, NOAA's ${c.by.toLowerCase()}`, S, cmes) };
-    if (p && kpG(p.k)) return { value: [{ scale: "G", level: kpG(p.k) }, `forecast ${day(p.t)}`], small: small(`Kp ${kpLabel(p.k)}, NOAA`, lacks, S, cmes) };
+      small: small(`${upper(WORD[c.level])} storm${c.more ? " or stronger" : ""}, NOAA's ${c.by.toLowerCase()}`, S, cmes), ...title };
+    if (g) return { value: [{ scale: "G", level: g }, `forecast ${ownClock(m.own) ? ownHours(p.t, m.t, m.own).replace(/–/, "–\u2060") : day(p.t)}`], small: small(`Kp ${kpLabel(p.k)}, NOAA`, lacks, S, cmes), ...title };
     const none = p ? small(`No geomagnetic storm in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks) : "";
-    if (w) return { value: [{ scale: "S", level: w.s }, `or more ${until(w.until)}`], small: small(`${upper(WORD[w.s])} radiation storm or stronger, NOAA's warning`, none, cmes) };
-    if (cmes) return { value: [cmes], small: small(m.cmes.every(x => !x.runs) ? "NASA DONKI, by its speed and drag" : "NASA DONKI, a model's estimate", none) };
+    if (w) return { value: [{ scale: "S", level: w.s }, `or more ${until(w.until)}`], small: small(`${upper(WORD[w.s])} radiation storm or stronger, NOAA's warning`, none, cmes), ...title };
+    if (cmes) return { value: [cmes], small: small(m.cmes.every(x => !x.runs) ? "NASA DONKI, by its speed and drag" : "NASA DONKI, a model's estimate", none), ...title };
     return p ? { value: [`no geomagnetic storm${lacks ? " in the known hours" : ""}`], small: small(`in NOAA's forecast, Kp at most ${kpLabel(p.k)}`, lacks) } : awaited(m, "kpFc");
   }
   /** looked: when this page was last looked at [ms], NaN where that is not a visit of the last day. */
@@ -351,7 +371,7 @@
   const cloudsBy = (sky) => `The weather is Open-Meteo.com's forecast, read ${utc(sky.read)}. Sent to it: ${A.degText(sky.sent.lat, sky.sent.lon, 2)}, rounded.`;
   /** For the card's Details: what the line under the row marks, and what the drawn cloud says and what not. */
   /** What the drawn sky shows, for those who do not see it. drawn: js/now-weather.js's sky(), or null. */
-  const skySays = (drawn, t) => `The sky of this place at ${utc(t)}, drawn, not a picture: ${!drawn ? "its cloud is not known" : `${SKYIS[drawn.fog ? "fog" : C().kindOf(drawn.near, drawn.high)]}${drawn.falls ? `, with ${drawn.falls}` : ""}`}`;
+  const skySays = (drawn, t, { now = t, own } = {}) => `The sky of this place ${atTime(coming(t, now, own) ? bothMinutes(t, now, own) : utc(t))}, drawn, not a picture: ${!drawn ? "its cloud is not known" : `${SKYIS[drawn.fog ? "fog" : C().kindOf(drawn.near, drawn.high)]}${drawn.falls ? `, with ${drawn.falls}` : ""}`}`;
   const MARKED = "The line under the row marks the hours with the least cloud in the forecast while aurora may be overhead or in sight.", DRAWN = "Its clouds show how much of the sky is covered, not where. It reaches from the ground to 72° up.";
   /** The small line under the card's short part: whose the weather is, and whose clock its hours are on: [before the link, the link's text, after it], or one text without a link.
    *  drawn: whose cloud stands in the sky above, "report", "forecast" or null; w: clouds(); own: the row is on the reader's own clock. (That the sky is a drawing stands on it, js/sky-from.js.) */
@@ -359,8 +379,8 @@
     const by = drawn === "report" ? "Sky by the airport's report. " : drawn ? "" : "The sky is drawn without cloud. ";
     return w && w.night ? [`${by}${by ? "Forecast by" : "By"} `, "Open-Meteo.com", own ? ". Hours on your clock." : ". Hours in UTC."] : [by.trim()];
   }
-  /** The time that stands on the drawn sky: "now" where the signs under it are those of a night to come, the hour where another time than the present is shown, else nothing. */
-  const drawnAt = (w, { t, now }) => (Math.abs(t - now) > H ? utc(t) : w && w.night && w.night.from > t + 20 * MIN ? "now" : "");
+  /** The time that stands on the drawn sky: "now" where the signs under it are those of a night to come, the hour where another time than the present is shown, one that is still to come on the reader's own clock (its day is in skySays), else nothing. */
+  const drawnAt = (w, { t, now, own }) => (Math.abs(t - now) > H ? (coming(t, now, own) ? ownTime(t, t, own) : utc(t)) : w && w.night && w.night.from > t + 20 * MIN ? "now" : "");
   /** What is clear or cloudy by an airport's report, on the forecast's scale; none for a report that leaves higher cloud out. */
   const REPORTED = { clear: "clear", few: "clear", sct: "partly", bkn: "cloudy", ovc: "cloudy", hidden: "cloudy" };
   /** That of a report, "" for one that says too little: a station that does not see high cloud has not said that the sky is clear. */
@@ -379,12 +399,12 @@
     return rep ? `${upper(rep.sky)} at ${utc(rep.t)}, reported by ${rep.station}, ${rep.km < 1 ? "less than 1" : Math.round(rep.km)} km away.${rep.limit ? ` ${rep.limit}` : ""}` : `Cloud is not known here${then ? " for this time" : ""}.`;
   }
   /** What the sky holds for a place. q: js/aurora-now.js's place(); at: the forecast's time, or null without one; t: the time shown;
-   *  clock(ms); rep: as cloud(). Without a forecast typical = { kp, what, o: js/aurora-now.js's ovalPlace } speaks, by Kp alone.
+   *  clock(ms); now and own: the present and the reader's clock as in m, for the forecast's time; rep: as cloud(). Without a forecast typical = { kp, what, o: js/aurora-now.js's ovalPlace } speaks, by Kp alone.
    *  night: js/aurora-now.js's tonight(), at the present. sky: clouds() of the cloud forecast, or null. aurora: false where no aurora is on the globe (the lens Weather, js/lens.js): then the place's weather,
    *  its daylight and its Moon are told, and nothing of the aurora.
    *  → { head, look: when to look up, best: those hours { from, to, fair } or null, where, cloud (a report alone), differ: that the report and the forecast do not agree, light, moon, tonight, note, toward }: a
    *  sentence or two each, and the way to look [degrees east of north] */
-  function place(q, { at, t, clock = () => "", rep = null, then = false, typical = null, night = null, sky = null, aurora = true }) {
+  function place(q, { at, t, now = t, own, clock = () => "", rep = null, then = false, typical = null, night = null, sky = null, aurora = true }) {
     if (!aurora) { at = typical = night = null; q = { ...q, near: null, aurora: null }; }
     const pole = q.lat < 0 ? "south" : "north", o = at === null && typical ? typical.o : null, state = o ? o.state : at === null ? null : q.aurora, some = at !== null && q.chance >= SOME;
     const high = (h) => (h < 1 ? "on the horizon" : `up to ${Math.round(h)}° above the horizon`);
@@ -418,7 +438,7 @@
     const b = then ? null : best(sky, { t, night, soon: !lit && at !== null && (q.aurora === "over" || q.aurora === "sight") ? at : NaN, clock, rep });
     out.best = b && b.from ? b : null;
     out.look = b ? b.say : !then && lit && !dark ? "It does not get dark there in the next two days." : "";
-    out.note = `The sky above is drawn from ${at !== null ? `the forecast for ${utc(at)}` : o ? `the typical oval for Kp ${kpLabel(typical.kp)}` : "the stars and the Moon alone"}, not a picture.${rep || (sky && sky.night) ? "" : ` ${cloud(null, then)}`}`;
+    out.note = `The sky above is drawn from ${at !== null ? `the forecast for ${bothMinutes(at, now, own)}` : o ? `the typical oval for Kp ${kpLabel(typical.kp)}` : "the stars and the Moon alone"}, not a picture.${rep || (sky && sky.night) ? "" : ` ${cloud(null, then)}`}`;
     out.cloud = rep ? cloud(rep) : "";
     if (!aurora) Object.assign(out, { head: "", where: "", look: "", best: null, moon: out.moon.replace(" Faint aurora is lost in its light.", "") });
     const look = o || (q.near && { state: q.aurora, km: q.near.km, bearing: q.near.bearing });
@@ -449,20 +469,25 @@
   function auroraPart(m, v, towns, power, other = null, ahead = null) {
     const g = v.forecast, r = reachOf(v), first = towns.slice(0, 8), rest = towns.length - first.length;
     return {
-      time: !other ? "" : `The present, ${utc(m.t)}. The globe shows ${day(other.ms)}, ${utc(other.ms)}${other.forecast ? "" : `: the typical oval for ${other.kp ? `Kp ${kpLabel(other.kp.kp)}` : "an assumed Kp 2"}`}.`,
+      time: !other ? "" : `The present, ${utc(m.t)}. The globe shows ${coming(other.ms, m.t, m.own) ? bothTimes(other.ms, m.t, m.own, false) : inUTC(other.ms)}${other.forecast ? "" : `: the typical oval for ${other.kp ? `Kp ${kpLabel(other.kp.kp)}` : "an assumed Kp 2"}`}.`,
       sight: !g ? `${v.had ? "The last OVATION forecast is too old." : m.asked("aurora") ? "Asking NOAA for OVATION's forecast." : "NOAA's OVATION forecast does not answer."} The oval drawn is the typical one for ${isFinite(m.kp) ? "the Kp" : "an assumed Kp 2"} (Starkov 1994).`
         : r.low === null ? (!r.top.p ? "OVATION gives no aurora where it is dark on this side." : r.top.p < A.AURORA_AT ? `OVATION gives at most ${r.top.p} % where it is dark on this side, too little for the line.`
           : `OVATION gives ${r.top.p} % where it is dark on this side, but it is not dark where the line would run.`)
         : `In sight of it, dark or in twilight: ${first.length ? `${first.join(", ")}${rest ? ` and ${rest} more of the page's towns` : ""}` : "none of the towns drawn"}.`,
-      power: power ? `OVATION puts ${whole(power.n)} GW into the northern aurora and ${whole(power.s)} GW into the southern at ${utc(power.tf)}.` : "",
-      ahead: !ahead ? "" : `Dotted line: from about where the aurora may be seen ${bothHours(ahead.t, m.t)}, when NOAA's Kp forecast is highest (Kp ${kpLabel(ahead.kp)}, G${kpG(ahead.kp)}). It comes ${v.south ? "up" : "down"} to about ${A.degree(ahead.low)}° ${v.south ? "S" : "N"}. It lies ${A.SIGHT_DEG}° from the edge of the oval typical for that Kp. It goes by Kp alone, and can be off by several hundred kilometers.${ahead.kp >= STRONG ? ` ${FARTHER}` : ""}`,
-      green: g ? `Green: the chance of aurora overhead, NOAA SWPC's OVATION model, made from the wind measured at ${utc(g.obs)} for ${utc(g.at)}.` : "Green: that oval, brighter for a higher Kp. It is not a forecast.",
+      power: power ? `OVATION puts ${whole(power.n)} GW into the northern aurora and ${whole(power.s)} GW into the southern ${atTime(bothMinutes(power.tf, m.t, m.own))}.` : "",
+      ahead: !ahead ? "" : `Dotted line: from about where the aurora may be seen ${bothHours(ahead.t, m.t, m.own)}, when NOAA's Kp forecast is highest (Kp ${kpLabel(ahead.kp)}, G${kpG(ahead.kp)}). It comes ${v.south ? "up" : "down"} to about ${A.degree(ahead.low)}° ${v.south ? "S" : "N"}. It lies ${A.SIGHT_DEG}° from the edge of the oval typical for that Kp. It goes by Kp alone, and can be off by several hundred kilometers.${ahead.kp >= STRONG ? ` ${FARTHER}` : ""}`,
+      green: g ? `Green: the chance of aurora overhead, NOAA SWPC's OVATION model, made from the wind measured at ${utc(g.obs)} for ${bothMinutes(g.at, m.t, m.own)}.` : "Green: that oval, brighter for a higher Kp. It is not a forecast.",
     };
   }
-  /** The CMEs on their way: [{ text, runs, link }], and a sentence about them. */
+  /** The hours of the highest Kp in NOAA's forecast on both clocks: what a line says on the reader's alone. */
+  function peakSays(m, own = m.own) {
+    const p = m.kpNext, g = p ? kpG(p.k) : 0;
+    return p ? `The highest Kp in NOAA's forecast is ${kpLabel(p.k)}${g ? ` (G${g})` : ""}, ${bothHours(p.t, m.t, own)}.${m.kpNextOld ? ` This is its old forecast, of ${when(m.kpNextRead, m.t)}\u00a0UTC.` : ""}` : "";
+  }
+  /** The CMEs on their way: [{ text, runs, link }], and a sentence about them. Each has its hour on the reader's own clock, and in UTC. */
   function cmePart(m) {
-    const list = m.cmes.slice(0, 5).map(x => ({
-      text: `The CME of ${day(x.cme.start)}, ${thousands(x.cme.analysis.speed)} km/s, ${x.glancing ? "may graze" : "may reach"} Earth ${day(x.arrival)} about ${utc(x.arrival)}, give or take ${x.band_h} hours`,
+    const due = (t) => (ownClock(m.own) ? `about ${bothTimes(t, m.t, m.own)}` : `${day(t)} about ${utc(t)}`), list = m.cmes.slice(0, 5).map(x => ({
+      text: `The CME of ${day(x.cme.start)}, ${thousands(x.cme.analysis.speed)} km/s, ${x.glancing ? "may graze" : "may reach"} Earth ${due(x.arrival)}, give or take ${x.band_h} hours`,
       runs: x.runs > 1 ? `${x.runs} WSA–Enlil runs` : x.runs ? "a WSA–Enlil run" : "no WSA–Enlil run yet, timed by its speed and drag", link: x.cme.link || null }));
     const read = isFinite(m.donkiRead) ? ` DONKI, read at ${when(m.donkiRead, m.t)}\u00a0UTC.` : "";
     const note = list.length ? `Of the CMEs that came, two in three came within those hours. Many never arrive, glancing ones most of all.${read}` : m.donki === "ready" ? `No CME that DONKI has measured is due at Earth in the next five days.${read}`
@@ -487,7 +512,7 @@
   const give = (list) => [...new Set(list.map(x => x.band_h))].sort((a, b) => a - b).filter((h, i, a) => !i || i === a.length - 1).join(" to ");
   /** The heads of its three parts and the texts of its empty rows; each in full and, where there is no room for that, short. */
   function strip(m) {
-    const by = m.cmes, since = m.l1 ? hm(m.l1.t) : "", still = !!m.comes && m.fresh("rtsw");   // still: none is at Earth, and what L1 measures now is on its way
+    const by = m.cmes, [come, days] = by.length ? cmesOnStrip(m) : [], since = m.l1 ? hm(m.l1.t) : "", still = !!m.comes && m.fresh("rtsw");   // still: none is at Earth, and what L1 measures now is on its way
     return {
       past: ["Measured, the last 24 hours", "Last 24 hours"],
       next: onItsWay(m) ? [`Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} min`, `Measured at L1, at Earth within ${Math.round(m.ahead / MIN)} min`, `On its way from L1, ${Math.round(m.ahead / MIN)} min`, `From L1, ${Math.round(m.ahead / MIN)} min`, "On its way", "From L1"] : ["Next hour"],
@@ -495,10 +520,10 @@
       kp: m.asked("kp") || m.asked("kpEst") ? [""] : ["NOAA's Kp does not answer", "no Kp"], fc: m.asked("kpFc") ? [""] : ["NOAA's Kp forecast does not answer", "no forecast"], ahead: "forecast",
       bz: ["Bz is missing from the L1 data", "Bz is missing"],
       wind: m.rows.length && (m.windOK || !m.l1 || still) ? null : m.untimed === "speed" ? ["no wind speed from L1", "no speed"] : m.untimed === "none" ? ["wind from L1 not timed", "not timed"] : m.rows.length ? (onItsWay(m) ? [`L1 data end at ${since} UTC`, "L1 data end"] : [`no wind since ${since} UTC`, "no wind"]) : m.asked("rtsw") ? [""] : ["NOAA's L1 wind does not answer", "no wind"],
-      cmes: by.length ? [R.cmesText(by, m.t), `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ${R.days(by.map(x => x.arrival))}`, by.length > 1 ? `${by.length} CMEs` : "CME"]
+      cmes: by.length ? [come, `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ${days}`, by.length > 1 ? `${by.length} CMEs` : "CME"]
         : m.donki === "ready" ? ["none"] : m.donki === "unreachable" ? ["DONKI does not answer", "no answer"] : [""],
       cmeHead: by.length ? [`Estimated arrival of CMEs, NASA DONKI, ± ${give(by)} hours`, `Estimated CME arrival, ± ${give(by)} hours`, `CMEs, ± ${give(by)} h`, "CMEs"] : ["CMEs due at Earth, NASA DONKI", "CMEs due at Earth", "CMEs"],
-      cmeAll: by.length ? [`${R.cmesText(by, m.t)}, ± ${give(by)} hours`, `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ± ${give(by)} hours`, `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ± ${give(by)} h`, by.length > 1 ? `${by.length} CMEs` : "CME"] : null,
+      cmeAll: by.length ? [`${come}, ± ${give(by)} hours`, `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ± ${give(by)} hours`, `${by.length > 1 ? `${by.length} CMEs` : "CME"}, ± ${give(by)} h`, by.length > 1 ? `${by.length} CMEs` : "CME"] : null,
       end: ["forecast ends"],
     };
   }
@@ -523,21 +548,32 @@
   /** The same line with its time. */
   const eventTime = (e) => `${e.time}${/UTC$/.test(e.time) ? "" : " UTC"}`, eventLine = (e) => `${e.text} · ${eventTime(e)}`;
   const spokenKp = (k) => `Kp ${kpLabel(k).replace("−", " minus").replace("+", " plus")}`, spokenBz = (bz) => `${minus(bz, 0).replace("−", "minus ")} nanotesla`;
+  /** One time of the strip, whose axis is in UTC: a measured one in UTC with the reader's clock behind it, a coming one on the reader's clock with UTC behind it. → [in full, for a phone, for a screen reader, and for a
+   *  narrow phone, where a coming one has two clocks: with its day's name, and without] */
+  function timeAt(m, ms, clock, zoned) {
+    if (coming(ms, m.t + MIN, m.own)) {
+      const both = upper(bothTimes(ms, m.t, m.own, false)), c = ownClock(m.own), bare = `${ownTime(ms, ms, m.own)} (${utc(ms)})`, week = dayOf(c, ms) === dayOf(c, m.t) ? "" : `${c.at(ms).week} `;
+      return [both, upper(`${ownTime(ms, m.t, m.own)} (${utc(ms)})`), both, week ? [`${week}${bare}`, bare] : [bare]];
+    }
+    const at = `${day(ms)} ${hm(ms)}`;
+    return [`${at} UTC${clock(ms) ? ` (${clock(ms, true)} your time)` : ""}`, zoned ? `${at} UTC` : at, `${day(ms)}, ${hm(ms)} UTC`, []];
+  }
   /** One time of the strip: on the flag under the pointer, and in full words for a screen reader. kp as sentenceAt's. */
   function stripAt(m, ms, kp, clock = () => "") {
-    const bz = bzAt(m, ms), forecast = kp && kp.what === "forecast", now = Math.abs(ms - m.t) < MIN, coming = ms > m.t + MIN, g = kp ? kpG(kp.kp) : 0;
+    const bz = bzAt(m, ms), forecast = kp && kp.what === "forecast", now = Math.abs(ms - m.t) < MIN, ahead = ms > m.t + MIN, g = kp ? kpG(kp.kp) : 0;
     const lacks = !isFinite(bz) && m.rows.length > 0 && ms <= m.t + m.ahead;   // (later than that, no B_z is known to anyone)
-    const said = (long) => [kp ? `Kp ${kpLabel(kp.kp)}${g ? ` (G${g})` : ""}${forecast ? " forecast" : ""}` : "no Kp", isFinite(bz) ? `Bz ${signed(bz)} nT${coming && long ? ", on its way" : ""}` : lacks && "no Bz"], join = (a) => a.filter(Boolean).join(" · ");
-    const flag = join([`${day(ms)} ${hm(ms)} UTC${clock(ms) ? ` (${clock(ms, true)} your time)` : ""}`, ...said(true)]), short = join([`${day(ms)} ${hm(ms)}`, ...said(false)]);
+    const said = (long) => [kp ? `Kp ${kpLabel(kp.kp)}${g ? ` (G${g})` : ""}${forecast ? " forecast" : ""}` : "no Kp", isFinite(bz) ? `Bz ${signed(bz)} nT${ahead && long ? ", on its way" : ""}` : lacks && "no Bz"], join = (a) => a.filter(Boolean).join(" · ");
+    const [full, brief, aloud, tight] = timeAt(m, ms, clock, false), flag = join([full, ...said(true)]), short = join([brief, ...said(false)]), kpIs = kp ? `Kp ${kpLabel(kp.kp)}` : "", bzIs = isFinite(bz) ? `Bz ${signed(bz)} nT` : "";
+    const less = tight.length ? [join([tight[0], ...said(false)]), join([tight[0], kpIs, bzIs]), join([tight[0], bzIs || kpIs]), ...tight] : [];   // (on a narrow phone: the sentence over the strip has the forecast's Kp too)
     const words = kp ? kpWord(kp.kp).replace(/ \((G\d)\)/, ", $1") : "", k = m.events.findIndex(e => Math.abs((e.look ?? e.t) - ms) <= 7.5 * MIN);
-    const spoken = [`${now ? "Now, " : ""}${day(ms)}, ${hm(ms)} UTC.`, kp ? `${spokenKp(kp.kp)}${forecast ? " in NOAA's forecast" : ""}, ${words}.` : "Kp is not known.",
-      isFinite(bz) ? `Bz ${spokenBz(bz)}${coming ? ", measured at L1 and on its way" : ""}.` : lacks ? "Bz is not known." : "", k >= 0 ? `Event ${k + 1}: ${m.events[k].text}.` : ""].filter(Boolean).join(" ");
-    return { flag, short, spoken };
+    const spoken = [`${now ? "Now, " : ""}${aloud}.`, kp ? `${spokenKp(kp.kp)}${forecast ? " in NOAA's forecast" : ""}, ${words}.` : "Kp is not known.",
+      isFinite(bz) ? `Bz ${spokenBz(bz)}${ahead ? ", measured at L1 and on its way" : ""}.` : lacks ? "Bz is not known." : "", k >= 0 ? `Event ${k + 1}: ${m.events[k].text}.` : ""].filter(Boolean).join(" ");
+    return { flag, short, less, spoken };
   }
   /** One time of the thin line that stands for the strip where its charts are away (js/now-strip.js, paintLine): as stripAt, without readings. */
   function lineAt(m, ms, clock = () => "") {
-    const at = `${day(ms)} ${hm(ms)} UTC`;
-    return { flag: `${at}${clock(ms) ? ` (${clock(ms, true)} your time)` : ""}`, short: at, spoken: `${Math.abs(ms - m.t) < MIN ? "Now, " : ""}${day(ms)}, ${hm(ms)} UTC.` };
+    const [flag, short, aloud, less] = timeAt(m, ms, clock, true);
+    return { flag, short, less, spoken: `${Math.abs(ms - m.t) < MIN ? "Now, " : ""}${aloud}.` };
   }
   const LINE_ABOUT = "The line begins 24 hours ago and ends three days from now. The present is marked on it. The layers on the globe show the time that is picked here, where they have data for it.";
   /** The whole strip in words, for a screen reader: what each part is and what stands in it. */
@@ -546,8 +582,8 @@
     const past = range(m.t - DAY, m.t), next = onItsWay(m) ? range(m.t, m.t + m.ahead) : "", k = m.kpMax, p = m.kpNext, by = m.cmes, level = (q) => (kpG(q.k) ? `, ${kpWord(q.k).replace(/ \((G\d)\)/, ", $1")}` : "");
     return ["Kp from 0 to 9, and Bz in nanotesla in GSM coordinates, southward below 0.", `Measured, the last 24 hours: ${k ? `Kp at most ${kpLabel(k.k).replace("−", " minus").replace("+", " plus")}${level(k)}` : "Kp is not known"}; ${past ? `Bz ${past}` : "Bz is not known"}.`,
       next && `Measured at L1, reaching Earth in the next ${Math.round(m.ahead / MIN)} minutes: Bz ${next}.`,
-      `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${day(p.t)}` : "none here"}.`, forecastLacks(m) && `${forecastLacks(m)}.`,
-      by.length ? `${R.cmesText(by, m.t)}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",
+      `NOAA's forecast for the next three days: ${p ? `Kp at most ${kpLabel(p.k).replace("−", " minus").replace("+", " plus")}${level(p)}, ${ownClock(m.own) ? bothHours(p.t, m.t, m.own) : day(p.t)}` : "none here"}.`, forecastLacks(m) && `${forecastLacks(m)}.`,
+      by.length ? `${cmesOnStrip(m)[0]}, give or take ${give(by)} hours, NASA DONKI.` : m.donki === "ready" ? "No CME is due at Earth, NASA DONKI." : "",
       m.events.length ? `Events: ${m.events.map((e, i) => `${i + 1}, ${e.text} (${eventTime(e)})`).join("; ")}. Keys 1 to ${m.events.length} go to their moments. The buttons after the strip say what each of them is.` : ""].filter(Boolean).join(" ").replace(/\u00a0/g, " ");
   }
 
@@ -559,9 +595,11 @@
    *  now: for "today", "tonight" (from 6 PM) and "tomorrow". On a clock that goes by UTC, and where a browser does not tell its zone: the hours in UTC. */
   const ZONES = ["en-US", "en-CA", "en-GB", "en-AU", "en-NZ", "en-IN", "en-ZA"], clocks = new Map();   // (a zone has its letters only in the English of its own part of the world: CET is GMT+1 in en-US)
   /** That clock: { h12, at(ms): { h, m, week, day: the number of its day }, name(ms): the zone's letters }, or null where it goes by UTC and where the browser does not tell. */
+  let here = null, asked = -Infinity;                          // the browser's own, asked for every ten seconds at most: the strip wants it several times a frame while it is dragged
+  const browsers = () => { const t = Date.now(); if (!here || Math.abs(t - asked) > 1e4) { const o = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions(); here = { zone: o.timeZone, h12: !!o.hour12 }; asked = t; } return here; };
   function ownClock(own = {}) {
     try {
-      const zone = own.zone || Intl.DateTimeFormat().resolvedOptions().timeZone, h12 = own.h12 ?? !!new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+      const zone = own.zone || browsers().zone, h12 = own.h12 ?? browsers().h12;
       if (!zone || /^(Etc\/)?(UTC|GMT|UCT|Zulu|Universal)$/.test(zone)) return null;
       if (!clocks.has(zone)) clocks.set(zone, { f: new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", weekday: "short", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }), z: ZONES.map(l => new Intl.DateTimeFormat(l, { timeZone: zone, timeZoneName: "short" })) });
       const { f, z } = clocks.get(zone), at = (ms) => { const p = Object.fromEntries(f.formatToParts(ms).map(x => [x.type, x.value])); return { h: +p.hour % 24, m: +p.minute, week: p.weekday, day: Date.UTC(+p.year, p.month - 1, +p.day) / DAY }; };
@@ -574,7 +612,8 @@
     if (!c) return threeHours(t);
     const { h12, at } = c, a = at(t), b = at(t + 3 * H), days = a.day - at(now).day;
     const part = (x) => (x.h < 12 ? "AM" : "PM"), hour = (x) => (h12 ? `${x.h % 12 || 12}${x.m ? `:${two(x.m)}` : ""}` : `${two(x.h)}:${two(x.m)}`);
-    return `${days === 0 ? (a.h >= 18 ? "tonight" : "today") : days === 1 ? "tomorrow" : a.week} ${hour(a)}${h12 && part(a) !== part(b) ? `\u00a0${part(a)}` : ""}–${hour(b)}${h12 ? `\u00a0${part(b)}` : ""}\u00a0${c.name(t)}`;
+    const [za, zb] = [t, t + 3 * H].map(c.name), turns = za !== zb;   // (the clocks are changed within these hours: each end has its own letters)
+    return `${days === 0 ? (a.h >= 18 ? "tonight" : "today") : days === 1 ? "tomorrow" : a.week} ${hour(a)}${h12 && (turns || part(a) !== part(b)) ? `\u00a0${part(a)}` : ""}${turns ? `\u00a0${za}` : ""}–${hour(b)}${h12 ? `\u00a0${part(b)}` : ""}\u00a0${zb}`;
   }
   /** The number of the day that a time lies in, on that clock or in UTC; and its date, "Jan 19". */
   const dayOf = (c, t) => (c ? c.at(t).day : Math.floor(t / DAY)), dateOf = (n) => day(n * DAY).replace(" ", "\u00a0");
@@ -591,9 +630,28 @@
     const c = ownClock(own), on = dayOf(c, hour ? Math.round(t / H) * H : t), days = on - dayOf(c, now);
     return days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : days > 1 && days < 7 ? `on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(on * DAY).getUTCDay()]}` : `about ${dateOf(on)}`;
   }
-  /** One time on both clocks, for an opened part: "Thu 1 PM AKST (Dec 24, 22:10 UTC)", to the hour on the reader's. In UTC alone where that is the reader's. */
-  const bothTimes = (t, now, own) => { const mine = ownTime(t, now, own, true), u = inUTC(t); return /UTC$/.test(mine) ? u : `${mine} (${u})`; };
+  /** The days of several times on that clock, in a sentence: "tomorrow", "on Thursday and Friday", "from today to Friday". A time that has passed counts as today, for what is said of it is that it may still come; past: it
+   *  does not. On a clock that goes by UTC the dates, as js/now-rules.js has them: "Dec 25 and 26". */
+  function ownDays(times, now = Date.now(), own = {}, past = false) {
+    if (!ownClock(own)) return R.days(times);
+    const D = [...new Map(times.map(t => (past ? t : Math.max(t, now))).sort((a, b) => a - b).map(t => [dayOf(ownClock(own), Math.round(t / H) * H), t])).values()].map(t => ownDay(t, now, own, true)), bare = (s) => s.replace(/^(on|about) /, "");
+    return D.length < 2 ? D.join("") : D.length === 2 ? `${D[0]} and ${bare(D[1])}` : `from ${bare(D[0])} to ${bare(D[D.length - 1])}`;
+  }
+  /** Whether a time is still to come, and the reader has a clock of his own for it. */
+  const coming = (t, now, own) => t > now && !!ownClock(own);
+  /** The time that the globe or a view shows: one that is still to come "tonight 7:30 PM AKST", "tomorrow 1:10 AM AKST", a past one "Dec 22, 21:00 UTC". */
+  function shownTime(t, now, own) {
+    if (!coming(t, now, own)) return inUTC(t);
+    const c = ownClock(own), s = ownTime(t, now, own);
+    return dayOf(c, t) === dayOf(c, now) ? `${c.at(t).h >= 18 ? "tonight" : "today"} ${s}` : s;
+  }
+  /** One time on both clocks, for an opened part: "Thu 1 PM AKST (Dec 24, 22:10 UTC)", to the hour on the reader's, or to the minute (hour: false). In UTC alone where that is the reader's. */
+  const bothTimes = (t, now, own, hour = true) => { const mine = ownTime(t, now, own, hour), u = inUTC(t); return /UTC$/.test(mine) ? u : `${mine} (${u})`; };
   const inUTC = (t) => `${day(t)}, ${utc(t)}`;
+  /** The same without the day where that is today's in UTC. */
+  const nearUTC = (t, now) => (Math.floor(t / DAY) === Math.floor(now / DAY) ? utc(t) : inUTC(t));
+  /** One near time on both clocks, to the minute: "8:18 PM AKST (05:18 UTC)", with the day in UTC where that is not today's there. u: what stands where the reader's clock goes by UTC, and once the time has passed. */
+  const bothMinutes = (t, now, own, u = utc(t)) => (coming(t, now, own) ? `${ownTime(t, now, own)} (${nearUTC(t, now)})` : u);
   /** Both: "today 12–3 PM AKST (Fri 21–00 UTC)". */
   const bothHours = (t, now, own) => { const mine = ownHours(t, now, own), utcs = threeHours(t); return mine === utcs ? utcs : `${mine} (${utcs})`; };
   /** The name of a line on the globe (js/now-light.js), about five words, and what it says in full where the pointer is on it. The solid one says how far the aurora comes down. From where
@@ -613,9 +671,9 @@
   }
 
   // ───────────────────────── the key of the globe ─────────────────────────
-  /** What the light on the globe is. oval: { kp, assumed } of the statistical oval where it stands in. */
+  /** What the light on the globe is. oval: { kp, assumed } of the statistical oval where it stands in; m: { t: the present, own }. title: its hour in UTC; both: on both clocks. */
   const HOLLOW = "no picture";                                 // an open mark among the cameras', in the key
-  const keyText = (v, oval) => (v.forecast ? { chance: "chance of aurora overhead, ", time: `forecast for ${utc(v.forecast.at)}`, short: `green: chance of aurora, ${utc(v.forecast.at)}` }
+  const keyText = (v, oval, m = {}) => (v.forecast ? { chance: "chance of aurora overhead, ", time: `forecast for ${dueAt(m, v.forecast.at)}`, short: `green: chance of aurora, ${dueAt(m, v.forecast.at)}`, both: `forecast for ${bothMinutes(v.forecast.at, m.t, m.own)}`, ...inTitle(m, v.forecast.at > m.t && `Forecast for ${utc(v.forecast.at)}`) }
     : { oval: `typical oval for ${oval.assumed ? "an assumed " : ""}Kp ${kpLabel(oval.kp)}` });
 
   /** The cameras whose picture is still to come (q: js/leo-sky.js, comingOf), in the key; "" where all are there. any: some picture is on show. */
@@ -625,7 +683,7 @@
   /** The rings round the cameras in the key: what they are, and the words of their signs (js/airsky.js KEY). */
   const RINGS = { what: "cloud, by airports:", clear: "clear", few: "few", sct: "scattered", bkn: "broken", ovc: "overcast", hidden: "sky hidden", low: "none below 1,500 m", snow: "snow", rain: "rain" };
 
-  const api = { lineName, lineSays, threeHours, ownHours, bothHours, ownTime, ownDay, ownDate, bothTimes, inUTC, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, stateNow, lines, windLine, craftLine, awaited, again, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
+  const api = { lineName, lineSays, threeHours, ownHours, bothHours, ownClock, ownTime, ownDay, ownDays, ownDate, shownTime, coming, bothTimes, bothMinutes, inUTC, RINGS, HOLLOW, utc, ago, an, kpHours, updated, tonight, sentence, sentenceAt, stateNow, lines, windLine, craftLine, awaited, again, aheadName, place, cloud, clouds, glance, cold, row, best, reads, smallLine, drawnAt, skySays, dueAt, MARKED, DRAWN, cloudsBy, distance, auroraPart, cmePart, peakSays, quietDay, lookedText, strip, stripAt, stripAbout, lineAt, LINE_ABOUT, eventShort, eventLine, bzAt, keyText, camerasText, FORECAST_OLD };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.NowWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

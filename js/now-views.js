@@ -279,8 +279,8 @@
     m.dstLow ? `Lowest in the last 24 hours: ${minus(m.dstLow.v)} nT, ${when(m.dstLow.t, m.t)}\u00a0UTC. These are WDC Kyoto's quick-look values, passed on by NOAA. They can still be corrected.` : ""].filter(Boolean) });
   /** NOAA's chances, and the hours of the highest Kp in its forecast on both clocks: what the line says in the reader's alone. d.sun: the Sun's first. */
   const hoursPart = (m, d = {}) => {
-    const p = m.kpNext, g = p ? kpG(p.k) : 0, o = m.outlook, pc = (v) => (v === null ? "not known" : `${v}\u00a0%`);
-    const chances = o ? `NOAA's highest chance for one of these days: ${pc(o.blackout)} for a radio blackout R1 or R2, ${pc(o.strong)} for R3 or more, ${pc(o.radiation)} for a radiation storm.${m.outlookOld ? ` This is its old forecast, of ${readAt(m.outlookRead, m.t)}.` : ""}` : "", kp = p ? `The highest Kp in NOAA's forecast is ${kpLabel(p.k)}${g ? ` (G${g})` : ""}, ${W.bothHours(p.t, m.t, d.own)}.${m.kpNextOld ? ` This is its old forecast, of ${readAt(m.kpNextRead, m.t)}.` : ""}` : "";
+    const o = m.outlook, pc = (v) => (v === null ? "not known" : `${v}\u00a0%`);
+    const chances = o ? `NOAA's highest chance for one of these days: ${pc(o.blackout)} for a radio blackout R1 or R2, ${pc(o.strong)} for R3 or more, ${pc(o.radiation)} for a radiation storm.${m.outlookOld ? ` This is its old forecast, of ${readAt(m.outlookRead, m.t)}.` : ""}` : "", kp = W.peakSays(m, d.own);
     return { note: (d.sun ? [chances, kp] : [kp, chances]).filter(Boolean) };
   };
 

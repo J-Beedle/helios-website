@@ -23,7 +23,7 @@ const NOW = at("2026-12-23T04:40:20Z");
 
 // ───────────────────────── 1  the words ─────────────────────────
 /** A quiet present with every feed answered; `x` changes it. */
-const calm = (x) => Object.assign({ t: NOW, asked: () => true, fresh: () => true, silent: false, asking: false, kp: 1.33, G: 0, S: 0, R: 0, updated: NOW - 2 * MIN, xray: { v: 9.7e-7 }, protons: { v: 0.25 }, rows: [], l1: { t: NOW - 3 * MIN },
+const calm = (x) => Object.assign({ t: NOW, own: { zone: "UTC" }, asked: () => true, fresh: () => true, silent: false, asking: false, kp: 1.33, G: 0, S: 0, R: 0, updated: NOW - 2 * MIN, xray: { v: 9.7e-7 }, protons: { v: 0.25 }, rows: [], l1: { t: NOW - 3 * MIN },
   wind: { v: 348.2, n: 5, bz: -1.2 }, windOK: true, lag: 68, ahead: 68 * MIN, windKnown: true, front: null, standoff: 11.02, geo: 6.6, kpNext: { t: NOW + DAY, k: 2.33 }, watches: [], warnings: [], donki: "ready", cmes: [],
   flaresKnown: true, flare: null, kpKnown: true, kpMax: { t: NOW - 5 * H, k: 1.67, whole: true, from: NOW - DAY, to: NOW }, events: [] }, x);
 /** The view: south, a forecast with its reach on both sides ({ low, top, any }), had. */
@@ -142,7 +142,7 @@ is(told(line("craft", calm({ standoff: NaN, wind: { v: 520, n: NaN, bz: -9 } }))
 
 // one place
 const q0 = { lat: 52.4, lon: -113.5, chance: 41, aurora: "over", light: "dark", near: { km: 0, toward: "north", bearing: 0, high: 90 }, next: { ms: at("2026-12-23T14:20Z"), down: false }, moon: { height: 46, lit: 0.99 } };
-const P = (x, o = {}) => { const p = W.place({ ...q0, ...x }, { at: at("2026-12-23T05:18Z"), t: NOW, ...o }); for (const k of ["head", "where", "light", "moon", "note"]) p[k] = plain(p[k]); return p; };
+const P = (x, o = {}) => { const p = W.place({ ...q0, ...x }, { at: at("2026-12-23T05:18Z"), t: NOW, own: { zone: "UTC" }, ...o }); for (const k of ["head", "where", "light", "moon", "note"]) p[k] = plain(p[k]); return p; };
 { const p = P({}, { clock: () => "07:20" });
   is([p.head, p.where, p.light, p.moon].join(" "), "Aurora may be overhead. OVATION gives a 41 % chance overhead. Dark until 14:20 UTC, 07:20 on your clock. The Moon is 46° up, 99 % lit. Faint aurora is lost in its light.", "a place under the aurora");
   is(p.note, "The sky above is drawn from the forecast for 05:18 UTC, not a picture. Cloud is not known here.", "the note under it"); }
@@ -269,7 +269,7 @@ is(W.quietDay(calm({ donki: "unreachable", windKnown: false })), "No geomagnetic
 is(W.quietDay(calm({ donki: "loading", windKnown: false, flaresKnown: false })), "No geomagnetic storm in these 24 hours.", "Kp alone");
 is(W.quietDay(calm({ kpKnown: false, windKnown: false, flaresKnown: false, asked: () => false })), "NOAA does not answer, so the last day is not known here.", "nothing known");
 is(plain(W.lookedText(at("2026-12-22T23:05Z"), NOW)), "You looked at Dec 22 23:05 UTC", "the last look");
-is(plain(Object.values(W.keyText(view(strong), null)).join(" | ")), "chance of aurora overhead,  | forecast for 05:18 UTC | green: chance of aurora, 05:18 UTC", "the key: the forecast, and for a narrow screen");
+is(plain(Object.values(W.keyText(view(strong), null, { t: NOW, own: { zone: "UTC" } })).join(" | ")), "chance of aurora overhead,  | forecast for 05:18 UTC | green: chance of aurora, 05:18 UTC | forecast for 05:18 UTC", "the key: the forecast, and for a narrow screen");
 is(Object.values(W.keyText(view(null), { kp: 2, assumed: true })).join(""), "typical oval for an assumed Kp 2", "the key: an assumed Kp says so");
 is(W.keyText(view(null), { kp: 5.33 }).oval, "typical oval for Kp 5+", "the key: a known Kp");
 
@@ -436,9 +436,9 @@ const TEXTS = {
   // other presents: the seasons, a block's first minute, the turn of a day and of a year
   for (const t of ["2026-06-21T12:10:05Z", "2026-03-20T00:00:30Z", "2026-09-22T23:59:40Z", "2027-01-01T00:20:00Z", "2026-02-28T18:02:00Z"].map(at)) for (const set of ["quiet", "storm", "southturn", "stale"]) {
     const { m, view: v, W: w, kpAt, hp } = await page(set, t), texts = [], add = (x) => { if (typeof x === "string") texts.push(x); else if (x && typeof x === "object") Object.values(x).forEach(add); }, name = `${set} at ${new Date(t).toISOString().slice(0, 16)}`;
-    for (const south of [false, true]) { const u = { ...v, south }, s = w.sentence(m, u); add(s); add(w.lines(m, u, s, t - 5 * H)); add(w.auroraPart(m, u, [], hp)); add(w.keyText(u, null)); }
+    for (const south of [false, true]) { const u = { ...v, south }, s = w.sentence(m, u); add(s); add(w.lines(m, u, s, t - 5 * H)); add(w.auroraPart(m, u, [], hp)); add(w.keyText(u, null, m)); }
     add(m.events.map(e => e.text)); add(w.cmePart(m)); add(w.quietDay(m)); add(w.strip(m)); add(w.stripAbout(m)); add(m.events.map(w.eventShort)); add(m.events.map(w.eventLine));
-    for (let h = -24; h <= 72; h += 1.5) { add(w.stripAt(m, t + h * H, kpAt(t + h * H))); add(w.sentenceAt(t + h * H, kpAt(t + h * H))); }
+    for (let h = -24; h <= 72; h += 1.5) { add(w.stripAt(m, t + h * H, kpAt(t + h * H))); add(w.sentenceAt(t + h * H, kpAt(t + h * H), {}, m)); }
     const bad = texts.filter(s => /NaN|undefined|null|Infinity|Invalid|\[object| {2}|\.\.| ,/.test(s));
     ok(!bad.length, `${name}: ${bad.slice(0, 3).join(" | ")}`);
     ok(m.events.length <= 6 && m.events.every((e, i) => e.t <= t && e.t > t - DAY - 3 * H && (!i || e.t <= m.events[i - 1].t)), `${name}: the day's list: six at most, of the day, the newest first`);

@@ -307,7 +307,7 @@
   // ───────────────────────── another time than the present ─────────────────────────
   /** The headline while the view's time bar stands at ms: the time, and what is known of it. The Moon's boundaries are for a typical wind then, and a CME is named where a run brings one within half a day. */
   function farAt(rung, ms, m, o = {}) {
-    const at = `${day(ms)}, ${utc(ms)}.`, d = farData(rung, { ...m, wind: null, windOK: false }, { ...o, bare: true }, ms);
+    const at = `${upper(W.shownTime(ms, m.t, o.own))}.`, d = farData(rung, { ...m, wind: null, windOK: false }, { ...o, bare: true }, ms);
     if (!d) return at;
     if (rung === "moon") return d.place ? `${at} ${MOON_SAYS[d.place].replace(/^The Moon is ([^,.]*).*$/, "The Moon is $1, for a typical wind.")}` : at;
     if (rung === "interstellar") { const [a, b] = ["voyager1", "voyager2"].map(k => d.craft.find(c => c.key === k)); return a && b ? `${at} Voyager 1 is ${fig(a.earth)} AU from Earth, Voyager 2 ${fig(b.earth)} AU.` : at; }

@@ -368,7 +368,7 @@
     if (w.n > 0 && w.v > 0) return window.NowRules.assumed(w);
     let next = Infinity;                                       // where nothing has arrived by then: the first that will
     for (const r of rows) if (usable(r)) next = Math.min(next, r.arr);
-    return window.NowRules.assumed(w, { next: next > tMs + window.NowRules.HERE ? next : NaN, untimed: untimed(), asked: !rows.length && !!state.rtsw && !state.rtsw.fetched && !state.rtsw.fails });
+    return window.NowRules.assumed(w, { next: next > tMs + window.NowRules.HERE ? next : NaN, untimed: untimed(), asked: !rows.length && !!state.rtsw && !state.rtsw.fetched && !state.rtsw.fails, time: (t) => due(t, tMs) });
   }
   /** The newest L1 minute with both plasma and field (the two files can be a minute or two apart), else the newest with
    *  either. */
@@ -1075,6 +1075,8 @@
   const SCALE_NAME = { R: "Radio blackouts", S: "Solar radiation storms", G: "Geomagnetic storms" };
   const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const dayHm = (ms) => `${day(ms)} ${hm(ms)}`;
+  /** A coming time, on the reader's own clock and in UTC: "8:18 PM AKST (05:18 UTC)" (js/now-words.js). u: how it stands where that clock goes by UTC. */
+  const due = (t, now, u = `${hm(t)}\u00a0UTC`) => (window.NowWords ? window.NowWords.bothMinutes(t, now, undefined, u) : u), readers = (t, now) => !!window.NowWords && window.NowWords.coming(t, now);
   /** The NOAA scales as SWPC's dashboards head every page. Columns: now, the highest of the last 24 hours, then
    *  NOAA's forecast for today and the next two days. In the forecast columns the Radio row is the percent chance
    *  of an R1–R2 blackout, the Radiation row the percent chance of an S1 or stronger storm, and the Geomagnetic
@@ -1110,7 +1112,7 @@
     const link = `<a href="https://www.swpc.noaa.gov/products/alerts-watches-and-warnings" target="_blank" rel="noopener noreferrer">NOAA SWPC's alerts page</a>`;
     if (!list.length) return `<p class="np-n">No watch or warning in effect, and no alert in the last 24 hours. ${link}</p>`;
     return `<ul class="np-al">${list.slice(0, 4).map(a => `<li class="${a.kind}"><b>${ALERT_TAG[a.kind]}</b><span>${esc(a.text)}<small>${
-      a.kind === "warning" && isFinite(a.until) ? `in effect until ${dayHm(a.until)} UTC` : a.kind === "watch" && a.days ? esc(a.days) : `issued ${age(now - a.issued)} ago`}</small></span></li>`).join("")}</ul>`
+      a.kind === "warning" && isFinite(a.until) ? `in effect until ${due(a.until, now, `${dayHm(a.until)} UTC`)}` : a.kind === "watch" && a.days ? esc(a.days) : `issued ${age(now - a.issued)} ago`}</small></span></li>`).join("")}</ul>`
       + `<p class="np-n">${list.length > 4 ? `${list.length - 4} more on ` : ""}${link}</p>`;
   }
   const last = (a) => (a && a.length ? a[a.length - 1] : null);
@@ -1137,7 +1139,7 @@
   function geoLine() {
     const d = last(data.dst), hp = data.hp, bits = [];
     if (d) bits.push(`Dst <b>${sg(d.v, 0)}</b> nT at ${hm(d.t)}\u00a0UTC, ${d.v > -30 ? "quiet" : d.v > -50 ? "weak storm" : d.v > -100 ? "moderate storm" : d.v > -250 ? "intense storm" : "extreme storm"}`);
-    if (hp) bits.push(`<span title="OVATION's hemispheric power, forecast for ${hm(hp.tf)} UTC from the wind measured at ${hm(hp.t)}">aurora <b>${f(hp.n, 0)}</b> GW north, <b>${f(hp.s, 0)}</b> south for ${hm(hp.tf)}\u00a0UTC</span>`);
+    if (hp) bits.push(`<span title="OVATION's hemispheric power, forecast for ${hm(hp.tf)} UTC from the wind measured at ${hm(hp.t)}">aurora <b>${f(hp.n, 0)}</b> GW north, <b>${f(hp.s, 0)}</b> south for ${due(hp.tf, Date.now())}</span>`);
     return bits.length ? `<p class="np-sub np-gl">${bits.join(" · ")}</p>` : "";
   }
 
@@ -1207,7 +1209,7 @@
         + `<p class="np-r0"><b>${f(R0, 1)}</b> R<sub>E</sub></p><p class="np-sub">standoff · Shue et al. 1998</p>`
         + (lacks ? `<p class="np-sub np-for">for an assumed ${sub(lacks.of)}</p>` : "")
         + (!isFinite(dpN) ? "" : inside ? `<p class="np-caution"><b>Inside geosynchronous orbit</b>GEO satellites may be in the magnetosheath</p>` : `<p class="np-good"><i>✓</i>Outside geosynchronous orbit</p>`)
-        + (isFinite(R0L) && isFinite(lastRow.arr) ? `<p class="np-sub"><i class="k dash"></i>${f(R0L, 1)} R<sub>E</sub> by ${hm(lastRow.arr)}${insideL ? " · inside GEO" : ""}</p>` : "")
+        + (isFinite(R0L) && isFinite(lastRow.arr) ? `<p class="np-sub"><i class="k dash"></i>${f(R0L, 1)} R<sub>E</sub> by ${due(lastRow.arr, now, hm(lastRow.arr))}${insideL ? " · inside GEO" : ""}</p>` : "")
         + (sw ? `<p class="np-sub"><i class="k tick"></i>SWMF model ${f(sw.noon, 1)} R<sub>E</sub>${fresh("swmf") ? "" : " · stale"}</p>` : "")
         + `</div></div>`);
     }
@@ -1220,7 +1222,7 @@
       `<div class="np-kph"><p class="np-kpv"><b>${kpThirds(kNow).replace(/o$/, "")}</b> Kp</p><p class="np-sub">${dot(kpColor(kNow))}${own ? esc(kpWord(kNow)) : esc(kpWhyNot(now))}${own ? (own.so ? ` · ${own.by === "estimate" ? "estimated, " : ""}since ${hm(own.from)} UTC` : ` · ${hm(own.from)}–${hm(own.to)} UTC${own.by === "estimate" ? ", estimated" : ""}`) : ""}</p>`
       + (own ? "" : `<p class="np-sub np-assumed">${ours("The field lines")} and the oval are drawn for an assumed Kp 2.</p>`)
       + (own && !own.so && run ? `<p class="np-sub" title="NOAA's estimate starts again from 0 with every three hours.">${kpThirds(run.k).replace(/o$/, "")} so far since ${hm(run.t)} UTC</p>` : "")
-      + (peak ? `<p class="np-sub pk">forecast peak ${dot(kpColor(peak.k))}<b>Kp ${kpThirds(peak.k).replace(/o$/, "")}</b>${kpG(peak.k) ? ` (G${kpG(peak.k)})` : ""} in the next 2 days · ${peak.t <= now ? "now" : DOW[new Date(peak.t).getUTCDay()]} ${peak.t <= now ? `until ${hm(peak.t + 3 * 3600e3)}` : hm(peak.t)} UTC</p>` : "") + `</div>`
+      + (peak ? `<p class="np-sub pk">forecast peak ${dot(kpColor(peak.k))}<b>Kp ${kpThirds(peak.k).replace(/o$/, "")}</b>${kpG(peak.k) ? ` (G${kpG(peak.k)})` : ""} in the next 2 days · ${peak.t <= now ? `now until ${due(peak.t + 3 * 3600e3, now, `${hm(peak.t + 3 * 3600e3)} UTC`)}` : readers(peak.t, now) ? window.NowWords.bothHours(peak.t, now) : `${DOW[new Date(peak.t).getUTCDay()]} ${hm(peak.t)} UTC`}</p>` : "") + `</div>`
       + geoLine() + figSlot("geo")
       + `<p class="np-key">Kp colored by the G scale (green, yellow, orange G1, red G3) · gray: NOAA's forecast · aurora power is OVATION's, at the time it forecasts</p>`);
 
@@ -1255,10 +1257,10 @@
       const dpN = flowPressure(nose.n, nose.v), dpL = flowPressure(lastRow.n, lastRow.v);
       const row = (k, a, b) => `<tr><th>${k}</th><td>${a}</td><td>${b}</td></tr>`;
       m += `<table class="np-t"><thead><tr><th></th><td>Reaching Earth</td><td>Newest at L1</td></tr></thead><tbody>`
-        + row("Measured at L1", `${hm(nose.row.t)}`, `${hm(lastRow.t)}`) + row("Reaches the nose", `${hm(nose.row.arr)}`, isFinite(lastRow.arr) ? `${hm(lastRow.arr)}` : "—")
+        + row("Measured at L1, UTC", `${hm(nose.row.t)}`, `${hm(lastRow.t)}`) + row("Reaches the nose, UTC", `${hm(nose.row.arr)}`, isFinite(lastRow.arr) ? `${hm(lastRow.arr)}` : "—")
         + row("Speed, km/s", f(nose.v, 0), f(lastRow.v, 0)) + row("Density, cm⁻³", f(nose.n, 2), f(lastRow.n, 2)) + row("Pressure, nPa", f(dpN, 2), f(dpL, 2))
         + row("B<sub>z</sub> GSM, nT", sg(nose.bz, 1), sg(lastRow.bz, 1)) + row("B<sub>t</sub>, nT", f(nose.bt, 1), f(lastRow.bt, 1)) + `</tbody></table>`;
-      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${lastRow.tB ? ` The magnetic field is ${esc(lastRow.srcB || "another monitor")}'s, measured at ${hm(lastRow.tB)} and carried ${isFinite(lastRow.xB) ? `from its own X = ${f(lastRow.xB, 0)} R<sub>E</sub>` : "by SWPC's propagation"}: plasma and field are joined by the time they reach the nose.` : ""}${lentText(lastRow.lent, lastRow.src || lastRow.srcB)}${lentText(lastRow.lentB, lastRow.srcB)}${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${hm(lastRow.tSwpc)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
+      m += `<p class="np-n">Each L1 minute is carried to the bow-shock nose (Jelínek et al. 2012, ${f(lastRow.rbs, 1)} R<sub>E</sub>) as a flat front along GSE X at the median speed of the five minutes around it, ${lastRow.how === "eph" ? `from X = ${f(lastRow.xL1, 0)} R<sub>E</sub> (SWPC's position)` : "from SWPC's propagation to 32 R<sub>E</sub>"}.${lastRow.tB ? ` The magnetic field is ${esc(lastRow.srcB || "another monitor")}'s, measured at ${hm(lastRow.tB)}\u00a0UTC and carried ${isFinite(lastRow.xB) ? `from its own X = ${f(lastRow.xB, 0)} R<sub>E</sub>` : "by SWPC's propagation"}: plasma and field are joined by the time they reach the nose.` : ""}${lentText(lastRow.lent, lastRow.src || lastRow.srcB)}${lentText(lastRow.lentB, lastRow.srcB)}${isFinite(lastRow.tSwpc) ? ` SWPC's own propagation reaches 32 R<sub>E</sub> at ${due(lastRow.tSwpc, now)}.` : ""}${view ? ` The drawn surface (Lin et al. 2010) has its nose at ${f(view.linR0, 1)} R<sub>E</sub>.` : ""}</p>`;
     }
     if (kp) m += `<p class="np-n">Kp, 3-hour: ${f(kp.k, 2)} for ${hm(kp.t)}–${hm(kp.t + 3 * 3600e3)} UTC${isFinite(kp.n) ? ` (${kp.n} stations)` : ""}${run ? `; estimated ${f(run.k, 2)} so far since ${hm(run.t)} UTC` : ""}.${sw2(data.swmf)}</p>`;
     {
@@ -1269,7 +1271,7 @@
       if (bits.length) m += `<p class="np-n">GOES, the primary satellite: ${bits.join("; ")}.</p>`;
       const more = [];
       if (d) more.push(`Dst ${sg(d.v, 0)} nT for ${hm(d.t)} UTC (WDC Kyoto's quick-look value, provisional)`);
-      if (hp) more.push(`aurora power ${f(hp.n, 0)} GW north and ${f(hp.s, 0)} GW south, OVATION's forecast for ${hm(hp.tf)} UTC`);
+      if (hp) more.push(`aurora power ${f(hp.n, 0)} GW north and ${f(hp.s, 0)} GW south, OVATION's forecast for ${due(hp.tf, now)}`);
       if (data.f107) more.push(`F10.7 ${f(data.f107.v, 0)} sfu`);
       if (more.length) m += `<p class="np-n">${more.join("; ")}.</p>`;
     }

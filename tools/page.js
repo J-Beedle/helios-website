@@ -23,7 +23,7 @@ async function chrome() {
     close: (signal) => new Promise((r) => { p.removeAllListeners("exit"); p.on("exit", () => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch (e) { /* its helpers still write: left to the system */ } r(); }); p.kill(signal); }) };
 }
 /** A tab on `address` (from the site's top folder on). o: { answer(url, type: Chrome's Document, Image, Script …, request: Chrome's, with its method and priority) → { status, body, type, headers, after: ms } or null, which refuses, or a promise of
- *  one; hook: a script that runs before the page's own; w, h; frames: the sandboxed frames' requests come to `answer` too; saves: a folder for what the page
+ *  one; hook: a script that runs before the page's own; w, h; zone: the reader's time zone, else this computer's; frames: the sandboxed frames' requests come to `answer` too; saves: a folder for what the page
  *  downloads (nothing is saved without it); asks: a small window asks before it opens data windows, as it does for a reader }. → { errors: the page's; js(code): run in it; until(code, ms): until it gives something true; mouse(x, y, button);
  *  click(selector); home: the browser's home folder; close() } */
 async function tab(C, port, address, o) {
@@ -46,6 +46,7 @@ async function tab(C, port, address, o) {
   await send("Page.enable"); await send("Runtime.enable"); await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false, screenWidth: w, screenHeight: h });
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] }); if (o.hook) await send("Page.addScriptToEvaluateOnNewDocument", { source: o.hook });
+  if (o.zone) await send("Emulation.setTimezoneOverride", { timezoneId: o.zone });
   if (!o.asks) await send("Page.addScriptToEvaluateOnNewDocument", { source: `try { sessionStorage.setItem("helios-live-small", "1"); } catch (e) { /* (not kept) */ }` });   // (a small window's question is answered beforehand, js/app-page.js)
   await send("Page.navigate", { url: `http://127.0.0.1:${port}/${address}` });
   P.js = async (code) => { const r = await send("Runtime.evaluate", { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text).slice(0, 400)); return r.result.value; };

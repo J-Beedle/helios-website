@@ -183,7 +183,7 @@
     // ── the flags: the time on the globe, or the one under the pointer ──
     const free = (w) => { const left = P.x0 - (phone ? 16 : 40), right = Z.width - w - (q.moved ? 112 : 4); return (x) => (right > left ? clamp(x - w / 2, left, right) : left); };   // clear of the play button and of the way back to now
     const flag = (forms, x, on, ms) => { const s = fit(forms, Z.width - P.x0 - (q.moved ? 130 : 0), 10.5, 600) || forms[forms.length - 1], w = width(s, 10.5, 600) + 14; return { x, w, s, on, ms, bx: free(w)(x) }; };
-    const flagOf = (ms, on) => { const t = W.stripAt(m, ms, q.kpAt(ms), q.clock); const chosen = on && q.picked && m.events[q.picked - 1], name = chosen ? W.eventShort(chosen) : "", forms = phone ? [t.short] : [t.flag, t.short];
+    const flagOf = (ms, on) => { const t = W.stripAt(m, ms, q.kpAt(ms), q.clock); const chosen = on && q.picked && m.events[q.picked - 1], name = chosen ? W.eventShort(chosen) : "", forms = [...(phone ? [] : [t.flag]), t.short, ...t.less];
       return flag(name ? [...forms.map(s => `${name} · ${s}`), `${name} · ${t.short.split(" · ")[0]}`] : forms, xAt(Z, ms), on, ms); };
     const flags = [q.moved && flagOf(q.shown, true), q.mark ? flag([`${W.eventLine(q.mark.e)} · ${q.keys ? "Enter" : "click"} for what it is`, W.eventLine(q.mark.e), q.mark.e.text, W.eventShort(q.mark.e)], q.mark.at, false, NaN) : q.hover !== null && flagOf(tAt(Z, q.hover), false)].filter(Boolean);
     const hidden = (a, b) => flags.some(g => g.bx < b + 6 && g.bx + g.w > a - 6) || (q.moved && b > Z.width - 112);
@@ -369,7 +369,7 @@
     clock(Z, T, q.h - 10, text, width);
     line(now, y - 7, now, y + 7, GREEN, 2);
     const flag = (ms, on) => {
-      const t = W.lineAt(q.m, ms, q.clock), room = D.x1 + 10 - P.x0 + 10, s = [t.flag, t.short].find(x => width(x, 10.5, 600) + 14 <= Math.min(room, Z.phone ? 190 : room)) || t.short, w = width(s, 10.5, 600) + 14, x = xAt(Z, ms), bx = clamp(x - w / 2, P.x0 - 10, D.x1 + 10 - w);
+      const t = W.lineAt(q.m, ms, q.clock), room = D.x1 + 10 - P.x0 + 10, s = [t.flag, t.short, ...t.less].find(x => width(x, 10.5, 600) + 14 <= Math.min(room, Z.phone ? 190 : room)) || t.less[t.less.length - 1] || t.short, w = width(s, 10.5, 600) + 14, x = xAt(Z, ms), bx = clamp(x - w / 2, P.x0 - 10, D.x1 + 10 - w);
       if (on) knob(x, 6.5, "#fff"); else line(x, y - 6, x, y + 6, "rgba(255,255,255,0.7)", 1.4);
       c.beginPath(); c.roundRect(bx, flagY - 8, w, 17, 5); c.fillStyle = on ? "#f0f0fa" : "rgba(38,38,45,0.98)"; c.fill();
       text(s, bx + w / 2, flagY + 1, { color: on ? "#0b0b0e" : INK, align: "center", weight: 600 });

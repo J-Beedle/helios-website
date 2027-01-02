@@ -1,10 +1,11 @@
 /* The state of the present (app.html?t=now) as one plain object, read from the feeds' answers: Kp and its storm level, the
  * wind at Earth and on its way, the Sun's X-rays and protons, what is forecast, and what the last day did.
  *
- *   NowState.read({ N, sun, CME, t }) → m
+ *   NowState.read({ N, sun, CME, t, own }) → m
  *     N    js/hso-now.js's HSO_NOW: its answers (data), the state of each feed, and the wind by the time it reaches Earth
  *     sun  js/cme.js's model of DONKI's CMEs and shocks, or null before there is one; CME: that file's functions
  *     t    the present [ms]
+ *     own  the reader's clock for what is coming ({ zone, h12 }), where it is not to be the browser's: m.own, for the words
  *
  * No drawing, no request, no text and no clock of its own, so tools/conditions_check.js can run it in node on the same
  * answers the page gets. The numbers' levels and the list of the day are js/now-rules.js's; the words are js/now-words.js's.
@@ -13,6 +14,7 @@
   "use strict";
   const R = root.NowRules || require("./now-rules.js");
   const MIN = 60e3, H = 3600e3, DAY = 24 * H;
+  const words = () => root.NowWords || require("./now-words.js");   // (loaded after this file)
   const last = (a) => (a && a.length ? a[a.length - 1] : null);
   const highest = (a, of) => a.reduce((b, q) => (!b || of(q) > of(b) ? q : b), null);
 
@@ -68,7 +70,7 @@
     return top && { from: top.from, to: top.to, more: top.more };
   }
 
-  function read({ N, sun, CME, t }) {
+  function read({ N, sun, CME, t, own }) {
     const D = N.data, state = (k) => N.state[k];
     /** Still asked for: no answer yet, and none refused. */
     const asked = (k) => !state(k) || !state(k).fails;
@@ -83,7 +85,7 @@
       if (!s || (!s.fails && !(s.loading && t - s.since > N.SLOW))) return null;
       return s.fails ? { next: s.loading ? NaN : s.next } : { late: true };
     };
-    const m = { t, asked, fresh, lack };
+    const m = { t, own, asked, fresh, lack };
 
     // ── whether NOAA answers at all ──
     const main = ["rtsw", "kp", "kpEst", "scales", "aurora"];
@@ -172,7 +174,7 @@
     m.kpKnown = !!m.kpMax && m.kpMax.whole;
     const inside = insideGeo(rows, (q) => N.shueR0(Math.max(q.dp, 0.01), q.bz), N.GEO_RE, t, N.minutes());
     const left = m.cmes.map(x => ({ start: x.cme.start, speed: x.cme.analysis.speed, arrival: x.arrival, glancing: x.glancing, link: x.cme.link || "" }));
-    const all = R.happened({ now: t, fronts: fronts.filter(q => q.arr <= t), watches: m.watches, kp: blocks, reached: D.kpReached || [], flares, left,
+    const all = R.happened({ now: t, fronts: fronts.filter(q => q.arr <= t), watches: m.watches, kp: blocks, reached: D.kpReached || [], flares, left, days: (times) => words().ownDays(times, t, own),   // (the days on which a CME of the list may come are the reader's)
       shocks: sun ? sun.shocks : [], inside: inside ? [inside] : [], sMax: radiation(D.prot) }).past;
     // six at most: the heaviest, then in the order of time, the newest first
     m.events = all.slice().sort((a, b) => b.w - a.w || b.t - a.t).slice(0, 6).sort((a, b) => b.t - a.t);
