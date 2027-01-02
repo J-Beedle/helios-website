@@ -456,12 +456,12 @@
   }
   /** The lines end above the strip of time (in the other views, above the axis). Where the day has more to say than the screen has room,
    *  they close up, then leave out their second lines. Beside another view those say whose numbers these are: at most the last three go, and where that does not make room all of them stand. What still does not fit is reached by
-   *  scrolling. Looked at again when the words or the screen change, and not while the time is moved: they stay as they are then. (To a finger, Play reaches 7 px over the strip.) */
+   *  scrolling. Looked at again when the words or the screen change, and not while the time is moved: they stay as they are then. (To a finger, Play reaches 7 px over the strip, and 11 px over the other views' time bar.) */
   const SPARE = ["spare-1", "spare-2", "spare-3"];
   let fitted = "";
   function fitLines(top, list, turned = false) {
     if (narrow() || lowQ.matches || opened || folded()) { if (fitted) { fitted = ""; col.classList.remove("tight", ...SPARE, "brief"); list.style.maxHeight = ""; } return; }
-    const room = body.clientHeight - (onGlobe() ? (quiet.u ? strip.track.offsetHeight : strip.height) + (touchQ.matches ? 8 : 6) : 62) - (col.offsetTop + list.offsetTop), is = `${room}|${body.clientWidth}|${list.textContent}`;
+    const room = body.clientHeight - (onGlobe() ? (quiet.u ? strip.track.offsetHeight : strip.height) + (touchQ.matches ? 8 : 6) : touchQ.matches ? 73 : 62) - (col.offsetTop + list.offsetTop), is = `${room}|${body.clientWidth}|${list.textContent}`;
     if (is === fitted) return;
     fitted = is; list.style.maxHeight = "";
     if (!moved || turned) for (const c of ["", "tight", ...(onGlobe() ? ["brief"] : [...SPARE, "tight"])]) { col.classList.toggle("tight", !!c); for (const q of [...SPARE, "brief"]) col.classList.toggle(q, c === q); if (list.offsetHeight <= room) break; }
