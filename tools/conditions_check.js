@@ -373,34 +373,7 @@ for (const [w, h] of [[1388, 176], [1048, 148], [390, 146], [492, 138], [2098, 1
   for (const t of ["00:05", "04:40", "12:00", "23:55"].map(x => at(`2026-12-23T${x}Z`))) for (const ahead of [15, 68, 90]) { const Z = T.scale(t, ahead * MIN, w), k = T.ticks(Z); ok(k.length > 20 && k.every(q => Z.parts.some(p => q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)) && Z.parts.every(p => k.some(q => q.forms && q.x >= p.x0 - 0.01 && q.x <= p.x1 + 0.01)), `ticks of time in every part, ${w} px, ${R.hm(t)}, ${ahead} minutes ahead`); } }
 
 // ───────────────────────── 3  end to end ─────────────────────────
-const SOURCES = ["now-rules", "aurora-now", "cme", "hso-now", "now-state", "now-words", "now-events", "now-strip"].map(f => [f, fs.readFileSync(path.join(ROOT, "js", `${f}.js`), "utf8")]);
-const clock = Date.now, sleep = (ms) => new Promise(r => setTimeout(r, ms));
-/** The page's own code at the moment `t` on the answers of a set: { m, view, W, kpAt, hp }. `change`: an answer, by its address, as it is to be. */
-async function page(set, t, change = (url, a) => a) {
-  Date.now = () => t;
-  const answer = require("./conditions_sets.js").open(set), quiet = () => {}, none = { matches: false, addEventListener() {} };
-  let open = 0;
-  const w = { Date, URLSearchParams, Headers, Response, AbortController, performance, AbortSignal: { timeout: () => null }, Event: class {}, CustomEvent: class {}, console: { log: quiet, info: quiet, warn: quiet, error: quiet },
-    setTimeout: (f, ms) => (ms > 100 ? 0 : setTimeout(f, ms)), clearTimeout, setInterval: () => 0,                  // (nothing is asked for a second time)
-    location: { search: "?t=now", hash: "" }, localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => none, addEventListener() {}, dispatchEvent() {},
-    document: { visibilityState: "visible", readyState: "complete", body: { dataset: {} }, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null },
-    async fetch(url) {
-      const a = change(String(url), answer(String(url)));
-      if (a === "stall") return new Promise(() => {});
-      open++; await null; open--;
-      if (a === undefined || a === "fail") throw new TypeError("Failed to fetch");
-      const text = typeof a === "string" ? a : JSON.stringify(a);
-      return { ok: true, status: 200, headers: new Headers(), text: async () => text, json: async () => JSON.parse(text) };
-    } };
-  w.window = w; vm.createContext(w);
-  for (const [name, code] of SOURCES) vm.runInContext(code, w, { filename: `js/${name}.js` });
-  const sun = w.CME.model(quiet), N = w.HSO_NOW;
-  sun.want(t);
-  for (let i = 0; i < 200 && (open || sun.status === "loading" || Object.values(N.state).some(s => s.loading)); i++) { await sleep(5); if (/silent|untimedlate/.test(set) && i > 40) break; }
-  const m = w.NowState.read({ N, sun, CME: w.CME, t }), f = N.data.aurora ? w.AURORA_NOW.forecast(N.data.aurora) : null;
-  if (f) f.reach = w.AURORA_NOW.reach(f, t);
-  return { m, view: { south: false, forecast: f, had: false }, W: w.NowWords, kpAt: N.kpAt, hp: N.data.hp };
-}
+const clock = Date.now, { page } = require("./conditions_page.js");   // page(set, t, change): the page's own code at the moment `t` on the answers of a set
 const TEXTS = {
   quiet: ["Quiet. The aurora may be seen as far south as 53° N.", "up to 18 % chance overhead | near Iqaluit. Forecast for 05:18 UTC", "348 km/s, B_z −1 nT | now at Earth, measured at L1 at 03:32 UTC", "no geomagnetic storm | in NOAA's forecast, Kp at most 2+",
     "Kp at most 1+, B3.2 flare | Kp 1+ so far since 03 UTC", "both quiet | X-rays B9.7, protons 0.3 pfu, 04:35 UTC", "inside the magnetosphere | model magnetopause at 11.0 R_E, these satellites at 6.6", "B3.2 flare, the largest of these 24 hours"],

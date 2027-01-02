@@ -75,6 +75,7 @@
     const age = (k) => { const s = state(k); return s && isFinite(s.newest) ? t - s.newest : Infinity; };
     /** An answer whose newest sample is not older than that feed may be. */
     const fresh = (k) => !!state(k) && !!state(k).fetched && age(k) <= N.feeds[k].stale;
+    const read_ = (k) => (state(k) && isFinite(state(k).newest) ? state(k).newest : NaN);   // when such a list was read or made [ms]
     /** What a line says of a file that is not in: null while it has only just been asked for; { late } once that takes long; { next } where it did not
      *  come: when it is asked for again [ms], NaN while it is. */
     const lack = (k) => {
@@ -123,6 +124,20 @@
     const standoff = (n, v, bz) => N.shueR0(Math.max(N.flowPressure(n, v), 0.01), isFinite(bz) ? bz : 0);
     m.standoff = here && isFinite(here.n) && isFinite(here.v) ? standoff(here.n, here.v, here.bz) : NaN;
     m.geo = N.GEO_RE;
+    // … its pressure [nPa], the same model in the wind that stands in where none is measured (2 nPa, B_z 0), and the bow shock's nose (Jelínek et al. 2012)
+    m.pressure = here ? N.flowPressure(here.n, here.v) : NaN;
+    m.usual = N.shueR0(2, 0);
+    m.bow = isFinite(m.pressure) ? N.jelinekR0(Math.max(m.pressure, 0.01)) : NaN;
+    // the mean B_z of the last quarter of an hour at Earth, NaN with fewer than ten minutes of it: what drives a storm is not one minute's
+    const lately = m.windOK ? rows.filter(q => q.arr > t - 15 * MIN && q.arr <= t + R.HERE && isFinite(q.bz)).map(q => q.bz) : [];
+    m.south = lately.length >= 10 ? R.mean(lately) : NaN;
+
+    // ── around Earth: the ring current's index, and the electrons where the geosynchronous satellites are ──
+    m.dst = last(D.dst); m.dstOld = !!m.dst && !fresh("dst"); m.dstLow = highest((D.dst || []).filter(q => q.t > t - DAY), q => -q.v);
+    m.electrons = fresh("elec") ? last(D.elec) : null; m.electronsOld = !m.electrons && !!last(D.elec);
+
+    // ── the Sun's active regions, asked for while its view is open (js/hso-now.js, "regions") ──
+    m.regions = D.regions || null; m.regionsOld = !!m.regions && !fresh("regions");
 
     // ── what is forecast ──
     m.kpNext = highest((D.kpFc || []).filter(b => b.t + 3 * H > t && b.t < t + 3 * DAY), b => b.k);   // with the hours that run
@@ -130,18 +145,27 @@
     m.kpLacks = 0;
     let known = Math.floor(t / (3 * H)) * 3 * H + 3 * H;
     for (const b of D.kpFc || []) if (b.t + 3 * H > t && b.t < t + 3 * DAY) { m.kpLacks += Math.max(0, b.t - known) / H; known = Math.max(known, b.t + 3 * H); }
+    // NOAA's chances for today and the two days after [%], the highest of a day: a minor or moderate radio blackout (R1, R2), a strong one (R3 or more), a radiation storm (S1 or more)
+    const days = (D.scales && D.scales.fc || []).filter(q => q.t + DAY > t), top = (k) => { const a = days.map(q => q[k]).filter(Number.isFinite); return a.length ? Math.max(...a) : null; };
+    m.outlook = days.length && (top("rMinor") ?? top("rMajor") ?? top("s")) !== null ? { blackout: top("rMinor"), strong: top("rMajor"), radiation: top("s") } : null;
+    // (a forecast is taken for old after three hours without a new answer, and its words say when it was read)
+    m.outlookOld = !!m.outlook && !(age("scales") <= 3 * H); m.outlookRead = read_("scales"); m.kpNextOld = !!m.kpNext && !fresh("kpFc"); m.kpNextRead = read_("kpFc");
     m.watches = (D.alerts || []).filter(a => a.kind === "watch" && a.gDays).map(a => ({ issued: a.issued, days: a.gDays }));
     m.warnings = (D.alerts || []).filter(a => a.kind === "warning" && a.k >= 5 && isFinite(a.until)).map(a => ({ k: a.k, more: a.kMore, until: a.until }));
     m.protonWarning = highest((D.alerts || []).filter(a => a.kind === "warning" && a.s > 0 && a.until > t), a => a.s);
     m.donki = !sun ? "idle" : sun.status === "loading" && isFinite(sun.read) ? "ready" : sun.status;   // idle, loading, ready or unreachable; asked again, the last list holds
     m.donkiRead = sun && isFinite(sun.read) ? sun.read : NaN; // when DONKI's list was read
-    m.cmes = sun && CME ? CME.toEarth(sun.cmes, sun.shocks, t) : [];
+    // (jump: for one whose time has passed, the jump in the page's own wind within its hours, the nearest to them. DONKI lists the shock only once somebody has entered it)
+    const jumps = fronts.filter(q => q.kind === "jump" && q.arr <= t), off = (q, x) => Math.abs(q.arr - x.arrival);
+    m.cmes = (sun && CME ? CME.toEarth(sun.cmes, sun.shocks, t) : []).map(x => ({ ...x, jump: x.arrival <= t ? jumps.filter(q => q.arr > x.from).sort((a, b) => off(a, x) - off(b, x))[0] || null : null }));
 
     // ── what the last day did ──
     const day = (q) => q > t - DAY && q <= t;
-    m.flaresKnown = !!D.flares;
+    m.flaresKnown = !!D.flares; m.flaresOld = m.flaresKnown && !fresh("flares"); m.flaresRead = read_("flares");
+    m.xrayOld = !m.xray && !!last(D.xray);                    // (they came once, and nothing is known of now)
     const flares = R.flaresOf(D.flares, D.flare, t);           // with the one that NOAA's list of the week does not have yet
-    m.flare = highest(flares.filter(q => day(q.maxT)), q => R.classFlux(q.max));
+    m.flares = flares.filter(q => day(q.maxT)).sort((a, b) => b.maxT - a.maxT);   // the newest first
+    m.flare = highest(m.flares.slice().reverse(), q => R.classFlux(q.max));
     const blocks = N.kpBlocks(t);
     m.kpRun = blocks.find(b => b.running) || null;
     m.kpMax = R.kpHighest(blocks, t);

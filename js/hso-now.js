@@ -610,6 +610,18 @@
         data.flares = out.sort((a, b) => a.maxT - b.maxT);
         return Date.now();
       } },
+    // ── for one view's lines alone (js/now-views.js): asked for while that view is open, and not before ("of") ──
+    regions: { label: "Active regions", src: "NOAA SWPC, the day's active regions on the Sun", every: 60 * MIN, stale: 60 * 3600e3, of: "sun",
+      async run() {
+        const list = await getJSON(`${SWPC}/json/solar_regions.json`);   // (a month of days, about 5 kB on the wire)
+        const rows = (Array.isArray(list) ? list : []).filter(r => r && isFinite(tagMs(`${r.observed_date}T00:00:00`)) && isFinite(num(r.region, 1, 1e6)));
+        const day = rows.reduce((d, r) => (r.observed_date > d ? r.observed_date : d), ""), t = tagMs(`${day}T00:00:00`);
+        if (!isFinite(t)) throw new Error("no regions");
+        const n = (v, hi) => { const x = num(v, 0, hi); return isFinite(x) ? x : 0; }, of = rows.filter(r => r.observed_date === day);
+        data.regions = { t, list: of.map(r => ({ no: num(r.region, 1, 1e6), at: /^[NS]\d\d[EW]\d\d\d?$/.test(r.location) ? r.location : "", spots: n(r.number_spots, 1000), area: n(r.area, 1e5), mag: /^[ABGD]{1,3}$/.test(r.mag_class) ? r.mag_class : "",
+          c: n(r.c_xray_events, 999), m: n(r.m_xray_events, 999), x: n(r.x_xray_events, 999), chance: { m: num(r.m_flare_probability, 0, 100), x: num(r.x_flare_probability, 0, 100) } })) };
+        return t;
+      } },
     f107: { label: "F10.7", src: "NOAA SWPC, 10.7 cm radio flux", every: 60 * MIN, stale: 36 * 3600e3, again: MIN,
       async run() {
         const list = await getJSON(`${SWPC}/products/summary/10cm-flux.json`), r = Array.isArray(list) ? list[0] : list;
@@ -619,7 +631,7 @@
         return t;
       } },
   };
-  const data = { kp: null, kpHist: [], kpMin: [], kpReached: [], scales: null, swmf: null, xray: [], xrayS: [], flare: null, prot: [], elec: [], kpFc: [], alerts: null, dst: [], hp: null, hpS: [], f107: null, aurora: null, flares: null };
+  const data = { kp: null, kpHist: [], kpMin: [], kpReached: [], scales: null, swmf: null, xray: [], xrayS: [], flare: null, prot: [], elec: [], kpFc: [], alerts: null, dst: [], hp: null, hpS: [], f107: null, aurora: null, flares: null, regions: null };
   /** The present's Kp, one value for every place that says or draws it: { kp, from, to, so, by } or null. */
   const kpOf = (now = Date.now()) => ({ blocks: data.kpHist, minutes: data.kpMin, now }), kpNow = (now) => window.NowRules.kpNow(kpOf(now)), kpBlocks = (now) => window.NowRules.kpBlocks(kpOf(now));
   const kpSource = (k) => window.NowRules.kpWhose(k);
@@ -669,7 +681,15 @@
   }
   /** What only the readings and their charts are made of. While a lens without them is on the globe none of it is asked for (js/lens.js, js/now-globe.js, "a quiet lens"). The globe and its thin line of
    *  time go by the wind, Kp, NOAA's forecast of Kp and OVATION's of the aurora. */
-  const READINGS = ["scales", "swmf", "xray", "flare", "prot", "elec", "alerts", "dst", "hp", "flares", "f107"], waits = (key) => resting && READINGS.includes(key);
+  const READINGS = ["scales", "swmf", "xray", "flare", "prot", "elec", "alerts", "dst", "hp", "flares", "f107"], waits = (key) => (resting && READINGS.includes(key)) || (!!FEEDS[key].of && FEEDS[key].of !== looking);
+  /** The view that is open (js/now-globe.js says so): what its lines alone are made of is asked for from then on, when it is due. Feeds of other views are in no list of the page before they are asked for. */
+  let looking = null;
+  const inList = () => Object.keys(FEEDS).filter(k => !FEEDS[k].of || state[k]);
+  function look(view) {
+    if (looking === view) return;
+    looking = view;
+    for (const k of Object.keys(FEEDS)) if (FEEDS[k].of) { if (waits(k)) clearTimeout(timers[k]); else if (!state[k] || !state[k].loading) schedule(k); }
+  }
   function rest(on) {
     if (resting === on) return;
     resting = on;
@@ -746,7 +766,7 @@
     /** The Now panel shows these sections only (each open, under `title`), or all of it ("all"), or nothing (null). */
     show(keys, title) { only = keys; onlyTitle = title || ""; render(); if (panel) panel.scrollTop = 0; },
     get shown() { return only; },
-    rest, READINGS,
+    rest, READINGS, look,
     refresh: (k) => { if (FEEDS[k] && !(state[k] && state[k].loading)) return runFeed(k); },
   };
   /** New rows carried to the nose, and on to the drawn view (the boundaries re-drawn from them). */
@@ -1228,8 +1248,8 @@
     h += sec("craft", "Spacecraft", "model regions", cr);
 
     // ── the numbers and the feeds, folded away: a dot per feed, and the details behind them ──
-    const dots = Object.keys(FEEDS).map(k => `<i class="${feedClass(k)}" title="${esc(FEEDS[k].label)}"></i>`).join("");
-    const nBad = Object.keys(FEEDS).filter(k => ["bad", "stale", "warn"].includes(feedClass(k))).length, nWait = Object.keys(FEEDS).filter(k => feedClass(k) === "wait").length;
+    const dots = inList().map(k => `<i class="${feedClass(k)}" title="${esc(FEEDS[k].label)}"></i>`).join("");
+    const nBad = inList().filter(k => ["bad", "stale", "warn"].includes(feedClass(k))).length, nWait = inList().filter(k => feedClass(k) === "wait").length;
     let m = "";
     if (nose && lastRow) {
       const dpN = flowPressure(nose.n, nose.v), dpL = flowPressure(lastRow.n, lastRow.v);
@@ -1258,7 +1278,7 @@
       m += `<p class="np-n">Positions are SSCWeb's ephemeris, for the present the missions' predicted orbits.${miss.length ? ` No position for the present: ${miss.map(esc).join(", ")}.` : ""} ${scrubbed ? "The present's field lines" : "Field lines"} and the oval use ${own ? `Kp ${f(own.kp, 2)} (${esc(kpSource(own))}). Its newest value is of ${hm(own.at)} UTC, ${age(Math.max(0, now - own.at))} ago.` : `Kp 2.0, Helios's assumed value. ${esc(kpWhyNot(now))}`}</p>`;
     }
     m += `<ul class="np-a"><li class="n">No MMS science data in real time: Level 2 files reach the archives weeks after the day.</li><li class="n">GOES, SDO, SOLAR-1 and IMAP windows open in real time; THEMIS, ACE, Wind, DSCOVR and OMNI follow by days to weeks, so pick a past moment for them. Cluster ended in September 2024.</li></ul>`;
-    m += `<p class="np-h4">Feeds <em>${document.visibilityState === "hidden" ? "paused while the tab is hidden" : "refreshed while this tab is open"}</em></p><ul class="np-f">${Object.keys(FEEDS).map(feedLine).join("")}</ul>`;
+    m += `<p class="np-h4">Feeds <em>${document.visibilityState === "hidden" ? "paused while the tab is hidden" : "refreshed while this tab is open"}</em></p><ul class="np-f">${inList().map(feedLine).join("")}</ul>`;
     h += sec("more", "Numbers and sources", `<span class="np-dots">${dots}</span>${nBad ? `${nBad} feed${nBad > 1 ? "s" : ""} need${nBad > 1 ? "" : "s"} a look` : nWait ? `${nWait} feed${nWait > 1 ? "s" : ""} still to come` : "all feeds current"}`, m);
     h += `</div>`;
     // Rebuilding the panel's contents put its scroll back at the top on every update (user report, 2026-11-15): the

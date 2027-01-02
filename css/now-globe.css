@@ -38,20 +38,21 @@ body.ng:not(.ng-leo) .ng-col::before { background: linear-gradient(90deg, #05050
 .ng-fold:focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
 .ng-col.shut .ng-rows, .ng-col.open .ng-fold { display: none; }
 .ng-rows { list-style: none; margin: 14px -11px 0; padding: 0 11px; pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(240, 240, 250, 0.3) transparent; }   /* its height: js/now-globe.js, fitLines */
-.ng-col.tight .ng-rows { margin-top: 8px; }
-.ng-col.tight .ng-rows button { padding-top: 4px; padding-bottom: 4px; } .ng-col.tight .ng-rows button::after { top: 3px; }
-.ng-col.brief .ng-rows li:not(.ng-all) small { display: none; }
+.ng-leo .ng-col.tight .ng-rows { margin-top: 8px; }              /* (beside the other views the lines begin at one height, closed up or not: js/now-globe.js, reserve) */
+.ng-col.tight .ng-rows button, .ng-col.tight .ng-rows .ng-fact { padding-top: 4px; padding-bottom: 4px; } .ng-col.tight .ng-rows button::after { top: 3px; }
+.ng-col.brief .ng-rows li:not(.ng-all) small, .ng-col.spare-1 .ng-rows li:nth-last-child(2) small, .ng-col.spare-2 .ng-rows li:nth-last-child(-n + 3):not(.ng-all) small, .ng-col.spare-3 .ng-rows li:nth-last-child(-n + 4):not(.ng-all) small { display: none; }
 .ng-col.open .ng-rows { display: none; }
 .ng-rows li + li { border-top: 1px solid rgba(240, 240, 250, 0.09); }
-.ng-rows button { position: relative; display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 1px 10px; align-items: baseline; width: calc(100% + 16px); margin: 0 -8px; padding: 8px 22px 8px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ng-rows button, .ng-rows .ng-fact { position: relative; display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 1px 10px; align-items: baseline; width: calc(100% + 16px); margin: 0 -8px; padding: 8px 22px 8px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ng-rows button::after { content: "›"; content: "›" / ""; position: absolute; right: 8px; top: 7px; color: #85858d; font-size: 15px; line-height: 1.2; }
+.ng-rows .ng-fact { box-sizing: border-box; cursor: default; }   /* a line with no part behind it: no button, and no sign of one (js/now-views.js, opens) */
 .ng-rows button:hover { background: rgba(240, 240, 250, 0.09); }
 .ng-rows button:hover::after { color: #f2f2fa; }
 .ng-rows button:focus-visible, .ng-track:focus-visible, .ng-strip button:focus-visible, .ng-place button:focus-visible, .ng-form :focus-visible { outline: 2px solid #ffc44d; outline-offset: 1px; }
 .ng-rows span { color: #aeaeb6; font-size: 12.5px; }
 .ng-rows b { color: #f2f2fa; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ng-rows small { grid-column: 2; color: #aeaeb6; font-size: 11.5px; line-height: 1.32; font-variant-numeric: tabular-nums; }
-.ng-rows button.warn b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%; background: #ffc44d; vertical-align: middle; }
+.ng-rows .warn b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%; background: #ffc44d; vertical-align: middle; }
 .ng-rows .wait b { color: #9a9aa2; }                          /* a line whose file is on its way keeps the room of its words, so that no other line moves when it comes */
 .ng-rows .wait small { min-height: 2.64em; }
 .ng-rows .wait[data-row="aurora"] small { min-height: 4.2em; }
@@ -259,20 +260,20 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
   .ng-rows button::after { top: 9px; font-size: 17px; }
   .ng-col { width: 420px; top: 84px; }
   .ng-say { font-size: 28px; }
-  .ng-rows button { grid-template-columns: 128px minmax(0, 1fr); padding-top: 10px; padding-bottom: 10px; }
+  .ng-rows button, .ng-rows .ng-fact { grid-template-columns: 128px minmax(0, 1fr); padding-top: 10px; padding-bottom: 10px; }
   .ng-rows span { font-size: 14px; } .ng-rows b { font-size: 16px; } .ng-rows small { font-size: 13px; }
 }
 /* across a room in full screen: larger again */
 @media (min-width: 1700px) and (min-height: 900px) {
   body.ng #stage:fullscreen .ng-col { width: 590px; top: 40px; }
   body.ng #stage:fullscreen .ng-say { font-size: 40px; line-height: 1.2; }
-  body.ng #stage:fullscreen .ng-rows button { grid-template-columns: 178px minmax(0, 1fr); padding-top: 13px; padding-bottom: 13px; }
+  body.ng #stage:fullscreen .ng-rows button, body.ng #stage:fullscreen .ng-rows .ng-fact { grid-template-columns: 178px minmax(0, 1fr); padding-top: 13px; padding-bottom: 13px; }
   body.ng #stage:fullscreen .ng-rows span { font-size: 19px; } body.ng #stage:fullscreen .ng-rows b { font-size: 22px; } body.ng #stage:fullscreen .ng-rows small { font-size: 17px; }
 }
-@media (max-width: 1100px) and (min-width: 700px) { .ng-col { width: 312px; } .ng-say { font-size: 19px; } .ng-rows button { grid-template-columns: 96px minmax(0, 1fr); } }
+@media (max-width: 1100px) and (min-width: 700px) { .ng-col { width: 312px; } .ng-say { font-size: 19px; } .ng-rows button, .ng-rows .ng-fact { grid-template-columns: 96px minmax(0, 1fr); } }
 /* a low screen: the lines close up, and the strip is lower */
 @media (max-height: 759px) and (min-width: 700px) { body.ng { --ng-full: 156px; } .ng-place .ng-sky { height: 84px; } }
-@media (max-height: 720px) and (min-width: 700px) { .ng-col { padding-top: 4px; } .ng-rows { margin-top: 8px; } .ng-rows button { padding-top: 5px; padding-bottom: 5px; } .ng-rows li:not(.ng-all) small { display: none; } }
+@media (max-height: 720px) and (min-width: 700px) { .ng-col { padding-top: 4px; } .ng-rows { margin-top: 8px; } .ng-rows button, .ng-rows .ng-fact { padding-top: 5px; padding-bottom: 5px; } .ng-leo .ng-rows li:not(.ng-all) small { display: none; } }   /* (beside the other views the second lines say whose numbers these are: js/now-globe.js, fitLines) */
 
 /* View's switches for the sky images and the magnetometers: where the small layouts below leave their cards out for lack of room. That is a phone, upright or on its side, and any window
    as narrow or as low (1000 x 540, for one). An upright tablet has no cards at the present either. */
@@ -523,7 +524,7 @@ body.ng-away.ng-leo:not(.ng-timed) .ng-then:not(:empty) { position: absolute; di
   .ng-cap { position: relative; display: flex; align-items: center; gap: 2px 8px; width: 100%; min-height: 36px; margin: -6px 0 0; padding: 0; border: 0; background: none; color: #aeaeb6; font: 400 11.5px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; text-align: left; }
   body.ng .ng-say { font-size: 16px; } body.ng .ng-top { padding: 0; } body.ng .ng-rows { margin-top: 8px; overflow: visible; }
   body.ng .ng-rows::after { content: none; } body.ng .ng-col::after { content: ""; position: sticky; bottom: 0; display: block; height: 22px; background: linear-gradient(rgba(8, 8, 10, 0), #08080a); pointer-events: none; }
-  body.ng .ng-rows button { grid-template-columns: minmax(0, 1fr); gap: 0; min-height: 44px; padding: 5px 22px 5px 8px; } body.ng .ng-rows small { grid-column: 1; }
+  body.ng .ng-rows button, body.ng .ng-rows .ng-fact { grid-template-columns: minmax(0, 1fr); gap: 0; min-height: 44px; padding: 5px 22px 5px 8px; } body.ng .ng-rows small { grid-column: 1; }
   body.ng.ng-leo .ng-key { display: none; } body.ng.ng-leo.ng-keyed .ng-key { display: flex; z-index: 8; left: calc(var(--ng-colx) + 8px); right: auto; top: 8px; bottom: auto; width: max-content; max-width: 330px; flex-flow: column nowrap; align-items: flex-start; gap: 7px; padding: 11px 14px; border: 1px solid rgba(240, 240, 250, 0.16); border-radius: 12px; background: #131317; font-size: 12px; text-shadow: none; pointer-events: auto; }
   body.ng .ng-key > span { padding: 0; background: none; } body.ng .ng-key :is(.ng-air, .ng-mags, .nat-key, .sl-row, .ng-cams) { flex-wrap: wrap; justify-content: flex-start; }
   /* the column's touch bar: what lies at the left is drawn away by it, and it waits at the screen's edge */
@@ -577,7 +578,7 @@ body.ng-away.ng-leo:not(.ng-timed) .ng-then:not(:empty) { position: absolute; di
   body.ng .ng-col { top: 0; bottom: 0; width: 300px; padding: 10px 12px 10px 14px; overflow-y: auto; pointer-events: auto; background: #08080a; border-right: 1px solid rgba(240, 240, 250, 0.1); }
   body.ng .ng-col::before { display: none; }
   body.ng .ng-say { font-size: 17px; } body.ng .ng-fold, body.ng .np-h.np-one .np-wide { display: none; } body.ng .ng-top { padding: 0; }
-  body.ng .ng-rows button { grid-template-columns: 100px minmax(0, 1fr); gap: 1px 8px; }
+  body.ng .ng-rows button, body.ng .ng-rows .ng-fact { grid-template-columns: 100px minmax(0, 1fr); gap: 1px 8px; }
   body.ng .ng-strip { left: calc(300px * (1 - var(--ng-v, 0))); }
   body.ng .now-panel, body.ng.ng-leo .now-panel { left: 0; top: 0; bottom: 0; width: 300px; max-height: none; border-radius: 0; z-index: 9; background: #0e0e11; }
   body.ng .ng-signs, body.ng.ng-leo .ng-signs { left: 0; top: 0; bottom: 0; }
@@ -603,7 +604,7 @@ body.ng.ng-rest .stage { cursor: none; }
 
 /* ── an iPad on its side, or a large one upright: the computer's layout, with a finger's width for its lines, its strip and its cards (the rest: css/app.css) ── */
 @media (pointer: coarse) and (min-width: 700px) and (min-height: 560px) and (orientation: landscape), (pointer: coarse) and (min-width: 901px) and (min-height: 560px) {
-  body.ng .ng-rows button { min-height: 36px; align-content: center; } body.ng .ng-all button { min-height: 38px; }
+  body.ng .ng-rows button, body.ng .ng-rows .ng-fact { min-height: 36px; align-content: center; } body.ng .ng-all button { min-height: 38px; }
   body.ng .ng-fold::after { content: ""; position: absolute; inset: -8px -10px; }
   /* (Play and Back to now: 28 px to see and 37 to touch, over the charts and up to what stands above the strip; on the thin line 48) */
   body.ng .ng-play { top: 2px; width: 30px; height: 28px; } body.ng .ng-back { top: 2px; height: 28px; font-size: 12px; } body.ng .ng-strip.thin :is(.ng-play, .ng-back) { top: auto; height: 28px; }

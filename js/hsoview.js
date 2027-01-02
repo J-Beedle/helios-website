@@ -919,18 +919,25 @@
     /** A line of the view's own at its lower left, right of the ruler, in as many rows as it takes, the last at y. `right`: where the room ends; `again`: with "Ask again"
      *  behind it, in a row of its own where the last has no room for it; `low`: on a phone on its side too, which has no room for the others.
      *  Where a card lies over its place it is not drawn, as the card says it; with `move`, for what no card says, it goes above the card (-1) or below it (1: y is then
-     *  the first row's), as long as it stays in its half of the view. */
+     *  the first row's), as long as it stays in its half of the view. Where that is no help, beside the present's column: right of what lies there. */
     function sceneNote(ctx, s, y, { right = P.W - 14, again = false, low = false, move = 0 } = {}) {
       if (P.H < 420 && !low) return;
       const foot = roomOf(P.H).foot;
       if (foot && move < 1) y = Math.min(y, P.H - foot - 34);   // a phone or a tablet: over the ruler's numbers
-      const font = `9px ${MONO}`, x = 56, rows = inLines(ctx, font, s, right - x), wide = (r) => names.width(ctx, font, r);
-      const link = again && !asked ? askLink() : 0, end = x + wide(rows[rows.length - 1]), own = link > 0 && end + link > right, tall = 13 * (rows.length - 1) + (own ? 14 : 0);
-      const far = Math.max(...rows.map(r => x + wide(r)), link ? (own ? x - 5 : end + 3) + link : 0), under = (b) => b[0] < far && b[2] > x && b[1] < y + 6 && b[3] > y - tall - 6;
+      const font = `9px ${MONO}`, wide = (r) => names.width(ctx, font, r), link = again && !asked ? askLink() : 0, y0 = y;
+      let x, rows, end, own, tall, far;
+      const from = (left) => { x = left; rows = inLines(ctx, font, s, right - x); end = x + wide(rows[rows.length - 1]); own = link > 0 && end + link > right; tall = 13 * (rows.length - 1) + (own ? 14 : 0); far = Math.max(...rows.map(r => x + wide(r)), link ? (own ? x - 5 : end + 3) + link : 0); };
+      const under = (b) => b[0] < far && b[2] > x && b[1] < y + 6 && b[3] > y - tall - 6;
+      from(56);
       if (move > 0) y += tall;
       for (let b; (b = overScene().filter(under)).length;) {
         y = move > 0 ? Math.max(...b.map(q => q[3])) + 7 + tall : Math.min(...b.map(q => q[1])) - 7;
-        if (!move || (move > 0 ? y > P.H / 2 : y - tall < P.H / 2)) { if (link) askBtn.hidden = true; return; }
+        if (!move || (move > 0 ? y > P.H / 2 : y - tall < P.H / 2)) {
+          const col = move < 0 && !foot && x === 56 ? overScene().filter(q => q[0] < 56 + 20 && q[2] < P.W / 2 && q[1] < y0 + 6 && q[3] > y0 - 20) : [];
+          if (col.length) { y = y0; from(Math.max(...col.map(q => q[2])) + 7); if (!overScene().some(under)) break; }
+          if (link) askBtn.hidden = true;
+          return;
+        }
       }
       const top = y - tall;
       if (rung === "leo" && HAND.hand) { ctx.fillStyle = "rgba(5,5,7,0.72)"; ctx.beginPath(); ctx.roundRect(x - 7, top - 9, far - x + 14, tall + 18, 6); ctx.fill(); }   // (read over land and cloud, on a tablet and a phone)
@@ -5754,4 +5761,6 @@
       },
     };
   };
+  /** The boundaries for a wind, and the region of a GSE position against them, for what stands beside the view (js/now-views-far.js: where the Moon is). */
+  Object.assign(window.HSOView, { boundary, region });
 })();
