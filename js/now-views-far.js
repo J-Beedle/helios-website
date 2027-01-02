@@ -88,7 +88,7 @@
     if (c) return row(`${n > 1 ? "the first " : ""}${ownTime(c.arrival, t, own, true)}`, said("give or take many hours", g && g < n ? `${n - g} may reach, ${g} may graze ${q.name}` : "", "A model's estimate, NASA DONKI"));
     if (q.state === "asking") return row(WAIT, "", { wait: true });
     if (q.state !== "ready") return row("not known", "DONKI, which lists CMEs, is asked again", { wait: true });
-    return row("none in the model runs", `made for the CMEs since ${day(q.since)}. NASA DONKI${isFinite(q.read) ? `, read at ${utc(q.read)}` : ""}`);
+    return row("none in the model runs", `made for the CMEs since ${day(q.since)}. NASA DONKI${isFinite(q.read) ? `, read at ${R.when(q.read, t)}${NB}UTC` : ""}`);
   }
   /** What the line opens: each CME with its arrival on both clocks, its runs and its page at DONKI. */
   function cmePart(m, d) {
