@@ -53,7 +53,7 @@
     const say = g.querySelector(".io-say"), said = i ? [i.say, i.loading ? "Loading." : ""].filter(Boolean).join(" ") : ""; if (say.textContent !== said) say.textContent = said;   // (read out by a screen reader when it changes, and so never hidden)
     put(g.querySelector(".io-time"), i ? [i.model, i.time].filter(Boolean).join(" ") : "");
   }
-  /** What stands after the time of a D-RAP map without absorption, or with cells that have no value; "" for any other. short: in a phone's one line. */
+  /** What stands after the time of a map with cells that have no value, or of D-RAP's without absorption; "" for any other. short: in a phone's one line. */
   const tail = (i, short) => { const no = short ? "none" : "no absorption"; return i.none ? `: ${no} now` : i.lacks === "all" ? ": no values" : i.lacks ? `${i.zero ? `: ${no}` : ""}, part unknown` : ""; };
   /** The ionosphere's part of the present's key: the scale with its quantity and unit, the model and the time of its map. "" while it is off. width: of the window [px]. */
   function keyHtml(i, width = 1440) {

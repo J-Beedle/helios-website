@@ -194,17 +194,19 @@
       return why === "future" ? "No maps of the future." : why === "past" ? "D-RAP is a live product. Its past maps are not kept." : why === "before" ? `NOAA keeps these maps for 31 days. The first is of ${at}.`
         : why === "gap" ? (edge < st.ms ? `NOAA has no newer map than that of ${at}.` : `NOAA has no map near this time. The nearest is of ${at}.`) : why === "none" ? "NOAA's file of this map is missing." : why === "refused" || why === "rest" ? "NOAA SWPC refused the request." : why === "bad" ? "What came from NOAA SWPC could not be read." : "NOAA SWPC does not answer.";
     }
+    /** How many cells of a map have no number for what is drawn. */
+    const missing = (map) => (!map ? 0 : st.mode === "radio" ? map.lacks : map.lacks[st.mode]);
     /** What the present state is, for the card and the key; null while the layer is off. */
     function info() {
       if (!on()) return null;
       const S = H(), radio = kind() === "radio", ok = fits(S.map, st.ms), bad = !ok && S.bad && S.bad.of === key() ? S.bad : null, run = !ok && !bad && running(), none = ok && radio && S.map.none, at = S.map ? when(S.map.time, st.ms) : "";
-      // (D-RAP's map: most is above zero, zero, or NaN where no cell has a value)
-      const most = ok && radio ? S.map.most : NaN, lacks = !ok || !radio || !S.map.lacks ? "" : Number.isNaN(most) ? "all" : "some", PART = "values for part of the Earth.";
+      // (D-RAP's map: most is above zero, zero, or NaN where no cell has a value. without: how many cells have none)
+      const most = ok && radio ? S.map.most : NaN, without = missing(S.map), lacks = !ok || !without ? "" : without === S.map.nx * S.map.ny ? "all" : "some", PART = "values for part of the Earth.";
       return {
-        mode: st.mode, radio, ok, none, lacks, zero: most === 0, what: lacks ? Q.radio.partly : "", bad: bad ? bad.why : null, ms: st.ms, map: S.map && (ok || !bad) ? S.map.time : null, scale: ok || !bad ? scale(st.mode) : null, at,
+        mode: st.mode, radio, ok, none, lacks, zero: most === 0, what: lacks && radio ? Q.radio.partly : "", bad: bad ? bad.why : null, ms: st.ms, map: S.map && (ok || !bad) ? S.map.time : null, scale: ok || !bad ? scale(st.mode) : null, at,
         loading: !ok && !bad && !run && !st.lacks && !noCard,
         say: st.lacks ? "This part of the page did not load." : noCard ? "The ionosphere needs WebGL 2, which this browser does not give." : bad ? whyNot(bad) : run ? "The map comes when the time stands still." : none ? "No absorption now."
-          : lacks === "all" ? "The map has no values now." : lacks ? (most > 0 ? `The map has no ${PART}` : `No absorption now where the map has values. It has no ${PART}`) : "",
+          : lacks === "all" ? `The map has no values${radio ? " now" : ""}.` : lacks ? (most > 0 || !radio ? `The map has no ${PART}` : `No absorption now where the map has values. It has no ${PART}`) : "",
         model: radio ? "NOAA's D-RAP, a model driven by X-rays and protons." : "NOAA's GloTEC, a model with GPS data taken in.",
         time: S.map && ok ? `Map of ${at} UTC${most > 0 ? `, ${format("radio", most)} at most${lacks ? " where it has values" : ""}` : ""}.` : "", flagged: !!(S.map && S.map.flag),
       };
@@ -213,10 +215,10 @@
 
     // ── the pointer ──
     /** What the map has at a place, or null: { value: NaN where there is none, flag: how much data went in (0 to 5), or null }. */
-    function point(lat, lon) { const S = H(); return on() && fits(S.map, st.ms) ? { value: st.mode === "radio" && !D.known(S.map, "radio", lat, lon) ? NaN : D.at(S.map, st.mode, lat, lon), flag: D.flagAt(S.map, lat, lon) } : null; }
+    function point(lat, lon) { const S = H(); return on() && fits(S.map, st.ms) ? { value: !D.known(S.map, st.mode, lat, lon) ? NaN : D.at(S.map, st.mode, lat, lon), flag: D.flagAt(S.map, lat, lon) } : null; }
     function words(lat, lon) {
       const p = point(lat, lon); if (!p) return "";
-      return st.mode === "radio" ? (Number.isNaN(p.value) ? "No value here" : p.value > 0.05 ? `Absorbs radio up to ${format("radio", p.value)}` : "No absorption") : `${{ tec: "TEC", anomaly: "TEC anomaly", height: "Peak at", density: "Peak density" }[st.mode]} ${format(st.mode, p.value)}${p.flag === 0 ? " · no GNSS data here" : ""}`;
+      return Number.isNaN(p.value) ? "No value here" : st.mode === "radio" ? (p.value > 0.05 ? `Absorbs radio up to ${format("radio", p.value)}` : "No absorption") : `${{ tec: "TEC", anomaly: "TEC anomaly", height: "Peak at", density: "Peak density" }[st.mode]} ${format(st.mode, p.value)}${p.flag === 0 ? " · no GNSS data here" : ""}`;
     }
     /** The line at the pointer, at (x, y) of the figure; switched on with the weather's. stay: it goes away by itself (a finger leaves no pointer behind). */
     function show(g, x, y, stay) {
@@ -251,7 +253,7 @@
     return {
       get on() { return on(); }, get state() { return st; },
       /** Whether the ground has colors now: the aurora over it then covers them (js/now-light.js). */
-      get colored() { return on() && !st.paused && lit > 0 && !(st.mode === "radio" && H().map && !(H().map.most > 0)); },
+      get colored() { return on() && !st.paused && lit > 0 && !(H().map && (st.mode === "radio" ? !(H().map.most > 0) : missing(H().map) === H().map.nx * H().map.ny)); },
       set, pause, begin, ground, point, words, show, away, info,
       /** For the checks. */
       get inside() { return { data, has, G, flight }; },

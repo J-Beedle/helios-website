@@ -541,7 +541,8 @@ const siteMul = new Function(`${/const mul = \(m, v\) => .*;/.exec(fs.readFileSy
     for (const m of [3, 6, 9]) await till(m); eq(asks(), first, `not again within nine minutes (${how1})`);
     if (!refuses) { off = 11; for (let k = 0; k < 80 && asks() === first; k++) await pause(500); ok(asks() > first, "the view looks again by itself, though nothing moves and nothing is on its way"); }
     for (const m of [11, 20, 29, 33, 50, 70, 75, 100, 130, 137, 160, 194, 200]) await till(m);
-    eq(quiet.filter(q => q[1] === best).map(q => q[0]), [0, 11, 33, 75, 137, 200], `the day it wants is asked for again after 10, 20, 40, 60 and 60 minutes (${how1})`); eq(asks() - first, 5 * young, "so are the others of the last 75 days, and no older one"); ok(said().n == null, "and there is no arrow as long as they are empty");
+    eq(quiet.filter(q => q[1] === best).map(q => q[0]), [0, 11, 33, 75, 137, 200], `the day it wants is asked for again after 10, 20, 40, 60 and 60 minutes (${how1})`); eq(asks() - first, days.reduce((n, d) => n + [11, 33, 75, 137, 200].filter(m => t0 + m * MIN - d < 75 * DAY).length, 0), "so are the others of the last 75 days, and no older one");   // (one that grows older than that on the way is left alone from then on)
+    ok(said().n == null, "and there is no arrow as long as they are empty");
     await till(262); const n = asks(), c = said(); eq([Math.round(c.n), Q.quietOf(cmo).day], [60, best], `with its answer College has its arrow, from the day it would have had (${how1}): ${c.why || "a value"}`);
     await till(400); await till(500); eq(asks() - n, 0, "and nothing more is asked for");
     Date.now = real; await ended(Q); serve(plain);

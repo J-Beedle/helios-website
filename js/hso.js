@@ -236,7 +236,12 @@
    *  more than the longest spacing that is not a lone gap: one over three times as long as the spacing before it and the one after it. A slow mode's
    *  spacings stand beside each other and are none (THEMIS's full mode). Two records have one spacing, and the first is held to the second. The figure, the rows it keeps and its color range go by the same time, as in Helios (SpectrogramColumns).
    *  The spacing before the first record behind a gap is the gap, and three times that is no limit: a record alone between two gaps was painted to the next one. A slow mode of unknown length needs it so. Where the length of
-   *  the records is known (S.lasts, s: MMS's FPI), nothing is guessed: each is carried to one three lengths away at most (and a hundredth, the tags are not even to the microsecond), and 8 s, and else ends with its own length. So is the first. */
+   *  the records is known (S.lasts, s, one for all or one each; or its own ends), nothing is guessed: two records over one and a half lengths apart have a missing one between them, as in the lines (missed()), and the first ends with its own length. Until 2027-01-01
+   *  up to three lengths, and 8 s, were painted over. So they still are in a set of unknown length.
+   *  A source that can send one record of several (S.slow: THEMIS, PEACE, SWEA, TRACERS, DSP) has longer spacings with nothing missing. Inside such a mode the spacing before a record says so, and up to three of them are painted over, as before. The first of it, and one behind a gap, is
+   *  carried on where the same spacing comes again: beside it, or elsewhere twice in a row where it is that of such a mode, 16 records and more, or where it comes often. So is the only spacing of 16 to 180 records at the very start or end of a set, which can be a mode
+   *  that the window cuts, and, up to three records and 8 s, the first and the last one of a set and the one in front of such a mode. Two or three records say nothing of it, and are as before. The Mac app has a table of each source's length (SpectrogramRecords,
+   *  docs/SPECTROGRAM-RECORDS.md, 2027-01-01). */
   function cadence(S) {
     const t = S.t, st = [];
     for (let i = 1; i < t.length; i += Math.max(1, Math.floor(t.length / 500))) st.push(t[i] - t[i - 1]);
@@ -250,20 +255,42 @@
       for (let i = 1; i < t.length; i++) if (S.begin[i] - S.end[i - 1] < 0.1 * one) S.begin[i] = S.end[i - 1] = (S.begin[i] + S.end[i - 1]) / 2;
     }
     if (!S.spec) return;
-    const tt = S.begin || t, last = t.length - 1;
+    const tt = S.begin || t, last = t.length - 1, step = Float64Array.from({ length: Math.max(0, last) }, (_, i) => tt[i + 1] - tt[i]);
     let usual = S.dt;
     if (last > 0) {
-      const step = Float64Array.from({ length: last }, (_, i) => tt[i + 1] - tt[i]), beside = (i) => Math.max(i > 0 ? step[i - 1] : 0, i + 1 < last ? step[i + 1] : 0);
+      const beside = (i) => Math.max(i > 0 ? step[i - 1] : 0, i + 1 < last ? step[i + 1] : 0);
       if (S.begin) usual = step.slice().sort()[Math.min(Math.floor(last * 0.9), last - 1)];
       if (last > 1) usual = Math.min(usual, step.reduce((m, s, i) => (s > m && s <= 3 * beside(i) ? s : m), 0));
     }
-    const held = (i) => Math.max(S.lasts ? 3.01 * S.lasts : 3 * (i > 0 ? tt[i] - tt[i - 1] : usual), 8);
-    const joined = (i) => i >= 0 && i < last && tt[i + 1] - tt[i] <= held(i);
-    let own = null; for (let i = 0; i < last && own === null; i++) if (joined(i)) own = tt[i + 1] - tt[i];   // (before the first of them: the first one after)
-    // one record of many is sent (THEMIS's full mode, every 32nd spin): before a gap it stands for as many as the one before it, as in Helios
-    const many = (i) => i < last && joined(i - 1) && tt[i] - tt[i - 1] > 16 * (S.end[i] - S.begin[i]);
+    const long = S.end ? (i) => S.end[i] - S.begin[i] : !S.lasts ? null : S.lasts.length ? (i) => S.lasts[i] : () => S.lasts;
+    const unknown = (i) => Math.max(3 * (i > 0 ? step[i - 1] : usual), 8);
+    // whether a longer spacing is how the source sends its records and no gap: the same one comes again (two gaps of one length are no mode: elsewhere it has to stand twice in a row)
+    const same = (i, k) => k >= 0 && k < last && Math.abs(step[k] - step[i]) <= 0.01 * step[i], times = (q, s) => lower(q, 1.01 * s) - lower(q, 0.99 * s);
+    let all = null, pairs = null;
+    const comes = (i) => {
+      if (same(i, i - 1) || same(i, i + 1)) return true;
+      all = all || step.slice().sort(); pairs = pairs || step.filter((_, k) => same(k, k - 1)).sort();
+      return (step[i] > 16 * long(i) && times(pairs, step[i]) > 0) || times(all, step[i]) >= Math.max(20, last / 10);
+    };
+    // a set that begins or ends in such a mode can hold one spacing of it, and nobody can tell that from a gap
+    const atAnEnd = (i, own) => step[i] > 16 * long(i) && step[i] < 180 * long(i) && (i === last - 1 || (i === 0 && step[1] > own));
+    const reaches = (i, follows) => {                        // follows: the record before reaches this one
+      if (!long || (S.slow && last < 3)) return step[i] <= unknown(i);
+      const one = long(i), before = follows ? step[i - 1] : 0;
+      if (!missed(step[i], one, long(i + 1))) return true;
+      if (!S.slow) return false;
+      const own = Math.max(3.01 * one, 8), most = Math.max(3 * before, own);
+      if (missed(before, one, one)) return step[i] <= most;  // inside a slower mode
+      if (step[i] > most) return !before && (comes(i) || atAnEnd(i, own));
+      return comes(i) || i === 0 || i === last - 1 || (missed(step[i + 1], one, one) && comes(i + 1));   // a short one: a slower mode's, or the one in front of a slower mode
+    };
+    const near = []; for (let i = 0; i < last; i++) near.push(reaches(i, i > 0 && near[i - 1]));
+    const joined = (i) => i >= 0 && i < last && near[i];
+    let own = null; for (let i = 0; i < last && own === null; i++) if (joined(i)) own = step[i];   // (before the first of them: the first one after)
+    // one record of many is sent (THEMIS's full mode, every 32nd spin): before a gap, and last of all, it stands for as many as the one before it, as in Helios
+    const many = (i) => S.slow && joined(i - 1) && step[i - 1] > 16 * long(i);
     S.until = new Float64Array(t.length);
-    for (let i = 0; i <= last; i++) { if (joined(i)) { S.until[i] = tt[i + 1]; own = tt[i + 1] - tt[i]; } else S.until[i] = S.end ? Math.max(S.end[i], many(i) ? tt[i] + tt[i] - tt[i - 1] : 0) : tt[i] + (S.lasts || (own === null ? held(i) : Math.min(own, held(i)))); }
+    for (let i = 0; i <= last; i++) { if (joined(i)) { S.until[i] = tt[i + 1]; own = step[i]; } else S.until[i] = many(i) ? tt[i] + step[i - 1] : S.end ? S.end[i] : tt[i] + (long ? long(i) : own === null ? unknown(i) : Math.min(own, unknown(i))); }
   }
   /** Energy-bin edges (log10 eV) for each energy table of the given record sets, and the axis they span. */
   function edges(list) {
@@ -293,11 +320,11 @@
         C.bu = Object.assign(bu, C.extraBu || {});
         for (const ds of ["fgm", "dis", "des"]) {
           const B = bu[ds], t = B.t, out = [];
-          cadence(B);
+          cadence(B); const own = B.lasts || B.dt;           // (how long a record is: the usual spacing is more where many are missing)
           if (t.length) {
             let st = t[0];
-            for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([st, t[i - 1] + B.dt]); st = t[i]; }
-            out.push([st, t[t.length - 1] + B.dt]);
+            for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([st, t[i - 1] + own]); st = t[i]; }
+            out.push([st, t[t.length - 1] + own]);
           }
           C.segs[ds] = out;
         }
@@ -316,15 +343,15 @@
     const e = D.m.craft[n], bufs = await Promise.all([e.survey.file, e.burst.file].map(fetchBuf));
     const C = { sv: unpack(bufs[0], e.survey.arrays), bu: unpack(bufs[1], e.burst.arrays), kind: "mms" };
     D.bytes += bufs[0].byteLength + bufs[1].byteLength;
-    Object.assign(C.sv.dis, { lasts: 4.5 }); Object.assign(C.sv.des, { lasts: 4.5 }); Object.assign(C.bu.dis, { lasts: 0.15 }); Object.assign(C.bu.des, { lasts: 0.03 });   // (FPI's records, as in the live window)
+    for (const [S, lasts] of [[C.sv.dis, 4.5], [C.sv.des, 4.5], [C.bu.dis, 0.15], [C.bu.des, 0.03]]) Object.assign(S, { lasts, lift: true });   // (FPI's records, as in the live window)
     for (const L of [C.sv, C.bu]) for (const ds of ["fgm", "dis", "des"]) cadence(L[ds]);
     // where each instrument has burst data
     C.segs = {};
     for (const ds of ["fgm", "dis", "des"]) {
-      const B = C.bu[ds], t = B.t, out = [];
+      const B = C.bu[ds], t = B.t, own = B.lasts || B.dt, out = [];
       let s = t[0];
-      for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([s, t[i - 1] + B.dt]); s = t[i]; }
-      out.push([s, t[t.length - 1] + B.dt]);
+      for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > Math.max(1, B.gap)) { out.push([s, t[i - 1] + own]); s = t[i]; }
+      out.push([s, t[t.length - 1] + own]);
       C.segs[ds] = out;
     }
     C.erange = { dis: edges([C.sv.dis, C.bu.dis]), des: edges([C.sv.des, C.bu.des]) };
@@ -381,8 +408,8 @@
     const e = missionsIndex[key], buf = await fetchBuf(e.survey.file);
     const C = { sv: unpack(buf, e.survey.arrays), bu: null, segs: {}, erange: {}, kind: key, label: e.label, notes: e.notes };
     D.bytes += buf.byteLength;
-    if (key === "tha") C.sv.dis.mid = C.sv.des.mid = 3;        // ESA's tags: the center of a spin, as in the live window (hso-live.js themis)
-    if (key === "c4") C.sv.esp.mid = 4.1;                      // PEACE's too: the package has CSA's time_tags as they are (hso-live.js peaceSpectra)
+    if (key === "tha") for (const S of [C.sv.dis, C.sv.des]) Object.assign(S, { mid: 3, slow: true });   // ESA's tags: the center of a spin, as in the live window (hso-live.js themis)
+    if (key === "c4") Object.assign(C.sv.esp, { mid: 4.1, slow: true });   // PEACE's too: the package has CSA's time_tags as they are (hso-live.js peaceSpectra)
     for (const ds of Object.keys(C.sv)) { cadence(C.sv[ds]); C.segs[ds] = []; if (C.sv[ds].etab) C.erange[ds] = edges([C.sv[ds]]); }
     D.craft[key] = C;
     return C;
@@ -436,6 +463,24 @@
     return Math.abs(S.t[i] - t) <= Math.max(S.dt * 1.5, 0.5) ? [S, i] : null;
   }
 
+  /** Whether a record of FPI's is missing in the `dt` s between two others that last `one` and `two` s (S.lasts): they are over one and a half records apart, of the longer ones where burst meets
+   *  fast survey (Helios's IonRecords.holes). The stitch leaves 4.7 s there at most, of 6.75 allowed. */
+  const missed = (dt, one, two) => dt > 1.5 * Math.max(one, two) + 1.2e-6;
+  /** The record that a line shows at t. Where a record of FPI's is missing nothing was measured: one beside the hole is read from half its own length away, or from a pixel [s], so that one
+   *  alone can be pointed at in a wide window (Helios's RecordHole.read). rr: the records drawn. */
+  function shownAt(D, ds, t, rr, pixel) {
+    let p = null, q = null;                                  // the last record at or before t, and the first one after it: { S, i, t }
+    rr.forEach(([S, i0, i1], m) => {
+      if (!S.lift) return;
+      const from = m ? Math.max(0, i0) : 0, to = m < rr.length - 1 ? Math.min(S.t.length, i1) : S.t.length, k = clamp(lower(S.t, t + 1e-9), from, to);
+      if (k > from && (!p || S.t[k - 1] > p.t)) p = { S, i: k - 1, t: S.t[k - 1] };
+      if (k < to && (!q || S.t[k] < q.t)) q = { S, i: k, t: S.t[k] };
+    });
+    if (!p || !q || !missed(q.t - p.t, p.S.lasts, q.S.lasts)) return recordAt(D, ds, t);
+    const a = t - p.t, b = q.t - t, near = (d, S) => d <= Math.max(S.lasts / 2, pixel), r = near(a, p.S) && (a <= b || !near(b, q.S)) ? p : near(b, q.S) ? q : null;
+    return r && [r.S, r.i];
+  }
+
   // ───────────────────────── drawing a series ─────────────────────────
   /** An accessor over one record set: col(name, c)(L) → (i) → the value, or null where the set lacks it. */
   const col = (name, c) => (L) => { const v = L[name]; if (!v) return null; const st = L.cols[name]; return (i) => v[i * st + c]; };
@@ -477,7 +522,7 @@
     ctx.restore();
   }
   /** Where a line breaks (Helios's MMSStackPlot.drawLine): only where the spacing exceeds max(3 × the median of the last five
-   *  spacings, 60 s); a non-finite sample (fill, a despiked point) is skipped and the line bridged over it. isGap(t), then note(t). */
+   *  spacings, 60 s); a non-finite sample (fill) is skipped and the line bridged over it. isGap(t), then note(t). A removed outlier breaks it too (stroke()). */
   function breaks() {
     // (the same rule without an allocation per sample: no spacing under 60 s is a gap, so the median of the last five is
     // only worked out for the rare longer one)
@@ -527,11 +572,31 @@
     const kx = R.w / (b - a), px = Math.max(1, Math.abs(ctx.getTransform().a) || 1);
     ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
     ctx.strokeStyle = color; ctx.lineWidth = width || 1.1; ctx.lineJoin = "round"; ctx.beginPath();
-    let pen = false, nRun = 0, rx = 0, ry = 0, dots = false;
-    // A set that lifts (FPI) has the pen up at a missing record, as Helios's envelopePath: nothing is drawn across it. A
-    // record alone between two missing ones is a dot as wide as the line.
-    const up = () => { if (dots && nRun === 1) { const w = (width || 1.1) / 2; ctx.moveTo(rx - w, ry); ctx.lineTo(rx + w, ry); } pen = false; nRun = 0; };
+    // A set that lifts (FPI) has the pen up where a record is missing, as in Helios (TraceLine.path with IonRecords.holes): nothing is drawn across it. Every record is asked, before any
+    // is thinned out, so a long window has the same holes as a short one. A record without a moment is a missing one, and so is a removed outlier (the owner, 2027-01-01; until then the line ran across it). A line of other records has the pen up at a removed outlier too (f.cut). A record alone is a
+    // dot, two points across where its neighbors are over three points away; closer ones, and the few that lie within the line's width, are as wide as the line, or many of them would be a thick one.
+    const w = width || 1.1, r = w / 0.9, alone = [];
+    let pen = false, n = 0, fx = 0, rx = 0, ry = 0, dots = false, before = Infinity, had = NaN, long = 0, seen = -Infinity, took = false;
+    const up = (after = Infinity) => {
+      if (pen && (dots || Math.min(before, after) < Infinity)) {   // (beside a removed outlier the time to it is known, at any other break of such a line it is not)
+        if (n === 1 && Math.min(before, after) * kx > 3 * r) alone.push([rx, ry]);
+        else if (rx - fx < w) { const c = (fx + rx - w) / 2; ctx.moveTo(c, ry); ctx.lineTo(c + w, ry); }
+      }
+      pen = false; n = 0; before = after;
+    };
+    /** The seconds without a record before record i of L, 0 where none is missing. (By the tags themselves: V⊥ is drawn at the middle of its records, which moves survey and burst by other times.) */
+    const hole = (L, i) => { const dt = L.t[i] - had, lost = missed(dt, long, L.lasts); had = L.t[i]; long = L.lasts; return lost ? dt : 0; };
     const { isGap, note } = breaks();
+    /** The seconds without a value before record i, whose value is y, where the pen has to be up, or 0. */
+    const empty = (f, L, i, y) => {
+      if (f.lift) return isFinite(y) ? hole(L, i) : 0;
+      if (!f.cut) return 0;
+      if (f.cut(i)) took = true;
+      if (!isFinite(yOf(y))) return 0;
+      const dt = took ? L.t[i] - seen : 0;
+      seen = L.t[i]; took = false;
+      return dt;
+    };
     for (const [L, i0, i1] of rr) {
       const f = acc(L);
       if (!f) continue;
@@ -540,30 +605,31 @@
       if (sh) for (let i = j0; i < j1; i++) t[i] = t0[i] + sh;
       if (j1 - j0 < R.w * px * 3) {
         for (let i = j0; i < j1; i++) {
-          const y0 = f(i);
-          // not placeable (fill, a despiked point, ≤ 0 on a log row): bridged, but for a record that a lifting set misses
-          if (!isFinite(yOf(y0))) { if (pen && f.lift && f.lift(i)) up(); continue; }
-          if (isGap(t[i])) up();
+          const y0 = f(i), gone = empty(f, L, i, y0);
+          if (gone) up(gone);
+          if (!isFinite(yOf(y0))) continue;                  // not placeable (fill, ≤ 0 on a log row): bridged
+          if (!gone && isGap(t[i])) up();
           note(t[i]);
           const X = R.x + (t[i] - a) * kx, Y = yOf(y0);
-          if (pen) ctx.lineTo(X, Y); else { ctx.moveTo(X, Y); pen = true; }
-          nRun++; rx = X; ry = Y;
+          if (pen) ctx.lineTo(X, Y); else { ctx.moveTo(X, Y); pen = true; fx = X; }
+          n++; rx = X; ry = Y;
         }
       } else {                                              // more samples than pixels: each column's first, min, max, last
         let c = null, fy = 0, mn = 0, mx = 0, ly = 0;
         const flush = () => {
           if (c === null) return;
           const X = R.x + (c + 0.5) / px;
-          if (pen) ctx.lineTo(X, yOf(fy)); else { ctx.moveTo(X, yOf(fy)); pen = true; }
+          if (pen) ctx.lineTo(X, yOf(fy)); else { ctx.moveTo(X, yOf(fy)); pen = true; fx = X; }
           ctx.lineTo(X, yOf(mn)); ctx.lineTo(X, yOf(mx)); ctx.lineTo(X, yOf(ly));
-          nRun++; rx = X; ry = yOf(ly);
+          rx = X; ry = yOf(ly);
           c = null;
         };
         for (let i = j0; i < j1; i++) {
-          const y = f(i), ti = t[i];
-          if (!isFinite(yOf(y))) { if ((pen || c !== null) && f.lift && f.lift(i)) { flush(); up(); } continue; }
-          if (isGap(ti)) { flush(); up(); }
-          note(ti);
+          const y = f(i), ti = t[i], gone = empty(f, L, i, y);
+          if (gone) { flush(); up(gone); }
+          if (!isFinite(yOf(y))) continue;
+          if (!gone && isGap(ti)) { flush(); up(); }
+          note(ti); n++;
           const cc = Math.floor((ti - a) * kx * px);
           if (cc !== c) { flush(); c = cc; fy = mn = mx = ly = y; }
           else { if (y < mn) mn = y; if (y > mx) mx = y; ly = y; }
@@ -571,7 +637,9 @@
         flush();
       }
     }
-    up(); ctx.stroke(); ctx.restore();
+    up(); ctx.stroke();
+    if (alone.length) { ctx.fillStyle = color; ctx.beginPath(); for (const [x, y] of alone) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 2 * Math.PI); } ctx.fill(); }
+    ctx.restore();
   }
   /** Sorted, disjoint [a, b] lists: the parts of A inside B, and the parts of A outside it. */
   function ivIntersect(A, B) {
@@ -636,6 +704,22 @@
     if (hi - lo > 7) lo = hi - 7;
     return [lo, hi];
   }
+  /** Where FPI's burst meets fast survey, or burst meets burst: the time from the end of the last record drawn before it to the first one after it, as [from, to, whether a record is missing there, the last record as [S, i]]. The lines go by the same records
+   *  (runs()) and the same test, so the picture is white where they stop. Where none is missing it has no gap: the survey record that began in the burst is drawn there, or else the last one is carried on. */
+  function seams(D, ds) {
+    const S = D.sv[ds], B = D.bu && D.bu[ds], out = [];
+    if (!B || !S.lift || !B.lift) return out;
+    const meet = (p, L, i) => { if (p) { const [A, k] = p, from = A.t[k] + A.lasts, to = L.t[i]; if (to > from) out.push([from, to, missed(to - A.t[k], A.lasts, L.lasts), p]); } };
+    let p = null, cur = -Infinity;
+    for (const [s, e] of D.segs[ds] || []) {
+      const i0 = lower(S.t, cur), i1 = lower(S.t, s);
+      if (i1 > i0) { meet(p, S, i0); p = [S, i1 - 1]; }
+      meet(p, B, lower(B.t, s)); p = [B, lower(B.t, e) - 1]; cur = e;
+    }
+    const i = lower(S.t, cur);
+    if (i < S.t.length) meet(p, S, i);
+    return out;
+  }
   function spectrogram(ctx, R, a, b, D, ds, burst, dpr, win) {
     const W = Math.max(1, Math.round(R.w * dpr)), H = Math.max(1, Math.round(R.h * dpr));
     // live: each 8-bit flux re-read on the window's own color range (specRange)
@@ -659,17 +743,18 @@
       maps.set(key, m);
       return m;
     };
-    const segs = burst && D.bu ? D.segs[ds] || [] : [];
-    let si = 0;
+    const segs = burst && D.bu ? D.segs[ds] || [] : [], meets = burst ? seams(D, ds) : [];
+    let si = 0, mi = 0, lit = false;
     R.filled = false;                                      // whether an empty cell of a sample in the range was drawn with the value before it: the README says so (table())
     const colMax = new Uint8Array(H), chan = [], seen = [], used = [];
     for (let x = 0; x < W; x++) {
       const t = a + (x + 0.5) / W * (b - a);
       while (si < segs.length && segs[si][1] < t) si++;
-      const L = si < segs.length && segs[si][0] <= t ? D.bu : D.sv, S = L[ds], tt = S.begin || S.t, nc = S.cols.spec;   // tt: when each record begins
-      const i = lower(tt, t + 1e-6) - 1;                     // the record whose accumulation covers t
-      const ok = i >= 0 && t <= S.until[i];                  // it is carried into a gap no further than this (cadence)
-      const rm = ok ? rows(L, S.eidx[i]) : null, base = i * nc;
+      let S = (si < segs.length && segs[si][0] <= t ? D.bu : D.sv)[ds], i = lower(S.begin || S.t, t + 1e-6) - 1;   // the record whose accumulation covers t
+      let ok = i >= 0 && t <= S.until[i];                    // it is carried into a gap no further than this (cadence)
+      while (mi < meets.length && meets[mi][1] <= t) mi++;
+      if (mi < meets.length && t > meets[mi][0] && (meets[mi][2] || !ok)) { ok = !meets[mi][2]; [S, i] = meets[mi][3]; }
+      const L = S === D.sv[ds] ? D.sv : D.bu, tt = S.begin || S.t, nc = S.cols.spec;   // tt: when each record begins
       // live, as Helios (MMSStackPlot.drawSpectrogram): where more records than pixels, each channel's MAX over the
       // records in the pixel column, so a narrow high-flux structure survives being zoomed out
       let many = false;
@@ -694,6 +779,10 @@
           }
         }
       }
+      // a record between two gaps, narrower than a column and between the middles of two of them, is drawn in the second one (Helios paints every column that a record touches)
+      const lone = !ok && !many && !lit && i >= 0 && tt[i] > t - (b - a) / W;
+      lit = ok || many; ok = ok || lone;
+      const rm = ok ? rows(L, S.eidx[i]) : null, base = i * nc;
       // an isolated empty cell takes the value before it: never in a sample whose energies are not known (S.tabled), nor from a sample on another
       // energy table, whose channels are other energies, nor across a gap, from a sample that is not itself carried on to this one (Helios's holdRow)
       const fill = S.fillGaps && i > 0 && i + 1 < tt.length && S.until[i - 1] >= tt[i] && (!S.tabled || S.tabled[i]) && S.eidx[i - 1] === S.eidx[i] && S.eidx[i + 1] === S.eidx[i], spc = S.spec;
@@ -1380,9 +1469,9 @@
   //    ≤ 2 h burst kept, B box-averaged to 0.15 s and the burst electron moments onto the ion records; wider, burst
   //    dropped and B box-averaged to 4.5 s. Spectrograms and the ions are untouched (reduceElectronsToIonGrid). ──
   const NOT_AVG = new Set(["t", "spec", "eidx", "specLog", "store", "edges"]);
-  /** Every per-record field of S averaged over boxes [lo_k, hi_k) (NaN skipped; empty boxes NaN), stamped at grid. */
-  function boxSet(S, grid, lo, hi) {
-    const n = S.t.length, m = grid.length, out = { t: Float64Array.from(grid), cols: {}, lift: S.lift };
+  /** Every per-record field of S averaged over boxes [lo_k, hi_k) (NaN skipped; empty boxes NaN), stamped at grid. lasts: how long a record of the grid is, where that is known. */
+  function boxSet(S, grid, lo, hi, lasts) {
+    const n = S.t.length, m = grid.length, out = { t: Float64Array.from(grid), cols: {}, lift: S.lift, lasts };
     const keys = Object.keys(S.cols || {}).filter(k => !NOT_AVG.has(k) && S[k] && S[k].length === n * S.cols[k] && !(S[k] instanceof Uint8Array));
     for (const k of keys) { out[k] = new Float32Array(m * S.cols[k]).fill(NaN); out.cols[k] = S.cols[k]; }
     let j0 = 0;
@@ -1406,13 +1495,13 @@
     return boxSet(S, grid, grid.map(t => t - step / 2), grid.map(t => t + step / 2));
   }
   /** onIonGrid: the electron records inside each ion record's accumulation [tᵢ, tᵢ₊₁), on the ion stamps. Beside a hole
-   *  in the ions the record is its own length and no more (1.1 of it at most): the electrons of the hole are not its. */
+   *  in the ions the record is its own length and no more (where that is not known, 1.1 of the usual spacing at most): the electrons of the hole are not its. */
   function onIonGrid(E, I) {
     if (!E || !I || I.t.length < 2) return E;
     // Helios's desRecords: the electron records whose MIDDLE falls in the ion record's accumulation (stamps are starts)
-    const g = I.t, h = (E.dt || 0) / 2, lo = Float64Array.from(g, t => t - h);
-    const hi = Float64Array.from(g, (t, k) => (k + 1 < g.length ? Math.min(g[k + 1], t + 1.1 * I.dt) : t + I.dt) - h);
-    return boxSet(E, g, lo, hi);
+    const g = I.t, h = (E.lasts || E.dt || 0) / 2, lo = Float64Array.from(g, t => t - h);
+    const hi = Float64Array.from(g, (t, k) => (k + 1 < g.length ? Math.min(g[k + 1], t + (I.lasts || 1.1 * I.dt)) : t + (I.lasts || I.dt)) - h);
+    return boxSet(E, g, lo, hi, I.lasts);
   }
   function tierOf(span) { return span <= 1200 ? "native" : span <= 7200 ? "reduced" : "survey"; }
   /** A view narrower than this draws burst as sampled whatever the window's range is; so does a window told to
@@ -1469,10 +1558,10 @@
           else f = component(line, S, line.c);
         }
         if (!f) return null;
-        const raw = f;                                     // before the corrections: a missing record is not a despiked one
         const n = S.t.length, id = `${line.ds}.${line.name || line.label}.${line.c ?? ""}|${cfg.spintone}${line.rot && R ? `|${R.flat().map(x => x.toFixed(5)).join()}` : ""}`;
+        let bad = null;                                    // the removed outliers
         if (cfg.outliers && spikes(line, rowKey)) {
-          const bad = memo(S, `bad|${line.vec ? `${line.name}|${cfg.spintone}` : id}`, () => {
+          bad = memo(S, `bad|${line.vec ? `${line.name}|${cfg.spintone}` : id}`, () => {
             if (!line.vec) return outliers(Float64Array.from({ length: n }, (_, i) => f(i)));
             const out = new Uint8Array(n);
             for (let c = 0; c < 3; c++) { const g = component(line, S, c), fl = outliers(Float64Array.from({ length: n }, (_, i) => g(i))); for (let i = 0; i < n; i++) out[i] |= fl[i]; }
@@ -1486,7 +1575,7 @@
                                   () => boxcar(Float64Array.from({ length: n }, (_, i) => g(i)), cfg.smoothW));
           f = (i) => arr[i];
         }
-        if (S.lift) { const g = f; f = (i) => g(i); f.lift = (i) => !isFinite(raw(i)); }
+        if (S.lift || bad) { const g = f; f = (i) => g(i); if (S.lift) f.lift = true; else f.cut = (i) => bad[i] === 1; }   // (where its line has the pen up: stroke())
         return f;
       };
     }
@@ -1862,7 +1951,7 @@
         if (!yOf) return;
         const chip = [];
         R.row.lines.forEach((line, li) => {
-          const rec = recordAt(D, line.ds, t);
+          const rec = shownAt(D, line.ds, t, R.rrs[li], (b - a) / Pl.w);
           if (!rec) return;
           const f = L.acc[k][li](rec[0]), v = f ? f(rec[1]) : NaN;
           if (!isFinite(v)) return;
@@ -3313,7 +3402,7 @@
         if (mms) h += tk.ck('data-fig="spintone"', "Spin-tone correct Vₑ", C.spintone, "Subtract the FPI spin-tone estimate from Vₑ; J, J·E′ and V⊥ follow")
           + (C.spintone ? tk.note("Vₑ − FPI spin-tone estimate; J, J·E′, V⊥ follow.") : "");
         h += tk.ck('data-fig="outliers"', "Remove outliers", C.outliers, "Drop instrumental spikes from the line quantities")
-          + (C.outliers ? tk.note("Drops samples >10σ from a rolling median (σ from the median absolute deviation). Runs longer than 3 samples are kept, so jets survive. B and spectrograms untouched.") : "");
+          + (C.outliers ? tk.note("Drops samples >10σ from a rolling median (σ from the median absolute deviation). Each one is a gap in its line. Runs longer than 3 samples are kept, so jets survive. B and spectrograms untouched.") : "");
         if (mms) {
           h += tk.ck('data-fig="smooth"', "Smooth traces", C.smooth, "Boxcar-smooth the line quantities on the figure; spectrograms are unaffected");
           if (C.smooth) h += tk.opt("Width", tk.sel('data-fig="smoothW"', [3, 5, 10, 20, 30, 50, 100].map(w => [w, String(w)]), C.smoothW) + `<span class="tk-unit">samples</span>`) + tk.note(smoothNote());
@@ -3830,7 +3919,7 @@
         const long = Array.from(S.end, (t, i) => t - S.begin[i]).sort((p, q) => p - q);
         readme += `${name} spectrogram: each time is ${whose} and marks the ${S.starts ? "start" : "middle"} of a ${what} of ${long[long.length >> 1].toFixed(1)} s.${S.starts ? " The GMOM file says that it marks the center." : ""}\n${S.energies ? `${S.energies}\n` : ""}`;
       }
-      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record. Where only one record of many is sent, it is as long as the spacing before it. The last of the loaded samples is drawn to its own end.\n";
+      if (placed) readme += "Each of these samples is drawn until the next one begins. Before a gap it ends with its own record, and so does the last of the loaded samples. Where only one record of many is sent, these two are as long as the spacing before them.\n";
       if (T.fpi) readme += "FPI's times mark the start of each record (CMAD §4.3.1.1), and these files keep them. A record lasts 4.5 s in fast survey. In burst it lasts 150 ms for ions and 30 ms for electrons. V⊥ and −V×B are at the middle of each record.\n";
       if (T.moved.length) readme += `These records were moved from the archive's time tag, their start, to their middle: ${T.moved.map(([id, s]) => `${id} by ${s} s`).join(", ")}.\n`;
       for (const s of T.says) readme += `${s}\n`;

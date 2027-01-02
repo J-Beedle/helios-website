@@ -46,7 +46,7 @@ const store = () => [line(live, "const RE_KM ="), line(live, "const SPEC_RANGE =
 const zeroes = () => [line(live, "const pos ="), line(live, "const seen = (x)"), line(live, "const orZeros =")];
 const reader = () => [line(live, "const NUMERAL ="), line(live, "const num = (x)")];
 
-const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
+const draw = () => [line(hso, "const pad2 ="), span(hso, "  const CSV_SUB", "  /** C's %.7g"), fn(hso, "g7"), line(hso, "const isoMs ="), fn(hso, "lower"), line(hso, "const missed ="), fn(hso, "cadence"), fn(hso, "edges"), fn(hso, "runs")];
 /** The CSV rows the window would write for one spectrogram: table() on its own over the set. */
 function csv(S, spec = "s", craft = {}, range = null) {
   const T = Array.from(S.t), ctx = { T0, LMN: ["L", "M", "N"], cfg: { mission: "c4" }, D0: { n: 1, craft: { 1: craft } }, plainText: (x) => String(x), legendOf: (l) => l.label };
@@ -89,7 +89,7 @@ group("Cluster CIS: zeros stay, half sweeps and glitches do not", () => {
 group("HPCA: no counts is 0 in the CSV and white in the figure", async () => {
   const E = 63, ep = { n: 2, data: [T0 + 1000, T0 + 2000] }, az = { data: [0, 0] }, flux = { data: new Float64Array(2 * E * 16) };
   for (let e = 0; e < E; e++) for (let a = 0; a < 16; a++) { flux.data[e * 16 + a] = e === 5 ? 0 : e === 6 ? -1e31 : 2; flux.data[(E + e) * 16 + a] = 1; }
-  const got = { Epoch: ep, mms1_hpca_start_azimuth: az, mms1_hpca_heplusplus_flux: flux }, { hpcaSpectra } = cut([...store(), span(live, "  const HPCA_E = [", "];") + "];", line(live, "const HPCA_SP ="), fn(live, "hpcaSpin"), fn(live, "hpcaSpectra")],
+  const got = { Epoch: ep, mms1_hpca_start_azimuth: az, mms1_hpca_heplusplus_flux: flux }, { hpcaSpectra } = cut([...store(), span(live, "  const HPCA_E = [", "];") + "];", line(live, "const HPCA_SP ="), fn(live, "hpcaSpin"), fn(live, "halfSpins"), fn(live, "hpcaSpectra")],
     ["hpcaSpectra"], { T0, AT: T0 + 3600e3, HPCA_HALF: 3600, cdas: async (id, v, a) => (a > T0 ? null : { variable: async (k) => got[k], rowMajor: async () => false }) });
   const S = (await hpcaSpectra(1, null, "hpHepp")).sets.hpHepp, rows = csv(S).groups[0].rows;
   ok(rows[0][5] === "0" && rows[0][6] === "nan", `no counts ${rows[0][5]}, fill ${rows[0][6]}`);
@@ -222,42 +222,44 @@ group("the distribution window has no bulk velocity from such a record", async (
   await S.ensure(0);
   ok(S.V[0] === 100 && S.V[1] === 0 && nan3(S.V, 1), `V ${Array.from(S.V)}`);
 });
-/** What stroke() draws, as moves and lines: "M x" and "L x". */
-function strokes(t, y, { lift = null, w = 200, log = false } = {}) {
+/** What stroke() draws, as moves and lines: "M x" and "L x", and "D x" for a dot. lasts: how long a record is, s (FPI's sets say it, and lift). cut(i): whether record i is a removed outlier. */
+function strokes(t, y, { lift = false, cut: gone = null, w = 200, log = false, lasts } = {}) {
   const ops = [], rec = (k) => (x, yy) => ops.push([k, +x.toFixed(2), +yy.toFixed(2)]), none = () => {};
-  const ctx = { getTransform: () => ({ a: 1 }), save: none, restore: none, beginPath: none, rect: none, clip: none, stroke: none, moveTo: rec("M"), lineTo: rec("L") };
-  const { stroke } = cut([span(hso, "  function breaks() {", "  /** An OMNI line"), fn(hso, "stroke")], ["stroke"]);
+  const ctx = { getTransform: () => ({ a: 1 }), save: none, restore: none, beginPath: none, rect: none, clip: none, stroke: none, fill: none, arc: rec("D"), moveTo: rec("M"), lineTo: rec("L") };
+  const { stroke } = cut([line(hso, "const missed ="), span(hso, "  function breaks() {", "  /** An OMNI line"), fn(hso, "stroke")], ["stroke"]);
   const f = (i) => y[i];
   if (lift) f.lift = lift;
-  stroke(ctx, { x: 0, y: 0, w, h: 100 }, t[0], t[t.length - 1], [[{ t: Float64Array.from(t) }, 0, t.length]], () => f, (v) => (log ? (v > 0 ? Math.log10(v) : NaN) : v), "#000", 1);
+  if (gone) f.cut = gone;
+  stroke(ctx, { x: 0, y: 0, w, h: 100 }, t[0], t[t.length - 1], [[{ t: Float64Array.from(t), lasts }, 0, t.length]], () => f, (v) => (log ? (v > 0 ? Math.log10(v) : NaN) : v), "#000", 1);
   return ops;
 }
 const joins = (ops, x0, x1) => { let p = null; for (const q of ops) { if (q[0] === "L" && p && p[1] <= x0 + 0.6 && q[1] >= x1 - 0.6) return true; p = q; } return false; };
-group("the line stops at a missing record and bridges a despiked one", () => {
+group("the line stops at a missing record and at a removed outlier", () => {
   const t = Array.from({ length: 21 }, (_, i) => i), y = t.map(() => 50), miss = y.slice();
   miss[10] = NaN;
-  ok(!joins(strokes(t, miss, { lift: (i) => i === 10 }), 90, 110), "not joined over it");
-  ok(joins(strokes(t, miss, { lift: () => false }), 90, 110), "a despiked sample is bridged, as before");
-  ok(joins(strokes(t, miss), 90, 110), "another instrument's fill is bridged, as before");
+  ok(!joins(strokes(t, miss, { lasts: 1, lift: true }), 90, 110), "not joined over it, whether the file has no moment there or it was removed");
+  ok(!joins(strokes(t, miss, { cut: (i) => i === 10 }), 90, 110), "another instrument's line: not joined over a removed outlier (the owner, 2027-01-01)");
+  ok(joins(strokes(t, miss), 90, 110) && joins(strokes(t, miss, { cut: () => false }), 90, 110), "another instrument's fill is bridged, as before");
   const td = Array.from({ length: 4001 }, (_, i) => i * 0.03), yd = td.map((_, i) => 50 + (i % 7)), md = yd.slice(); for (let i = 1900; i < 2100; i++) md[i] = NaN;
-  ok(!joins(strokes(td, md, { lift: (i) => !isFinite(md[i]) }), 95, 105) && joins(strokes(td, md), 95, 105), "the same where there are more records than pixels");
-  const alone = y.map((v, i) => (i >= 6 && i <= 14 && i !== 10 ? NaN : v)), dot = strokes(t, alone, { lift: (i) => !isFinite(alone[i]) });
-  ok(dot.some((q, k) => q[0] === "L" && dot[k - 1][0] === "M" && Math.abs((q[1] + dot[k - 1][1]) / 2 - 100) < 0.01 && Math.abs(q[1] - dot[k - 1][1] - 1) < 0.01), "a record alone between two missing ones is a dot");
+  ok(!joins(strokes(td, md, { lasts: 0.03, lift: true }), 95, 105) && !joins(strokes(td, md, { cut: (i) => i === 2000 }), 95, 105) && joins(strokes(td, md), 95, 105), "the same where there are more records than pixels");
+  const alone = y.map((v, i) => (i >= 6 && i <= 14 && i !== 10 ? NaN : v)), dot = (o) => strokes(t, alone, o).filter(q => q[0] === "D").map(q => q[1]);
+  same([dot({ lasts: 1, lift: true }), dot({ cut: (i) => !isFinite(alone[i]) }), dot({})], [[100], [100], []], "a record alone between two missing or two removed ones is a dot, between two fills it is not");   // (tools/fpi_gaps_check.js has the rest)
 });
-group("which value is missing is asked before the corrections", () => {
+group("where a line of which set has a gap", () => {
   const code = [line(hso, "const DESPIKED ="), line(hso, "const spikes ="), line(hso, "const memo ="), line(hso, "const QE ="), fn(hso, "outliers"), fn(hso, "boxcar"), fn(hso, "component"), fn(hso, "accessor")];
   const n = 60, v = Float32Array.from({ length: n }, (_, i) => 10 + (i % 5) * 0.1), cfg = { outliers: true, smooth: false, smoothW: 5 };
   v[20] = NaN; v[40] = 5000;
   const S = { t: Float64Array.from(v, (_, i) => i), n: v, cols: { n: 1 }, lift: true }, { accessor } = cut(code, ["accessor"], { cfg, P: {} });
   const f = accessor({ ds: "des", name: "n", c: 0 }, null, "n")(S);
-  ok(Number.isNaN(f(20)) && f.lift && f.lift(20), "missing: the line lifts");
-  ok(Number.isNaN(f(40)) && f.lift && !f.lift(40), "despiked: it does not");
+  ok(f.lift === true && Number.isNaN(f(20)) && Number.isNaN(f(40)) && isFinite(f(21)), "FPI's: where a record is missing, and where one is removed");
   cfg.smooth = true;
   const g = accessor({ ds: "des", name: "n", c: 0 }, null, "n")(S);
-  ok(Number.isNaN(g(20)), `smoothing does not fill the missing record (${g(20)})`);
+  ok(Number.isNaN(g(20)) && Number.isNaN(g(40)), `smoothing fills neither the missing record nor the removed one (${g(20)}, ${g(40)})`);
   near(g(30), 10.2, 1e-6, "and smooths the others");
   const e = Object.assign({}, S, { lift: undefined, __memo: undefined });
-  ok(!accessor({ ds: "efi", name: "n", c: 0 }, null, "e")(e).lift, "another instrument's set does not lift");
+  const h = accessor({ ds: "efi", name: "n", c: 0 }, null, "e")(e);
+  ok(!h.lift && h.cut && h.cut(40) && !h.cut(20) && !h.cut(21) && Number.isNaN(h(40)), "another instrument's: where one is removed, smoothed or not, and not at its fill");
+  cfg.outliers = false; ok(!accessor({ ds: "efi", name: "n", c: 0 }, null, "e")(e).cut, "and nowhere with the correction off");
 });
 group("a missing sample is not one of a run of outliers", () => {
   const { outliers } = cut([fn(hso, "outliers")], ["outliers"]), v = Array.from({ length: 60 }, (_, i) => 10 + (i % 5) * 0.1);
@@ -344,7 +346,7 @@ group("the four-spacecraft panel has the same rule", () => {
 
 // ───────────────────────── 4. a reduced record's electrons ─────────────────────────
 group("reduced: beside a hole the electrons are the ion record's own", () => {
-  const { onIonGrid } = cut([fn(hso, "lower"), fn(hso, "cadence"), line(hso, "const NOT_AVG ="), fn(hso, "boxSet"), fn(hso, "onIonGrid")], ["onIonGrid"]);
+  const { onIonGrid } = cut([fn(hso, "lower"), line(hso, "const missed ="), fn(hso, "cadence"), line(hso, "const NOT_AVG ="), fn(hso, "boxSet"), fn(hso, "onIonGrid")], ["onIonGrid"]);
   const te = Float64Array.from({ length: 40 }, (_, i) => i * 0.03), n = Float32Array.from(te, t => (t < 0.449 ? 1 : 100));
   const E = { t: te, dt: 0.03, n, cols: { n: 1 }, lift: true, none: new Uint8Array(40) }, I = { t: Float64Array.from([0, 0.15, 0.3, 0.9, 1.05]), dt: 0.15 };
   const r = onIonGrid(E, I);

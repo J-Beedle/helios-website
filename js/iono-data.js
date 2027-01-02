@@ -72,7 +72,7 @@
   const QUANTITIES = { tec: "tec", anomaly: "anomaly", height: "hmF2", density: "NmF2" };
   /** A number of the file; GloTEC writes 9.97e36 where it has none. */
   const clean = (v) => (typeof v === "number" && Math.abs(v) < 1e30 ? v : NaN);
-  /** One map: values tec and anomaly [TECU], height [km], density [electrons a cubic meter]. */
+  /** One map: values tec and anomaly [TECU], height [km], density [electrons a cubic meter]. lacks: by quantity, how many cells have no number. */
   function readGloTEC(json) {
     const F = json && json.features;
     if (!Array.isArray(F) || !F.length || F.length > 1 << 18) throw miss("bad", "not a GloTEC map");
@@ -85,7 +85,7 @@
       for (const q in QUANTITIES) values[q][k] = clean(f.properties[QUANTITIES[q]]);
       flag[k] = clamp(Math.round(+f.properties.quality_flag) || 0, 0, 5);
     }
-    return gridOf("GloTEC", Date.parse(json.time_tag), Y.map(v => v / 1e6), X.map(v => v / 1e6), values, flag);
+    return Object.assign(gridOf("GloTEC", Date.parse(json.time_tag), Y.map(v => v / 1e6), X.map(v => v / 1e6), values, flag), { lacks: Object.fromEntries(Object.entries(values).map(([q, v]) => [q, v.reduce((n, x) => n + !Number.isFinite(x), 0)])) });
   }
 
   // ───────────────────────── D-RAP ─────────────────────────
