@@ -120,11 +120,11 @@
   function regionsPart(m) {
     const r = m.regions;
     if (!r) return { list: [], note: [m.asked("regions") ? "Asking NOAA for the active regions." : "NOAA's list of active regions did not come."] };
-    const L = spotted(r).sort((a, b) => b.area - a.area), pc = (v) => (isFinite(v) ? `${Math.round(v)}\u00a0%` : "–");
+    const L = spotted(r).sort((a, b) => b.area - a.area), pc = (v) => (isFinite(v) ? `${Math.round(v)}\u00a0%` : "–"), given = (q) => isFinite(q.chance.m) || isFinite(q.chance.x), some = L.some(given);
     return { list: L.map(q => { const F = flaresOfDay(q); return {
       text: `Region ${q.no}${q.at ? ` at ${q.at}` : ""}: ${plural(q.spots, "spot")}, area ${q.area}${q.mag ? `, magnetic class ${q.mag.split("").map(k => ({ A: "alpha", B: "beta", G: "gamma", D: "delta" }[k])).join("-")}` : ""}`,
-      more: said(F.length ? `Flares that day${soFar(r, m.t)}: ${F.join(", ")}` : `No flare listed for it that day${soFar(r, m.t)}`, `Chance of an M flare ${pc(q.chance.m)}, of an X flare ${pc(q.chance.x)}`) }; }),
-      link: { url: "https://www.spaceweather.gov/products/solar-region-summary", text: "NOAA's summary of the regions" }, note: [`NOAA SWPC's list of ${day(r.t)}. The largest region stands first. Area is in millionths of the Sun's visible half.`, "N and S are degrees from the Sun's equator, E and W from the middle of its disk. With north up, east is at the left.", "Regions of the class beta-gamma-delta flare most.", "A flare that NOAA has not assigned to a region is not counted here.", "The chances are NOAA's, for one day."] };
+      more: said(F.length ? `Flares that day${soFar(r, m.t)}: ${F.join(", ")}` : `No flare listed for it that day${soFar(r, m.t)}`, given(q) ? `Chance of an M flare ${pc(q.chance.m)}, of an X flare ${pc(q.chance.x)}` : some ? "NOAA gives no chance of a flare for it" : "") }; }),
+      link: { url: "https://www.spaceweather.gov/products/solar-region-summary", text: "NOAA's summary of the regions" }, note: [`NOAA SWPC's list of ${day(r.t)}. The largest region stands first. Area is in millionths of the Sun's visible half.`, "N and S are degrees from the Sun's equator, E and W from the middle of its disk. With north up, east is at the left.", "Regions of the class beta-gamma-delta flare most.", "A flare that NOAA has not assigned to a region is not counted here.", some ? "The chances are NOAA's, for one day." : L.length ? `NOAA has not given its chances of a flare for this day${soFar(r, m.t) ? " yet" : ""}.` : ""].filter(Boolean) };
   }
   /** In a storm the headline has its level in words, where no stronger blackout leads (said_): the line has the protons then. near: said of GOES, for a reader elsewhere. */
   function radiationLine(m, d, near = "", said_ = m.S >= m.R) {

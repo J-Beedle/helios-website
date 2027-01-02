@@ -619,7 +619,7 @@
         if (!isFinite(t)) throw new Error("no regions");
         const n = (v, hi) => { const x = num(v, 0, hi); return isFinite(x) ? x : 0; }, of = rows.filter(r => r.observed_date === day);
         data.regions = { t, list: of.map(r => ({ no: num(r.region, 1, 1e6), at: /^[NS]\d\d[EW]\d\d\d?$/.test(r.location) ? r.location : "", spots: n(r.number_spots, 1000), area: n(r.area, 1e5), mag: /^[ABGD]{1,3}$/.test(r.mag_class) ? r.mag_class : "",
-          c: n(r.c_xray_events, 999), m: n(r.m_xray_events, 999), x: n(r.x_xray_events, 999), chance: { m: num(r.m_flare_probability, 0, 100), x: num(r.x_flare_probability, 0, 100) } })) };
+          c: n(r.c_xray_events, 999), m: n(r.m_xray_events, 999), x: n(r.x_xray_events, 999), chance: { m: num(r.m_flare_probability, 1, 100), x: num(r.x_flare_probability, 1, 100) } })) };   // (NOAA gives 1 % or more: 0 stands in a field that is not filled yet, as in every region of a day that has just begun)
         return t;
       } },
     f107: { label: "F10.7", src: "NOAA SWPC, 10.7 cm radio flux", every: 60 * MIN, stale: 36 * 3600e3, again: MIN,
