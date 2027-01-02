@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* The readings at the left of the present (app.html?t=now, js/now-globe.js) put away to the side by their tab, and brought back: the page itself in headless Chrome
  * (tools/page.js), with the answers of tools/mobile_check.js. No request leaves this computer.
- *   - On computers and tablets, in every view: the tab stands at the readings' edge, hides them with their headline, waits at the left edge and brings them back. It lies on nothing and nothing lies on it.
+ *   - On computers and tablets, in every view that has them (not beside Mercury, Jupiter and Interstellar, NONE): the tab stands at the readings' edge, hides them with their headline, waits at the left edge and brings them back. It lies on nothing and nothing lies on it.
  *   - One setting for all views, kept in this browser: another view and a reload leave it, and the readings do not flash up while the page opens.
  *   - The figure takes the room. A part, a place's card and a window that are opened while the readings are away come, go by their own button, and stand clear of the tab.
  *   - By the mouse, a drag, a finger (44 points) and the keys; its name and aria-expanded; the keyboard's place is never in what is hidden. Without motion where the reader asks for that.
@@ -13,7 +13,7 @@
 const fs = require("fs"), path = require("path"), { run, wait } = require("./page.js"), { ruler, answers, HOOK } = require("./mobile_check.js");
 let passes = 0, fails = 0;
 const ok = (c, what) => { if (c) passes++; else { fails++; console.log(`  FAIL ${what}`); } }, eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
-const VIEWS = ["leo", "mag", "moon", "l1", "sun", "jupiter", "interstellar", "mars", "mercury"], only = process.argv[2] || "";
+const NONE = ["mercury", "jupiter", "interstellar"], VIEWS = ["leo", "mag", "moon", "l1", "jupiter", "interstellar", "sun", "mercury", "mars"], only = process.argv[2] || "";
 
 /** Looks at the page each frame from its first on: was any of the readings to be seen? (kept in window.__seen, the steps of the way in window.__way) */
 const WATCH = `window.__seen = 0; window.__way = []; (function look() { const e = document.querySelector(".ng-col .ng-say"), b = document.body; if (e && e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().right > 60) window.__seen++; if (b) { const v = b.style.getPropertyValue("--ng-off"); if (v !== window.__way[window.__way.length - 1]) window.__way.push(v); } requestAnimationFrame(look); })();`;
@@ -24,7 +24,7 @@ const SEE = `const B = document.querySelector("#stage-body").getBoundingClientRe
   const meets = []; if (on) for (const e of all(".rail, .hso-title > *, .hso-chips button, .hso-zchip, .hv-btn, .hv-panel, .ng-fold, .ng-say, .ng-rows button, .ng-key, .ng-strip, .hso-side, .stage-fs, .hso-time, .now-panel, .ng-place, .craft-card, .hso-far, .hso-jup, .hso-jmoon, .hso-mars, .hso-mercury, #stage-wins > *")) { if (!vis(e)) continue; for (const q of (e.matches(".ng-say, .hso-title > *") ? lines(e) : [box(e)])) if (Math.min(on[2], q[2]) - Math.max(on[0], q[0]) > 0.6 && Math.min(on[3], q[3]) - Math.max(on[1], q[1]) > 0.6) { meets.push(e.className || e.tagName); break; } }
   const top = on && document.elementFromPoint(B.x + (on[0] + on[2]) / 2, B.y + (on[1] + on[3]) / 2), word = t && t.querySelector(".ng-word"), svg = t && t.querySelector("svg");
   return { tab: on, free: !!top && t.contains(top), meets, whole: !!on && on[0] >= 0 && on[1] >= 0 && on[2] <= B.width && on[3] <= B.height, word: vis(word) ? word.textContent : "", sign: !!svg && getComputedStyle(svg).display !== "none" && vis(t), name: t ? t.getAttribute("aria-label") || "" : "", open: t && t.getAttribute("aria-expanded"), of: t && !!document.getElementById(t.getAttribute("aria-controls") || "-"),
-    words: [say, document.querySelector(".ng-rows")].filter(vis).filter(e => e.getBoundingClientRect().right > B.x + 2).length, right: Math.round(col.getBoundingClientRect().right - B.x), top: Math.round(say.getBoundingClientRect().y - B.y), at: a === t ? "tab" : a === document.body ? "body" : !vis(a) || col.contains(a) && !vis(say) ? "hidden" : a.className || a.id || a.tagName, rung: HSO_STAGE.scene.rung, globe: seat && [Math.round(seat.x), Math.round(seat.y), Math.round(seat.r)], w: B.width, h: B.height,
+    words: [say, document.querySelector(".ng-rows")].filter(vis).filter(e => e.getBoundingClientRect().right > B.x + 2).length, right: Math.round(col.getBoundingClientRect().right - B.x), top: say && Math.round(say.getBoundingClientRect().y - B.y), at: a === t ? "tab" : a === document.body ? "body" : !vis(a) || col.contains(a) && !vis(say) ? "hidden" : a.className || a.id || a.tagName, rung: HSO_STAGE.scene.rung, globe: seat && [Math.round(seat.x), Math.round(seat.y), Math.round(seat.r)], w: B.width, h: B.height,
     part: all(".now-panel").filter(vis).map(box)[0] || null, card: all(".ng-place").filter(vis).map(box)[0] || null, kept: localStorage.getItem("helios-now-column"), head: vis(document.querySelector(".ng-head")), strip: all(".ng-strip").filter(vis).map(box)[0] || null };`;
 
 async function page(open, w, h, { touch = false, inset = [0, 0, 0, 0], reduce = false, at = "app.html?t=now" } = {}) {
@@ -59,6 +59,8 @@ const done = async (T, name) => { eq(T.errors, [], `${name}: no error on the pag
 const stands = (v, what) => { ok(v.tab && v.whole && v.free, `${what}: the tab is there, whole, and under nothing: ${JSON.stringify(v.tab)}`); eq(v.meets, [], `${what}: it lies on nothing`); };
 const shown = (v, low, what) => { stands(v, what); eq([v.words > 0, v.open, v.sign, v.of], [true, "true", true, true], `${what}: the readings are there, and the tab says so`); ok(v.tab && Math.abs(v.tab[0] - (v.right - (low ? 0 : 8))) < 1.6 && /^Hide /.test(v.name), `${what}: at the readings' edge (${v.right}): ${v.tab && v.tab[0]}, "${v.name}"`); };
 const away = (v, what) => { stands(v, what); eq([v.words, v.open, v.tab && v.tab[0], v.kept], [0, "false", 0, "hidden"], `${what}: neither headline nor lines, the tab at the left edge, and it is kept`); ok(/^Show /.test(v.name), `${what}: its name: "${v.name}"`); };
+/** A view without a panel (js/now-globe.js, NO_PANEL): no readings and no tab, whatever the setting is, and the setting stays. */
+const bare = (v, kept, what) => eq([v.tab, v.words, v.part, v.head, v.kept], [null, 0, null, false, kept], `${what}: no readings and no tab, and the setting stays`);
 
 const C = {};
 // ───────────────────────── every view, in every size ─────────────────────────
@@ -66,15 +68,15 @@ for (const [name, w, h, o = {}] of [["1440x900", 1440, 900], ["1280x720", 1280, 
   const T = await page(open, w, h, o), first = {}, at = {}, drawn = async (what) => {     // (what is drawn on the figure, and what a finger can press: of these nothing shares the tab's ground)
     const m = await T.js(`return (${ruler})(${JSON.stringify(o.inset || [0, 0, 0, 0])});`), own = (L) => L.map(q => q.what).filter(s => /Hide this panel|Show the panel/.test(s)); eq(own(m.clash), [], `${what}: no drawn word runs over it`); if (o.touch) eq(own(m.pairs), [], `${what}: no other button has its ground`);
   };
-  for (const k of VIEWS) { const v = first[k] = k === "leo" ? await T.see() : await T.view(k); shown(v, o.low, `${name}, ${k}`); if (k === "leo" || k === "sun") await drawn(`${name}, ${k}`); }
+  for (const k of VIEWS) { const v = first[k] = k === "leo" ? await T.see() : await T.view(k); if (NONE.includes(k)) bare(v, null, `${name}, ${k}`); else shown(v, o.low, `${name}, ${k}`); if (k === "leo" || k === "sun") await drawn(`${name}, ${k}`); }
   await T.view("leo"); await T.shot(`${w}x${h}-open`);
   const a = await T.tab(); away(a, `${name}, leo`); at.y = a.tab && a.tab[1]; await drawn(`${name}, leo, away`); await T.shot(`${w}x${h}-away`);
   ok(a.globe && Math.abs(a.globe[0] - a.w / 2) < 3 && a.globe[2] >= first.leo.globe[2] && Math.abs(first.leo.globe[0] - a.w / 2) > 20, `${name}: the globe has the middle of the whole window, and is no smaller: ${first.leo.globe} to ${a.globe} of ${a.w}`);
   if (o.low) ok(a.strip[0] < 2 && first.leo.strip[0] > 290, `${name}: the strip of time has the room too: from ${first.leo.strip[0]} to ${a.strip[0]}`);
-  for (const k of VIEWS.slice(1)) { const v = await T.view(k); away(v, `${name}, ${k}, away`); await drawn(`${name}, ${k}, away`); await T.shot(`${w}x${h}-away-${k}`); }
+  for (const k of VIEWS.slice(1)) { const v = await T.view(k); if (NONE.includes(k)) bare(v, "hidden", `${name}, ${k}, away`); else away(v, `${name}, ${k}, away`); await drawn(`${name}, ${k}, away`); await T.shot(`${w}x${h}-away-${k}`); }
   if (o.touch) { const r = await T.js("const e = document.querySelector('.ng-edge'), b = e.getBoundingClientRect(), hit = (x, y) => { const q = document.elementFromPoint(x, y); return !!q && e.contains(q); }, X = b.x + b.width / 2, Y = b.y + b.height / 2, go = (dx, dy) => { let n = 0; while (n < 80 && hit(X + dx * (n + 1), Y + dy * (n + 1))) n++; return n; }; return [go(-1, 0) + go(1, 0) + 1, go(0, -1) + go(0, 1) + 1];"); ok(Math.min(...r) >= 43.5, `${name}: a finger has 44 points of it: ${r}`); }
   ok(["leo", "mag", "moon", "l1", "sun"].every(k => first[k].words === 2), `${name}: near the Earth the lines stand open, as ever`);      // (the far views open with them folded)
-  const b = await T.tab(); shown(b, o.low, `${name}, mercury, back again`); eq(b.kept === "hidden", false, `${name}: and that is kept`);
+  const b = await T.tab(); shown(b, o.low, `${name}, mars, back again`); eq(b.kept === "hidden", false, `${name}: and that is kept`);
   const c = await T.view("leo"); shown(c, o.low, `${name}, leo, back again`); eq(c.globe, first.leo.globe, `${name}: the globe is where it was`);
   if (o.touch) { const r = await T.js("const e = document.querySelector('.ng-edge'), b = e.getBoundingClientRect(), f = document.querySelector('.ng-fold').getBoundingClientRect(), hit = (x, y, q) => { const p = document.elementFromPoint(x, y); return !!p && q.contains(p); }; return [hit(b.x + 1, b.y + 24, e), hit(b.x + 43, b.y + 24, e), hit(f.x + 12, f.y + 12, document.querySelector('.ng-fold'))];"); eq(r, [true, true, true], `${name}: 44 points of it beside the readings, and the button that folds the lines has its own`); }
   await done(T, name);

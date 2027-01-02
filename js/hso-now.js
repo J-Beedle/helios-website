@@ -661,7 +661,7 @@
   /** After this long without an answer a line of the present names the file it waits for [ms] (js/now-words.js). */
   const SLOW = 6000;
   const timers = {};
-  let busy = 0, resting = !SOLO && !!window.Lens && Lens.quiet(location.search) && !/rung=(?!leo)/.test(location.hash);   // (resting: js/now-globe.js says so from then on)
+  let busy = 0, resting = !SOLO && (/rung=(?!leo)/.test(location.hash) || (!!window.Lens && Lens.quiet(location.search)));   // (resting: js/now-globe.js says so from then on. It knows the views, some of which have no readings, and is a moment behind this file)
   async function runFeed(key) {
     const F = FEEDS[key], s = state[key] = state[key] || { fails: 0 };
     clearTimeout(timers[key]);

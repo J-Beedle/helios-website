@@ -5,7 +5,8 @@
  * of time runs from the last day through the present and the wind on its way from L1 to the next three days.
  *
  * That is the lens Space weather (js/lens.js). Under every other one the sentence, the lines and the charts are away: the globe has their room, and the strip is one thin line of time ("a quiet lens",
- * below). The other views have a sentence and lines under every lens, each its own: the Sun's beside the Sun, the magnetosphere's beside it (js/now-views.js, js/now-views-far.js).
+ * below). The other views have a sentence and lines under every lens, each its own: the Sun's beside the Sun, the magnetosphere's beside it (js/now-views.js, js/now-views-far.js). Where there is no
+ * space weather to tell of there is no panel at all (NO_PANEL).
  *
  * This file is the page: it builds the parts, moves them, and answers the pointer and the keys. What they show comes from
  *   js/hso-now.js     NOAA's feeds and the Now panel's sections      js/now-state.js   the state, read from those answers
@@ -73,13 +74,15 @@
   let kept = null;
   const state = () => (kept && Math.abs(now() - kept.t) < 1000 ? kept : (kept = NowState.read({ N, sun, CME: window.CME, t: now() })));
   /** What the words are told of the view. (far: a view that is not of the Earth) */
-  const FAR = ["sun", "mercury", "mars", "jupiter", "interstellar"];
+  const FAR = ["sun", "mars"];
   const view = () => { const away = !document.body.classList.contains("ng-leo"); return { south: hemi === "south", away, far: away && FAR.includes(inFront()), forecast: light.forecast(), had: light.had }; };
   /** The view in front: the one that the picture goes to while it is zoomed through (passing), and before the view is drawn the address's. */
   let passing = null;
   const inFront = () => passing || (scene ? scene.rung : (/[#&]rung=([a-z0-9]+)/.exec(location.hash) || [])[1] || "leo");
+  /** The views that have no panel at the present: no sentence, no lines, no part, no tab at the side and no sheet on a phone. Their picture has that room, and nothing is asked for that only a panel needs. */
+  const NO_PANEL = ["mercury", "jupiter", "interstellar"], none = () => NO_PANEL.includes(inFront());
   /** What the column says of itself to a screen reader. */
-  const NAMES = { mag: "The magnetosphere at the present", moon: "The Moon at the present", l1: "L1 at the present", sun: "The Sun at the present", mars: "Mars at the present", mercury: "Mercury at the present", jupiter: "Jupiter at the present", interstellar: "The far heliosphere at the present" };
+  const NAMES = { mag: "The magnetosphere at the present", moon: "The Moon at the present", l1: "L1 at the present", sun: "The Sun at the present", mars: "Mars at the present" };
   const V = window.NowViews || {}, BESIDE = ["sun", "mag", "l1"];   // (BESIDE: the views of js/now-views.js, which need nothing but the state)
   /** What a view adds to the state for its words: js/now-views-far.js makes it of the page's tables and models, null where they are not there. */
   const around = () => ({ sun, stage });
@@ -87,6 +90,7 @@
   /** The sentence and the lines beside the view in front: { say, lines }. The globe has js/now-words.js's. So has a view that no file has words for, and one whose tables are not there. */
   function told(m, v) {
     const k = inFront(), d = v.away && typeof V[k] === "function" ? added(k, m) : null;
+    if (none()) return { say: "", lines: [] };
     if (d) return V[k](m, d);
     const say = W.sentence(m, v, performance.now());
     return { say, lines: W.lines(m, v, say, looked).map(q => ({ ...q, opens: q.key })) };
@@ -96,7 +100,7 @@
 
   // ── the six lines folded away, so that a view is free: kept in this browser. The far views open with them folded ──
   const LINES = "helios-now-lines";
-  const DISTANT = ["mars", "mercury", "jupiter", "interstellar"], fold = { near: false, far: true }, side = () => (DISTANT.includes(inFront()) ? "far" : "near");   // (the view in front, so that on the way to it nothing opens that folds again there)
+  const DISTANT = ["mars"], fold = { near: false, far: true }, side = () => (DISTANT.includes(inFront()) ? "far" : "near");   // (the view in front, so that on the way to it nothing opens that folds again there)
   try { fold.near = localStorage.getItem(LINES) === "folded"; } catch (e) { /* they stand open */ }
   const folded = () => fold[side()] && !narrow() && !lowQ.matches;
   function foldLines() {
@@ -167,8 +171,10 @@
     if (r < f.r) f.whole = { x: clamp(f.x, left + r / 0.94, Math.max(left + r / 0.94, w - cards - r / 0.94)), y: (top + low) / 2, r: Math.max(r, f.r * 0.3) };
     return f;
   }
-  /** For the other views: what the sheet and the time bar take of the figure's foot, and the column with its touch bar of its left side (phones, upright tablets). */
-  frame.room = (h) => (narrow() ? { foot: h - footY(h) + 54 + 12 * gone(), left: 0 } : sideQ.matches ? { foot: 66, left: edge.offsetLeft + 18 } : { foot: 0, left: 0 });
+  /** For the other views: what the sheet and the time bar take of the figure's foot, and the column with its touch bar of its left side (phones, upright tablets). Without a panel only the time bar counts, and it stands
+   *  lower there, or begins farther left (css, "a view without a panel"). That holds from the first frame of a change of view, so that the picture comes to rest where it stays. */
+  const barOnly = (h) => { const e = $(".hso-time", body), there = !!e && !!e.offsetHeight; return narrow() ? { foot: (there ? h - e.offsetTop : 47) + 7, left: 0 } : sideQ.matches ? { foot: 66, left: there ? e.offsetLeft - 10 : 8 } : { foot: 0, left: 0 }; };
+  frame.room = (h) => (none() ? barOnly(h) : narrow() ? { foot: h - footY(h) + 54 + 12 * gone(), left: 0 } : sideQ.matches ? { foot: 66, left: edge.offsetLeft + 18 } : { foot: 0, left: 0 });
   /** Its own place there: large, its night side in the free part of the screen, behind the strip of time. Under a quiet lens it is larger, and in the middle of all the room there is; from lens to lens it glides. */
   function stands(w, h, k = smaller()) {
     const foot = strip.height || 120, q = quiet.u, between = (A, B) => (q <= 0 ? A() : q >= 1 ? B() : ((a, b) => ({ x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q, r: a.r + (b.r - a.r) * q }))(A(), B()));
@@ -253,20 +259,20 @@
   const gone = () => (narrow() || lowly() ? clamp(sheet.h / sheet.rests[0], 0, 1) : 0), rested = () => (lowly() ? (flank.away ? 0 : 1) : sheet.at);
   function setSheet(h) {
     sheet.h = h; body.style.setProperty("--ng-sheet", `${Math.round(Math.max(0, h))}px`); document.body.style.setProperty("--ng-down", `${Math.round(Math.max(0, -h))}px`);
-    const on = document.body.classList; on.toggle("ng-high", narrow() && h > sheet.rests[2] + 24);   // (it lies over the buttons on the globe)
+    const on = document.body.classList; on.toggle("ng-high", narrow() && !none() && h > sheet.rests[2] + 24);   // (it lies over the buttons on the globe)
     on.toggle("ng-bare", narrow() && h < 1);
     on.toggle("ng-away", narrow() || lowly() ? !rested() && !sheet.held && h < sheet.rests[0] + 1 : flank.away && !flank.held && (flank.off > 0.99 || on.contains("ng-away")));   // (what it says cannot be reached then)
   }
   /** From the stage's top to the highest place of the sheet beside the other views [px]: their buttons, the cards of a planet, each with its first line at least, and the time bar stay clear of one another (css: the bar
    *  begins 17 px over the sheet and is 30 px high, the cards begin at 62 px and keep 108 px of the stage's top free). */
   function overSheet() {
-    const cards = [...body.querySelectorAll(".hso-far, .hso-jupbox > *")].filter(e => e.offsetWidth).map(e => Math.min(e.offsetHeight, 44)), top = buttonsFoot() + 14;
+    const cards = [...body.querySelectorAll(".hso-jupbox > *")].filter(e => e.offsetWidth).map(e => Math.min(e.offsetHeight, 44)), top = buttonsFoot() + 14;
     return cards.length ? Math.max(top, 108) + 62 + cards.reduce((a, b) => a + b + 8, -8) : top + 48;
   }
   /** Measured again when the words, the view or the screen have changed. */
   function fitSheet() {
     if (lowly()) { sheet.rests = [18 + parseFloat(getComputedStyle(lowEl).paddingBottom) - lowEl.offsetHeight, 0, 0, 0]; if (!sheet.held && !sheet.gliding) setSheet(sheet.rests[rested()]); grabWords(); return; }
-    if (!narrow()) return;
+    if (!narrow() || none()) return;                           // (nothing of it is there to be measured: it keeps its height for the next view that has it)
     const H0 = body.clientHeight, head = $(".ng-head", col).offsetHeight, over = head + (onGlobe() ? strip.height : 0), last = $(".ng-rows", col).lastElementChild, all = last ? last.offsetTop + last.offsetHeight + 22 : 300;
     const mid = Math.min(all, Math.max(46, H0 * (innerWidth < 700 ? 0.5 : 0.47) - over)), high = Math.max(mid, Math.min(all, H0 - over - 50, onGlobe() ? Infinity : H0 - over - overSheet()));
     sheet.rests = [TAB - over, 0, mid * (1 - quiet.v), high * (1 - quiet.v)];
@@ -411,6 +417,25 @@
       if (q && (!q.seen || q.y > footY(body.clientHeight) - 26 || q.y < buttonsFoot() + 22 || q.x < 14 || q.x > body.clientWidth - 14)) { scene.setLeo({ look: lookAt(place) }); press(false); }
     }, 300);
   }
+  // ───────────────────────── a view without a panel ─────────────────────────
+  /** The panel goes with the picture of a view that has none, and comes with the next one that has one: put away or not, and the sheet at the height, as the reader left it. A part that was open is closed (keepPart). Told at
+   *  each change of view, before anything is drawn for it. -> whether the panel was there until now */
+  function panel() {
+    const c = document.body.classList, had = !c.contains("ng-none"), has = !none(), on = document.activeElement;
+    if (had === has) return had;
+    // (the keyboard's place is never in what is gone: it goes to the button of the view)
+    if (!has && on && (col.contains(on) || on === edge || on.closest(".now-panel"))) {
+      const row = $(".hso-row.rungs", document), to = (row && ([...row.querySelectorAll(`[data-rung="${inFront()}"]`), $(".hp-pill", row)].find(e => e && e.offsetWidth))) || $(".hso-time .ht-slider", body);
+      if (to) to.focus({ preventScroll: true, focusVisible: on.matches(":focus-visible") });
+    }
+    c.toggle("ng-none", !has);
+    setSheet(sheet.h); skipTo(); askReadings();
+    flank.back = has && !flank.away && !sheeted();             // (told once its words stand: rung)
+    return had;
+  }
+  /** What the way past the bar is called, and where it goes (build). */
+  const skipTo = () => { skip.textContent = hushed() || none() ? "Skip to the line of time" : "Skip to the present"; };
+
   /** The view again where the lines at the left have changed: L1 stands beside them (js/hsoview.js, cardLeft). */
   const refit = () => { if (scene && !onGlobe()) scene.redraw(); };
 
@@ -421,6 +446,7 @@
     const m = state(), v = view(), k = inFront(), turned = k !== linesOf, { say: said, lines: rows } = told(m, v);
     const top = $(".ng-top", col), list = $(".ng-rows", col);
     linesOf = k; N.look(scene ? scene.rung : k);                            // (what one view's lines alone are made of is asked for while it is open: js/hso-now.js)
+    if (none()) { clearTimeout(looksAgain); top.setAttribute("aria-live", "off"); put(top, ""); put(list, ""); inPanel(m); return; }   // (nothing of the view before stays in it, neither to be read aloud nor to be seen when the panel comes back)
     col.setAttribute("aria-label", (v.away && NAMES[k]) || "The present");
     top.setAttribute("aria-live", (moved && !turned) || hushed() ? "off" : "polite");    // (the strip says the time while it is moved, and under a quiet lens nothing of it is said. Another view is told politely: its sentence is)
     const shut = folded(), words = shut ? "Show the lines of the present" : "Hide these lines";
@@ -442,7 +468,7 @@
     if (!hushed()) fitLines(top, list, turned);
     // (where a second line beside another view had to go for want of room, the pointer reads it on its line: it says whose number that is)
     if (v.away && !hushed()) for (const r of rows) { const e = $(`[data-row="${r.key}"]`, list), q = $("small", e), t = [q && q.textContent && list.offsetHeight && !q.offsetHeight ? q.textContent : "", r.title].filter(Boolean).join(". "); if (e.title !== t) e.title = t; }
-    // (what a planet's, the Moon's and the far heliosphere's lines are made of comes with the view's own tables, and nothing here is told when: a line that waits is looked at again each second)
+    // (what a planet's and the Moon's lines are made of comes with the view's own tables, and nothing here is told when: a line that waits is looked at again each second)
     clearTimeout(looksAgain);
     if (v.away && !BESIDE.includes(k) && typeof V[k] === "function" && !document.hidden && rows.some(r => r.wait)) looksAgain = setTimeout(render, 1000);
     fitSheet(); fitSide();
@@ -458,7 +484,7 @@
     const B = 3 * H, byKp = !v.away || BESIDE.includes(inFront()) || !V.farAt;   // (the other views' sentences of a moved time are their own, and not known beforehand: the tallest so far counts)
     const says = moved && byKp ? [...new Set([...N.kpBlocks(now()).map(b => b.t), ...(N.data.kpFc || []).map(b => b.t)])].map(t => W.sentenceAt(t + B / 2, N.kpAt(t + B / 2), v, m)) : [h2.textContent];
     if (v.away) {
-      if (!moved || turned || kin.of !== side()) kin = { of: side(), says: (side() === "near" ? [...BESIDE, "moon"] : DISTANT).map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; const q = d ? V[k](m, d) : null; return q ? q.room || q.say : ""; }) };   // (the present's, as they were when the time was moved)
+      if (!moved || turned || kin.of !== side()) kin = { of: side(), says: (side() === "near" ? [...BESIDE, "moon"] : DISTANT).map(k => { const d = typeof V[k] === "function" ? added(k, m) : null; const q = d ? V[k](m, d) : null; return q ? q.say : ""; }) };   // (the present's, as they were when the time was moved)
       says.push(...kin.says);
     }
     const longest = says.sort((a, b) => b.length - a.length).slice(0, 4), key = `${h2.clientWidth}|${innerWidth}|${innerHeight}|${longest.join("|")}`;
@@ -496,19 +522,18 @@
     const q = PARTS[k] ? PARTS[k] : V.farParts && V.farParts[k] ? [[], () => { const m = state(), d = added(inFront(), m); return d ? V.farParts[k].title(m, d) : ""; }] : null;
     return q && [q[0], typeof q[1] === "function" ? q[1]() : q[1]];
   }
-  /** Another view has other lines: a part that none of them opens is closed, without moving the keyboard's place. So is every part where a quiet lens has no lines at all. One that stays open has the title that it has here. */
+  /** Another view has other lines: a part that none of them opens is closed, without moving the keyboard's place. So is every part where a quiet lens has no lines at all, or the view no panel. One that stays open has the title that it has here. */
   function keepPart() {
     if (!opened) return;
-    if (hushed() || (opened !== "all" && !told(state(), view()).lines.some(q => q.opens === opened))) return open(opened, true);
+    if (hushed() || none() || (opened !== "all" && !told(state(), view()).lines.some(q => q.opens === opened))) return open(opened, true);
     const [keys, title] = partOf(opened) || [];
     if (title && title !== titled) N.show(keys, titled = title);
   }
   let titled = "";                                             // what the opened part is called
-  let openedBy = null;                                         // the line that was pressed
   /** Opens the part behind a line, or closes it. The keyboard goes with it: to the part's Close button, and back to the line. still: it stays where it is. */
-  function open(k, still = false, row = null) {
-    const was = opened, by = openedBy, mark = was === "day" && fromMark ? chosen : null;
-    opened = opened === k ? null : k; openedBy = row; chosen = null; fromMark = false;
+  function open(k, still = false) {
+    const was = opened, mark = was === "day" && fromMark ? chosen : null;
+    opened = opened === k ? null : k; chosen = null; fromMark = false;
     col.classList.toggle("open", !!opened);
     const [keys, title] = (opened && partOf(opened)) || [null, ""];
     if (opened === "craft" || opened === "all") window.dispatchEvent(new Event("hso-craft"));   // (js/hso-live.js asks for the spacecraft's positions, if it has not)
@@ -516,7 +541,7 @@
     part.hidden = opened !== "aurora";
     render(); refit();
     if (still) return strip.draw();
-    const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : (by && $(`[data-row="${by}"][data-part="${was}"]`, col)) || $(`[data-part="${was}"]`, col);   // (several lines can open one part)
+    const to = opened ? $(opened === "aurora" ? ".ng-det .np-fold" : ".now-panel:not(.ng-det) .np-fold", body) : $(`[data-part="${was}"]`, col);
     if (!opened && mark && onGlobe() && strip.focus(mark)) return strip.draw();   // (it was opened by its mark on the strip)
     if (to) (opened ? to : backTo(to)).focus({ preventScroll: true });
     strip.draw();
@@ -861,7 +886,7 @@
     const c = document.body.classList, on = hushed(), from = [quiet.u, quiet.v], to = [quiet.on ? 1 : 0, on ? 1 : 0], t0 = performance.now();
     cancelAnimationFrame(quiet.gliding); cancelAnimationFrame(sheet.gliding); sheet.gliding = 0;
     c.toggle("ng-quiet", on); c.remove("ng-hushed");           // (hushed: they are gone)
-    skip.textContent = on ? "Skip to the line of time" : "Skip to the present";
+    skipTo();
     if (!on) render(); else fitSide(still);
     const step = () => {
       const k = still ? 1 : Math.min(1, (performance.now() - t0) / 420), e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2, css = document.body.style;
@@ -877,7 +902,7 @@
     step();
   }
   /** What only the readings need is asked for while they can be read: NOAA's other files, and DONKI's list. */
-  function askReadings() { N.rest(hushed()); if (sun && !hushed() && !document.hidden) sun.want(now()); }   // (that file asks DONKI again only when it is due)
+  function askReadings() { const off = hushed() || none(); N.rest(off); if (sun && !off && !document.hidden) sun.want(now()); }   // (that file asks DONKI again only when it is due)
 
   // ───────────────────────── full screen: what is not the picture fades while nobody moves ─────────────────────────
   let resting = 0;
@@ -907,7 +932,7 @@
     if (c.held) { if (c.hemi !== hemi) turnTo(c.hemi); }
     else if (c.place) { hemi = c.place.lat < 0 ? "south" : "north"; scene.setLeo({ look: lookAt(c.place), still: true }); press(false); }
     const on = document.activeElement;
-    if (c.opened && c.opened !== opened && !hushed() && (c.opened === "all" || told(state(), view()).lines.some(q => q.opens === c.opened))) { open(c.opened); if (on && on !== document.body) on.focus({ preventScroll: true }); else document.activeElement.blur(); }
+    if (c.opened && c.opened !== opened && !hushed() && !none() && (c.opened === "all" || told(state(), view()).lines.some(q => q.opens === c.opened))) { open(c.opened); if (on && on !== document.body) on.focus({ preventScroll: true }); else document.activeElement.blur(); }
   }
 
   // ───────────────────────── the page ─────────────────────────
@@ -937,8 +962,8 @@
     body.append(edge, col, part, card, keyEl, lowEl, strip.el, tl);
     seats = NowSeat.create({ body, card, grip: $(".ng-grip", card), tops: [$(".ng-tab", card), $(".ng-grip", card)], sheet: sheeted, calm: () => calmQ.matches, room: roomFor, tall: () => { const s = $(".ng-more-of summary", card); return s.offsetTop + s.offsetHeight + 12; }, cost: hides, redraw: () => { if (scene && onGlobe()) scene.redraw(); } });
     // the way past the bar, for the keyboard
-    skip = make("button", "ng-skip"); skip.type = "button"; skip.textContent = "Skip to the present";
-    skip.addEventListener("click", () => { if (hushed()) { if (!rested() && (narrow() || lowly())) toRest(1); return strip.track.focus(); } if (narrow() && !sheet.at) toRest(sheet.back); if (sideQ.matches && flank.away) toSide(false); if (backTo(null)) return edge.focus(); const to = $(".ng-rows button", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
+    skip = make("button", "ng-skip"); skip.type = "button"; skipTo();
+    skip.addEventListener("click", () => { if (none()) return $(".hso-time .ht-slider", body).focus(); if (hushed()) { if (!rested() && (narrow() || lowly())) toRest(1); return strip.track.focus(); } if (narrow() && !sheet.at) toRest(sheet.back); if (sideQ.matches && flank.away) toSide(false); if (backTo(null)) return edge.focus(); const to = $(".ng-rows button", col); (to && to.offsetWidth ? to : $(".ng-fold", col)).focus(); });
     document.body.prepend(skip);
     sheetMoves();
     // A finger on the globe opens a card there, and the buttons go to other places: on a slow phone the click of that touch then comes to the one that has come under the finger. It is none of that button's.
@@ -961,7 +986,7 @@
       const row = e.target.closest("[data-row]"), b = e.target.closest("[data-ng]"), ev = e.target.closest(".ng-list [data-do]");
       if (ev) inList(ev);
       if (b && b.dataset.ng === "unsign") openSigns(false);
-      if (row && row.dataset.part) open(row.dataset.part, false, row.dataset.row);
+      if (row && row.dataset.part) open(row.dataset.part);
       if (b && b.dataset.ng === "fold") foldLines();
       if (b && b.dataset.ng === "key") openKey(b.getAttribute("aria-expanded") !== "true");
       if (b && b.dataset.ng === "strip") openStrip(b.getAttribute("aria-expanded") !== "true");
@@ -1001,7 +1026,9 @@
     for (const el of [part, card]) for (const ev of ["pointerdown", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });   // not the globe's
     if (!window.HSO_STAGE) document.body.classList.add("ng-wait");
     document.body.classList.toggle("ng-leo", !/rung=(?!leo)/.test(location.hash));   // the strip is there from the first moment
+    panel();
     if (window.Lens) setQuiet(Lens.quiet(location.search));    // (the lens that the address names, until js/hso.js says which one is drawn)
+    askReadings();                                             // (of an address with another view js/hso-now.js leaves that to this)
     // the globe that stands there until the view does takes this view's place and camera (js/stage-wait.js)
     fitSheet(); fitSide();
     if (window.StageWait && StageWait.night) StageWait.night(frame, SIDES.north.lat);
@@ -1053,12 +1080,12 @@
     const hint = $(".hso-title span", body), said = hint && hint.textContent;
     /** The globe's own controls come and go with it: the strip of time, the key and the three sides. While the strip fades it still takes its room in a phone's sheet: once it is gone the other view is fitted again. */
     const own = (on) => {
-      const was = document.body.classList.contains("ng-leo"), el = strip.el;
+      const was = document.body.classList.contains("ng-leo"), el = strip.el, had = panel();
       if (was === on) return;
       document.body.classList.toggle("ng-leo", on); settle();
-      if (quiet.on) { glide(); askReadings(); }
+      if (quiet.on) { if (on && !had) quiet.v = 1; glide(); askReadings(); }   // (from a view without words none have to go)
       if (calmQ.matches || !el.animate) return refit();
-      if (quiet.on && !narrow() && !sideQ.matches) { if (!on) col.animate([{ opacity: 0 }, { opacity: 1 }], 260); else { col.style.display = "block"; const gone = () => { col.style.display = ""; }; col.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); } }
+      if (quiet.on && !narrow() && !sideQ.matches) { if (!on) col.animate([{ opacity: 0 }, { opacity: 1 }], 260); else if (had) { col.style.display = "block"; const gone = () => { col.style.display = ""; }; col.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); } }
       if (on) el.animate([{ opacity: 0 }, { opacity: 1 }], 260);
       else { el.style.display = "block"; const gone = () => { el.style.display = ""; refit(); }; el.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished.then(gone, gone); }
     };
@@ -1083,6 +1110,7 @@
       const on = onGlobe();
       passing = null; own(on); planetRoom();
       keepPart(); render();                                    // (at once, in the frame that shows the view)
+      if (flank.back && !flank.gliding) { flank.back = false; window.dispatchEvent(new Event("hso-words")); }   // (the panel is back from a view without one)
       inView();
       hinted();
       if (!on) { strip.stop(); openSigns(false); cloudFc.rest(); seats.away(); lay(); }                                 // (the time stays: js/hso.js moves the other views' time bar there)

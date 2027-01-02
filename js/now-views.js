@@ -8,7 +8,7 @@
  *     value  parts as in js/now-words.js: a text, or a level of NOAA's scales { scale: "G", level: 3 }
  *     opens  the part behind the line (js/now-globe.js, PARTS), or null: then it is no button
  *     title  what the pointer reads on the line, where there is more to say: the hour in UTC
- *   A view that is not here has the globe's words (js/now-globe.js). The planets', the Moon's and the far heliosphere's are js/now-views-far.js's, which adds them to the same object.
+ *   A view that is not here has the globe's words (js/now-globe.js). The planets' and the Moon's are js/now-views-far.js's, which adds them to the same object.
  *
  * Kept to throughout, beside what js/now-words.js keeps to:
  *   - The headline is what a general reader should know first there: how it stands now, then what is on its way. The first sentence that fits is used.
@@ -24,9 +24,9 @@
   const whole = (x) => (isFinite(x) ? String(Math.round(x)) : "—"), one = (x) => x.toFixed(1), flux = (v) => (v < 10 ? one(v) : R.thousands(v));
   /** Sentences joined; what is empty is left out. */
   const said = (...a) => a.filter(Boolean).join(". "), plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
-  /** A view's texts with no line break between a number and its unit, nor within "12–3 PM", "X-rays", "Jan 19" and "Voyager 1". */
-  const fit = (s) => s.replace(/(\d) (?=(?:nPa|nT|MeV|km\/s|R_E|hours|minutes|particles|Earth radii)(?![a-z]))/g, "$1\u00a0").replace(/(\d)–(?=\d)/g, "$1–\u2060").replace(/X-(?=rays)/g, "X-\u2060").replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Voyager|Kp) (?=\d)/g, "$1\u00a0");
-  const told = (say, lines, room = "") => ({ say: fit(say), lines: lines.map(l => ({ ...l, value: l.value.map(p => (typeof p === "string" ? fit(p) : p)), small: fit(l.small) })), ...(room ? { room: fit(room) } : {}) });   // (room: the sentence that will stand there, whose room is kept)
+  /** A view's texts with no line break between a number and its unit, nor within "12–3 PM", "X-rays" and "Jan 19". */
+  const fit = (s) => s.replace(/(\d) (?=(?:nPa|nT|MeV|km\/s|R_E|hours|minutes|particles|Earth radii)(?![a-z]))/g, "$1\u00a0").replace(/(\d)–(?=\d)/g, "$1–\u2060").replace(/X-(?=rays)/g, "X-\u2060").replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Kp) (?=\d)/g, "$1\u00a0");
+  const told = (say, lines) => ({ say: fit(say), lines: lines.map(l => ({ ...l, value: l.value.map(p => (typeof p === "string" ? fit(p) : p)), small: fit(l.small) })) });
   const COUNT = ["No", "One", "Two", "Three", "Four", "Five"], count = (n) => COUNT[n] || String(n);
 
   // ───────────────────────── solar eruptions on their way ─────────────────────────
