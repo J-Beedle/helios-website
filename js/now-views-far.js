@@ -45,7 +45,7 @@
   function lightTime(s, long = false) {
     if (s < 3600) { const m = s / 60; return `${m < 10 ? m.toFixed(1) : Math.round(m)} minutes`; }
     const q = Math.round(s / 60), h = Math.floor(q / 60), m = q % 60;
-    return long ? `${h} hours${m ? ` and ${m} minute${m === 1 ? "" : "s"}` : ""}` : `${h}${NB}h ${m}${NB}min`;
+    return long ? `${h} hours${m ? ` and ${m} minute${m === 1 ? "" : "s"}` : ""}` : `${h}${NB}h${NB}${m}${NB}min`;
   }
   /** "136 million km", "26.0 billion km". */
   const inKm = (au) => { const k = au * AU_KM; return k >= 1e9 ? `${(k / 1e9).toFixed(1)}${NB}billion${NB}km` : `${Math.round(k / 1e6)}${NB}million${NB}km`; };
@@ -66,14 +66,14 @@
   // ───────────────────────── CMEs on their way to another place ─────────────────────────
   /** Whose arrival DONKI's runs list for the view: its names of places (js/cme.js, enlilElsewhere). Mercury itself is none of them; BepiColombo orbits it since November 2026. */
   const AIM = { mars: { place: "Mars", name: "Mars" }, mercury: { place: "BepiColombo", name: "Mercury", from: Date.UTC(2026, 10, 21, 18, 24) }, jupiter: { place: "Juno", name: "Jupiter" } };
-  /** { state: "asking" | "ready" | "unreachable", list: [{ cme, arrival, earliest, latest, runs, glancing }] by arrival, since, read, n, run, short }: those due, and those of the last day. run: how many of the n CMEs listed
-   *  have a model run that reaches the planet's distance from the Sun, au. Nothing is known of where the others go. short: how many of all runs end before it. Most of DONKI's end at 2 AU, and Jupiter is at 5. */
+  /** { state: "asking" | "ready" | "unreachable", list: [{ cme, arrival, earliest, latest, runs, glancing }] by arrival, since, read, n, run, short }: those due, and those of the last day. run: how many of the n CMEs listed (with those of which DONKI
+   *  gives no direction, undrawable: js/cme.js. They have no run) have a model run that reaches the planet's distance from the Sun, au. Nothing is known of where the others go. short: how many of all runs end before it. Most of DONKI's end at 2 AU, and Jupiter is at 5. */
   function toward(rung, t, sun, au = 0) {
     const aim = AIM[rung], CME = root.CME, cmes = (sun && sun.cmes) || [], out = [];
     if (CME) for (const c of cmes) for (const e of CME.enlilElsewhere(c)) if (e.location === aim.place && e.arrival > t - DAY && !(e.arrival < aim.from)) out.push({ cme: c, ...e });
     const read = sun && isFinite(sun.read) ? sun.read : NaN, state = !sun || sun.status === "idle" || (sun.status === "loading" && !isFinite(read)) ? "asking" : sun.status === "unreachable" ? "unreachable" : "ready";
     const far = (r) => (r.au ?? 2) >= au, runs = cmes.flatMap(c => c.runs);
-    return { place: aim.place, name: aim.name, n: cmes.length, run: cmes.filter(c => c.runs.some(far)).length, runs: runs.length, short: runs.filter(r => !far(r)).length, state, list: out.sort((a, b) => a.arrival - b.arrival), since: CME ? CME.monthsFor(t)[0] : NaN, read };
+    return { place: aim.place, name: aim.name, n: cmes.length + ((sun && sun.undrawable) || 0), run: cmes.filter(c => c.runs.some(far)).length, runs: runs.length, short: runs.filter(r => !far(r)).length, state, list: out.sort((a, b) => a.arrival - b.arrival), since: CME ? CME.monthsFor(t)[0] : NaN, read };
   }
   /** One whose time has passed: "may have reached Mars". Nobody there says whether it did. */
   const past = (c, name) => `may have ${c.glancing ? "grazed" : "reached"} ${name}`;
@@ -215,13 +215,13 @@
   function jupiter(m, d) {
     const j = d.juno, q = d.cme, quiet = !q.list.length;       // (the headline does not wait for Juno's table, so that it does not change under the reader's eyes)
     const lines = [];
-    lines.push(j ? line("juno", "Juno", `${Math.round(j.r)} Jupiter radii out`, `${j.inside === null ? "from Jupiter's center" : `${j.inside ? "inside" : "outside"} the model magnetosphere`}. ${said(isFinite(j.next) ? `Next close to the planet about ${ownDate(j.next, d.own)}` : "", j.predicted ? "By JPL's predicted path" : "By JPL's path", quiet ? "" : "Its data are not live")}`)
+    lines.push(j ? line("juno", "Juno", `${Math.round(j.r)} Jupiter radii out`, `the only spacecraft in orbit there, ${j.inside === null ? "its distance from Jupiter's center" : `${j.inside ? "inside" : "outside"} the model magnetosphere`}. ${said(isFinite(j.next) ? `Next close to the planet about ${ownDate(j.next, d.own)}` : "", j.predicted ? "By JPL's predicted path" : "By JPL's path", quiet ? "" : "Its data are not live")}`)
       : line("juno", "Juno", d.wait ? WAIT : "position not known", d.wait ? "" : "JPL's table does not reach this time", { wait: d.wait }));
     lines.push(d.io ? line("io", "Io", SIDE(d.io.lt), `${d.io.r.toFixed(1)} Jupiter radii from its center, computed. Gas from the volcanoes of Io feeds a ring of plasma along its orbit`) : line("io", "Io", d.wait ? WAIT : "position not known", "", { wait: d.wait }));
     lines.push(line("bounds", "Magnetopause", `about ${Math.round(d.mp)} Jupiter radii out`, `toward the Sun from its center, by a model (Joy et al. 2002) ${d.modeled ? `for the wind that ${d.modeled} gives now` : "for a typical wind"}. The wind there is not measured`));
     lines.push(cmeLine(q, d.t, d.own), farLine(d));
     // (where none is listed the headline does not say that none is known: a CME is on its way there for two to three weeks, and the list can be shorter)
-    return told(quiet ? `${lightSays(d)} The only spacecraft in orbit there is Juno, and its data are not live.` : planetSays(d, d.own), lines);
+    return told(quiet ? `${lightSays(d)} Nothing measured there is live.` : planetSays(d, d.own), lines);
   }
 
   // ───────────────────────── the edge of the heliosphere ─────────────────────────
