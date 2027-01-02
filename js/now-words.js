@@ -91,7 +91,7 @@
   // ───────────────────────── the quiet lines ─────────────────────────
   /** A dash while a feed is asked for (the sentence says so, once), and that it does not answer. */
   const WAIT = "–", waiting = (m, feed) => (m.asked(feed) ? WAIT : "no answer");
-  const FILE = { field: "NOAA's file of the field", aurora: "NOAA's aurora forecast", rtsw: "NOAA's wind from L1", kpFc: "NOAA's Kp forecast", kp: "NOAA's Kp", xray: "NOAA's X-rays from GOES", prot: "NOAA's protons from GOES", dst: "Kyoto's Dst, which NOAA passes on,", scales: "NOAA's scales and chances", regions: "NOAA's list of active regions" };
+  const FILE = { field: "NOAA's file of the field", aurora: "NOAA's aurora forecast", rtsw: "NOAA's wind from L1", kpFc: "NOAA's Kp forecast", kp: "NOAA's Kp", xray: "NOAA's X-rays from GOES", prot: "NOAA's protons from GOES", dst: "NOAA's copy of Kyoto's Dst", scales: "NOAA's scales and chances", regions: "NOAA's list of active regions" };
   /** Under it: which file is not there, once that takes long, and when it is asked for again (js/now-state.js, lack). */
   function lacking(m, feed) {
     const q = m.lack ? m.lack(feed) : null;
@@ -586,9 +586,9 @@
     const on = dayOf(c, ms), days = on - dayOf(c, now), day_ = days === 0 ? "" : days === 1 ? "tomorrow " : days === -1 ? "yesterday " : days > 1 && days < 7 ? `${WEEK[new Date(on * DAY).getUTCDay()]} ` : `${dateOf(on)}, `;
     return `${day_}${!c ? utc(ms) : c.h12 ? `${a.h % 12 || 12}${a.m || !hour ? `:${two(a.m)}` : ""}\u00a0${a.h < 12 ? "AM" : "PM"}\u00a0${c.name(ms)}` : `${two(a.h)}:${two(a.m)}\u00a0${c.name(ms)}`}`;
   }
-  /** The day on that clock, in a sentence: "today", "tomorrow", "on Sunday", and from a week on "about Jan 19". */
-  function ownDay(t, now = Date.now(), own = {}) {
-    const c = ownClock(own), on = dayOf(c, t), days = on - dayOf(c, now);
+  /** The day on that clock, in a sentence: "today", "tomorrow", "on Sunday", and from a week on "about Jan 19". hour: that of the full hour that ownTime gives, so that the two name one day. */
+  function ownDay(t, now = Date.now(), own = {}, hour = false) {
+    const c = ownClock(own), on = dayOf(c, hour ? Math.round(t / H) * H : t), days = on - dayOf(c, now);
     return days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : days > 1 && days < 7 ? `on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(on * DAY).getUTCDay()]}` : `about ${dateOf(on)}`;
   }
   /** One time on both clocks, for an opened part: "Thu 1 PM AKST (Dec 24, 22:10 UTC)", to the hour on the reader's. In UTC alone where that is the reader's. */

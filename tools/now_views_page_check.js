@@ -98,9 +98,16 @@ const CHECKS = {
     await T.js("document.querySelector('[data-row=ahead]').click()"); await T.view("sun"); s = await T.see(); eq(s.open, ["Next three days"], "the next three days stay open from the magnetosphere to the Sun");
     await T.key("Escape"); await wait(100); await T.js("document.querySelector('[data-row=regions]').click()"); await T.view("mag"); s = await T.see(); eq([s.open, s.rows], [[], ROWS.mag], "the active regions do not: the lines of the magnetosphere stand there"); eq(await T.js("return document.activeElement.dataset.rung || ''"), "mag", "and the keyboard is on the button of the view");
     await T.view("leo"); await T.js("document.querySelector('[data-row=aurora]').click()"); await T.view("sun"); s = await T.see(); eq(s.open, [], "the Aurora part closes beside the Sun");
+    // one part, another planet: its title goes with the view
+    await T.view("mars"); await T.js("const f = document.querySelector('.ng-fold'); if (f.getAttribute('aria-expanded') === 'false') f.click(); document.querySelector('[data-row=cmes]').click()"); await wait(150); eq((await T.see()).open, ["Solar eruptions toward Mars"], "the CMEs toward Mars"); await T.view("jupiter"); await wait(150); eq((await T.see()).open, ["Solar eruptions toward Jupiter"], "… and beside Jupiter those toward Jupiter"); ok(/Juno, which orbits Jupiter/.test(await T.js("return [...document.querySelectorAll('.now-panel')].find(e => !e.hidden && e.offsetWidth).innerText")), "… with its words"); await T.key("Escape"); await wait(100);
     // a line without a part is no button
     await T.view("l1"); eq(await T.js("const e = document.querySelector('[data-row=way]'), b = document.querySelector('[data-row=wind]'); e.click(); await new Promise(r => setTimeout(r, 100)); const A = e.getBoundingClientRect(), B = b.getBoundingClientRect(); return [e.tagName, [...document.querySelectorAll('.now-panel')].filter(x => !x.hidden && x.offsetWidth).length, Math.round(A.left) === Math.round(B.left), Math.round(A.width) === Math.round(B.width), getComputedStyle(e, '::after').content]"), ["DIV", 0, true, true, "none"], "what is on its way from L1: a line, not a button, in the same place");
     eq(T.errors, [], "no error"); await T.close();
+  },
+  "a part beside a quiet lens": async (open) => {
+    // the globe under a quiet lens has no lines: what was opened beside another view is closed when it comes back
+    const T = await present(open, { hash: "&lens=weather#rung=mag" }); await T.js("document.querySelector('[data-row=wind]').click()"); await wait(200); eq((await T.see()).open, ["Solar wind"], "the wind beside the magnetosphere"); await T.view("leo"); await wait(900); eq([await T.js("return document.body.classList.contains('ng-quiet')"), (await T.see()).open], [true, []], "back on the globe under Weather: no part stands over it");
+    await T.view("mag"); await wait(300); eq([(await T.see()).open, (await T.see()).rows], [[], ROWS.mag], "and the magnetosphere has its lines again"); eq(T.errors, [], "no error"); await T.close();
   },
   "a phone": async (open) => {
     const T = await present(open, { w: 402, h: 714 });
@@ -122,6 +129,12 @@ const CHECKS = {
     // in a lower window the last of them go first, and no more than needed
     await T.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 736, deviceScaleFactor: 1, mobile: false }); await T.view("sun"); await wait(900); const low = await T.js("const l = document.querySelector('.ng-rows'), s = [...l.querySelectorAll('li:not(.ng-all) small')].map(e => !!e.offsetHeight); return { s, over: l.scrollHeight - l.clientHeight }");
     ok(low.s[0] && low.s[1] && low.s[2] && !low.s[5] && low.over <= 1 && low.s.join().replace(/^(true,?)+/, "").indexOf("true") < 0, `1280 × 736, the Sun: the last second lines go, the first stay, and nothing is cut: ${JSON.stringify(low)}`); await T.shot("sun-1280-low");
+    // at 720 px and under, as on many laptops, the first three still say whose numbers these are, and the pointer reads the others on their lines. Where that is not enough room, all stand and are scrolled. The globe's go there, as before
+    const SMALL = "const l = document.querySelector('.ng-rows'), q = [...l.querySelectorAll('li:not(.ng-all) [data-row]')].map(e => [e, e.querySelector('small')]); return { s: q.map(([, s]) => !!s && !!s.offsetHeight), told: q.every(([e, s]) => !s || !s.textContent || s.offsetHeight || e.title.startsWith(s.textContent)), over: l.scrollHeight - l.clientHeight }";
+    for (const [w, h] of [[1280, 720], [1366, 657]]) { await T.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      for (const k of ["mag", "sun", "l1", "moon"]) { await T.view(k); await wait(700); const r = await T.js(SMALL); ok(r.s.slice(0, 3).every(Boolean) && r.told && r.over <= 1, `${w} × ${h}, ${k}: the first three sources stand, and the pointer reads the rest: ${JSON.stringify(r)}`); await T.shot(`${k}-${w}x${h}`); }
+      await T.view("leo"); await wait(700); const r = await T.js(SMALL); ok(!r.s.some(Boolean), `${w} × ${h}, the globe: its second lines go, as before: ${JSON.stringify(r)}`); }
+    await T.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 600, deviceScaleFactor: 1, mobile: false }); await T.view("mag"); await wait(700); { const r = await T.js(SMALL); ok(r.s.every(Boolean) && r.over > 1, `1280 × 600, the magnetosphere: all sources stand, and the lines are scrolled: ${JSON.stringify(r)}`); await T.shot("mag-1280x600"); }
     await T.close();
   },
   "the time moved": async (open) => {

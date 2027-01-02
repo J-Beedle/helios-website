@@ -255,7 +255,7 @@ body.ng .stage-hso > .hso-zchip { position: absolute; z-index: 7; margin: 0; }
 @media (max-width: 1100px) and (min-width: 700px) { .ng-col { width: 312px; } .ng-say { font-size: 19px; } .ng-rows button, .ng-rows .ng-fact { grid-template-columns: 96px minmax(0, 1fr); } }
 /* a low screen: the lines close up, and the strip is lower */
 @media (max-height: 759px) and (min-width: 700px) { body.ng { --ng-full: 156px; } .ng-place .ng-sky { height: 84px; } }
-@media (max-height: 720px) and (min-width: 700px) { .ng-col { padding-top: 4px; } .ng-rows { margin-top: 8px; } .ng-rows button, .ng-rows .ng-fact { padding-top: 5px; padding-bottom: 5px; } .ng-rows li:not(.ng-all) small { display: none; } }
+@media (max-height: 720px) and (min-width: 700px) { .ng-col { padding-top: 4px; } .ng-rows { margin-top: 8px; } .ng-rows button, .ng-rows .ng-fact { padding-top: 5px; padding-bottom: 5px; } .ng-leo .ng-rows li:not(.ng-all) small { display: none; } }   /* (beside the other views the second lines say whose numbers these are: js/now-globe.js, fitLines) */
 
 /* View's switches for the sky images and the magnetometers: where the small layouts below leave their cards out for lack of room. That is a phone, upright or on its side, and any window
    as narrow or as low (1000 x 540, for one). An upright tablet has no cards at the present either. */

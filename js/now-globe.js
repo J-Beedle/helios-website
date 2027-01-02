@@ -423,6 +423,8 @@
     key(v);
     aheadSwitch();
     if (!hushed()) fitLines(top, list, turned);
+    // (where a second line beside another view had to go for want of room, the pointer reads it on its line: it says whose number that is)
+    if (v.away && !hushed()) for (const r of rows) { const e = $(`[data-row="${r.key}"]`, list), q = $("small", e), t = [q && q.textContent && list.offsetHeight && !q.offsetHeight ? q.textContent : "", r.title].filter(Boolean).join(". "); if (e.title !== t) e.title = t; }
     // (what a planet's, the Moon's and the far heliosphere's lines are made of comes with the view's own tables, and nothing here is told when: a line that waits is looked at again each second)
     clearTimeout(looksAgain);
     if (v.away && !BESIDE.includes(k) && typeof V[k] === "function" && !document.hidden && rows.some(r => r.wait)) looksAgain = setTimeout(render, 1000);
@@ -453,8 +455,8 @@
     h2.style.minHeight = `${tallest.h}px`;
   }
   /** The lines end above the strip of time (in the other views, above the axis). Where the day has more to say than the screen has room,
-   *  they close up, then leave out their second lines (beside another view one after the other, from the last up: they say whose numbers these are), and what still does not fit is reached by scrolling. Looked at again when the words or
-   *  the screen change, and not while the time is moved: they stay as they are then. (To a finger, Play reaches 7 px over the strip.) */
+   *  they close up, then leave out their second lines. Beside another view those say whose numbers these are: at most the last three go, and where that does not make room all of them stand. What still does not fit is reached by
+   *  scrolling. Looked at again when the words or the screen change, and not while the time is moved: they stay as they are then. (To a finger, Play reaches 7 px over the strip.) */
   const SPARE = ["spare-1", "spare-2", "spare-3"];
   let fitted = "";
   function fitLines(top, list, turned = false) {
@@ -462,7 +464,7 @@
     const room = body.clientHeight - (onGlobe() ? (quiet.u ? strip.track.offsetHeight : strip.height) + (touchQ.matches ? 8 : 6) : 62) - (col.offsetTop + list.offsetTop), is = `${room}|${body.clientWidth}|${list.textContent}`;
     if (is === fitted) return;
     fitted = is; list.style.maxHeight = "";
-    if (!moved || turned) for (const c of ["", "tight", ...(onGlobe() ? [] : SPARE), "brief"]) { col.classList.toggle("tight", !!c); for (const q of [...SPARE, "brief"]) col.classList.toggle(q, c === q); if (list.offsetHeight <= room) break; }
+    if (!moved || turned) for (const c of ["", "tight", ...(onGlobe() ? ["brief"] : [...SPARE, "tight"])]) { col.classList.toggle("tight", !!c); for (const q of [...SPARE, "brief"]) col.classList.toggle(q, c === q); if (list.offsetHeight <= room) break; }
     if (list.offsetHeight > room) list.style.maxHeight = `${Math.max(room, 60)}px`;
   }
   /** The parts of the Now panel (js/hso-now.js, its sections) behind each line, and their titles. */
@@ -477,8 +479,14 @@
     const q = PARTS[k] ? PARTS[k] : V.farParts && V.farParts[k] ? [[], () => { const m = state(), d = added(inFront(), m); return d ? V.farParts[k].title(m, d) : ""; }] : null;
     return q && [q[0], typeof q[1] === "function" ? q[1]() : q[1]];
   }
-  /** Another view has other lines: a part that none of them opens is closed, without moving the keyboard's place. */
-  function keepPart() { if (opened && opened !== "all" && !told(state(), view()).lines.some(q => q.opens === opened)) open(opened, true); }
+  /** Another view has other lines: a part that none of them opens is closed, without moving the keyboard's place. So is every part where a quiet lens has no lines at all. One that stays open has the title that it has here. */
+  function keepPart() {
+    if (!opened) return;
+    if (hushed() || (opened !== "all" && !told(state(), view()).lines.some(q => q.opens === opened))) return open(opened, true);
+    const [keys, title] = partOf(opened) || [];
+    if (title && title !== titled) N.show(keys, titled = title);
+  }
+  let titled = "";                                             // what the opened part is called
   let openedBy = null;                                         // the line that was pressed
   /** Opens the part behind a line, or closes it. The keyboard goes with it: to the part's Close button, and back to the line. still: it stays where it is. */
   function open(k, still = false, row = null) {
@@ -487,7 +495,7 @@
     col.classList.toggle("open", !!opened);
     const [keys, title] = (opened && partOf(opened)) || [null, ""];
     if (opened === "craft" || opened === "all") window.dispatchEvent(new Event("hso-craft"));   // (js/hso-live.js asks for the spacecraft's positions, if it has not)
-    N.show(keys, title);
+    N.show(keys, titled = title);
     part.hidden = opened !== "aurora";
     render(); refit();
     if (still) return strip.draw();
