@@ -14,7 +14,7 @@ const fs = require("fs"), path = require("path"), { run, wait, TOP } = require("
 let passes = 0, fails = 0;
 const ok = (c, what) => { if (c) passes++; else { fails++; console.log(`  FAIL ${what}`); } };
 const eq = (got, want, what) => ok(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
-const NONE = ["jupiter", "interstellar"], only = process.argv[2] || "";
+const NONE = ["mercury", "jupiter", "interstellar"], only = process.argv[2] || "";
 const SIZES = { "1440x900": [1440, 900], "1024x768": [1024, 768], "1100x480": [1100, 480], "820x1180": [820, 1180, true], "402x874": [402, 874, true], "874x402": [874, 402, true] };
 
 /** What is on the page, in the figure's own points. bits: the parts of a panel that can be seen. seat: the place of the body in the middle of the view. */
@@ -81,10 +81,10 @@ for (const size of ["1440x900", "402x874", "874x402"]) CHECKS[`the wheel, ${size
   const out = await T.wheel("interstellar", 1), a = still(out, "interstellar", "out from the Sun to Interstellar"); if (NONE.includes("interstellar")) { bare(out.now, `${size}, interstellar by the wheel`); ok(a && a.slice(2).every(f => !f.panel), `${size}: the panel goes as the picture begins to go there`); }
   const by = await T.view("interstellar"); ok(sameSeat(by.seat, out.now.seat, 1.5), `${size}: the place is the one that its button leads to: ${out.now.seat}, ${by.seat}`);
   const home = await T.wheel("sun", -1, "sun"), b = still(home, "sun", "in again to the Sun"); ok(b && b.slice(2).every(f => f.panel) && home.now.lines + home.now.bits.length > 1, `${size}: the Sun's panel is back as the picture begins to come: ${home.now.bits}`);
-  // on to a planet: the pointer on Jupiter in the Sun's view, once it is far enough out for it
-  await T.view("sun"); const jup = await T.js(`const cv = [...document.querySelectorAll("#stage-body canvas")].sort((a, b) => b.clientWidth - a.clientWidth)[0], r = cv.getBoundingClientRect(); for (let i = 0; i < 300; i++) { const c = HSO_STAGE.scene.cameraCheck(), q = c.at.jupiter; if (c.rung !== "sun") return false; if (q && q[0] > 20 && q[0] < c.W - 20 && q[1] > 70 && q[1] < c.H - 70) { await new Promise(r => setTimeout(r, 900)); return true; }
+  // on to a planet: the pointer on it in the Sun's view, once that is far enough out for it
+  for (const [p, P] of [["jupiter", "Jupiter"], ["mercury", "Mercury"]]) { await T.view("sun"); const seen = await T.js(`const cv = [...document.querySelectorAll("#stage-body canvas")].sort((a, b) => b.clientWidth - a.clientWidth)[0], r = cv.getBoundingClientRect(); for (let i = 0; i < 300; i++) { const c = HSO_STAGE.scene.cameraCheck(), q = c.at.${p}; if (c.rung !== "sun") return false; if (q && q[0] > 20 && q[0] < c.W - 20 && q[1] > 70 && q[1] < c.H - 70) { await new Promise(r => setTimeout(r, 900)); return true; }
     cv.dispatchEvent(new WheelEvent("wheel", { deltaY: 10, clientX: r.x + c.at.sun[0], clientY: r.y + c.at.sun[1], bubbles: true, cancelable: true })); await new Promise(r => requestAnimationFrame(r)); } return false;`);
-  if (jup) { const r = await T.wheel("jupiter", -1, "jupiter"); still(r, "jupiter", "in to Jupiter"); bare(r.now, `${size}, jupiter by the wheel`); const o = await T.wheel("sun", 1); still(o, "sun", "out of Jupiter to the Sun"); } else ok(false, `${size}: Jupiter comes on the Sun's figure as it is zoomed out`);
+    if (seen) { const r = await T.wheel(p, -1, p); still(r, p, `in to ${P}`); bare(r.now, `${size}, ${p} by the wheel`); const o = await T.wheel("sun", 1); still(o, "sun", `out of ${P} to the Sun`); } else ok(false, `${size}: ${P} comes on the Sun's figure as it is zoomed out`); }
   await T.view("mars"); const m = await T.wheel("sun", 1); still(m, "sun", "out of Mars"); const mj = await T.view("jupiter"); bare(mj, `${size}, from there to Jupiter`);
   await T.view("mars", 120); const quick = await T.view("jupiter", 60); eq([quick.bits, quick.text, quick.live], [[], "", "off"], `${size}, from Mars to Jupiter by the button: nothing of a panel from the first moment`); await done(T, `${size}, the wheel`);
 };

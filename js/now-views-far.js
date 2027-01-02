@@ -1,7 +1,7 @@
-/* The words of the present (app.html?t=now) beside the views away from Earth: the Moon, Mars and Mercury. Each view has a headline
- * and its own lines, of the form that js/now-words.js gives the globe's. (Jupiter and Interstellar have none: js/now-globe.js, NO_PANEL.)
+/* The words of the present (app.html?t=now) beside the views away from Earth: the Moon and Mars. Each view has a headline
+ * and its own lines, of the form that js/now-words.js gives the globe's. (Mercury, Jupiter and Interstellar have none: js/now-globe.js, NO_PANEL.)
  *
- *   NowViews.moon(m, d), .mars(m, d), .mercury(m, d)
+ *   NowViews.moon(m, d), .mars(m, d)
  *        → { say, lines: [{ key, name, value: [parts], small, warn, wait, opens, title }] }
  *     m      js/now-state.js's state of the present
  *     d      what the view adds (below)
@@ -48,7 +48,7 @@
   /** The distance of a planet from Earth and from the Sun, by JPL's orbital elements as the view has them. light: with the light time, where the headline does not have it. */
   const farLine = (d, light = !!d.cme.list.length) => line("far", "Distance", `${inKm(d.earthAU)} from Earth`,
     `${light ? `light takes ${lightTime(d.earthAU * LIGHT_S)}. ` : ""}${fig(d.earthAU)}${NB}AU, and ${fig(d.sunAU)}${NB}AU from the Sun, computed. Sunlight there is ${sunlight(1 / d.sunAU ** 2)} as at Earth`);
-  const sunlight = (x) => (x >= 1 ? `${x.toFixed(1)} times as strong` : `${Math.round(x * 100)}${NB}% as strong`);
+  const sunlight = (x) => `${Math.round(x * 100)}${NB}% as strong`;
   /** "Light from Mars takes 7.5 minutes to reach Earth.": how far it is, for a headline. */
   const lightSays = (d) => `Light from ${d.name} takes ${lightTime(d.earthAU * LIGHT_S)} to reach Earth.`;
   /** How much of the Sun's face as Earth sees it a planet sees too: both see half the Sun, `angle` apart round it. What a GOES satellite measures of a flare reaches the planet too where its side is the same. */
@@ -60,13 +60,13 @@
   }
 
   // ───────────────────────── CMEs on their way to another place ─────────────────────────
-  /** Whose arrival DONKI's runs list for the view: its names of places (js/cme.js, enlilElsewhere). Mercury itself is none of them; BepiColombo orbits it since November 2026. */
-  const AIM = { mars: { place: "Mars", name: "Mars" }, mercury: { place: "BepiColombo", name: "Mercury", from: Date.UTC(2026, 10, 21, 18, 24) } };
+  /** Whose arrival DONKI's runs list for the view: its names of places (js/cme.js, enlilElsewhere). */
+  const AIM = { mars: { place: "Mars", name: "Mars" } };
   /** { state: "asking" | "ready" | "unreachable", list: [{ cme, arrival, earliest, latest, runs, glancing }] by arrival, since, read, n, run, short }: those due, and those of the last day. run: how many of the n CMEs listed (with those of which DONKI
    *  gives no direction, undrawable: js/cme.js. They have no run) have a model run that reaches the planet's distance from the Sun, au. Nothing is known of where the others go. short: how many of all runs end before it. Most of DONKI's end at 2 AU. */
   function toward(rung, t, sun, au = 0) {
     const aim = AIM[rung], CME = root.CME, cmes = (sun && sun.cmes) || [], out = [];
-    if (CME) for (const c of cmes) for (const e of CME.enlilElsewhere(c)) if (e.location === aim.place && e.arrival > t - DAY && !(e.arrival < aim.from)) out.push({ cme: c, ...e });
+    if (CME) for (const c of cmes) for (const e of CME.enlilElsewhere(c)) if (e.location === aim.place && e.arrival > t - DAY) out.push({ cme: c, ...e });
     const read = sun && isFinite(sun.read) ? sun.read : NaN, state = !sun || sun.status === "idle" || (sun.status === "loading" && !isFinite(read)) ? "asking" : sun.status === "unreachable" ? "unreachable" : "ready";
     const far = (r) => (r.au ?? 2) >= au, runs = cmes.flatMap(c => c.runs);
     return { place: aim.place, name: aim.name, n: cmes.length + ((sun && sun.undrawable) || 0), run: cmes.filter(c => c.runs.some(far)).length, runs: runs.length, short: runs.filter(r => !far(r)).length, state, list: out.sort((a, b) => a.arrival - b.arrival), since: CME ? CME.monthsFor(t)[0] : NaN, read };
@@ -106,7 +106,6 @@
     else if (!q.list.length) note.push(`DONKI lists ${q.n ? `${q.n} CME${q.n > 1 ? "s" : ""}` : "no CME"} since ${day(q.since)}.${q.n ? ` No model run brings one to ${q.name} from today on.` : ""}`);
     if (q.n && q.state !== "asking") note.push(`${q.run} of ${q.n} ${q.n > 1 ? "have" : "has"} a run that reaches the distance of ${q.name}.${q.run < q.n ? " Where the rest go is not known here." : ""}${q.short ? ` ${q.short} of all ${q.runs} runs end closer to the Sun.` : ""}`);
     if (listOld(asList(q, m.t))) note.push("NASA's DONKI has not sent a new list since then. Newer CMEs are missing here.");
-    if (d.rung === "mercury") note.push("The runs give the arrival at BepiColombo, which orbits Mercury. A fast CME can be there within a day, before a run is made.");
     if (q.list.length) note.push(`These hours are a model's. At Earth, two in three of the CMEs that came did so within 12 hours of them. This page has no such count for ${q.name}. Many never arrive.`);
     if (q.state !== "asking") note.push(`A CME is listed once a run has been made for it.${isFinite(q.read) ? ` DONKI, read at ${R.when(q.read, m.t)}${NB}UTC.` : ""}`);
     return `${rows ? `<ul class="ng-ev">${rows}</ul>` : ""}${note.map(s => `<p class="np-n">${esc(s)}</p>`).join("")}`;
@@ -190,7 +189,7 @@
         "The wind on the day moves these boundaries, and the tail swings with it. The times can be off by many hours.", "The Moon is in the tail on four to five days of each month (Nykyri et al. 2024)."].map(s => `<p class="np-n">${esc(s)}</p>`).join("");
   }
 
-  // ───────────────────────── Mars, Mercury ─────────────────────────
+  // ───────────────────────── Mars ─────────────────────────
   function mars(m, d) {
     const last = d.tianwen;
     return told(planetSays(d, d.own), [cmeLine(d.cme, d.t, d.own),
@@ -199,12 +198,6 @@
       faceLine(d), farLine(d)]);
   }
   const dated = (ms) => `${day(ms).replace(" ", NB)}, ${new Date(ms).getUTCFullYear()}`;
-  function mercury(m, d) {
-    return told(planetSays(d, d.own), [cmeLine(d.cme, d.t, d.own),
-      line("data", "Measurements", "nothing live", `BepiColombo has been in orbit since ${dated(AIM.mercury.from)}, and its data from there are not public yet. MESSENGER measured there until ${dated(d.messengerEnd)}`),
-      line("bounds", "Magnetopause", `${d.mp.toFixed(1)} Mercury radii out`, `toward the Sun from its center, by a model (${d.model}) for its distance from the Sun now. The wind there is not measured`),
-      faceLine(d), farLine(d)]);
-  }
 
   // ───────────────────────── what the views add: d ─────────────────────────
   /** The angle at the Sun between Earth and the planet [°]. */
@@ -222,13 +215,8 @@
       const at = planetData(M, "mars", t);
       return { name: "Mars", ...at, cme: toward("mars", t, sun, at.sunAU), bs: M.standoff(model.bs), model: model.bsCite, mavenLost: M.MAVEN_LOST, tianwen: last ? dated(Date.parse(`${last}T00:00:00Z`)) : "", asked: !last && /^Loading/.test(M.tianwenAbsence(t) || "") };
     },
-    mercury(t, m, { sun }) {
-      const M = root.Mercury, model = M.modelOf();
-      const at = planetData(M, "mercury", t);
-      return { name: "Mercury", ...at, cme: toward("mercury", t, sun, at.sunAU), mp: M.rssOf(model, t), model: "Korth et al. 2015", messengerEnd: M.MES_IMPACT };
-    },
   };
-  const HERE = { moon: () => true, mars: () => root.Mars, mercury: () => root.Mercury };
+  const HERE = { moon: () => true, mars: () => root.Mars };
   /** d for a view at the present (m.t), or at another time t. null where the view has no words here, or its file is not there. */
   function farData(rung, m, o = {}, t = m.t) { return BUILD[rung] && HERE[rung]() ? { rung, t, own: o.own || {}, ...BUILD[rung](t, m, o) } : null; }
 
@@ -245,8 +233,8 @@
 
   /** A part, and the views it belongs to: in another one it has nothing to say. */
   const part = (rungs, title, html) => ({ rungs, title: (m, d) => (d && rungs.includes(d.rung) ? title(m, d) : ""), html: (m, d) => (d && rungs.includes(d.rung) ? html(m, d) : "") });
-  const api = { moon, mars, mercury, farData, farAt: (...a) => NEAR.fit(farAt(...a)),
-    farParts: { cmeThere: part(["mars", "mercury"], (m, d) => `Solar eruptions toward ${d.name}`, cmePart), moonTail: part(["moon"], () => "The Moon and Earth's magnetic tail", tailPart) },
+  const api = { moon, mars, farData, farAt: (...a) => NEAR.fit(farAt(...a)),
+    farParts: { cmeThere: part(["mars"], (m, d) => `Solar eruptions toward ${d.name}`, cmePart), moonTail: part(["moon"], () => "The Moon and Earth's magnetic tail", tailPart) },
     farTools: { moonAt, tailStay, crossings, toward, ownDates, lightTime } };
   Object.assign(root.NowViews = root.NowViews || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = root.NowViews;

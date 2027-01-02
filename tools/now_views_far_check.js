@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* js/now-views-far.js: what the present says beside the Moon, Mars and Mercury. Jupiter and Interstellar have no panel, and no words here.
+/* js/now-views-far.js: what the present says beside the Moon and Mars. Mercury, Jupiter and Interstellar have no panel, and no words here.
  *
  *   1  its numbers against others': JPL Horizons' (read 2027-01-01, below), the U.S. Naval Observatory's full Moons, the page's own tables
  *   2  where the Moon is, by the code of js/hsoview.js itself
@@ -20,8 +20,8 @@ const MIN = 60e3, H = 3600e3, DAY = 24 * H, at = (s) => Date.parse(s), DEG = Mat
 let asked = 0; globalThis.fetch = () => { asked++; return Promise.reject(new Error("no requests here")); };
 
 const W = require("../js/now-words.js"), CME = globalThis.CME = require("../js/cme.js");
-for (const f of ["mars", "mercury"]) require(`../js/${f}.js`);
-const V = require("../js/now-views-far.js"), T = V.farTools, { Mars, Mercury } = globalThis;
+require("../js/mars.js");
+const V = require("../js/now-views-far.js"), T = V.farTools, { Mars } = globalThis;
 // the view's own boundaries, as they stand in its file
 const view = file("js/hsoview.js"), a = view.indexOf("  const pressure = (p)"), b = view.indexOf("  // ───────────────────────── the wind at a time");
 ok(a > 0 && b > a, "the boundaries of js/hsoview.js are where this check looks for them");
@@ -36,20 +36,20 @@ const say = (rung, m = state(), o = {}) => V[rung](m, V.farData(rung, m, { sun: 
 
 // ───────────────────────── 4a  before anything is there ─────────────────────────
 { const v = say("moon"); is(v.say, "Where the Moon is against Earth's magnetosphere is not known yet.", "the Moon before the view's boundaries are there"); ok(v.lines.some(l => l.wait), "… and a line waits for them"); }
-Mars.use(json("mars.json")); Mercury.use(json("mercury.json"));
+Mars.use(json("mars.json"));
 globalThis.HSOView = MODEL;
 
 // ───────────────────────── 1  the numbers ─────────────────────────
 // JPL Horizons, observer table from Earth's center at 2027-01-01 19:00 UT: distance from the Sun and from Earth [AU], light time [min]
-const JPL = { mars: [1.64716, 0.907568, 7.54801], mercury: [0.456803, 1.438662, 11.96499] };
-for (const k of ["mars", "mercury"]) { const d = V.farData(k, state(), { sun: none, own: OWN }); near(d.sunAU, JPL[k][0], 0.003, `${k} from the Sun`); near(d.earthAU, JPL[k][1], 0.003, `${k} from Earth`); near(d.earthAU * 499.004784 / 60, JPL[k][2], 0.03, `${k}'s light time`);
+const JPL = { mars: [1.64716, 0.907568, 7.54801] };
+for (const k of ["mars"]) { const d = V.farData(k, state(), { sun: none, own: OWN }); near(d.sunAU, JPL[k][0], 0.003, `${k} from the Sun`); near(d.earthAU, JPL[k][1], 0.003, `${k} from Earth`); near(d.earthAU * 499.004784 / 60, JPL[k][2], 0.03, `${k}'s light time`);
   const R = 0.98329; near(d.angle, Math.acos((JPL[k][0] ** 2 + R * R - JPL[k][1] ** 2) / (2 * JPL[k][0] * R)) / DEG, 0.6, `${k} round the Sun from Earth`); }   // (R: Earth from the Sun, two days before its perihelion)
 { const q = T.moonAt(NOW); near(q.r * 6371.2, 0.00264153 * 149597870.7, 1500, "the Moon from Earth [km]");
   const D = json("artemis2.json"), t0 = at(D.start); let worst = 0; D.t.forEach((h, i) => { const p = T.moonAt(t0 + h * H).p; worst = Math.max(worst, Math.hypot(...p.map((v, k) => v - D.moonPos[i][k]))); }); ok(worst < 0.25, `the Moon's path against Horizons' nine days of April 2026: ${worst.toFixed(2)} R_E at most`); }
 // the U.S. Naval Observatory's full Moons of 2027 (aa.usno.navy.mil, read 2027-01-01)
 const FULL = ["01-22T12:17", "02-20T23:23", "03-22T10:44", "04-20T22:27", "05-20T10:59", "06-19T00:44", "07-18T15:45", "08-17T07:29", "09-15T23:03", "10-15T13:47", "11-14T03:26", "12-13T16:09"].map(s => at(`2027-${s}Z`));
 for (const t of FULL) near(T.moonAt(t).age, 180, 0.6, `full Moon of ${new Date(t).toISOString().slice(0, 16)}`);
-near(V.farData("mars", state(), { sun: none }).bs, Mars.scene(NOW).standoff.bs, 1e-9, "the bow shock of Mars is that of the view"); near(V.farData("mercury", state(), { sun: none }).mp, Mercury.scene(NOW).standoff.mp, 1e-9, "Mercury's magnetopause is that of the view");
+near(V.farData("mars", state(), { sun: none }).bs, Mars.scene(NOW).standoff.bs, 1e-9, "the bow shock of Mars is that of the view");
 
 // ───────────────────────── 2  where the Moon is ─────────────────────────
 { const wind = { v: 548.2, n: 5, bz: -2.1 }, d = V.farData("moon", state(), { own: OWN }), R = (p, w) => MODEL.region(p, MODEL.boundary(w, 0, 0))[0];
@@ -96,7 +96,7 @@ ok(sun.cmes.length === 3 && CME.enlilElsewhere(sun.cmes.find(c => c.analysis.spe
 
 { const v = say("mars"); is(v.say, "Light from Mars takes 7.5 minutes to reach Earth. No model run brings a solar eruption there.", "Mars, nothing on the way"); is(text(of(v, "cmes")), "none listed", "its line, where DONKI has no CME at all"); is(of(v, "cmes").small, "no CME since Dec 1. NASA DONKI, read at 18:40 UTC", "… whose, since when and read when");
   // many CMEs have no run: the line says how many have one, and nobody is told that none is known
-  const some = (...n) => donki(n.map((k, i) => [`2026-12-2${i}T10:00Z`, 600 + i, ...(k ? [[["Earth", "2026-12-25T10:00Z"]]] : [])])), cmes = (s, r = "mars") => of(say(r, state(), { sun: s }), "cmes"); is(`${text(cmes(some(1, 0, 0)))} | ${cmes(some(1, 0, 0)).small}`, "none in the model runs | made for 1 of the 3 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "one of three was run"); is(cmes(some(1, 1)).small, "made for all 2 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "both"); is(cmes({ ...some(1, 1), undrawable: 3 }).small, "made for 2 of the 5 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "those without a direction are listed too, and have no run"); is(cmes(some(1)).small, "made for the one CME since Dec 1. NASA DONKI, read at 18:40 UTC", "the only one"); is(`${text(cmes(some(0, 0), "mercury"))} | ${cmes(some(0, 0), "mercury").small}`, "no model run | for the 2 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "none of them"); has(V.farParts.cmeThere.html(state(), V.farData("mars", state(), { sun: some(1, 0, 0), own: OWN })), /1 of 3 have a run that reaches the distance of Mars\. Where the rest go is not known here\./, "… and in the part");
+  const some = (...n) => donki(n.map((k, i) => [`2026-12-2${i}T10:00Z`, 600 + i, ...(k ? [[["Earth", "2026-12-25T10:00Z"]]] : [])])), cmes = (s) => of(say("mars", state(), { sun: s }), "cmes"); is(`${text(cmes(some(1, 0, 0)))} | ${cmes(some(1, 0, 0)).small}`, "none in the model runs | made for 1 of the 3 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "one of three was run"); is(cmes(some(1, 1)).small, "made for all 2 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "both"); is(cmes({ ...some(1, 1), undrawable: 3 }).small, "made for 2 of the 5 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "those without a direction are listed too, and have no run"); is(cmes(some(1)).small, "made for the one CME since Dec 1. NASA DONKI, read at 18:40 UTC", "the only one"); is(`${text(cmes(some(0, 0)))} | ${cmes(some(0, 0)).small}`, "no model run | for the 2 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "none of them"); has(V.farParts.cmeThere.html(state(), V.farData("mars", state(), { sun: some(1, 0, 0), own: OWN })), /1 of 3 have a run that reaches the distance of Mars\. Where the rest go is not known here\./, "… and in the part");
   const old = { ...some(1, 0), read: NOW - 7 * H }; is(say("mars", state(), { sun: old }).say, "Light from Mars takes 7.5 minutes to reach Earth. No new list of solar eruptions from NASA since 12:00 UTC.", "a list of seven hours ago"); is(`${text(cmes(old))} | ${cmes(old).small}${cmes(old).warn ? " (!)" : ""}`, "not known now | NASA's DONKI was last read at 12:00 UTC (!)", "… in the line"); has(cmes({ ...sun, read: NOW - 7 * H }).small, /NASA DONKI\. List of 12:00 UTC$/, "… and with a CME in it"); has(V.farParts.cmeThere.html(state(), V.farData("mars", state(), { sun: old, own: OWN })), /has not sent a new list since then\. Newer CMEs are missing here/, "… and in the part");
   is(text(of(v, "data")), "nothing live", "Mars is not measured"); is(of(v, "data").small, "MAVEN's data end on Dec 6, 2025. The rovers' pictures and weather are newer", "… and since when"); is(of(V.mars(state(), { ...V.farData("mars", state(), { sun: none, own: OWN }), tianwen: "Dec 17, 2025" }), "data").small, "the last field and plasma here: Tianwen-1's field of Dec 17, 2025, and MAVEN's data of Dec 6, 2025. The rovers' pictures and weather are newer", "… with Tianwen-1's table"); is(text(of(v, "far")), "136 million km from Earth", "how far it is"); is(of(v, "far").small, "0.91 AU, and 1.65 AU from the Sun, computed. Sunlight there is 37 % as strong as at Earth", "its distances"); is(text(of(v, "face")), "mostly the side Earth sees", "the Sun's face"); is(text(of(v, "bounds")), "1.6 Mars radii out", "the bow shock"); has(of(v, "bounds").small, /^toward the Sun from its center, by an average model \(Gruesbeck et al\. 2018\)/, "a model is called one");
   const c = say("mars", state(), { sun }); is(c.say, `A solar eruption (CME) may reach Mars on Sunday.`, "a CME leads"); is(text(of(c, "cmes")), "Sun 5 PM AKST", "its line has the hour, on the reader's clock"); is(of(c, "cmes").small, "give or take many hours. A model's estimate, NASA DONKI", "… and whose"); is(of(c, "cmes").title, "Jan 4, 02:00 UTC", "… in UTC for the pointer"); has(of(c, "far").small, /^light takes 7\.5 minutes\. 0\.91 AU/, "… and the light time stands in the line of the distance then");
@@ -107,9 +107,6 @@ ok(sun.cmes.length === 3 && CME.enlilElsewhere(sun.cmes.find(c => c.analysis.spe
   is(say("mars", state({}, NOW + 3 * DAY), { sun }).say, "A solar eruption (CME) may have reached Mars yesterday.", "a day later"); { const q = of(say("mars", state({}, NOW + 3 * DAY), { sun }), "cmes"); is(`${text(q)} | ${q.small}`, "due yesterday 5 PM AKST | whether it came is not known here. Give or take many hours. A model's estimate, NASA DONKI. List of Jan 1 18:40 UTC", "… and its line says that its time has passed"); } is(say("mars", state({}, NOW + 5 * DAY), { sun: { ...sun, read: NOW + 5 * DAY - MIN } }).say, "Light from Mars takes 7.2 minutes to reach Earth. No model run brings a solar eruption there.", "two days later");
   { const late = donki([["2026-12-31T10:00Z", 900, [["Mars", "2027-01-04T08:40Z"]]]]), v = say("mars", state(), { sun: late }); is(`${v.say} ${text(of(v, "cmes"))}`, "A solar eruption (CME) may reach Mars on Monday. Mon 12 AM AKST", "twenty to midnight there: the headline has the day of the hour in the line"); }
   is(say("mars", state(), { sun: silent }).say, "Light from Mars takes 7.5 minutes to reach Earth. NASA's list of solar eruptions does not answer.", "DONKI is silent"); is(text(of(say("mars", state(), { sun: silent }), "cmes")), "not known", "… and nothing is claimed"); is(say("mars", state(), { sun: asking }).say, "Light from Mars takes 7.5 minutes to reach Earth. Asking NASA for solar eruptions.", "DONKI is asked"); ok(of(say("mars", state(), { sun: asking }), "cmes").wait && of(say("mars", state(), { sun: null }), "cmes").wait, "… and the line waits"); }
-{ const v = say("mercury", state(), { sun }); is(v.say, "A solar eruption (CME) may reach Mercury today.", "Mercury, by the arrival at BepiColombo"); has(V.farParts.cmeThere.html(state(), V.farData("mercury", state(), { sun, own: OWN })), /arrival at BepiColombo, which orbits Mercury/, "… and the part says so");
-  const before = donki([["2026-11-10T10:00Z", 900, [["BepiColombo", "2026-11-13T04:00Z"]]]]); has(say("mercury", state({}, at("2026-11-12T00:00Z")), { sun: before }).say, /No (model run brings a solar eruption there|new list of solar eruptions from NASA since .*)\.$/, "before BepiColombo was in orbit its arrival was not Mercury's");
-  is(text(of(v, "face")), "mostly the side Earth does not see", "Mercury is behind the Sun"); has(of(v, "data").small, /in orbit since Nov 21, 2026, and its data from there are not public yet\. MESSENGER measured there until Apr 30, 2015/, "what was measured there"); is(text(of(v, "far")), "215 million km from Earth", "how far it is"); has(of(v, "far").small, /Sunlight there is 4\.8 times as strong as at Earth$/, "and its sunlight"); is(text(of(v, "bounds")), "1.5 Mercury radii out", "its magnetopause"); }
 // a run that ends before the planet's distance says nothing of it. Most of DONKI's end at 2 AU, some nearer
 { const reach = (...au) => { const s = donki(au.map((a, i) => [`2026-12-1${i}T10:00Z`, 600 + i, ...(a ? [[["Earth", "2026-12-25T10:00Z"]]] : [])])); s.cmes.sort((a, b) => a.start - b.start).forEach((c, i) => { for (const r of c.runs) r.au = au[i]; }); return s; }, j = of(say("mars", state(), { sun: reach(2, 1.1, 0, 1.1) }), "cmes");
   is(`${text(j)} | ${j.small}`, "none in the model runs | made for 1 of the 4 CMEs since Dec 1. NASA DONKI, read at 18:40 UTC", "only the runs that reach Mars count"); has(V.farParts.cmeThere.html(state(), V.farData("mars", state(), { sun: reach(2, 1.1, 0, 1.1), own: OWN })), /1 of 4 have a run that reaches the distance of Mars\. Where the rest go is not known here\. 2 of all 3 runs end closer to the Sun\./, "… and the part says where the others end");
@@ -122,15 +119,15 @@ is(V.farAt("moon", at("2027-01-22T00:00Z"), state(), { own: OWN }), "Jan 22, 00:
 is(V.farAt("leo", NOW, state(), {}), "Jan 1, 19:00 UTC.", "a view that is not one of these");
 ok(V.farData("leo", state(), {}) === null && V.farData("sun", state(), {}) === null, "the other views are not answered for");
 { const NO = /const NO_PANEL = (\[[^\]]*\])/.exec(file("js/now-globe.js")), no = NO ? JSON.parse(NO[1]) : [], words = file("js/now-views-far.js").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");   // (without its comments)
-  is(no.join(), "jupiter,interstellar", "the views without a panel (js/now-globe.js, NO_PANEL)");
+  is(no.join(), "mercury,jupiter,interstellar", "the views without a panel (js/now-globe.js, NO_PANEL)");
   for (const k of no) ok(typeof V[k] === "undefined" && V.farData(k, state(), { sun: none }) === null && V.farAt(k, NOW, state(), {}) === V.farAt("leo", NOW, state(), {}) && !Object.values(V.farParts).some(p => p.rungs.includes(k)), `${k} has no panel: no words, no part, and nothing is worked out for one`);
-  ok(!/jupiter|juno|voyager|heliosphere|new horizons/i.test(words), "… and nothing of Jupiter or the Voyagers is left in the file"); }
+  ok(!/mercury|bepi|messenger|jupiter|juno|voyager|heliosphere|new horizons/i.test(words), "… and nothing of Mercury, Jupiter or the Voyagers is left in the file"); }
 
 // ───────────────────────── 5  what holds for all ─────────────────────────
 const globe = file("js/now-globe.js"), PARTS = [...globe.slice(globe.indexOf("const PARTS = {"), globe.indexOf("};", globe.indexOf("const PARTS = {"))).matchAll(/(\w+): \[/g)].map(x => x[1]);
 const TIMES = Array.from({ length: 30 }, (_, i) => NOW + i * 1.3 * DAY), STATES = [{}, { wind: null, windOK: false, l1: null }, { S: 3, protons: { v: 4e3, t: NOW } }, { protons: null, asked: () => false }];
 let n = 0;
-for (const rung of ["moon", "mars", "mercury"]) for (const t of TIMES) for (const x of STATES) for (const s of [none, sun, silent, asking]) {
+for (const rung of ["moon", "mars"]) for (const t of TIMES) for (const x of STATES) for (const s of [none, sun, silent, asking]) {
   const m = state(x, t), d = V.farData(rung, m, { sun: s, own: OWN }), v = V[rung](m, d), keys = v.lines.map(l => l.key), all = [v.say, V.farAt(rung, t, m, { sun: s, own: OWN }), ...v.lines.flatMap(l => [l.name, text(l), l.small, l.title || ""])];
   for (const k of new Set(v.lines.map(l => l.opens))) if (V.farParts[k]) all.push(V.farParts[k].title(m, d), V.farParts[k].html(m, d).replace(/<[^>]*>/g, " ").replace(/ +/g, " ").trim());
   const bad = all.map(plain).find(q => /\bKp\b|aurora|geomagnetic|blackout|undefined|NaN|null|Infinity|\[object|colour|centre|\.\.|  |^ | $|[<>]/.test(q));
@@ -138,7 +135,7 @@ for (const rung of ["moon", "mars", "mercury"]) for (const t of TIMES) for (cons
   n++; if (doubled) { ok(false, `${rung} at ${new Date(t).toISOString()}: "${text(doubled)}" is in the headline already: ${v.say}`); break; }
   if (bad || v.lines.length < 4 || v.lines.length > 6 || new Set(keys).size !== keys.length || v.say.length > 150 || v.lines.some(l => l.opens && !V.farParts[l.opens] && !PARTS.includes(l.opens)) || v.lines.some(l => !l.wait && !text(l).trim()) || v.lines.some(l => /\.$/.test(l.small))) { ok(false, `${rung} at ${new Date(t).toISOString()}: ${bad || `${v.say} / ${keys}`}`); break; }
 }
-ok(n === 3 * 30 * 4 * 4, `all ${n} states were looked at`);
+ok(n === 2 * 30 * 4 * 4, `all ${n} states were looked at`);
 ok(asked === 0, "no request was made"); ok(!/fetch\(|XMLHttp|https?:|geolocation|document\./.test(file("js/now-views-far.js")), "the file asks nothing of anybody and draws nothing");
 
 // ───────────────────────── 6  the page ─────────────────────────

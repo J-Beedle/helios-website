@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* The readings at the left of the present (app.html?t=now, js/now-globe.js) put away to the side by their tab, and brought back: the page itself in headless Chrome
  * (tools/page.js), with the answers of tools/mobile_check.js. No request leaves this computer.
- *   - On computers and tablets, in every view that has them (not beside Jupiter and Interstellar, NONE): the tab stands at the readings' edge, hides them with their headline, waits at the left edge and brings them back. It lies on nothing and nothing lies on it.
+ *   - On computers and tablets, in every view that has them (not beside Mercury, Jupiter and Interstellar, NONE): the tab stands at the readings' edge, hides them with their headline, waits at the left edge and brings them back. It lies on nothing and nothing lies on it.
  *   - One setting for all views, kept in this browser: another view and a reload leave it, and the readings do not flash up while the page opens.
  *   - The figure takes the room. A part, a place's card and a window that are opened while the readings are away come, go by their own button, and stand clear of the tab.
  *   - By the mouse, a drag, a finger (44 points) and the keys; its name and aria-expanded; the keyboard's place is never in what is hidden. Without motion where the reader asks for that.
@@ -13,7 +13,7 @@
 const fs = require("fs"), path = require("path"), { run, wait } = require("./page.js"), { ruler, answers, HOOK } = require("./mobile_check.js");
 let passes = 0, fails = 0;
 const ok = (c, what) => { if (c) passes++; else { fails++; console.log(`  FAIL ${what}`); } }, eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
-const NONE = ["jupiter", "interstellar"], VIEWS = ["leo", "mag", "moon", "l1", "jupiter", "interstellar", "sun", "mercury", "mars"], only = process.argv[2] || "";
+const NONE = ["mercury", "jupiter", "interstellar"], VIEWS = ["leo", "mag", "moon", "l1", "jupiter", "interstellar", "sun", "mercury", "mars"], only = process.argv[2] || "";
 
 /** Looks at the page each frame from its first on: was any of the readings to be seen? (kept in window.__seen, the steps of the way in window.__way) */
 const WATCH = `window.__seen = 0; window.__way = []; (function look() { const e = document.querySelector(".ng-col .ng-say"), b = document.body; if (e && e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().right > 60) window.__seen++; if (b) { const v = b.style.getPropertyValue("--ng-off"); if (v !== window.__way[window.__way.length - 1]) window.__way.push(v); } requestAnimationFrame(look); })();`;

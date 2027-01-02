@@ -74,15 +74,15 @@
   let kept = null;
   const state = () => (kept && Math.abs(now() - kept.t) < 1000 ? kept : (kept = NowState.read({ N, sun, CME: window.CME, t: now() })));
   /** What the words are told of the view. (far: a view that is not of the Earth) */
-  const FAR = ["sun", "mercury", "mars"];
+  const FAR = ["sun", "mars"];
   const view = () => { const away = !document.body.classList.contains("ng-leo"); return { south: hemi === "south", away, far: away && FAR.includes(inFront()), forecast: light.forecast(), had: light.had }; };
   /** The view in front: the one that the picture goes to while it is zoomed through (passing), and before the view is drawn the address's. */
   let passing = null;
   const inFront = () => passing || (scene ? scene.rung : (/[#&]rung=([a-z0-9]+)/.exec(location.hash) || [])[1] || "leo");
   /** The views that have no panel at the present: no sentence, no lines, no part, no tab at the side and no sheet on a phone. Their picture has that room, and nothing is asked for that only a panel needs. */
-  const NO_PANEL = ["jupiter", "interstellar"], none = () => NO_PANEL.includes(inFront());
+  const NO_PANEL = ["mercury", "jupiter", "interstellar"], none = () => NO_PANEL.includes(inFront());
   /** What the column says of itself to a screen reader. */
-  const NAMES = { mag: "The magnetosphere at the present", moon: "The Moon at the present", l1: "L1 at the present", sun: "The Sun at the present", mars: "Mars at the present", mercury: "Mercury at the present" };
+  const NAMES = { mag: "The magnetosphere at the present", moon: "The Moon at the present", l1: "L1 at the present", sun: "The Sun at the present", mars: "Mars at the present" };
   const V = window.NowViews || {}, BESIDE = ["sun", "mag", "l1"];   // (BESIDE: the views of js/now-views.js, which need nothing but the state)
   /** What a view adds to the state for its words: js/now-views-far.js makes it of the page's tables and models, null where they are not there. */
   const around = () => ({ sun, stage });
@@ -100,7 +100,7 @@
 
   // ── the six lines folded away, so that a view is free: kept in this browser. The far views open with them folded ──
   const LINES = "helios-now-lines";
-  const DISTANT = ["mars", "mercury"], fold = { near: false, far: true }, side = () => (DISTANT.includes(inFront()) ? "far" : "near");   // (the view in front, so that on the way to it nothing opens that folds again there)
+  const DISTANT = ["mars"], fold = { near: false, far: true }, side = () => (DISTANT.includes(inFront()) ? "far" : "near");   // (the view in front, so that on the way to it nothing opens that folds again there)
   try { fold.near = localStorage.getItem(LINES) === "folded"; } catch (e) { /* they stand open */ }
   const folded = () => fold[side()] && !narrow() && !lowQ.matches;
   function foldLines() {
