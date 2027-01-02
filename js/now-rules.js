@@ -247,7 +247,7 @@
     return d.length === 1 ? day(d[0]) : `${day(d[0])} ${d.length === 2 ? "and" : "to"} ${short(d[d.length - 1])}`;
   }
   /** "may arrive", "may graze Earth" where each of the CMEs is only glancing, or both where some are (as in the Sun's view, js/now-views.js, may). list: [{ glancing }]. */
-  const mayCome = (list) => { const g = list.filter(c => c.glancing).length; return !g ? "may arrive" : `may ${g < list.length ? "reach or " : ""}graze Earth`; };
+  const mayCome = (list) => { const g = list.filter(c => c.glancing).length; return !g ? "may arrive" : g < list.length ? "may reach or graze\u00a0Earth" : "may graze Earth"; };
   /** "A CME may arrive Dec 25", "2 CMEs may arrive Dec 25 and 26", "A CME may graze Earth Dec 25", "2 CMEs may reach or graze Earth Dec 25", or that they are due; and that no model run has come yet, where that is so
    *  of all of them. list: js/cme.js's toEarth. on(times, past): the days in words, where they are to be the reader's own (js/now-words.js, ownDays). */
   function cmesText(list, now, on = days) {
