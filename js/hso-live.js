@@ -4695,10 +4695,15 @@
   }
   /** How long each of these records of HPCA's lasts [s]: half a spin, 10 s (CMAD §5.2.1), and in slow survey 70 s (§5.6.3, Table 5-14; CDAWeb has none after 2016-01-20). It is the spacing after it, or else before it, where that
    *  is one of them, for a spin is not 20 s to the millisecond. Six missing records of 10 s leave 70 s too. So a spacing is slow survey's where another one is beside it (70 or 80 s in its files), or where it is the last one: the window can end there
-   *  (the Mac app's SpectrogramRecords). A record that stands alone is of the mode before it, or else of the one after it. */
+   *  (the Mac app's SpectrogramRecords). A record that stands alone is of the mode before it, or else of the one after it.
+   *  From 2016-01-21 to April 2019 slow survey sent one every 30 and 40 s in turn, now and then after 10 or 50 s (the times of 1,096 L2 files of MMS2, read 2027-01-01; no document says so). The length is then 35 s: 50 s are no gap, 60 s are one.
+   *  Two such spacings beside each other, also with one of 10 s between them, are that mode. One alone is two or three missing records of 10 s. */
   function halfSpins(t) {
+    const turns = AT >= Date.UTC(2016, 0, 21) && AT < Date.UTC(2019, 4, 1), turn = (k) => t[k + 1] - t[k] > 28 && t[k + 1] - t[k] < 52, ten = (k) => is(k, 10, 0.2);
+    const alternate = (i) => (turn(i) && (turn(i + 1) || turn(i - 1) || (ten(i + 1) && turn(i + 2)) || (ten(i - 1) && turn(i - 2)) || i === t.length - 2))
+      || (turn(i - 1) && !ten(i) && (turn(i - 2) || (ten(i - 2) && turn(i - 3))));
     const is = (k, l, by = 0.05) => Math.abs(t[k + 1] - t[k] - l) <= by * l, long = (k) => is(k, 70, 0.2), slow = (k) => AT < Date.UTC(2016, 0, 21) && long(k) && (long(k - 1) || long(k + 1) || (k === t.length - 2 && is(k, 70)));
-    const step = (k) => (is(k, 10) || (slow(k) && is(k, 70)) ? t[k + 1] - t[k] : slow(k) ? 70 : 0), own = Array.from(t, (_, i) => step(i) || step(i - 1));
+    const step = (k) => (is(k, 10) || (slow(k) && is(k, 70)) ? t[k + 1] - t[k] : slow(k) ? 70 : 0), own = Array.from(t, (_, i) => (turns && alternate(i) ? 35 : step(i) || step(i - 1)));
     let last = own.find(Boolean) || 10; return own.map(d => (last = d || last));
   }
   /** H⁺, He⁺⁺, He⁺ and O⁺ spectrograms over ±1 h of the moment: one CDAS request per UTC hour, padded 80 s each side
